@@ -22,6 +22,7 @@ pub mod integration;
 pub mod item;
 pub mod member;
 pub mod message;
+pub mod notify;
 pub mod paths;
 pub mod pr_status;
 pub mod project;
