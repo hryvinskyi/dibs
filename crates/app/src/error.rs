@@ -13,6 +13,7 @@ use dibs_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId}
 use dibs_domain::import::BatchRefused;
 use dibs_domain::item::{CreateRefused, ItemStatus};
 use dibs_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
+use dibs_domain::notify::{AddressError, ConfirmRefused};
 use dibs_domain::repo::RepoId;
 use dibs_domain::review::{DropRefused, ReviewRefused};
 use dibs_domain::settings::{AreaLookupError, SettingsError};
@@ -210,6 +211,41 @@ pub enum AppError {
         /// The newest event removed.
         through: EventId,
     },
+    /// The server sends on no channel of the kind asked for.
+    #[error(
+        "this server cannot tell you through that kind of channel; pick another, or ask its operator to set it up"
+    )]
+    ChannelUnavailable,
+    /// The channel did not take the confirmation code sent to the address.
+    #[error("dibs could not reach that address; check it and set the channel again")]
+    ChannelUnreachable,
+    /// The address is not one of that kind of channel; the error names the rule it breaks.
+    #[error(transparent)]
+    ChannelAddressInvalid(#[from] AddressError),
+    /// The code is wrong.
+    #[error("that code is wrong; tries left: {left}")]
+    ConfirmWrong {
+        /// The fewest tries left on the channels waiting for a code.
+        left: u32,
+    },
+    /// The code is no longer valid.
+    #[error("that code has expired; set the channel again for a new one")]
+    ConfirmExpired,
+    /// The code is wrong and no try is left: the pending channel ended.
+    #[error("that code is wrong and no try is left; set the channel again for a new code")]
+    ConfirmExhausted,
+    /// None of the caller's channels waits for a code.
+    #[error("none of your channels waits for a code; set one first")]
+    NothingToConfirm,
+    /// A code was sent for this kind of channel less than a minute ago.
+    #[error(
+        "a code was sent for this channel less than a minute ago; ask for a new one after {at}",
+        at = utc_time(*.retry_at)
+    )]
+    CodeTooSoon {
+        /// When a new code may be asked for.
+        retry_at: time::OffsetDateTime,
+    },
     /// The stored settings no longer parse with the rule kinds this deployment knows.
     #[error("the service could not complete the request; an admin needs to check the settings")]
     StoredSettings(#[source] SettingsError),
@@ -334,9 +370,33 @@ impl AppError {
             Self::AlreadyEscalated { .. } => "already_escalated",
             Self::SelfRemoval => "self_removal",
             Self::CursorExpired { .. } => "cursor_expired",
+            Self::ChannelUnavailable => "channel_unavailable",
+            Self::ChannelUnreachable => "channel_unreachable",
+            Self::ChannelAddressInvalid(_) => "channel_address_invalid",
+            Self::ConfirmWrong { .. } => "confirm_wrong",
+            Self::ConfirmExpired => "confirm_expired",
+            Self::ConfirmExhausted => "confirm_exhausted",
+            Self::NothingToConfirm => "nothing_to_confirm",
+            Self::CodeTooSoon { .. } => "code_too_soon",
             Self::StoredSettings(_) | Self::Store(_) => "internal",
         }
     }
+}
+
+impl From<ConfirmRefused> for AppError {
+    fn from(refused: ConfirmRefused) -> Self {
+        match refused {
+            ConfirmRefused::Expired => Self::ConfirmExpired,
+            ConfirmRefused::Exhausted => Self::ConfirmExhausted,
+            ConfirmRefused::Wrong { left } => Self::ConfirmWrong { left },
+        }
+    }
+}
+
+/// A time to the second as a sentence names it: `14:05:09 UTC`.
+fn utc_time(at: time::OffsetDateTime) -> String {
+    let at = at.to_offset(time::UtcOffset::UTC);
+    format!("{:02}:{:02}:{:02} UTC", at.hour(), at.minute(), at.second())
 }
 
 /// A time as a sentence names it: `14:05 UTC`.

@@ -13,6 +13,7 @@ use tokio::sync::broadcast;
 use dibs_app::ports::{Clock, EventNotifier, IdGen, TokenGenerator, TokenHasher};
 use dibs_app::token::{SecretToken, TokenHash};
 use dibs_domain::ids::{EventId, ProjectId};
+use dibs_domain::notify::ConfirmCode;
 
 use crate::fields::MAX_RECORD_ID;
 
@@ -79,22 +80,34 @@ impl TokenGenerator for OsTokens {
     }
 }
 
-/// SHA-256 of the secret's text, in lower-case hex. Secrets carry 256 random bits, so a fast hash
-/// is the right one: there is nothing to guess.
+/// SHA-256 in lower-case hex, of a secret's text or of a confirmation code. A fast hash is the right
+/// one: a secret carries 256 random bits, so there is nothing to guess, and a code carries 50 and is
+/// refused after 15 minutes or 5 wrong tries, long before a guess of its hash could find it.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Sha256Hasher;
 
 impl TokenHasher for Sha256Hasher {
     fn hash(&self, token: &SecretToken) -> TokenHash {
-        const HEX: &[u8; 16] = b"0123456789abcdef";
-        let digest = Sha256::digest(token.expose().as_bytes());
-        let mut text = String::with_capacity(64);
-        for byte in digest.iter() {
-            text.push(char::from(HEX[usize::from(byte >> 4)]));
-            text.push(char::from(HEX[usize::from(byte & 0x0f)]));
-        }
-        TokenHash::new(text)
+        sha256_hex(token.expose())
     }
+
+    /// SHA-256 of `confirm:` and the code: the prefix keeps a code's hash apart from every
+    /// secret's, whose text starts with the secret marker instead.
+    fn hash_code(&self, code: &ConfirmCode) -> TokenHash {
+        sha256_hex(&format!("confirm:{}", code.expose()))
+    }
+}
+
+/// SHA-256 of a text, in lower-case hex.
+fn sha256_hex(text: &str) -> TokenHash {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let digest = Sha256::digest(text.as_bytes());
+    let mut hex = String::with_capacity(64);
+    for byte in digest.iter() {
+        hex.push(char::from(HEX[usize::from(byte >> 4)]));
+        hex.push(char::from(HEX[usize::from(byte & 0x0f)]));
+    }
+    TokenHash::new(hex)
 }
 
 /// A project's log grew up to `last`.

@@ -2,23 +2,31 @@
 //! use cases. They behave as the real adapters promise to: the store runs one transaction at a time,
 //! keeps nothing of one that did not commit and refuses to commit records that refer to missing
 //! ones, ids are never reused and stay within the range the id port allows, equal secrets hash
-//! equally.
+//! equally. The outside channels and the bot's inbox answer what the test scripted, and remember
+//! what they were sent.
 
 mod store;
 
 pub use store::MemoryStore;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+
+use async_trait::async_trait;
 
 use time::{Duration, OffsetDateTime};
 
 use dibs_domain::hot_rule::HotRuleRegistry;
 use dibs_domain::ids::{EventId, ProjectId};
+use dibs_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode};
 use dibs_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::dependencies::Dependencies;
-use crate::ports::{Clock, EventNotifier, IdGen, TokenGenerator, TokenHasher};
+use crate::ports::{
+    ChannelRegistry, ChannelSender, Clock, EventNotifier, IdGen, LinkInbox, LinkUpdate, Outgoing,
+    SendFailure, TokenGenerator, TokenHasher,
+};
 use crate::token::{SecretToken, TokenHash};
 
 /// A clock that stands still until moved.
@@ -93,6 +101,13 @@ impl TokenHasher for ReversingHasher {
             token.expose().chars().rev().collect::<String>()
         ))
     }
+
+    fn hash_code(&self, code: &ConfirmCode) -> TokenHash {
+        TokenHash::new(format!(
+            "code:{}",
+            code.expose().chars().rev().collect::<String>()
+        ))
+    }
 }
 
 /// A notifier that remembers every call.
@@ -117,6 +132,132 @@ impl EventNotifier for RecordingNotifier {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((project, last));
+    }
+}
+
+/// One call a [`RecordingSender`] received, and how it answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SentCall {
+    /// Where it was to go.
+    pub to: ChannelAddress,
+    /// What was to go there.
+    pub what: Outgoing,
+    /// Whether the channel took it.
+    pub taken: bool,
+}
+
+/// A channel of one kind that answers each send with the next answer a test scripted, and takes
+/// every send once the script is spent; it remembers every call.
+#[derive(Debug)]
+pub struct RecordingSender {
+    kind: ChannelKind,
+    answers: Mutex<VecDeque<Result<(), SendFailure>>>,
+    calls: Mutex<Vec<SentCall>>,
+}
+
+impl RecordingSender {
+    /// A channel of `kind` that takes everything until told otherwise.
+    pub fn new(kind: ChannelKind) -> Self {
+        Self {
+            kind,
+            answers: Mutex::new(VecDeque::new()),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Queues answers for the next sends, in order.
+    pub fn answer(&self, answers: impl IntoIterator<Item = Result<(), SendFailure>>) {
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(answers);
+    }
+
+    /// Every call so far, oldest first.
+    pub fn calls(&self) -> Vec<SentCall> {
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// What the channel took, oldest first.
+    pub fn taken(&self) -> Vec<SentCall> {
+        self.calls().into_iter().filter(|call| call.taken).collect()
+    }
+}
+
+#[async_trait]
+impl ChannelSender for RecordingSender {
+    fn kind(&self) -> ChannelKind {
+        self.kind
+    }
+
+    async fn send(&self, to: &ChannelAddress, what: &Outgoing) -> Result<(), SendFailure> {
+        let answer = self
+            .answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .unwrap_or(Ok(()));
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(SentCall {
+                to: to.clone(),
+                what: what.clone(),
+                taken: answer.is_ok(),
+            });
+        answer
+    }
+}
+
+/// A bot's inbox that hands out the batches of messages a test scripted, one batch per read, and
+/// nothing once they are spent; it counts its reads.
+#[derive(Debug)]
+pub struct ScriptedInbox {
+    bot_name: String,
+    batches: Mutex<VecDeque<Result<Vec<LinkUpdate>, SendFailure>>>,
+    reads: AtomicUsize,
+}
+
+impl ScriptedInbox {
+    /// An empty inbox of the bot of this name.
+    pub fn new(bot_name: &str) -> Self {
+        Self {
+            bot_name: bot_name.to_owned(),
+            batches: Mutex::new(VecDeque::new()),
+            reads: AtomicUsize::new(0),
+        }
+    }
+
+    /// Queues the batch the next read hands out.
+    pub fn deliver(&self, batch: Result<Vec<LinkUpdate>, SendFailure>) {
+        self.batches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(batch);
+    }
+
+    /// How many times it was read.
+    pub fn reads(&self) -> usize {
+        self.reads.load(Ordering::SeqCst)
+    }
+}
+
+#[async_trait]
+impl LinkInbox for ScriptedInbox {
+    fn bot_name(&self) -> &str {
+        &self.bot_name
+    }
+
+    async fn updates(&self) -> Result<Vec<LinkUpdate>, SendFailure> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        self.batches
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pop_front()
+            .unwrap_or_else(|| Ok(Vec::new()))
     }
 }
 
@@ -163,6 +304,9 @@ impl Fakes {
             notifier: self.notifier.clone(),
             hot_rules: Arc::new(HotRuleRegistry::standard()),
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
+            channels: Arc::new(ChannelRegistry::default()),
+            link_inbox: None,
+            public_url: None,
         }
     }
 }

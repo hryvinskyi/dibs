@@ -39,6 +39,7 @@ mod mark_read;
 mod mark_read_together;
 mod me;
 mod no_session;
+mod notify;
 mod on_behalf;
 mod open_ui_session;
 mod operate_project;
@@ -115,10 +116,15 @@ pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
 pub use me::{Me, MeView};
 pub use no_session::{AT_WORK_WITHIN, NoSessionAtWork};
+pub use notify::{
+    CODE_RESEND_AFTER, ChannelSet, ChannelStanding, ChannelView, ConfirmedChannel, GROUPS_PER_PASS,
+    LinkReport, ManageChannels, NotifySweep, SendNotifications, SendReport, TakeChannelLinks,
+    TickNotifications,
+};
 pub use open_ui_session::{OpenUiSession, OpenedUiSession, UI_SESSION_LIFETIME};
 pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
-pub use prune::{Prune, PruneReport};
+pub use prune::{NOTIFICATIONS_KEPT, Prune, PruneReport};
 pub use radar::{
     FootprintInput, FootprintRecorded, FromCheckout, NamedOverlap, OnBranch, RecordFootprint,
 };
@@ -325,6 +331,14 @@ pub struct UseCases {
     pub tick_grants: TickGrants,
     /// See [`TickOverlaps`].
     pub tick_overlaps: TickOverlaps,
+    /// See [`ManageChannels`].
+    pub manage_channels: ManageChannels,
+    /// See [`TickNotifications`].
+    pub tick_notifications: TickNotifications,
+    /// See [`SendNotifications`].
+    pub send_notifications: SendNotifications,
+    /// See [`TakeChannelLinks`].
+    pub take_channel_links: TakeChannelLinks,
 }
 
 impl UseCases {
@@ -411,6 +425,10 @@ impl UseCases {
             tick_claims: TickClaims::new(deps),
             tick_grants: TickGrants::new(deps),
             tick_overlaps: TickOverlaps::new(deps),
+            manage_channels: ManageChannels::new(deps),
+            tick_notifications: TickNotifications::new(deps),
+            send_notifications: SendNotifications::new(deps),
+            take_channel_links: TakeChannelLinks::new(deps),
         }
     }
 }

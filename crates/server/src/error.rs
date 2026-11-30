@@ -363,6 +363,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::Escalation(EscalationRefused::NoArbiters)
         | AppError::AlreadyEscalated { .. }
         | AppError::Worktree(WorktreeRefused::NotHeld)
+        | AppError::NothingToConfirm
         | AppError::SelfRemoval => StatusCode::CONFLICT,
         AppError::CursorExpired { .. } => StatusCode::GONE,
         AppError::NotARecipient(_)
@@ -397,14 +398,22 @@ fn status_of(error: &AppError) -> StatusCode {
         )
         | AppError::EditCheck(EditCheckRefused::UnknownRepo { .. })
         | AppError::Worktree(WorktreeRefused::NoNames | WorktreeRefused::NamedTwice { .. })
-        | AppError::Recipients(RecipientsError::Empty) => StatusCode::UNPROCESSABLE_ENTITY,
+        | AppError::Recipients(RecipientsError::Empty)
+        | AppError::ChannelUnavailable
+        | AppError::ChannelUnreachable
+        | AppError::ChannelAddressInvalid(_)
+        | AppError::ConfirmWrong { .. }
+        | AppError::ConfirmExpired
+        | AppError::ConfirmExhausted => StatusCode::UNPROCESSABLE_ENTITY,
         AppError::Delivery(DeliveryRefused::NotRecipient) => StatusCode::FORBIDDEN,
         AppError::Delivery(
             DeliveryRefused::Delivered { .. }
             | DeliveryRefused::OfferGone
             | DeliveryRefused::Reserved { .. },
         ) => StatusCode::CONFLICT,
-        AppError::ImportanceLimited(_) => StatusCode::TOO_MANY_REQUESTS,
+        AppError::ImportanceLimited(_) | AppError::CodeTooSoon { .. } => {
+            StatusCode::TOO_MANY_REQUESTS
+        }
         AppError::StoredSettings(_) | AppError::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }

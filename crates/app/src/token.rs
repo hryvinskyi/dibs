@@ -1,9 +1,12 @@
 //! Secrets handed to people once — API tokens and browser session ids — and the forms in which they
-//! are kept: a hash, and a short prefix that names a token without revealing it.
+//! are kept: a hash, and a short prefix that names a token without revealing it; and the
+//! confirmation code a fresh secret gives.
 
 use std::fmt;
 
 use thiserror::Error;
+
+use dibs_domain::notify::{CODE_LEN, ConfirmCode};
 
 /// The marker every secret starts with, so secret scanners can recognise one.
 pub const SECRET_MARKER: &str = "dibs_";
@@ -97,6 +100,23 @@ impl fmt::Debug for SecretToken {
     }
 }
 
+/// The confirmation code a fresh secret gives: each of its first [`CODE_LEN`] characters after the
+/// marker, taken as its value in the URL-safe base64 alphabet. A secret's characters are uniform
+/// over that alphabet's 64 values, and 64 is a multiple of the code's 32 symbols, so the code is
+/// uniform too.
+pub fn confirm_code(secret: &SecretToken) -> ConfirmCode {
+    let random = secret.0.get(SECRET_MARKER.len()..).unwrap_or_default();
+    let mut values = [0u8; CODE_LEN];
+    for (value, byte) in values.iter_mut().zip(random.bytes()) {
+        *value = BASE64_URL
+            .iter()
+            .position(|symbol| *symbol == byte)
+            .and_then(|index| u8::try_from(index).ok())
+            .unwrap_or_default();
+    }
+    ConfirmCode::from_values(values)
+}
+
 /// The hash a secret is stored and looked up by.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TokenHash(String);
@@ -150,6 +170,9 @@ impl fmt::Display for TokenPrefix {
         f.write_str(&self.0)
     }
 }
+
+#[cfg(test)]
+mod code_tests;
 
 #[cfg(test)]
 mod tests {

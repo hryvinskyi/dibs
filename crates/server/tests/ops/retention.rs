@@ -13,6 +13,7 @@ use tracing::instrument::WithSubscriber;
 use dibs_app::Dependencies;
 use dibs_app::actor::Actor;
 use dibs_app::fakes::FixedClock;
+use dibs_app::ports::ChannelRegistry;
 use dibs_app::ports::Store;
 use dibs_app::use_cases::{
     Addressees, InitProject, InitProjectInput, NewMember, StartThread, StartThreadInput, UseCases,
@@ -58,6 +59,9 @@ impl Served {
             notifier: Arc::new(BroadcastNotifier::new(8)),
             hot_rules: Arc::new(HotRuleRegistry::standard()),
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
+            channels: Arc::new(ChannelRegistry::default()),
+            link_inbox: None,
+            public_url: None,
         };
         let created = InitProject::new(&deps)
             .execute(InitProjectInput {

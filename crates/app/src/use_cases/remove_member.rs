@@ -17,7 +17,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{ItemName, Names};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
-use crate::records::MemberRecord;
+use crate::records::{MemberRecord, NotificationState};
 use crate::use_cases::claim_ending::{Ending, end_claim};
 use crate::use_cases::common::{existing_item, present_member_by_handle};
 use crate::use_cases::handover::Handovers;
@@ -46,7 +46,8 @@ pub struct RemovedMember {
 /// Removes a member from a project, for an admin of it — never the admin themself — or for the
 /// operator of the service, in one transaction: they are marked removed first, so whatever the
 /// rest of the removal tells other members already treats them as gone; every token of theirs is
-/// revoked and every browser session ended; each of their claims is released, its item open again
+/// revoked and every browser session ended; their outside channels go and every notification
+/// still to be sent to them is withdrawn, so nothing more reaches them there; each of their claims is released, its item open again
 /// (`force_released`); their holds on slots end and their places in queues and the offers to them
 /// go, the freed slots offered on (`slot_force_released`); every hold of their worktree pools ends
 /// (`worktree_released`); the removal is recorded (`member_removed`); and dibs tells the project,
@@ -104,6 +105,17 @@ impl RemoveMember {
             }
         }
         let ui_sessions_ended = work.delete_ui_sessions_of(project, member.id).await?;
+        work.delete_channels_of(project, member.id).await?;
+        for notification in work.pending_notifications(project).await? {
+            if notification.member == member.id {
+                work.set_notification_state(
+                    project,
+                    notification.id,
+                    NotificationState::Withdrawn { at: now },
+                )
+                .await?;
+            }
+        }
         let settings = work.project_settings(&self.hot_rules).await?;
         let handovers = Handovers {
             ids: &*self.ids,

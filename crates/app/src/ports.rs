@@ -1,8 +1,13 @@
 //! The ports: what the use cases need from the world outside, as traits this crate owns. Adapters
 //! implement them and the composition roots inject them; no use case names an adapter.
 
+mod notify;
 mod store;
 
+pub use notify::{
+    ChannelRegistry, ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, PublicUrl,
+    PublicUrlError, SendFailure,
+};
 pub use store::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
     EscalationRows, EventRows, GrantRows, ItemRows, MemberRows, NotifyRows, ProjectRows, RadarRows,
@@ -13,6 +18,7 @@ pub use store::{
 use time::OffsetDateTime;
 
 use dibs_domain::ids::{EventId, ProjectId};
+use dibs_domain::notify::ConfirmCode;
 
 use crate::token::{SecretToken, TokenHash};
 
@@ -42,6 +48,10 @@ pub trait TokenGenerator: Send + Sync {
 pub trait TokenHasher: Send + Sync {
     /// The hash of a secret; equal secrets give equal hashes.
     fn hash(&self, token: &SecretToken) -> TokenHash;
+
+    /// The hash of a confirmation code; equal codes give equal hashes, and no code's hash is the
+    /// hash of a secret.
+    fn hash_code(&self, code: &ConfirmCode) -> TokenHash;
 }
 
 /// Wakes whoever follows a project's event log. Called only after a transaction that appended events

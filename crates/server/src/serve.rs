@@ -17,6 +17,7 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 
 use dibs_app::Dependencies;
+use dibs_app::ports::ChannelRegistry;
 use dibs_app::use_cases::UseCases;
 use dibs_domain::hot_rule::HotRuleRegistry;
 use dibs_domain::ref_scheme::RefSchemeRegistry;
@@ -80,6 +81,9 @@ pub fn use_cases_with_schemes(
         notifier,
         hot_rules: Arc::new(HotRuleRegistry::standard()),
         ref_schemes,
+        channels: Arc::new(ChannelRegistry::default()),
+        link_inbox: None,
+        public_url: None,
     };
     UseCases::new(&deps)
 }
