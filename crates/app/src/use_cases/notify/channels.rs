@@ -23,8 +23,9 @@ use crate::records::{ChannelRecord, ChannelState};
 use crate::token::{TokenHash, confirm_code};
 use crate::work::Work;
 
-/// How long after a code was sent for a kind of channel the next one may be asked for, so that a
-/// member cannot have dibs send codes to an address without end.
+/// How long after a code was drawn for a kind of channel the next one may be asked for, whatever
+/// became of the channel in between, so that a member cannot have dibs send codes to an address
+/// without end.
 pub const CODE_RESEND_AFTER: Duration = Duration::minutes(1);
 
 /// One kind of channel as a member sees it.
@@ -105,7 +106,9 @@ pub struct ConfirmedChannel {
 /// ways: a code sent to the address the member gives, which they enter here; or a code they send
 /// the server's bot from the chat that becomes the channel. A code goes out only after the pending
 /// channel is committed, and a code that did not go out leaves no pending channel behind. A new
-/// code for a kind waits [`CODE_RESEND_AFTER`] after the last one.
+/// code for a kind waits [`CODE_RESEND_AFTER`] after the last one that went out, even when that
+/// channel was removed, confirmed, ended by wrong codes or broken since; a code that did not go
+/// out does not count.
 ///
 /// A code is entered within [`CONFIRM_FOR`]. One that matches a pending channel decides that
 /// channel alone. One that matches none counts a wrong try on every pending channel of the member
@@ -355,10 +358,10 @@ impl ManageChannels {
         let address = strategy.address(kind, given)?;
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        if let Some(retry_at) = channel_of(&mut work, actor, kind)
+        if let Some(retry_at) = work
+            .code_drawn_at(actor.project, actor.member, kind)
             .await?
-            .filter(|channel| matches!(channel.state, ChannelState::Pending { .. }))
-            .map(|channel| channel.created_at + CODE_RESEND_AFTER)
+            .map(|drawn_at| drawn_at + CODE_RESEND_AFTER)
             .filter(|retry_at| now < *retry_at)
         {
             return Err(AppError::CodeTooSoon { retry_at });
@@ -378,6 +381,8 @@ impl ManageChannels {
             created_at: now,
         };
         work.put_channel(actor.project, &channel).await?;
+        work.record_code_drawn(actor.project, actor.member, kind, now)
+            .await?;
         work.delete_pending_sends_of(actor.project, actor.member, kind)
             .await?;
         let project = work
@@ -405,8 +410,8 @@ impl ManageChannels {
         handed
     }
 
-    /// Removes the caller's pending channel of `kind` whose code has this hash, if it is still the
-    /// one they have.
+    /// Removes the caller's pending channel of `kind` whose code has this hash, and when that code
+    /// was drawn, if it is still the one they have.
     async fn forget(
         &self,
         actor: &Actor,
@@ -419,6 +424,8 @@ impl ManageChannels {
         });
         if same {
             work.delete_channel(actor.project, actor.member, kind)
+                .await?;
+            work.forget_code_drawn(actor.project, actor.member, kind)
                 .await?;
         }
         work.commit_quietly().await

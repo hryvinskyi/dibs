@@ -9,7 +9,7 @@ use dibs_app::ports::{FailureReason, SendFailure};
 use crate::{NotifyError, install_crypto_provider, transient};
 
 /// The longest a connection may take to open.
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// The longest a whole call may take, kept below the 10 seconds a request to the server may take,
 /// since a confirmation code is sent inside one.

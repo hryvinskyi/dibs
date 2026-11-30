@@ -15,7 +15,7 @@ use dibs_domain::notify::{
 use super::facts::{Scene, Shown, withdrawals};
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{Clock, IdGen, Store};
+use crate::ports::{ChannelRegistry, Clock, IdGen, Store};
 use crate::records::{ChannelState, NotificationRecord, NotificationState, SendRecord, SendState};
 use crate::work::Work;
 
@@ -34,9 +34,9 @@ pub struct NotifySweep {
 
 /// Decides, in every project where a member has a confirmed channel, who is told about what, and
 /// records it for the sender: a notification for each raised message and each escalation the
-/// domain's rules say is due to a member, and one send of it to each of their confirmed channels;
-/// and it withdraws each pending notification those rules say is no longer to be sent, its waiting
-/// sends with it.
+/// domain's rules say is due to a member, and one send of it to each of their confirmed channels
+/// of a kind the server sends on; and it withdraws each pending notification those rules say is
+/// no longer to be sent, its waiting sends with it.
 ///
 /// Each project is read in a transaction that only reads, then written in a short one of its own,
 /// so the reading of many messages never holds the store's write lock. The write trusts what was
@@ -49,6 +49,7 @@ pub struct TickNotifications {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdGen>,
+    channels: Arc<ChannelRegistry>,
 }
 
 /// What the read of one project decided.
@@ -67,6 +68,7 @@ impl TickNotifications {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
             ids: deps.ids.clone(),
+            channels: deps.channels.clone(),
         }
     }
 
@@ -124,7 +126,7 @@ impl TickNotifications {
                 withdrawn += 1;
             }
         }
-        give_sends(&mut work, now).await?;
+        give_sends(&mut work, &self.channels, now).await?;
         work.commit_quietly().await?;
         Ok((created, withdrawn))
     }
@@ -134,12 +136,14 @@ impl TickNotifications {
         let mut work = Work::adopt(self.store.read().await?, project);
         let scene = Scene::load(&mut work).await?;
         let confirmed: BTreeMap<MemberId, OffsetDateTime> = scene.confirmed().collect();
-        let mut decided = Decided::default();
+        let pending = work.pending_notifications(project).await?;
+        let mut decided = Decided {
+            withdraw: withdrawals(&mut work, &scene, &pending, now).await?.0,
+            ..Decided::default()
+        };
         let Some(earliest) = confirmed.values().min().copied() else {
             return Ok(decided);
         };
-        let pending = work.pending_notifications(project).await?;
-        decided.withdraw = withdrawals(&mut work, &scene, &pending, now).await?.0;
 
         let from = earliest.max(now - NOTIFY_LOOKBACK);
         let to = now - NOTIFY_AFTER + Duration::nanoseconds(1);
@@ -192,8 +196,12 @@ impl TickNotifications {
 }
 
 /// Gives each pending notification of the transaction's project one send to each confirmed
-/// channel of its member that it has none to yet, due at once.
-async fn give_sends(work: &mut Work, now: OffsetDateTime) -> Result<(), AppError> {
+/// channel of its member, of a kind `channels` sends on, that it has none to yet, due at once.
+async fn give_sends(
+    work: &mut Work,
+    channels: &ChannelRegistry,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
     let project = work.project_id();
     let pending = work.pending_notifications(project).await?;
     let mut kinds_of = BTreeMap::new();
@@ -206,6 +214,7 @@ async fn give_sends(work: &mut Work, now: OffsetDateTime) -> Result<(), AppError
                 .into_iter()
                 .filter(|channel| matches!(channel.state, ChannelState::Confirmed { .. }))
                 .map(|channel| channel.kind)
+                .filter(|kind| channels.get(*kind).is_some())
                 .collect();
             slot.insert(confirmed);
         }

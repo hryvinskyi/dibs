@@ -186,7 +186,8 @@ pub fn escalation_notification_withdrawn(
     facts.settled || !facts.member_is_arbiter || !member_present || waited_too_long(created_at, now)
 }
 
-/// Whether a notification made at `created_at` has waited [`NOTIFY_LOOKBACK`] by `now`.
-fn waited_too_long(created_at: OffsetDateTime, now: OffsetDateTime) -> bool {
+/// Whether a notification made at `created_at` has waited [`NOTIFY_LOOKBACK`] by `now`, and so is
+/// withdrawn if it is still waiting to be sent.
+pub fn waited_too_long(created_at: OffsetDateTime, now: OffsetDateTime) -> bool {
     now - created_at >= NOTIFY_LOOKBACK
 }

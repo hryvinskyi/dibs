@@ -18,12 +18,12 @@ mod tests;
 pub use channel::{AddressError, ChannelAddress, ChannelKind, ChannelKindError};
 pub use code::{
     CODE_ALPHABET, CODE_LEN, CONFIRM_FOR, CONFIRM_TRIES, ConfirmCode, ConfirmCodeError,
-    ConfirmRefused, PendingConfirm, decide_confirm,
+    ConfirmRefused, PendingConfirm, decide_confirm, message_can_carry_a_code,
 };
 pub use due::{
     EscalationFacts, MessageFacts, NOTIFY_AFTER, NOTIFY_LOOKBACK, NotifySubject,
     NotifySubjectError, escalation_notification_due, escalation_notification_withdrawn,
-    message_notification_due, message_notification_withdrawn,
+    message_notification_due, message_notification_withdrawn, waited_too_long,
 };
 pub use notice::{
     LINE_OVERHEAD, LINES_PER_NOTICE, NoticeKind, NoticeLine, NoticeText, NoticeTextLine,

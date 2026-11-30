@@ -43,6 +43,19 @@ CREATE UNIQUE INDEX notify_channels_by_code ON notify_channels (code_hash)
 CREATE INDEX notify_links_pending ON notify_channels (expires_at)
     WHERE state = 'pending' AND kind = 'telegram';
 
+-- When dibs last drew a code for a member's channel of one kind, so that a code goes to an address
+-- at most once in a while whatever became of the channel since: a channel removed, ended by wrong
+-- codes, confirmed or broken leaves this row as it was. It goes with the member's channels.
+CREATE TABLE notify_code_clock (
+    project_id INTEGER NOT NULL,
+    member_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('slack', 'telegram', 'email')),
+    drawn_at INTEGER NOT NULL,
+    PRIMARY KEY (project_id, member_id, kind),
+    FOREIGN KEY (project_id, member_id) REFERENCES members (project_id, id)
+        DEFERRABLE INITIALLY DEFERRED
+) STRICT;
+
 -- One thing a member is told about: `subject` is `message:<id>` for a raised message or
 -- `escalation:<id>` for an escalation, by its message; one notification per member and subject.
 -- It belongs to the conversation `thread_id` and goes with it. `state` is `pending` while it is

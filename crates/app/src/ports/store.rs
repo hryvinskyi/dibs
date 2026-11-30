@@ -816,12 +816,43 @@ pub trait NotifyRows: Send {
         kind: ChannelKind,
     ) -> StoreResult<bool>;
 
-    /// Removes every channel of the member; answers how many.
+    /// Removes every channel of the member, and when dibs last drew a code for each kind of theirs;
+    /// answers how many channels.
     async fn delete_channels_of(
         &mut self,
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<u64>;
+
+    /// When dibs last drew a code for the member's channel of this kind, if it ever did. The
+    /// moment is kept apart from the channel: nothing done to the channel, its removal included,
+    /// changes it; only [`NotifyRows::delete_channels_of`] and [`NotifyRows::forget_code_drawn`]
+    /// remove it.
+    async fn code_drawn_at(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<Option<OffsetDateTime>>;
+
+    /// Records that dibs drew a code for the member's channel of this kind at `at`, in place of
+    /// the moment before.
+    async fn record_code_drawn(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        at: OffsetDateTime,
+    ) -> StoreResult<()>;
+
+    /// Removes when dibs last drew a code for the member's channel of this kind; answers whether
+    /// that was recorded.
+    async fn forget_code_drawn(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<bool>;
 
     /// Every member of the project with a confirmed channel, with when the earliest of their
     /// confirmed channels was confirmed, ordered by member. A pending or a broken channel does

@@ -190,35 +190,74 @@ async fn a_code_is_refused_as_expired_from_fifteen_minutes_on_right_or_wrong() {
     }
 }
 
+/// What becomes of a member's first code before they ask for another.
+#[derive(Debug, Clone, Copy)]
+enum AfterTheCode {
+    Kept,
+    Removed,
+    Exhausted,
+    Confirmed,
+}
+
 #[tokio::test]
-async fn a_new_code_for_a_kind_waits_a_minute_after_the_last() {
-    let world = World::new().await;
-    let alice = &world.env.alice.actor;
-    let channels = world.channels();
-    let start = world.now();
-    channels
-        .set(alice, ChannelKind::Slack, Some("U0ALICE01"))
-        .await
-        .unwrap();
-    world.advance(CODE_RESEND_AFTER - Duration::seconds(1));
-    let refused = channels
-        .set(alice, ChannelKind::Slack, Some("U0OTHER01"))
-        .await
-        .unwrap_err();
-    assert_eq!(refused.code(), "code_too_soon");
-    assert!(
-        matches!(refused, AppError::CodeTooSoon { retry_at } if retry_at == start + CODE_RESEND_AFTER)
-    );
-    channels
-        .set(alice, ChannelKind::Telegram, None)
-        .await
-        .unwrap();
-    world.advance(Duration::seconds(1));
-    channels
-        .set(alice, ChannelKind::Slack, Some("U0OTHER01"))
-        .await
-        .unwrap();
-    assert_eq!(world.slack.taken().len(), 2, "one code a minute");
+async fn a_new_code_for_a_kind_waits_a_minute_after_the_last_whatever_became_of_the_channel() {
+    for after in [
+        AfterTheCode::Kept,
+        AfterTheCode::Removed,
+        AfterTheCode::Exhausted,
+        AfterTheCode::Confirmed,
+    ] {
+        let world = World::new().await;
+        let alice = &world.env.alice.actor;
+        let channels = world.channels();
+        let start = world.now();
+        channels
+            .set(alice, ChannelKind::Slack, Some("U0ALICE01"))
+            .await
+            .unwrap();
+        match after {
+            AfterTheCode::Kept => {}
+            AfterTheCode::Removed => {
+                assert!(channels.remove(alice, ChannelKind::Slack).await.unwrap());
+            }
+            AfterTheCode::Exhausted => {
+                for _ in 0..4 {
+                    channels.confirm(alice, "ZZZZZZZZZZ").await.unwrap_err();
+                }
+                let ended = channels.confirm(alice, "ZZZZZZZZZZ").await.unwrap_err();
+                assert_eq!(ended.code(), "confirm_exhausted");
+            }
+            AfterTheCode::Confirmed => {
+                let code = code_in(&world.slack.taken()[0].what);
+                channels.confirm(alice, &code).await.unwrap();
+            }
+        }
+        world.advance(CODE_RESEND_AFTER - Duration::seconds(1));
+        let refused = channels
+            .set(alice, ChannelKind::Slack, Some("U0OTHER01"))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), "code_too_soon", "{after:?}");
+        assert!(
+            matches!(refused, AppError::CodeTooSoon { retry_at } if retry_at == start + CODE_RESEND_AFTER),
+            "{after:?}: {refused:?}"
+        );
+        assert_eq!(world.slack.taken().len(), 1, "{after:?}: one code a minute");
+        channels
+            .set(alice, ChannelKind::Telegram, None)
+            .await
+            .unwrap();
+        world.advance(Duration::seconds(1));
+        channels
+            .set(alice, ChannelKind::Slack, Some("U0OTHER01"))
+            .await
+            .unwrap();
+        assert_eq!(
+            world.slack.taken().len(),
+            2,
+            "{after:?}: a minute on, a new code"
+        );
+    }
 }
 
 #[tokio::test]

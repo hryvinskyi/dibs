@@ -2,12 +2,21 @@
 
 use std::sync::Arc;
 
-use dibs_domain::notify::{ConfirmCode, link_refused_text, linked_text};
+use dibs_domain::ids::ProjectId;
+use dibs_domain::message::{Author, Importance, Recipients};
+use dibs_domain::notify::{
+    ChannelKind, ConfirmCode, link_refused_text, linked_text, message_can_carry_a_code,
+};
+use dibs_domain::project::ProjectSlug;
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
-use crate::ports::{ChannelRegistry, Clock, LinkInbox, LinkUpdate, Outgoing, Store, TokenHasher};
+use crate::ports::{
+    ChannelRegistry, Clock, EventNotifier, IdGen, LinkInbox, LinkUpdate, Outgoing, Store,
+    TokenHasher,
+};
 use crate::records::{ChannelRecord, ChannelState};
+use crate::use_cases::writing::{Posted, SystemPost, system_body};
 use crate::work::Work;
 
 /// The command a message starts with to link its chat.
@@ -18,10 +27,16 @@ const START: &str = "/start";
 pub struct LinkReport {
     /// How many messages the inbox handed out.
     pub read: usize,
+    /// How many messages were sent too long ago to carry a code still valid; each is left
+    /// unanswered.
+    pub stale: usize,
     /// How many chats were linked.
     pub linked: usize,
     /// How many link commands were refused.
     pub refused: usize,
+    /// How many link commands the store failed to answer; each is left unanswered, and the pass
+    /// goes on to the next message.
+    pub failed: usize,
     /// Whether the inbox could not be read this time.
     pub inbox_failed: bool,
 }
@@ -29,15 +44,22 @@ pub struct LinkReport {
 /// Reads the bot's inbox once, when a link waits somewhere for its code, and answers every
 /// message that asks to link its chat. A message of the form `/start <code>` from a person's own
 /// chat with the bot, whose code is that of a pending link still valid of a member still in their
-/// project, makes that chat the member's confirmed channel, and the bot says so in it. Any other
+/// project, makes that chat the member's confirmed channel, and the bot says so in it; in the same
+/// transaction dibs writes the member, in dibs, that a chat was linked and how to remove it, since
+/// whoever holds a code can link a chat of their own. Any other
 /// `/start` is refused in the chat it came from: a code unknown or expired, no code at all, or a
 /// chat that is not one person's, since everyone in a group would read what dibs sends there; a
-/// refused code stays pending. Every other message is left unanswered. The service runs it on a
-/// schedule; it acts for nobody and records no event.
+/// refused code stays pending. Every other message is left unanswered, and so is a link command the
+/// store fails on, which is logged. A message sent longer ago than a code lives can carry no code
+/// still valid, so it is neither linked nor answered, whatever it says: the inbox may hand out
+/// again, after a restart, messages it handed out before. The service runs it on a schedule; it
+/// acts for nobody.
 pub struct TakeChannelLinks {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
+    ids: Arc<dyn IdGen>,
     hasher: Arc<dyn TokenHasher>,
+    notifier: Arc<dyn EventNotifier>,
     channels: Arc<ChannelRegistry>,
     link_inbox: Option<Arc<dyn LinkInbox>>,
 }
@@ -56,7 +78,9 @@ impl TakeChannelLinks {
         Self {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
+            ids: deps.ids.clone(),
             hasher: deps.hasher.clone(),
+            notifier: deps.notifier.clone(),
             channels: deps.channels.clone(),
             link_inbox: deps.link_inbox.clone(),
         }
@@ -65,7 +89,8 @@ impl TakeChannelLinks {
     /// Runs one pass.
     ///
     /// # Errors
-    /// [`AppError::Store`] when the store fails; a failed read of the inbox is in the report.
+    /// [`AppError::Store`] when the store fails before the inbox is read; a failed read of the
+    /// inbox, and a failure on one message, are in the report.
     pub async fn execute(&self) -> Result<LinkReport, AppError> {
         let mut report = LinkReport::default();
         let Some(inbox) = &self.link_inbox else {
@@ -87,13 +112,30 @@ impl TakeChannelLinks {
                 return Ok(report);
             }
         };
+        let now = self.clock.now();
         for update in updates {
             report.read += 1;
+            if !message_can_carry_a_code(update.sent_at, now) {
+                report.stale += 1;
+                continue;
+            }
             let Some(code) = start_code(&update.text) else {
                 continue;
             };
             let answer = match code {
-                Some(code) if update.private => self.link(&update, &code).await?,
+                Some(code) if update.private => match self.link(&update, &code).await {
+                    Ok(answer) => answer,
+                    Err(failed) => {
+                        tracing::warn!(
+                            project = failed.project.map(|project| project.to_string()).as_deref(),
+                            channel = %update.chat.kind(),
+                            error = failed.code,
+                            "a chat could not be linked"
+                        );
+                        report.failed += 1;
+                        continue;
+                    }
+                },
                 _ => Answer::Refused,
             };
             let text = match answer {
@@ -113,19 +155,43 @@ impl TakeChannelLinks {
 
     /// Links the update's chat to the member whose pending link this code is, when it still may
     /// be.
-    async fn link(&self, update: &LinkUpdate, code: &ConfirmCode) -> Result<Answer, AppError> {
-        let now = self.clock.now();
+    async fn link(&self, update: &LinkUpdate, code: &ConfirmCode) -> Result<Answer, LinkFailed> {
+        let unknown = |error: AppError| LinkFailed {
+            project: None,
+            code: error.code(),
+        };
         let hash = self.hasher.hash_code(code);
-        let mut tx = self.store.begin().await?;
-        let Some(found) = tx.pending_link_by_code_any_project(&hash).await? else {
+        let mut tx = self.store.begin().await.map_err(|e| unknown(e.into()))?;
+        let found = tx
+            .pending_link_by_code_any_project(&hash)
+            .await
+            .map_err(|e| unknown(e.into()))?;
+        let Some(found) = found else {
             return Ok(Answer::Refused);
         };
-        let mut work = Work::adopt(tx, found.project);
-        let channel = found.record;
+        let project = found.project;
+        self.confirm(Work::adopt(tx, project), found.record, update)
+            .await
+            .map_err(|error| LinkFailed {
+                project: Some(project),
+                code: error.code(),
+            })
+    }
+
+    /// Confirms `channel` at the update's chat when its code is still valid, of a member still in
+    /// the project, for the chat's kind of channel; and writes the member that it was linked.
+    async fn confirm(
+        &self,
+        mut work: Work,
+        channel: ChannelRecord,
+        update: &LinkUpdate,
+    ) -> Result<Answer, AppError> {
+        let now = self.clock.now();
+        let project_id = work.project_id();
         let valid =
             matches!(channel.state, ChannelState::Pending { expires_at, .. } if now < expires_at);
-        let member = work.member(found.project, channel.member).await?;
-        let project = work.project(found.project).await?;
+        let member = work.member(project_id, channel.member).await?;
+        let project = work.project(project_id).await?;
         let (true, true, Some(member), Some(project)) = (
             valid,
             channel.kind == update.chat.kind(),
@@ -141,8 +207,24 @@ impl TakeChannelLinks {
             },
             ..channel
         };
-        work.put_channel(found.project, &linked).await?;
-        work.commit_quietly().await?;
+        work.put_channel(project_id, &linked).await?;
+        let note = LinkedNote {
+            kind: linked.kind,
+            project: &project.slug,
+        };
+        SystemPost {
+            ids: Posted::next(&*self.ids),
+            subject: note.subject(),
+            item: None,
+            on_behalf_of: Author::System,
+            to: Recipients::members([linked.member].into())?,
+            body: system_body(&note.lead(), None)?,
+            importance: Importance::Normal,
+            ack_required: false,
+        }
+        .send(&mut work, now)
+        .await?;
+        work.commit(&*self.notifier).await?;
         Ok(Answer::Linked(linked_text(&project.slug, &member.handle)))
     }
 
@@ -159,6 +241,42 @@ impl TakeChannelLinks {
                 "the bot's reply was not sent"
             );
         }
+    }
+}
+
+/// A link command the store failed on.
+struct LinkFailed {
+    /// The project of its code, once that was found.
+    project: Option<ProjectId>,
+    /// The failure's stable code.
+    code: &'static str,
+}
+
+/// What dibs writes a member whose chat was just linked: the project and how to remove the chat,
+/// and neither the chat nor the code.
+struct LinkedNote<'a> {
+    /// The kind of the channel linked.
+    kind: ChannelKind,
+    /// The project it was linked in.
+    project: &'a ProjectSlug,
+}
+
+impl LinkedNote<'_> {
+    /// The conversation's subject.
+    fn subject(&self) -> String {
+        format!(
+            "A chat was linked to your notifications in {}",
+            self.project
+        )
+    }
+
+    /// The message: what was linked where, and the command that removes it.
+    fn lead(&self) -> String {
+        format!(
+            "A chat was linked to your dibs notifications in {project}: dibs tells you there when something waits for you. If it was not you, remove it with `dibs notify off {kind}`.",
+            kind = self.kind,
+            project = self.project,
+        )
     }
 }
 

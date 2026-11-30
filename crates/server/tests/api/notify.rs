@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
+use dibs_app::ports::Clock;
 use dibs_domain::member::Role;
 use dibs_server::config::NotifyConfig;
 
@@ -30,7 +31,7 @@ async fn link_telegram(world: &World, endpoints: &Endpoints, who: &Person) {
     let set = world.put(who, "/v1/me/notify/telegram", json!({})).await;
     assert_eq!(set.status, StatusCode::OK, "{}", set.body);
     let start = format!("/start {}", set.body["code"].as_str().unwrap());
-    endpoints.telegram_receives(&[(4242, &start)]);
+    endpoints.telegram_receives(world.fakes.clock.now(), &[(4242, &start)]);
     world.app.take_channel_links.execute().await.unwrap();
 }
 
@@ -50,7 +51,10 @@ async fn telegram_links_the_private_chat_its_bot_hears_the_code_from() {
     );
 
     let start = format!("/start {code}");
-    endpoints.telegram_receives(&[(777, "/start ABCDEFGHJK"), (4242, &start)]);
+    endpoints.telegram_receives(
+        world.fakes.clock.now(),
+        &[(777, "/start ABCDEFGHJK"), (4242, &start)],
+    );
     world.app.take_channel_links.execute().await.unwrap();
 
     let linked = channel(&world, &alice, "telegram").await;

@@ -32,7 +32,7 @@ use time::{Duration, OffsetDateTime};
 use tokio::runtime::Runtime;
 
 use dibs_app::fakes::Fakes;
-use dibs_app::ports::PublicUrl;
+use dibs_app::ports::{Clock, PublicUrl};
 use dibs_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
     InitProjectInput, LinkReport, NewMember, NotifySweep, SendReport, StartThreadInput, UseCases,
@@ -387,8 +387,9 @@ impl TestServer {
     }
 
     /// Queues the answer of the stand-in for Telegram to its next call: the bot received `text`
-    /// from the private chat `chat`. [`take_channel_links`](Self::take_channel_links) reads it,
-    /// while some member's link waits for its code.
+    /// from the private chat `chat`, sent at the server's present time.
+    /// [`take_channel_links`](Self::take_channel_links) reads it, while some member's link waits
+    /// for its code.
     ///
     /// # Errors
     /// When the server was not started [with channels](Self::with_channels).
@@ -399,7 +400,11 @@ impl TestServer {
             "ok": true,
             "result": [{
                 "update_id": update_id,
-                "message": {"chat": {"id": chat, "type": "private"}, "text": text},
+                "message": {
+                    "chat": {"id": chat, "type": "private"},
+                    "date": self.fakes.clock.now().unix_timestamp(),
+                    "text": text,
+                },
             }],
         });
         endpoints

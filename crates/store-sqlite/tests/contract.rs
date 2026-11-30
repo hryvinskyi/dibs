@@ -194,6 +194,7 @@ mod contract {
         a_pull_requests_state_is_replaced_and_goes_by_age,
         events_are_read_by_kind_and_time_in_log_order,
         a_channel_is_one_per_member_and_kind_and_keeps_its_state,
+        when_a_code_was_last_drawn_is_kept_per_member_and_kind_past_its_channel,
         members_count_from_their_earliest_confirmed_channel_and_projects_once_one_is_confirmed,
         a_pending_link_is_found_by_its_code_in_whichever_project_holds_it,
         expired_pending_channels_go_and_only_an_unexpired_link_keeps_links_pending,
@@ -5292,6 +5293,114 @@ mod contract {
         assert_eq!(tx.channels_of(B, DAVE).await.unwrap().len(), 1);
     }
 
+    async fn when_a_code_was_last_drawn_is_kept_per_member_and_kind_past_its_channel(
+        store: Arc<dyn Store>,
+    ) {
+        seed(&store).await;
+        let mut tx = store.begin().await.unwrap();
+        tx.put_channel(
+            A,
+            &pending_email(ALICE, "alice@example.com", "code-email", 900),
+        )
+        .await
+        .unwrap();
+        tx.record_code_drawn(A, ALICE, ChannelKind::Email, at(10))
+            .await
+            .unwrap();
+        tx.record_code_drawn(A, ALICE, ChannelKind::Slack, at(20))
+            .await
+            .unwrap();
+        tx.record_code_drawn(A, BOB, ChannelKind::Email, at(30))
+            .await
+            .unwrap();
+        tx.record_code_drawn(B, DAVE, ChannelKind::Email, at(40))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert!(
+            tx.delete_channel(A, ALICE, ChannelKind::Email)
+                .await
+                .unwrap()
+        );
+        tx.commit().await.unwrap();
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.code_drawn_at(A, ALICE, ChannelKind::Email)
+                .await
+                .unwrap(),
+            Some(at(10)),
+            "the moment outlives the channel"
+        );
+        assert_eq!(
+            tx.code_drawn_at(A, ALICE, ChannelKind::Slack)
+                .await
+                .unwrap(),
+            Some(at(20))
+        );
+        assert_eq!(
+            tx.code_drawn_at(A, ALICE, ChannelKind::Telegram)
+                .await
+                .unwrap(),
+            None,
+            "per kind"
+        );
+        assert_eq!(
+            tx.code_drawn_at(A, BOB, ChannelKind::Email).await.unwrap(),
+            Some(at(30)),
+            "per member"
+        );
+        tx.record_code_drawn(A, ALICE, ChannelKind::Email, at(70))
+            .await
+            .unwrap();
+        assert!(
+            tx.forget_code_drawn(A, ALICE, ChannelKind::Slack)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !tx.forget_code_drawn(A, ALICE, ChannelKind::Slack)
+                .await
+                .unwrap(),
+            "nothing is left to forget"
+        );
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.code_drawn_at(A, ALICE, ChannelKind::Email)
+                .await
+                .unwrap(),
+            Some(at(70)),
+            "a later code replaces the moment"
+        );
+        assert_eq!(
+            tx.code_drawn_at(A, ALICE, ChannelKind::Slack)
+                .await
+                .unwrap(),
+            None
+        );
+        tx.delete_channels_of(A, BOB).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.code_drawn_at(A, BOB, ChannelKind::Email).await.unwrap(),
+            None,
+            "it goes with the member's channels"
+        );
+        assert_eq!(
+            tx.code_drawn_at(A, ALICE, ChannelKind::Email)
+                .await
+                .unwrap(),
+            Some(at(70))
+        );
+        assert_eq!(
+            tx.code_drawn_at(B, DAVE, ChannelKind::Email).await.unwrap(),
+            Some(at(40))
+        );
+    }
+
     async fn members_count_from_their_earliest_confirmed_channel_and_projects_once_one_is_confirmed(
         store: Arc<dyn Store>,
     ) {
@@ -6016,6 +6125,14 @@ mod contract {
         assert!(
             matches!(tx.commit().await, Err(StoreError::Backend(_))),
             "a channel of no member"
+        );
+        let mut tx = store.begin().await.unwrap();
+        tx.record_code_drawn(A, MemberId(99), ChannelKind::Slack, at(20))
+            .await
+            .unwrap();
+        assert!(
+            matches!(tx.commit().await, Err(StoreError::Backend(_))),
+            "a code drawn for no member"
         );
         let mut tx = store.begin().await.unwrap();
         tx.insert_notification(A, &notification(101, ALICE, 91, ThreadId(99), 70))

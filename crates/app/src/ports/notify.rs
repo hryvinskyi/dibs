@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use thiserror::Error;
+use time::OffsetDateTime;
 
 use dibs_domain::notify::{ChannelAddress, ChannelKind, NoticeText, SendFailureKind};
 
@@ -234,10 +235,14 @@ pub struct LinkUpdate {
     pub private: bool,
     /// What was written.
     pub text: String,
+    /// When the chat sent it, by the channel's clock.
+    pub sent_at: OffsetDateTime,
 }
 
 /// The messages the server's bot received since the last read. The adapter keeps its own read
-/// position, so each message is answered once.
+/// position for as long as it runs; a message it handed out before a restart may be handed out
+/// again. One sent longer ago than a code lives is known by when it was sent and gets no answer;
+/// one handed out again sooner is answered as if it were new.
 #[async_trait]
 pub trait LinkInbox: Send + Sync {
     /// The bot's name, which a member writes to.

@@ -3,9 +3,10 @@
 
 use dibs_app::ports::{ChannelSender, FailureReason, LinkInbox, LinkUpdate, SendFailure};
 use dibs_domain::notify::{ChannelAddress, ChannelKind, SendFailureKind};
-use dibs_fake_endpoints::{FakeHttp, HttpAnswer, base_url, silent, unreachable};
+use dibs_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest, base_url, silent, unreachable};
 use dibs_notify::{Secret, TelegramBot};
 use serde_json::Value;
+use time::macros::datetime;
 
 use crate::support::{BASE, PATH, notice, notice_of, within_request_limit};
 
@@ -164,22 +165,31 @@ async fn telegram_that_refuses_the_connection_is_a_transient_refusal_that_names_
     assert!(!format!("{sent:?}").contains(TOKEN), "{sent:?}");
 }
 
+fn batch(updates: &str) -> HttpAnswer {
+    HttpAnswer::new(200, &format!(r#"{{"ok":true,"result":[{updates}]}}"#))
+}
+
+fn offset_of(request: &HttpRequest) -> Value {
+    let asked: Value = serde_json::from_slice(&request.body).expect("a JSON body");
+    asked["offset"].clone()
+}
+
 #[tokio::test]
-async fn the_inbox_reads_each_message_once_and_tells_a_private_chat_from_a_group() {
-    let telegram =
-        FakeHttp::start(HttpAnswer::new(200, r#"{"ok":true,"result":[]}"#)).expect("an endpoint");
-    telegram.then_answer(HttpAnswer::new(
-        200,
-        r#"{"ok":true,"result":[
-            {"update_id":10,"message":{"message_id":1,"chat":{"id":4242,"type":"private"},"text":"/start ABCDEFGHJK"}},
-            {"update_id":11,"message":{"message_id":2,"chat":{"id":-1001234,"type":"supergroup"},"text":"/start KLMNPQRSTU"}},
-            {"update_id":12,"message":{"message_id":3,"chat":{"id":4242,"type":"private"}}}
-        ]}"#,
+async fn the_inbox_reads_until_telegram_has_nothing_more_so_every_message_it_hands_out_is_confirmed()
+ {
+    let telegram = FakeHttp::start(batch("")).expect("an endpoint");
+    telegram.then_answer(batch(
+        r#"{"update_id":10,"message":{"message_id":1,"date":1772442000,"chat":{"id":4242,"type":"private"},"text":"/start ABCDEFGHJK"}},
+            {"update_id":11,"message":{"message_id":2,"date":1772442060,"chat":{"id":-1001234,"type":"supergroup"},"text":"/start KLMNPQRSTU"}},
+            {"update_id":12,"message":{"message_id":3,"date":1772442120,"chat":{"id":4242,"type":"private"}}}"#,
+    ));
+    telegram.then_answer(batch(
+        r#"{"update_id":13,"message":{"message_id":4,"date":1772442180,"chat":{"id":5151,"type":"private"},"text":"hello"}},
+            {"update_id":14,"message":{"message_id":5,"chat":{"id":5151,"type":"private"},"text":"/start ABCDEFGHJK"}}"#,
     ));
     let inbox = bot(&telegram.url()).inbox();
 
     let first = inbox.updates().await;
-    let second = inbox.updates().await;
 
     assert_eq!(
         first,
@@ -188,25 +198,82 @@ async fn the_inbox_reads_each_message_once_and_tells_a_private_chat_from_a_group
                 chat: chat(),
                 private: true,
                 text: "/start ABCDEFGHJK".to_owned(),
+                sent_at: datetime!(2026-03-02 09:00:00 UTC),
             },
             LinkUpdate {
                 chat: ChannelAddress::parse(ChannelKind::Telegram, "-1001234").expect("a chat id"),
                 private: false,
                 text: "/start KLMNPQRSTU".to_owned(),
+                sent_at: datetime!(2026-03-02 09:01:00 UTC),
             },
-        ])
+            LinkUpdate {
+                chat: ChannelAddress::parse(ChannelKind::Telegram, "5151").expect("a chat id"),
+                private: true,
+                text: "hello".to_owned(),
+                sent_at: datetime!(2026-03-02 09:03:00 UTC),
+            },
+        ]),
+        "every batch read in one call is handed out, each sent when its date says; a message with no date is read past"
     );
-    assert_eq!(second, Ok(Vec::new()));
     let requests = telegram.requests();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0].path, format!("/bot{TOKEN}/getUpdates"));
-    let asked: Value = serde_json::from_slice(&requests[1].body).expect("a JSON body");
     assert_eq!(
-        asked["offset"], 13,
-        "past every update read, a textless one too"
+        requests
+            .iter()
+            .map(|request| request.path.clone())
+            .collect::<Vec<_>>(),
+        vec![format!("/bot{TOKEN}/getUpdates"); 3]
     );
+    assert_eq!(
+        requests.iter().map(offset_of).collect::<Vec<_>>(),
+        [0, 13, 15],
+        "each read starts past every update read before, a textless and a dateless one too; the last, empty one confirms them all"
+    );
+    let asked: Value = serde_json::from_slice(&requests[2].body).expect("a JSON body");
     assert_eq!(asked["timeout"], 0);
     assert_eq!(asked["allowed_updates"], serde_json::json!(["message"]));
+
+    let second = inbox.updates().await;
+
+    assert_eq!(second, Ok(Vec::new()));
+    let requests = telegram.requests();
+    assert_eq!(requests.len(), 4, "a read that finds nothing reads once");
+    assert_eq!(offset_of(&requests[3]), 15);
+}
+
+#[tokio::test]
+async fn an_inbox_that_keeps_receiving_reads_at_most_five_times_in_one_call() {
+    let telegram = FakeHttp::start(batch(
+        r#"{"update_id":20,"message":{"message_id":1,"date":1772442000,"chat":{"id":4242,"type":"private"},"text":"hello"}}"#,
+    ))
+    .expect("an endpoint");
+
+    let read = bot(&telegram.url()).inbox().updates().await;
+
+    assert_eq!(read.map(|updates| updates.len()), Ok(5));
+    assert_eq!(telegram.requests().len(), 5);
+}
+
+#[tokio::test]
+async fn a_failed_confirming_read_still_hands_out_what_was_read() {
+    let telegram = FakeHttp::start(HttpAnswer::new(502, "")).expect("an endpoint");
+    telegram.then_answer(batch(
+        r#"{"update_id":10,"message":{"message_id":1,"date":1772442000,"chat":{"id":4242,"type":"private"},"text":"/start ABCDEFGHJK"}}"#,
+    ));
+
+    let read = bot(&telegram.url()).inbox().updates().await;
+
+    assert_eq!(
+        read,
+        Ok(vec![LinkUpdate {
+            chat: chat(),
+            private: true,
+            text: "/start ABCDEFGHJK".to_owned(),
+            sent_at: datetime!(2026-03-02 09:00:00 UTC),
+        }])
+    );
+    let requests = telegram.requests();
+    assert_eq!(requests.len(), 2, "the confirming read was tried");
+    assert_eq!(offset_of(&requests[1]), 11);
 }
 
 #[tokio::test]

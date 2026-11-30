@@ -215,6 +215,31 @@ fn a_code_confirms_before_it_expires_and_wrong_ones_use_up_the_tries() {
 }
 
 #[test]
+fn a_message_sent_a_code_s_life_ago_or_longer_can_carry_no_valid_code() {
+    let sent_at = at(0);
+    let cases: &[(OffsetDateTime, bool, &str)] = &[
+        (
+            sent_at + CONFIRM_FOR - Duration::seconds(1),
+            true,
+            "the last second a code it carries can still be valid",
+        ),
+        (
+            sent_at + CONFIRM_FOR,
+            false,
+            "a code's life after it was sent, its code has expired however late it was made",
+        ),
+        (
+            sent_at - Duration::minutes(20),
+            true,
+            "a message dated ahead of now, by a clock that runs ahead, is never too old",
+        ),
+    ];
+    for &(now, carries, why) in cases {
+        assert_eq!(message_can_carry_a_code(sent_at, now), carries, "{why}");
+    }
+}
+
+#[test]
 fn a_notify_subject_reads_back_from_its_key() {
     for (subject, key) in [
         (NotifySubject::Message(MessageId(42)), "message:42"),

@@ -4,7 +4,7 @@ use time::Duration;
 
 use dibs_domain::handle::Handle;
 use dibs_domain::message::Importance;
-use dibs_domain::notify::{CONFIRM_FOR, ChannelKind, NotifySubject};
+use dibs_domain::notify::{CONFIRM_FOR, ChannelKind, NOTIFY_LOOKBACK, NotifySubject};
 
 use super::*;
 use crate::use_cases::{Prune, RemoveMember};
@@ -67,4 +67,40 @@ async fn the_retention_prunes_notifications_settled_thirty_days_ago_and_codes_th
     world.advance(Duration::nanoseconds(1));
     Prune::new(&world.deps).execute().await.unwrap();
     assert!(world.notification(made.id).await.is_none());
+}
+
+#[tokio::test]
+async fn the_retention_withdraws_a_notification_left_pending_for_a_day_after_its_channel_went() {
+    let world = World::new().await;
+    let alice = world.env.alice.actor.member;
+    world
+        .confirmed(alice, ChannelKind::Slack, "U0ALICE01")
+        .await;
+    let (_, message) = world
+        .message(
+            &world.env.bob,
+            "alice",
+            "Nobody to tell",
+            Importance::Urgent,
+        )
+        .await;
+    world.advance(Duration::minutes(10));
+    world.tick().await;
+    let made = world.pending(alice, NotifySubject::Message(message)).await;
+    world
+        .channels()
+        .remove(&world.env.alice.actor, ChannelKind::Slack)
+        .await
+        .unwrap();
+
+    world.advance(NOTIFY_LOOKBACK - Duration::nanoseconds(1));
+    Prune::new(&world.deps).execute().await.unwrap();
+    assert_eq!(
+        world.notification(made.id).await.unwrap().state,
+        NotificationState::Pending,
+        "not yet a day"
+    );
+    world.advance(Duration::nanoseconds(1));
+    Prune::new(&world.deps).execute().await.unwrap();
+    assert!(is_withdrawn(&world.notification(made.id).await.unwrap()));
 }

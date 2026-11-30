@@ -21,9 +21,11 @@ rustls = { version = "0.23.46", default-features = false, features = ["ring", "s
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
+time = "0.3.55"
 tokio = { version = "1.54.1", features = ["time"] }
 
 [dev-dependencies]
 dibs-fake-endpoints = { path = "../fake-endpoints" }
 serde_json = "1.0.154"
+time = { version = "0.3.55", features = ["macros"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "time"] }

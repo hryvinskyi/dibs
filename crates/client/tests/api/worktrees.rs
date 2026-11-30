@@ -4,10 +4,11 @@
 
 use dibs_client::ClientError;
 use dibs_client::api::{
-    BeatWorktreesRequest, ForceReleaseWorktreeRequest, ReleaseWorktreeRequest, TakeWorktreeRequest,
-    WorktreeBeat, WorktreeOutcome, WorktreeRelease,
+    BeatWorktreesRequest, ConfirmChannel, ForceReleaseWorktreeRequest, ReleaseWorktreeRequest,
+    SetChannel, TakeWorktreeRequest, WorktreeBeat, WorktreeOutcome, WorktreeRelease,
 };
 use dibs_domain::ids::{ItemId, SessionId};
+use dibs_domain::notify::ChannelKind;
 use dibs_domain::report::MachineId;
 use dibs_domain::slot::Purpose;
 use dibs_domain::worktree::{AgentKey, HolderKind, PoolId, WorktreeName};
@@ -250,6 +251,21 @@ fn a_server_without_the_routes_is_older_than_this_client() {
             })
             .await
             .unwrap_err(),
+            old.notify_channels().await.unwrap_err(),
+            old.set_channel(
+                ChannelKind::Email,
+                &SetChannel {
+                    address: Some("alice@example.com".to_owned()),
+                },
+            )
+            .await
+            .unwrap_err(),
+            old.confirm_channel(&ConfirmChannel {
+                code: "123456".to_owned(),
+            })
+            .await
+            .unwrap_err(),
+            old.remove_channel(ChannelKind::Email).await.unwrap_err(),
         ] {
             assert_eq!(
                 error,

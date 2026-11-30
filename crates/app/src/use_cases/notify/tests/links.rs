@@ -1,18 +1,21 @@
 //! Linking a Telegram chat by the code a member sends the bot.
 
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 
+use dibs_domain::message::{Author, Recipients};
 use dibs_domain::notify::{ChannelKind, link_refused_text};
 
 use super::*;
 use crate::ports::LinkUpdate;
-use crate::use_cases::{ChannelSet, TakeChannelLinks};
+use crate::records::{MessageRecord, ThreadRecord};
+use crate::use_cases::{ChannelSet, ListThreads, ReadThread, TakeChannelLinks};
 
-fn update(chat: &str, private: bool, text: &str) -> LinkUpdate {
+fn update(sent_at: OffsetDateTime, chat: &str, private: bool, text: &str) -> LinkUpdate {
     LinkUpdate {
         chat: ChannelAddress::parse(ChannelKind::Telegram, chat).unwrap(),
         private,
         text: text.to_owned(),
+        sent_at,
     }
 }
 
@@ -42,6 +45,29 @@ fn replies(world: &World) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The conversations dibs started with `who` alone, each with its messages.
+async fn dibs_notes(world: &World, who: &Person) -> Vec<(ThreadRecord, Vec<MessageRecord>)> {
+    let alone = Recipients::Members([who.actor.member].into());
+    let threads = ListThreads::new(&world.deps)
+        .execute(&who.actor, None)
+        .await
+        .unwrap();
+    let mut notes = Vec::new();
+    for summary in threads {
+        let thread = summary.thread.record;
+        if thread.author != Author::System || thread.recipients != alone {
+            continue;
+        }
+        let view = ReadThread::new(&world.deps)
+            .execute(&who.actor, thread.id)
+            .await
+            .unwrap();
+        let messages = view.messages.into_iter().map(|m| m.record).collect();
+        notes.push((thread, messages));
+    }
+    notes
+}
+
 #[tokio::test]
 async fn only_a_valid_code_from_a_private_chat_links_it_and_every_other_start_is_refused() {
     let world = World::new().await;
@@ -58,10 +84,10 @@ async fn only_a_valid_code_from_a_private_chat_links_it_and_every_other_start_is
     let alices = link_code(&world, &world.env.alice.actor).await;
     world.advance(Duration::minutes(5));
     world.inbox.deliver(Ok(vec![
-        update("5151", true, &format!("/start {bobs}")),
-        update("4242", true, "/start"),
-        update("-100777", false, &format!("/start {alices}")),
-        update("4242", true, "hello"),
+        update(world.now(), "5151", true, &format!("/start {bobs}")),
+        update(world.now(), "4242", true, "/start"),
+        update(world.now(), "-100777", false, &format!("/start {alices}")),
+        update(world.now(), "4242", true, "hello"),
     ]));
     take.execute().await.unwrap();
     let refused = link_refused_text();
@@ -82,9 +108,8 @@ async fn only_a_valid_code_from_a_private_chat_links_it_and_every_other_start_is
         "an expired code links nothing"
     );
 
-    world
-        .inbox
-        .deliver(Ok(vec![update("4242", true, &format!("/start {alices}"))]));
+    let alices_start = update(world.now(), "4242", true, &format!("/start {alices}"));
+    world.inbox.deliver(Ok(vec![alices_start.clone()]));
     take.execute().await.unwrap();
     let channel = world
         .channel(world.env.alice.actor.member, ChannelKind::Telegram)
@@ -100,5 +125,97 @@ async fn only_a_valid_code_from_a_private_chat_links_it_and_every_other_start_is
         last.1.contains("alice") && last.1.contains("widgets"),
         "{}",
         last.1
+    );
+
+    let notes = dibs_notes(&world, &world.env.alice).await;
+    let [(thread, messages)] = notes.as_slice() else {
+        panic!("one note from dibs to alice alone: {notes:?}");
+    };
+    let [message] = messages.as_slice() else {
+        panic!("one message: {messages:?}");
+    };
+    assert_eq!(message.author, Author::System);
+    assert_eq!(message.importance, Importance::Normal);
+    let said = format!("{}\n{}", thread.subject.as_str(), message.body.as_str());
+    assert!(
+        said.contains("widgets") && said.contains("dibs notify off telegram"),
+        "the note names the project and how to remove the chat: {said}"
+    );
+    assert!(
+        !said.contains(&alices) && !said.contains("4242"),
+        "the note carries neither the code nor the chat: {said}"
+    );
+
+    world.advance(Duration::minutes(16));
+    let bobs = link_code(&world, &world.env.bob.actor).await;
+    let answered = replies(&world).len();
+    world.inbox.deliver(Ok(vec![
+        alices_start,
+        update(world.now(), "5151", true, &format!("/start {bobs}")),
+    ]));
+    let report = take.execute().await.unwrap();
+    let new_replies = replies(&world).split_off(answered);
+    assert_eq!(
+        new_replies
+            .iter()
+            .map(|(chat, _)| chat.as_str())
+            .collect::<Vec<_>>(),
+        ["5151"],
+        "her start handed out again 16 minutes after she sent it gets no answer; bob's fresh one does"
+    );
+    assert!(new_replies[0].1.contains("bob"), "{new_replies:?}");
+    assert_eq!(
+        (report.read, report.stale, report.linked),
+        (2, 1, 1),
+        "{report:?}"
+    );
+    assert!(
+        world
+            .channel(world.env.alice.actor.member, ChannelKind::Telegram)
+            .await
+            .is_some_and(|channel| matches!(&channel.state, ChannelState::Confirmed { address, .. } if address.as_str() == "4242")),
+        "her linked chat stays as it was"
+    );
+}
+
+#[tokio::test]
+async fn a_link_the_store_fails_to_keep_is_counted_and_the_next_one_is_still_linked() {
+    let world = World::new().await;
+    let bobs = link_code(&world, &world.env.bob.actor).await;
+    let alices = link_code(&world, &world.env.alice.actor).await;
+    world.inbox.deliver(Ok(vec![
+        update(world.now(), "5151", true, &format!("/start {bobs}")),
+        update(world.now(), "4242", true, &format!("/start {alices}")),
+    ]));
+    world.env.fakes.store.fail_next_commit();
+
+    let report = TakeChannelLinks::new(&world.deps).execute().await.unwrap();
+
+    assert_eq!((report.linked, report.failed), (1, 1), "{report:?}");
+    assert!(
+        world
+            .channel(world.env.bob.actor.member, ChannelKind::Telegram)
+            .await
+            .is_some_and(|channel| matches!(channel.state, ChannelState::Pending { .. })),
+        "the failed link keeps its code pending"
+    );
+    assert!(
+        world
+            .channel(world.env.alice.actor.member, ChannelKind::Telegram)
+            .await
+            .is_some_and(|channel| matches!(channel.state, ChannelState::Confirmed { .. })),
+        "the next code is linked"
+    );
+    assert_eq!(
+        replies(&world)
+            .into_iter()
+            .map(|(chat, _)| chat)
+            .collect::<Vec<_>>(),
+        ["4242"],
+        "only the linked chat is answered"
+    );
+    assert!(
+        dibs_notes(&world, &world.env.bob).await.is_empty(),
+        "nothing tells bob of a link that was not kept"
     );
 }

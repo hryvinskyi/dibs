@@ -91,15 +91,19 @@ impl Endpoints {
     }
 
     /// Queues Telegram's answer to the next call: the bot received these texts, each from the
-    /// private chat beside it.
-    pub fn telegram_receives(&self, messages: &[(i64, &str)]) {
+    /// private chat beside it, all sent at `sent_at`.
+    pub fn telegram_receives(&self, sent_at: OffsetDateTime, messages: &[(i64, &str)]) {
         let result: Vec<Value> = messages
             .iter()
             .zip(1_i64..)
             .map(|((chat, text), update_id)| {
                 serde_json::json!({
                     "update_id": update_id,
-                    "message": {"chat": {"id": chat, "type": "private"}, "text": text},
+                    "message": {
+                        "chat": {"id": chat, "type": "private"},
+                        "date": sent_at.unix_timestamp(),
+                        "text": text,
+                    },
                 })
             })
             .collect();

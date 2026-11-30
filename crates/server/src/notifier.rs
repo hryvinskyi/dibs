@@ -62,6 +62,7 @@ async fn take_links(app: &UseCases) {
                     read = report.read,
                     linked = report.linked,
                     refused = report.refused,
+                    stale = report.stale,
                     "the bot's messages were read"
                 );
             }

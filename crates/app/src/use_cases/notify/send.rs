@@ -68,8 +68,8 @@ pub struct SendReport {
 /// confirmed address the claim read, and the answer is recorded in a transaction of its own right
 /// after: sent, with one batch for the notice; tried again after the next delay of the schedule;
 /// given up; or, when the channel says the address is gone, the channel broken and every send
-/// waiting for it dropped. A notification with no send left waiting is done, unless it was
-/// withdrawn meanwhile.
+/// waiting for it dropped. A notification with no send left waiting, once its notice is recorded
+/// or its sends that could not go out are dropped, is done, unless it was withdrawn meanwhile.
 ///
 /// Nothing is retried here: the next pass is the retry. A notice whose answer could not be
 /// recorded is sent again once its lease ends. Nothing is sent while the server has no public
@@ -183,6 +183,9 @@ impl SendNotifications {
             for due in &due {
                 work.delete_send(project, due.send.notification, group.kind)
                     .await?;
+            }
+            for due in &due {
+                settle_if_over(&mut work, due.send.notification, now).await?;
             }
             report.dropped += due.len();
             work.commit_quietly().await?;

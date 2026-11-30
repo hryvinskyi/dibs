@@ -7,6 +7,7 @@ use time::Duration;
 
 use dibs_domain::event::{EventKind, Pruned};
 use dibs_domain::ids::{ProjectId, ThreadId};
+use dibs_domain::notify::waited_too_long;
 use dibs_domain::radar::SHARED_FOR;
 use dibs_domain::report::ReportDay;
 use dibs_domain::retention::{Cutoffs, Keeps, PruneCounts, thread_expired};
@@ -14,6 +15,7 @@ use dibs_domain::retention::{Cutoffs, Keeps, PruneCounts, thread_expired};
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, Store};
+use crate::records::NotificationState;
 use crate::work::Work;
 
 /// How long a notification is kept once it was sent, given up or withdrawn.
@@ -37,8 +39,11 @@ pub struct PruneReport {
 /// requests before them; then records what went in one `pruned` event per project that lost
 /// anything. A reader whose cursor is behind what went is told so. The checkouts sessions reported
 /// longer ago than a report counts ([`SHARED_FOR`]) go too, without counting in that event: no
-/// rule reads them any more. Neither do the notifications settled longer ago than
-/// [`NOTIFICATIONS_KEPT`], with their sends, nor the channels whose confirmation code expired.
+/// rule reads them any more. Every notification still waiting to be sent
+/// [`dibs_domain::notify::NOTIFY_LOOKBACK`] after it was made is withdrawn, its waiting sends with
+/// it, whether or not its project has a channel left to send on; and the notifications settled
+/// longer ago than [`NOTIFICATIONS_KEPT`] go, with their sends, as do the channels whose
+/// confirmation code expired.
 /// Browser sessions past their end go as well. The service runs it once
 /// a day; it acts for nobody.
 pub struct Prune {
@@ -123,6 +128,16 @@ impl Prune {
             .await?;
         work.delete_session_checkouts_before(project, now - SHARED_FOR)
             .await?;
+        for waiting in work.pending_notifications(project).await? {
+            if waited_too_long(waiting.created_at, now) {
+                work.set_notification_state(
+                    project,
+                    waiting.id,
+                    NotificationState::Withdrawn { at: now },
+                )
+                .await?;
+            }
+        }
         work.delete_settled_notifications_before(project, now - NOTIFICATIONS_KEPT)
             .await?;
         work.delete_expired_pending_channels(project, now).await?;

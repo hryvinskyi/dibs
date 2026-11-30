@@ -2137,6 +2137,12 @@ mod migrations {
         let mut tx = store.begin().await.unwrap();
         assert!(tx.notify_projects().await.unwrap().is_empty());
         assert!(tx.channels_of(project, alice).await.unwrap().is_empty());
+        assert_eq!(
+            tx.code_drawn_at(project, alice, ChannelKind::Email)
+                .await
+                .unwrap(),
+            None
+        );
         let raised: Vec<(MessageId, bool, Option<BTreeSet<MemberId>>)> = tx
             .raised_messages(project, nanos(0), nanos(100))
             .await
@@ -2168,6 +2174,9 @@ mod migrations {
             created_at: nanos(39),
         };
         tx.put_channel(project, &channel).await.unwrap();
+        tx.record_code_drawn(project, alice, ChannelKind::Email, nanos(39))
+            .await
+            .unwrap();
         tx.insert_notification(
             project,
             &NotificationRecord {
@@ -2240,6 +2249,14 @@ mod migrations {
                  code_hash, expires_at, tries_used, at, reason, created_at) VALUES \
                  (1, 11, 'telegram', 'pending', NULL, 'code-1', 900, 0, NULL, NULL, 0), \
                  (1, 12, 'telegram', 'pending', NULL, 'code-1', 900, 0, NULL, NULL, 0)",
+            ),
+            (
+                "a code drawn for a kind dibs does not know",
+                "UPDATE notify_code_clock SET kind = 'fax'",
+            ),
+            (
+                "a code drawn at a time that is no time",
+                "UPDATE notify_code_clock SET drawn_at = 'soon'",
             ),
             (
                 "a notification in a state dibs does not know",

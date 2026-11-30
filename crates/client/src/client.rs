@@ -796,52 +796,50 @@ impl Client {
     /// `GET /v1/me/notify`: the caller's outside channels, one line for each kind.
     ///
     /// # Errors
-    /// [`ClientError`].
+    /// [`ClientError::ServerTooOld`] from a server that has no outside channels; [`ClientError`].
     pub async fn notify_channels(&self) -> Result<NotifyChannels, ClientError> {
-        self.send_repeatable(self.request(Method::GET, "/v1/me/notify"))
-            .await
+        let request = self.request(Method::GET, "/v1/me/notify");
+        self.newer_route(self.send_repeatable(request).await)
     }
 
     /// `PUT /v1/me/notify/{kind}`: sets the caller's channel of the kind and has its code
     /// handed out.
     ///
     /// # Errors
-    /// [`ClientError`].
+    /// [`ClientError::ServerTooOld`] from a server that has no outside channels; [`ClientError`].
     pub async fn set_channel(
         &self,
         kind: ChannelKind,
         channel: &SetChannel,
     ) -> Result<SetChannelAnswer, ClientError> {
-        self.send(
-            self.request(Method::PUT, &format!("/v1/me/notify/{}", kind.key()))
-                .json(channel),
-        )
-        .await
+        let request = self
+            .request(Method::PUT, &format!("/v1/me/notify/{}", kind.key()))
+            .json(channel);
+        self.newer_route(self.send(request).await)
     }
 
     /// `POST /v1/me/notify/confirm`: confirms the caller's pending channel whose code this is.
     ///
     /// # Errors
-    /// [`ClientError`].
+    /// [`ClientError::ServerTooOld`] from a server that has no outside channels; [`ClientError`].
     pub async fn confirm_channel(
         &self,
         confirm: &ConfirmChannel,
     ) -> Result<ConfirmAnswer, ClientError> {
-        self.send(
-            self.request(Method::POST, "/v1/me/notify/confirm")
-                .json(confirm),
-        )
-        .await
+        let request = self
+            .request(Method::POST, "/v1/me/notify/confirm")
+            .json(confirm);
+        self.newer_route(self.send(request).await)
     }
 
     /// `DELETE /v1/me/notify/{kind}`: removes the caller's channel of the kind, if they have
     /// one; the server answers no content.
     ///
     /// # Errors
-    /// [`ClientError`].
+    /// [`ClientError::ServerTooOld`] from a server that has no outside channels; [`ClientError`].
     pub async fn remove_channel(&self, kind: ChannelKind) -> Result<(), ClientError> {
-        self.send_repeatable(self.request(Method::DELETE, &format!("/v1/me/notify/{}", kind.key())))
-            .await
+        let request = self.request(Method::DELETE, &format!("/v1/me/notify/{}", kind.key()));
+        self.newer_route(self.send_repeatable(request).await)
     }
 
     /// `DELETE /v1/admin/tokens/{prefix}`: revokes one token by its prefix.

@@ -367,11 +367,71 @@ impl NotifyRows for SqliteTx {
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<u64> {
+        let clock =
+            sqlx::query("DELETE FROM notify_code_clock WHERE project_id = ?1 AND member_id = ?2")
+                .bind(int(project.get())?)
+                .bind(int(member.get())?);
+        self.run(clock).await?;
         let statement =
             sqlx::query("DELETE FROM notify_channels WHERE project_id = ?1 AND member_id = ?2")
                 .bind(int(project.get())?)
                 .bind(int(member.get())?);
         self.run(statement).await
+    }
+
+    async fn code_drawn_at(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<Option<OffsetDateTime>> {
+        let statement = sqlx::query(
+            "SELECT drawn_at FROM notify_code_clock \
+             WHERE project_id = ?1 AND member_id = ?2 AND kind = ?3",
+        )
+        .bind(int(project.get())?)
+        .bind(int(member.get())?)
+        .bind(name(&kind)?);
+        self.optional(statement)
+            .await?
+            .as_ref()
+            .map(|row| Fields::of(row, "notify_code_clock").time("drawn_at"))
+            .transpose()
+    }
+
+    async fn record_code_drawn(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        at: OffsetDateTime,
+    ) -> StoreResult<()> {
+        let statement = sqlx::query(
+            "INSERT INTO notify_code_clock (project_id, member_id, kind, drawn_at) \
+             VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT (project_id, member_id, kind) DO UPDATE SET drawn_at = excluded.drawn_at",
+        )
+        .bind(int(project.get())?)
+        .bind(int(member.get())?)
+        .bind(name(&kind)?)
+        .bind(nanos(at)?);
+        self.run(statement).await?;
+        Ok(())
+    }
+
+    async fn forget_code_drawn(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<bool> {
+        let statement = sqlx::query(
+            "DELETE FROM notify_code_clock WHERE project_id = ?1 AND member_id = ?2 AND kind = ?3",
+        )
+        .bind(int(project.get())?)
+        .bind(int(member.get())?)
+        .bind(name(&kind)?);
+        Ok(self.run(statement).await? > 0)
     }
 
     async fn members_confirmed_since(

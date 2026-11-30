@@ -126,3 +126,12 @@ pub fn decide_confirm(
         Err(ConfirmRefused::Wrong { left })
     }
 }
+
+/// Whether a message sent at `sent_at` can still carry a code valid at `now`. A code is made no
+/// later than the message that carries it and expires [`CONFIRM_FOR`] after it was made, so once
+/// that long has passed since the message was sent its code is refused, however late it was made;
+/// [`decide_confirm`] refuses at the expiry itself, and so does this. A message dated after `now`,
+/// by a clock that runs ahead, is never too old.
+pub fn message_can_carry_a_code(sent_at: OffsetDateTime, now: OffsetDateTime) -> bool {
+    now - sent_at < CONFIRM_FOR
+}

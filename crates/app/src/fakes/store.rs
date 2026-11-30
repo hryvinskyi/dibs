@@ -103,6 +103,7 @@ struct State {
     deliveries: BTreeMap<(ProjectId, MemberId, DeliverySubject), Delivery>,
     raised: BTreeMap<(ProjectId, MessageId), (MemberId, OffsetDateTime)>,
     channels: BTreeMap<(ProjectId, MemberId, ChannelKind), ChannelRecord>,
+    codes_drawn: BTreeMap<(ProjectId, MemberId, ChannelKind), OffsetDateTime>,
     notifications: BTreeMap<(ProjectId, NotificationId), NotificationRecord>,
     sends: BTreeMap<(ProjectId, NotificationId, ChannelKind), SendRecord>,
     calls: BTreeMap<(ProjectId, MemberId), OffsetDateTime>,
@@ -286,7 +287,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 34] = [
+        let checks: [(&'static str, bool); 35] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -459,6 +460,10 @@ impl State {
             (
                 "a channel",
                 self.channels.keys().all(|(p, m, _)| member(*p, *m)),
+            ),
+            (
+                "a code drawn",
+                self.codes_drawn.keys().all(|(p, m, _)| member(*p, *m)),
             ),
             (
                 "a notification",
@@ -2247,7 +2252,43 @@ impl NotifyRows for MemoryTx {
         self.work
             .channels
             .retain(|(p, m, _), _| !(*p == project && *m == member));
+        self.work
+            .codes_drawn
+            .retain(|(p, m, _), _| !(*p == project && *m == member));
         Ok(u64::try_from(before - self.work.channels.len()).unwrap_or(u64::MAX))
+    }
+
+    async fn code_drawn_at(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<Option<OffsetDateTime>> {
+        Ok(self.work.codes_drawn.get(&(project, member, kind)).copied())
+    }
+
+    async fn record_code_drawn(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        at: OffsetDateTime,
+    ) -> StoreResult<()> {
+        self.work.codes_drawn.insert((project, member, kind), at);
+        Ok(())
+    }
+
+    async fn forget_code_drawn(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<bool> {
+        Ok(self
+            .work
+            .codes_drawn
+            .remove(&(project, member, kind))
+            .is_some())
     }
 
     async fn members_confirmed_since(
