@@ -15,6 +15,10 @@ use semver::Version;
 use crate::client_ip::{Cidr, ProxyTrust};
 use crate::versions::ClientVersions;
 
+mod notify;
+
+pub use notify::{DEFAULT_SMTP_PORT, NotifyConfig, SlackConfig, TelegramConfig};
+
 /// The address the server listens on when `DIBS_LISTEN` is not set.
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
 
@@ -54,6 +58,9 @@ pub struct Config {
     /// The oldest client served and the client recommended (`DIBS_MIN_CLIENT`,
     /// `DIBS_LATEST_CLIENT`).
     pub versions: ClientVersions,
+    /// The outside channels members are told through, when any is configured
+    /// (`DIBS_PUBLIC_URL`, `DIBS_SLACK_*`, `DIBS_TELEGRAM_*`, `DIBS_SMTP_*`).
+    pub notify: Option<NotifyConfig>,
 }
 
 /// Where snapshots of the database are written, how often, and how many are kept.
@@ -147,6 +154,7 @@ impl Config {
         };
         let snapshots = parse_snapshots(&get)?;
         let versions = parse_versions(&get)?;
+        let notify = notify::parse_notify(&get)?;
         Ok(Self {
             database,
             listen,
@@ -154,6 +162,7 @@ impl Config {
             log,
             snapshots,
             versions,
+            notify,
         })
     }
 }

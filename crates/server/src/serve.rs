@@ -1,13 +1,15 @@
 //! The composition root: the store, the adapters and the use cases built once from the
 //! configuration, and the router served until the process is told to stop.
 //!
-//! A server holds its database file for as long as it runs (see [`crate::hold`]), so a second
-//! server, a restore or a migration refuses that file meanwhile. Stopping goes in this order: the
-//! listener closes, so no connection is accepted any more; the event streams end; the requests in
-//! flight are given [`SHUTDOWN_GRACE`] to finish; the sweep stops, finishing a sweep it is
-//! running, the retention stops, finishing a pass it is running, and the snapshot schedule stops,
-//! finishing a snapshot it is writing; the write-ahead log is checkpointed into the database; the
-//! store closes.
+//! The outside channels are built first, so a channel that cannot be set up is refused before the
+//! database is touched. A server holds its database file for as long as it runs (see
+//! [`crate::hold`]), so a second server, a restore or a migration refuses that file meanwhile.
+//! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
+//! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep
+//! stops, finishing a sweep it is running, the notifier stops, finishing a pass it is running and
+//! recording what it sent, the retention stops, finishing a pass it is running, and the snapshot
+//! schedule stops, finishing a snapshot it is writing; the write-ahead log is checkpointed into
+//! the database; the store closes.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -17,7 +19,6 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 
 use dibs_app::Dependencies;
-use dibs_app::ports::ChannelRegistry;
 use dibs_app::use_cases::UseCases;
 use dibs_domain::hot_rule::HotRuleRegistry;
 use dibs_domain::ref_scheme::RefSchemeRegistry;
@@ -28,6 +29,8 @@ use crate::client_ip::ClientIpPolicy;
 use crate::config::Config;
 use crate::hold::{DatabaseHold, HoldError};
 use crate::http::{HttpOptions, router};
+use crate::notifier::{NOTIFY_EVERY, run_notifier};
+use crate::notify::{ChannelSetupError, NotifyParts, notify_parts};
 use crate::retention::{RETAIN_EVERY, run_retention};
 use crate::snapshot::{Snapshots, run_schedule};
 use crate::stream::{EventStreams, Shutdown, StreamOptions};
@@ -42,6 +45,9 @@ pub const SHUTDOWN_GRACE: Duration = Duration::from_secs(10);
 /// Why the server stopped before it could serve, or while serving.
 #[derive(Debug, Error)]
 pub enum ServeError {
+    /// A configured notification channel could not be set up.
+    #[error(transparent)]
+    Channel(ChannelSetupError),
     /// Another process holds the database file.
     #[error("another server, a restore or a migration holds the database named by DIBS_DATABASE")]
     Held(#[source] HoldError),
@@ -60,17 +66,24 @@ pub enum ServeError {
 }
 
 /// The use cases over a store, with the production adapters of every other port and the reference
-/// schemes this crate ships.
+/// schemes this crate ships, sending on no outside channel.
 pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> UseCases {
-    use_cases_with_schemes(store, notifier, Arc::new(RefSchemeRegistry::standard()))
+    use_cases_with_schemes(
+        store,
+        notifier,
+        Arc::new(RefSchemeRegistry::standard()),
+        NotifyParts::default(),
+    )
 }
 
 /// The use cases over a store, with the production adapters of every other port, reading
-/// references through `ref_schemes`.
+/// references through `ref_schemes` and telling members through the channels of `notify`, which
+/// [`notify_parts`] builds.
 pub fn use_cases_with_schemes(
     store: Arc<SqliteStore>,
     notifier: Arc<BroadcastNotifier>,
     ref_schemes: Arc<RefSchemeRegistry>,
+    notify: NotifyParts,
 ) -> UseCases {
     let deps = Dependencies {
         store,
@@ -81,16 +94,16 @@ pub fn use_cases_with_schemes(
         notifier,
         hot_rules: Arc::new(HotRuleRegistry::standard()),
         ref_schemes,
-        channels: Arc::new(ChannelRegistry::default()),
-        link_inbox: None,
-        public_url: None,
+        channels: notify.channels,
+        link_inbox: notify.link_inbox,
+        public_url: notify.public_url,
     };
     UseCases::new(&deps)
 }
 
-/// Takes the hold on the database, opens the store, starts the snapshot schedule when snapshots
-/// are configured, binds the address and serves until `shutdown` resolves; then stops in the order
-/// the module describes.
+/// Builds the outside channels, takes the hold on the database, opens the store, starts the
+/// notifier when a channel is configured and the snapshot schedule when snapshots are, binds the
+/// address and serves until `shutdown` resolves; then stops in the order the module describes.
 ///
 /// # Errors
 /// [`ServeError`] naming what failed.
@@ -98,6 +111,19 @@ pub async fn serve(
     config: Config,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> Result<(), ServeError> {
+    let notify = notify_parts(config.notify.as_ref()).map_err(ServeError::Channel)?;
+    let telling = !notify.channels.is_empty();
+    if telling {
+        let kinds: Vec<&str> = notify.channels.kinds().map(|kind| kind.key()).collect();
+        tracing::info!(
+            channels = %kinds.join(","),
+            "members are told outside their sessions through these channels"
+        );
+    } else {
+        tracing::info!(
+            "no notification channel is configured; members are told only in their sessions"
+        );
+    }
     let hold = DatabaseHold::take(&config.database).map_err(|error| match error {
         HoldError::Held { .. } => ServeError::Held(error),
         HoldError::Io { .. } => ServeError::Lock(error),
@@ -113,9 +139,12 @@ pub async fn serve(
         store.clone(),
         notifier.clone(),
         ref_schemes.clone(),
+        notify,
     ));
     let stopping = Shutdown::new();
     let sweeper = tokio::spawn(run_sweeper(app.clone(), SWEEP_EVERY, stopping.signal()));
+    let sender =
+        telling.then(|| tokio::spawn(run_notifier(app.clone(), NOTIFY_EVERY, stopping.signal())));
     let retention = tokio::spawn(run_retention(app.clone(), RETAIN_EVERY, stopping.signal()));
     let schedule = match &config.snapshots {
         Some(snapshots) => {
@@ -171,6 +200,11 @@ pub async fn serve(
     stopping.stop();
     if let Err(error) = sweeper.await {
         tracing::error!(error = %error, "the sweep ended abnormally");
+    }
+    if let Some(sender) = sender
+        && let Err(error) = sender.await
+    {
+        tracing::error!(error = %error, "the notifier ended abnormally");
     }
     if let Err(error) = retention.await {
         tracing::error!(error = %error, "the retention ended abnormally");

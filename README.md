@@ -245,8 +245,8 @@ revokes their tokens and releases everything they held at once. With the Claude 
 The server is `dibs-server`, one process on one SQLite file, shipped as the image `ghcr.io/hryvinskyi/dibs`. It listens
 on plain HTTP and expects a proxy to terminate TLS. [deploy/compose.example.yml](deploy/compose.example.yml) runs it
 behind Caddy, which serves a certificate and key you mount (or obtains its own certificate), and
-[docs/operations.md](docs/operations.md) covers that, a CDN in front, every setting, snapshots and restore, upgrades and
-the lock file. The settings, each an environment variable:
+[docs/operations.md](docs/operations.md) covers that, a CDN in front, every setting, the notification channels,
+snapshots and restore, upgrades and the lock file. The settings, each an environment variable:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -255,6 +255,10 @@ the lock file. The settings, each an environment variable:
 | `DIBS_TRUST_PROXY`, `DIBS_TRUSTED_PROXIES`, `DIBS_CLIENT_IP_HEADER` | off | Take the client's address from a trusted proxy. |
 | `DIBS_LOG` | `info` | Log level. |
 | `DIBS_SNAPSHOT_DIR`, `DIBS_SNAPSHOT_EVERY`, `DIBS_SNAPSHOT_KEEP` | off; `6h`; `28` | Where snapshots go, how often, how many are kept. |
+| `DIBS_PUBLIC_URL` | none; required with a channel | The address members open dibs at; notifications link below it. |
+| `DIBS_SLACK_BOT_TOKEN` | off | The Slack bot members are told through. |
+| `DIBS_TELEGRAM_BOT_TOKEN`, `DIBS_TELEGRAM_BOT_NAME` | off | The Telegram bot members are told through; it must have no webhook. |
+| `DIBS_SMTP_HOST`, `DIBS_SMTP_PORT`, `DIBS_SMTP_SECURITY`, `DIBS_SMTP_USERNAME`, `DIBS_SMTP_PASSWORD`, `DIBS_SMTP_FROM` | off; `587`; `starttls` | The mail account members are told through. |
 
 The commands: `dibs-server serve` (the default), `admin init | member add | token rotate | snapshot`,
 `restore <snapshot> --to <database>` and `migrate`. Probe `GET /health` for liveness.

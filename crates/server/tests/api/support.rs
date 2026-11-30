@@ -1,6 +1,6 @@
 //! The real router over the SQLite store on a temporary file. The clock, ids and secrets are the
 //! fakes, so a test can move time; everything else is the production wiring, the notifier that
-//! wakes the event streams included.
+//! wakes the event streams and the composition of the outside channels included.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -25,6 +25,7 @@ use dibs_domain::project::ProjectSlug;
 use dibs_domain::settings::SettingsDocument;
 use dibs_server::adapters::BroadcastNotifier;
 use dibs_server::http::{HttpOptions, router};
+use dibs_server::notify::notify_parts;
 use dibs_server::stream::{EventStreams, Shutdown, StreamOptions};
 use dibs_store_sqlite::SqliteStore;
 
@@ -91,9 +92,13 @@ impl World {
                 .unwrap(),
         );
         let notifier = Arc::new(BroadcastNotifier::new(64));
+        let notify = notify_parts(None).unwrap();
         let deps = Dependencies {
             store: store.clone(),
             notifier: notifier.clone(),
+            channels: notify.channels,
+            link_inbox: notify.link_inbox,
+            public_url: notify.public_url,
             ..fakes.dependencies()
         };
         let app = Arc::new(UseCases::new(&deps));

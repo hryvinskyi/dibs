@@ -14,6 +14,8 @@ pub mod error;
 pub mod fields;
 pub mod hold;
 pub mod http;
+pub mod notifier;
+pub mod notify;
 pub mod rate_limit;
 pub mod restore;
 pub mod retention;

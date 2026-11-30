@@ -13,7 +13,6 @@ use tracing::instrument::WithSubscriber;
 use dibs_app::Dependencies;
 use dibs_app::actor::Actor;
 use dibs_app::fakes::FixedClock;
-use dibs_app::ports::ChannelRegistry;
 use dibs_app::ports::Store;
 use dibs_app::use_cases::{
     Addressees, InitProject, InitProjectInput, NewMember, StartThread, StartThreadInput, UseCases,
@@ -28,6 +27,7 @@ use dibs_domain::project::ProjectSlug;
 use dibs_domain::ref_scheme::RefSchemeRegistry;
 use dibs_domain::settings::SettingsDocument;
 use dibs_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds};
+use dibs_server::notify::notify_parts;
 use dibs_server::retention::run_retention;
 use dibs_server::stream::Shutdown;
 use dibs_store_sqlite::SqliteStore;
@@ -50,6 +50,7 @@ impl Served {
         let store = Arc::new(SqliteStore::open(&place.database()).await.unwrap());
         let start = datetime!(2026-03-02 09:00 UTC);
         let clock = Arc::new(FixedClock::new(start));
+        let notify = notify_parts(None).unwrap();
         let deps = Dependencies {
             store: store.clone(),
             clock: clock.clone(),
@@ -59,9 +60,9 @@ impl Served {
             notifier: Arc::new(BroadcastNotifier::new(8)),
             hot_rules: Arc::new(HotRuleRegistry::standard()),
             ref_schemes: Arc::new(RefSchemeRegistry::standard()),
-            channels: Arc::new(ChannelRegistry::default()),
-            link_inbox: None,
-            public_url: None,
+            channels: notify.channels,
+            link_inbox: notify.link_inbox,
+            public_url: notify.public_url,
         };
         let created = InitProject::new(&deps)
             .execute(InitProjectInput {

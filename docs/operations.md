@@ -2,8 +2,8 @@
 
 The server is one process on one SQLite file. It speaks plain HTTP on port 8080 and expects a proxy in front of it to
 terminate TLS. This page covers the image, the compose example behind Caddy in both TLS modes, running behind a CDN,
-configuration, members joining and leaving, how long records are kept, snapshots and restore, upgrades, the lock file
-and the GHCR package.
+configuration, notifications through Slack, Telegram and email, members joining and leaving, how long records are kept,
+snapshots and restore, upgrades, the lock file and the GHCR package.
 
 ## The image
 
@@ -128,14 +128,78 @@ A value the server refuses stops it with status 2 and a sentence naming the vari
 | `DIBS_SNAPSHOT_KEEP` | `28` | How many of the newest snapshots are kept, 1 to 10000. |
 | `DIBS_MIN_CLIENT` | none (every client served) | The oldest `dibs` client served, a release version such as `0.4.0`; older ones are answered `426`. See [Client versions](#client-versions). |
 | `DIBS_LATEST_CLIENT` | none (no update recommended) | The `dibs` release clients are told to update to; not older than `DIBS_MIN_CLIENT`. |
+| `DIBS_PUBLIC_URL` | none; required with any channel below | The address members open dibs at in a browser, such as `https://dibs.example.com`. Every notification links below it. See [Notifications](#notifications). |
+| `DIBS_SLACK_BOT_TOKEN` | none (no Slack) | The token of the server's Slack bot. |
+| `DIBS_TELEGRAM_BOT_TOKEN` | none (no Telegram) | The token BotFather gave the server's Telegram bot: its id, a colon and at least 30 letters, digits, `-` or `_`. Needs `DIBS_TELEGRAM_BOT_NAME`. |
+| `DIBS_TELEGRAM_BOT_NAME` | none | The bot's username, such as `acme_dibs_bot` (a leading `@` is dropped). Needs `DIBS_TELEGRAM_BOT_TOKEN`. |
+| `DIBS_SMTP_HOST` | none (no email) | The mail server mails are sent through. Every other `DIBS_SMTP_*` variable needs it. |
+| `DIBS_SMTP_PORT` | `587` | The mail server's port, 1 to 65535. |
+| `DIBS_SMTP_SECURITY` | `starttls` | `starttls`, `tls` (TLS from the first byte, usually port 465) or `none`. `none` is refused for a host other than `localhost`, `127.0.0.1` or `::1`. |
+| `DIBS_SMTP_USERNAME`, `DIBS_SMTP_PASSWORD` | none (no login) | The account the server logs in with; both or neither. |
+| `DIBS_SMTP_FROM` | none; required with `DIBS_SMTP_HOST` | The sender of the mails, such as `dibs <dibs@example.com>`. |
 
-`DIBS_SNAPSHOT_EVERY` and `DIBS_SNAPSHOT_KEEP` without `DIBS_SNAPSHOT_DIR` are refused. With `X-Forwarded-For` the
+`DIBS_SNAPSHOT_EVERY` and `DIBS_SNAPSHOT_KEEP` without `DIBS_SNAPSHOT_DIR` are refused, and so is a channel without
+`DIBS_PUBLIC_URL` or a variable without the one it comes with. With `X-Forwarded-For` the
 client is the right-most address outside the trusted set; any other header is read as one address. A malformed header
 from a trusted proxy falls back to the proxy's address and logs a warning.
 
 The server logs JSON lines to standard output. The request log names the method and the path, never a header, so a
 token in `Authorization` or a cookie is not written anywhere. Every command other than `serve` writes its answer to
-standard output and its log to standard error.
+standard output and its log to standard error. The HTTP, TLS and mail libraries the server sends notifications with are
+logged only from `warn` up, whatever `DIBS_LOG` says: at `debug` they describe the requests they make, and the address
+of a request to a Telegram bot holds its token. No log line and no refusal at start quotes a token or a password.
+
+## Notifications
+
+dibs can tell a member through Slack, Telegram or email when something waits for them and none of their sessions has
+shown it: a high or urgent message a member wrote to them (a request for a grant aside), an urgent message dibs wrote
+(a request to hand over an area, a tie between two claims, an escalation's message to its parties), and an escalation
+they are an arbiter of. A message notifies once it has gone 10 minutes unseen; an escalation reaches its arbiters at
+once. A notification goes no further than the project's slug, who wrote, the conversation's subject and a link to it;
+never the message's body.
+
+The server holds one Slack bot, one Telegram bot and one mail account for every project. Each member sets their own
+channels in each project with `dibs notify` (or the `dibs_notify` tool) and confirms each with a code: Slack and email
+get the code sent to them, and Telegram is linked by sending `/start <code>` to the bot. A member who asks for a kind
+the server has no bot or account for is answered `channel_unavailable`. Configure only the channels you need; with
+none, the server tells members only in their sessions, and its start says so in the log (*no notification channel is
+configured*).
+
+What each needs from you:
+
+- **`DIBS_PUBLIC_URL`** is the address members open dibs at in a browser: the scheme and the host (and a port, if any),
+  with no path. It must be `https://`, or `http://` for `localhost`, `127.0.0.1` or `[::1]`. Every notification links
+  to a conversation below it (`<public url>/ui/inbox/<thread>#m-<message>`), so it must be the address of the pages, the
+  one Caddy serves in the compose example (`https://<DIBS_HOST>`, with `:<DIBS_PORT>` when that is not 443), not the
+  container's own.
+- **Slack**: create a Slack app in your workspace with a bot user and the bot scope `chat:write`, install it to the
+  workspace, and set `DIBS_SLACK_BOT_TOKEN` to its *Bot User OAuth Token*. Members give their Slack member id (in their
+  Slack profile, *Copy member ID*, such as `U0ALICE01`). One bot serves one workspace: a member id from another
+  workspace is not reached.
+- **Telegram**: create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and set `DIBS_TELEGRAM_BOT_TOKEN` and
+  `DIBS_TELEGRAM_BOT_NAME` to the token and the username it gives you. The server reads the bot's messages by polling
+  (`getUpdates`), and only while a member's link waits for its code, so the bot must have **no webhook** set: Telegram
+  answers polling or a webhook, never both. If the bot had one, remove it with the Bot API's `deleteWebhook` before you
+  start the server. Use a bot for this server alone, since a second program reading its messages takes them away from
+  dibs. Only a person's own chat with the bot can be linked; a code sent from a group is refused.
+- **Email**: an account on a mail server that may send as `DIBS_SMTP_FROM`. The server connects to
+  `DIBS_SMTP_HOST`:`DIBS_SMTP_PORT`, protected by STARTTLS by default and refused if the server does not offer it, and
+  logs in when `DIBS_SMTP_USERNAME` and `DIBS_SMTP_PASSWORD` are set. `DIBS_SMTP_SECURITY=none` is accepted only for a
+  mail server on the same machine.
+
+The server must reach `slack.com`, `api.telegram.org` and the mail server over the network. Each call waits at most 3
+seconds to connect and 8 in all. A channel the server cannot set up at start (a sender that is not a mail address, for
+example) stops it with status 2 and a sentence naming the channel, before the database is opened.
+
+The sweep records what fell due every 30 seconds, and a sender sends it every 15 seconds. At most four messages go to
+one member's channel in any hour; what falls due meanwhile waits and goes in the next one, which lists it. A channel
+that fails for a while (a timeout, Slack or Telegram answering 429 or 5xx, the mail server answering 4xx) is tried again
+after 1, 2, 4, 8 and 16 minutes, then given up. A channel that answers that the address itself is gone (a Slack member
+not found, a Telegram chat that blocked the bot, a mail server refusing the recipient) is marked `broken` for its
+member, who sees it in `dibs notify`, and nothing more goes there until they set it again. When Slack refuses the
+bot's token, or the mail server the login, the notification is given up and the log has an `ERROR` naming the
+channel: renew the token or the password, and restart the server. A notification may arrive twice if the server stops
+between sending it and recording that it did.
 
 ## Client versions
 
@@ -268,6 +332,8 @@ checkpointed.
 | That a session works in a checkout | an hour after the session last reported it, as long as the report counts; until the session ends, when it ends first |
 | A browser session | 12 hours after it was last used |
 | A snapshot | the newest `DIBS_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
+| A notification and its sends | 30 days after it was sent, given up or withdrawn |
+| A channel waiting for its code | until its code expires |
 
 Each pass that removed anything appends one `pruned` event with the counts (`threads`, `messages`, `events`) to the
 project's log. A reader whose cursor is behind the events removed — an integration that was off for longer than the log
@@ -961,6 +1027,10 @@ the repository.
 |---|---|
 | The server exits at start with *the database … could not be opened* | The `/data` directory is not writable by user `65532`. |
 | *another server, a restore or a migration holds the database* | Another process has the database; stop it. |
+| The server exits at start with *DIBS_PUBLIC_URL is not set* | A notification channel is configured; set the address members open dibs at. |
+| The server exits at start with *the … channel could not be set up* | The sentence says why: for email, most often `DIBS_SMTP_FROM` is not a mail address. |
+| Members linking Telegram never get an answer from the bot | The bot has a webhook set, or another program reads its messages. Remove the webhook (`deleteWebhook`) and give dibs a bot of its own. |
+| A member's channel shows `broken` | The channel answered that the address is gone. The member sets it again with `dibs notify`. |
 | A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `DIBS_TRUST_PROXY` and `DIBS_TRUSTED_PROXIES` are not set as above. |
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |
 | Now shows an *Integration* card, *The pull request integration has been silent since …* | Claims wait in review, or pull requests get a status, and no `importer` token has called for 15 minutes: the worker is down, its token was revoked, or it cannot reach the server. Merges complete no claims until it calls again. |

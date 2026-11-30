@@ -1,5 +1,6 @@
 //! The `dibs-server` binary: it starts on an ephemeral port against a fresh database file and
-//! answers `/health`, and it refuses a configuration naming the variable at fault.
+//! answers `/health`, and it refuses a configuration naming the variable at fault, or a channel
+//! it cannot set up before it opens the database.
 
 #[cfg(test)]
 mod binary {
@@ -101,5 +102,50 @@ mod binary {
         assert_eq!(invalid.status.code(), Some(2));
         let stderr = String::from_utf8(invalid.stderr).unwrap();
         assert!(stderr.contains("DIBS_LISTEN is not valid"), "{stderr}");
+    }
+
+    #[test]
+    fn a_channel_it_cannot_set_up_exits_2_before_the_database_is_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("dibs.db");
+        let mut server = Running(
+            Command::new(BINARY)
+                .env_clear()
+                .env("DIBS_DATABASE", &database)
+                .env("DIBS_LISTEN", "127.0.0.1:0")
+                .env("DIBS_PUBLIC_URL", "https://dibs.example.com")
+                .env("DIBS_SMTP_HOST", "smtp.example.com")
+                .env("DIBS_SMTP_FROM", "nobody-at-example")
+                .env("DIBS_SMTP_USERNAME", "dibs")
+                .env("DIBS_SMTP_PASSWORD", "made-up-smtp-password")
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = server.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the server still runs after 10 seconds"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let mut stderr = String::new();
+        server
+            .0
+            .stderr
+            .take()
+            .unwrap()
+            .read_to_string(&mut stderr)
+            .unwrap();
+        assert_eq!(status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains("the email channel"), "{stderr}");
+        assert!(!stderr.contains("nobody-at-example"), "{stderr}");
+        assert!(!stderr.contains("made-up-smtp-password"), "{stderr}");
+        assert!(!database.exists());
     }
 }

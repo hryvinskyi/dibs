@@ -5,12 +5,21 @@
 //! standard output and its log to standard error; a command that issues a token writes the token
 //! alone on standard output and the sentence about it on standard error, so a script can capture
 //! the token and nothing else.
+//!
+//! Both logs keep `DIBS_LOG` as the level of dibs's own lines, and write what the HTTP, TLS and
+//! mail clients log only from a warning up: a client logs at debug what it sends, and the address
+//! a Telegram bot is called at holds its token.
 
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use tracing::Subscriber;
 use tracing::level_filters::LevelFilter;
+use tracing_subscriber::filter::Targets;
+use tracing_subscriber::fmt::MakeWriter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 use dibs_app::token::SecretToken;
 use dibs_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
@@ -25,8 +34,12 @@ use crate::cli::{AdminCommand, Cli, Command, MemberCommand, ThreadCommand, Token
 use crate::config::Config;
 use crate::hold::{DatabaseHold, HoldError};
 use crate::restore::restore;
-use crate::serve::{serve, shutdown_signal, use_cases};
+use crate::serve::{ServeError, serve, shutdown_signal, use_cases};
 use crate::snapshot::Snapshots;
+
+/// The crates whose own lines are written only from a warning up, whatever `DIBS_LOG` says: the
+/// HTTP, TLS and mail clients, which log what they send at debug.
+const CLIENT_TARGETS: [&str; 6] = ["reqwest", "hyper", "hyper_util", "h2", "rustls", "lettre"];
 
 /// A command's outcome when it did not do what it was asked.
 enum Failed {
@@ -78,16 +91,16 @@ pub async fn run(cli: Cli, lookup: impl Fn(&str) -> Option<String>) -> ExitCode 
 }
 
 async fn serve_until_stopped(config: Config) -> Result<(), Failed> {
-    tracing_subscriber::fmt()
-        .json()
-        .with_max_level(config.log)
-        .with_current_span(false)
-        .with_span_list(false)
-        .init();
-    serve(config, shutdown_signal()).await.map_err(|error| {
-        tracing::error!(error = ?error, "the server stopped");
-        Failed::Refused(error.to_string())
-    })
+    logger(config.log, std::io::stdout).init();
+    serve(config, shutdown_signal())
+        .await
+        .map_err(|error| match error {
+            ServeError::Channel(_) => Failed::Config(error.to_string()),
+            _ => {
+                tracing::error!(error = ?error, "the server stopped");
+                Failed::Refused(error.to_string())
+            }
+        })
 }
 
 async fn restore_offline(snapshot: &Path, target: &Path) -> Result<(), Failed> {
@@ -296,11 +309,53 @@ fn show_token(sentence: &str, token: &SecretToken) {
 }
 
 fn log_to_stderr(level: LevelFilter) {
-    tracing_subscriber::fmt()
-        .json()
-        .with_max_level(level)
-        .with_current_span(false)
-        .with_span_list(false)
-        .with_writer(std::io::stderr)
-        .init();
+    logger(level, std::io::stderr).init();
+}
+
+/// The log of every command: JSON lines into `writer`, dibs's own up to `level`, and those of the
+/// HTTP, TLS and mail clients up to a warning at most.
+pub fn logger<W>(level: LevelFilter, writer: W) -> impl Subscriber + Send + Sync + 'static
+where
+    W: for<'w> MakeWriter<'w> + Send + Sync + 'static,
+{
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .json()
+                .with_current_span(false)
+                .with_span_list(false)
+                .with_writer(writer),
+        )
+        .with(log_targets(level))
+}
+
+/// The level of each target: `level` for all, and no more than a warning for the clients'.
+fn log_targets(level: LevelFilter) -> Targets {
+    let clients = level.min(LevelFilter::WARN);
+    Targets::new()
+        .with_default(level)
+        .with_targets(CLIENT_TARGETS.map(|target| (target, clients)))
+}
+
+#[cfg(test)]
+mod tests {
+    use tracing::Level;
+
+    use super::*;
+
+    #[test]
+    fn a_quieter_level_than_a_warning_quiets_the_clients_as_much() {
+        for level in [LevelFilter::ERROR, LevelFilter::OFF] {
+            let targets = log_targets(level);
+            assert!(
+                !targets.would_enable("reqwest::connect", &Level::WARN),
+                "{level}"
+            );
+            assert_eq!(
+                targets.would_enable("reqwest::connect", &Level::ERROR),
+                targets.would_enable("dibs_server::serve", &Level::ERROR),
+                "{level}"
+            );
+        }
+    }
 }

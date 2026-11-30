@@ -14,7 +14,8 @@
 //! idle on that claim or untouched by its branch, or the project's `grant_after` has passed since
 //! it was asked. For overlaps — the order of each collision between two live claims is worked out
 //! again from the claims as they are now, a change is told to both holders, and a change to a tie
-//! goes to the project's arbiters.
+//! goes to the project's arbiters. For notifications — what fell due for a member outside their
+//! sessions is recorded for the sender, and what was shown or settled meanwhile is withdrawn.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,9 +28,9 @@ use crate::stream::StopSignal;
 pub const SWEEP_EVERY: Duration = Duration::from_secs(30);
 
 /// Sweeps every `every` until `stop` is given: the slots first, then the worktree pools, then the
-/// waiting areas, then the claims, then the requests for grants, then the overlaps' orders. A
-/// sweep that fails for one project, or one pool, is logged and the others are applied; a sweep
-/// already running when the stop comes is finished first.
+/// waiting areas, then the claims, then the requests for grants, then the overlaps' orders, then
+/// the notifications. A sweep that fails for one project, or one pool, is logged and the others
+/// are applied; a sweep already running when the stop comes is finished first.
 pub async fn run_sweeper(app: Arc<UseCases>, every: Duration, mut stop: StopSignal) {
     tracing::info!(every_s = every.as_secs(), "the sweep is scheduled");
     loop {
@@ -43,6 +44,7 @@ pub async fn run_sweeper(app: Arc<UseCases>, every: Duration, mut stop: StopSign
         sweep_claims(&app).await;
         sweep_grants(&app).await;
         sweep_overlaps(&app).await;
+        sweep_notifications(&app).await;
     }
 }
 
@@ -181,6 +183,27 @@ async fn sweep_overlaps(app: &UseCases) {
         }
         Err(error) => {
             tracing::error!(code = error.code(), error = ?error, "the overlap sweep could not list the projects to sweep");
+        }
+    }
+}
+
+async fn sweep_notifications(app: &UseCases) {
+    match app.tick_notifications.execute().await {
+        Ok(report) => {
+            for (project, error) in &report.failed {
+                tracing::error!(project = %project, code = error.code(), error = ?error, "the notifications of a project could not be swept");
+            }
+            if report.created > 0 || report.withdrawn > 0 {
+                tracing::debug!(
+                    projects = report.projects,
+                    created = report.created,
+                    withdrawn = report.withdrawn,
+                    "the notifications were swept"
+                );
+            }
+        }
+        Err(error) => {
+            tracing::error!(code = error.code(), error = ?error, "the notification sweep could not list the projects to sweep");
         }
     }
 }

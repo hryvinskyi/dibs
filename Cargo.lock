@@ -929,6 +929,8 @@ dependencies = [
  "clap",
  "dibs-app",
  "dibs-domain",
+ "dibs-fake-endpoints",
+ "dibs-notify",
  "dibs-store-sqlite",
  "futures-util",
  "http-body-util",

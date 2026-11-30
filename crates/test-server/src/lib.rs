@@ -43,6 +43,7 @@ use dibs_domain::radar::{BranchName, CommitSha, FootprintBase};
 use dibs_domain::settings::SettingsDocument;
 use dibs_server::adapters::BroadcastNotifier;
 use dibs_server::http::{HttpOptions, router};
+use dibs_server::notify::notify_parts;
 use dibs_server::stream::{EventStreams, Shutdown, StreamOptions};
 use dibs_server::versions::ClientVersions;
 use dibs_store_sqlite::SqliteStore;
@@ -230,9 +231,13 @@ impl TestServer {
                         .map_err(failed("the database opens"))?,
                 );
                 let notifier = Arc::new(BroadcastNotifier::new(64));
+                let notify = notify_parts(None).map_err(failed("the notification channels"))?;
                 let deps = Dependencies {
                     store,
                     notifier: notifier.clone(),
+                    channels: notify.channels,
+                    link_inbox: notify.link_inbox,
+                    public_url: notify.public_url,
                     ..fakes.dependencies()
                 };
                 let app = Arc::new(UseCases::new(&deps));
