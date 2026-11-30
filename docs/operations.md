@@ -965,6 +965,23 @@ What the client version changes, so set `DIBS_LATEST_CLIENT` to 0.1.11 at the up
 `release_after` defaults to 7 days, or to one day more than `stale_after` when that is 7 days or longer, so no stored
 settings stop parsing at the upgrade.
 
+**0.1.12, telling a member outside their sessions.** A server of 0.1.12 migrates the database (migration 19,
+`0019_notifications.sql`, new tables for each member's channels, the notifications made for them and their sends; no
+row that exists changes) and serves `GET /v1/me/notify`, `PUT` and `DELETE /v1/me/notify/{kind}` and
+`POST /v1/me/notify/confirm`. On deploy:
+
+1. Take the snapshot, as for every release: migrations only go forward.
+2. Upgrade the server. With no channel configured nothing else changes, and its start logs *no notification channel is
+   configured*.
+3. To turn channels on, set `DIBS_PUBLIC_URL` and the settings of each channel you want (see
+   [Notifications](#notifications)), and restart the server. A member is told only about what began waiting after
+   their first channel was confirmed, so nothing that waits from before is sent at the upgrade.
+4. Once the 0.1.12 client binaries are published, set `DIBS_LATEST_CLIENT` to 0.1.12 and restart the server.
+
+`dibs notify` and the `dibs_notify` tool come with the 0.1.12 client; an older client never calls the routes. A 0.1.12
+client ahead of its server answers *the dibs server at … is older than this client and does not serve this request*.
+The plugin's `min_binary` stays 0.1.11: an agent sets a channel only when its person asks for one.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, and this release migrates
 the schema (migrations 15 to 18). Going back from it therefore means restoring the snapshot taken before the upgrade
