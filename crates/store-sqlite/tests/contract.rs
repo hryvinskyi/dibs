@@ -13,9 +13,11 @@ mod contract {
     use dibs_app::fakes::MemoryStore;
     use dibs_app::ports::{Store, StoreError};
     use dibs_app::records::{
-        AskedGrantRecord, ClaimThread, CompletionRecord, EscalationRecord, GrantRecord, InProject,
-        ItemFilter, ItemRecord, MemberRecord, MessageRecord, ProjectRecord, PrunedEvents, ReadMark,
-        SessionRecord, ThreadActivity, ThreadRecord, TokenRecord, UiSessionRecord, WideAskRecord,
+        AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
+        EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
+        MessageRecord, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
+        RaisedMessage, ReadMark, SendGroup, SendRecord, SendState, SessionRecord, ThreadActivity,
+        ThreadRecord, TokenRecord, UiSessionRecord, WideAskRecord,
     };
     use dibs_app::token::{TokenHash, TokenPrefix};
     use dibs_domain::area::QualifiedArea;
@@ -30,13 +32,15 @@ mod contract {
     use dibs_domain::handle::Handle;
     use dibs_domain::handover::{ClaimKind, PendingArea};
     use dibs_domain::ids::{
-        EventId, GrantId, ItemId, MemberId, MessageId, ProjectId, SessionId, ThreadId,
+        BatchId, EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId,
+        SessionId, ThreadId,
     };
     use dibs_domain::item::{
         ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceStatus, Title,
     };
     use dibs_domain::member::{DisplayName, ExternalLogin, Role};
     use dibs_domain::message::{Ack, Author, Body, Importance, Recipients, SessionLabel, Subject};
+    use dibs_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
     use dibs_domain::paths::{RelPath, RepoPath};
     use dibs_domain::project::ProjectSlug;
     use dibs_domain::radar::{
@@ -189,6 +193,18 @@ mod contract {
         a_reading_transaction_sees_what_was_committed_holds_no_writer_up_and_cannot_commit,
         a_pull_requests_state_is_replaced_and_goes_by_age,
         events_are_read_by_kind_and_time_in_log_order,
+        a_channel_is_one_per_member_and_kind_and_keeps_its_state,
+        members_count_from_their_earliest_confirmed_channel_and_projects_once_one_is_confirmed,
+        a_pending_link_is_found_by_its_code_in_whichever_project_holds_it,
+        expired_pending_channels_go_and_only_an_unexpired_link_keeps_links_pending,
+        a_notification_is_one_per_member_and_subject_and_keeps_its_state,
+        a_notification_that_leaves_pending_takes_its_pending_sends_and_keeps_what_was_sent,
+        a_send_is_one_per_notification_and_kind_and_keeps_its_state,
+        due_send_groups_come_oldest_first_bounded_by_group_and_each_is_read_whole,
+        sent_times_are_one_per_batch_and_a_members_pending_sends_go_by_channel,
+        raised_messages_are_the_high_and_urgent_of_a_window_with_their_grant_and_escalation,
+        settled_notifications_go_with_their_sends_before_a_time_and_pending_ones_stay,
+        a_notify_row_naming_a_missing_record_fails_the_commit,
     );
 
     const A: ProjectId = ProjectId(1);
@@ -4405,6 +4421,17 @@ mod contract {
         tx.insert_escalation(A, &escalation(92, ThreadId(81), 62))
             .await
             .unwrap();
+        for (id, thread) in [(101, ThreadId(81)), (102, ThreadId(82))] {
+            tx.insert_notification(A, &notification(id, BOB, id, thread, 67))
+                .await
+                .unwrap();
+            tx.insert_send(A, &pending_send(id, ChannelKind::Slack, 70))
+                .await
+                .unwrap();
+            tx.insert_send(A, &sent(id, ChannelKind::Email, 1, 68))
+                .await
+                .unwrap();
+        }
         tx.commit().await.unwrap();
 
         let mut tx = store.begin().await.unwrap();
@@ -4437,6 +4464,21 @@ mod contract {
         assert_eq!(tx.messages(A, ThreadId(82)).await.unwrap().len(), 1);
         assert_eq!(tx.acks(A, MessageId(93)).await.unwrap().len(), 1);
         assert!(tx.delivery(A, BOB, &kept).await.unwrap().is_some());
+        assert_eq!(tx.notification(A, NotificationId(101)).await.unwrap(), None);
+        assert!(
+            tx.sends_of(A, NotificationId(101))
+                .await
+                .unwrap()
+                .is_empty(),
+            "a notification's sends go with it, sent or not"
+        );
+        assert!(
+            tx.notification(A, NotificationId(102))
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(tx.sends_of(A, NotificationId(102)).await.unwrap().len(), 2);
     }
 
     /// The conversation dibs keeps with bob about his claim on the first item, taken at `claimed`.
@@ -5074,5 +5116,930 @@ mod contract {
         ));
         let mut later = store.read().await.unwrap();
         assert!(later.project(ProjectId(3)).await.unwrap().is_some());
+    }
+
+    fn address(kind: ChannelKind, text: &str) -> ChannelAddress {
+        ChannelAddress::parse(kind, text).unwrap()
+    }
+
+    fn code(text: &str) -> TokenHash {
+        TokenHash::new(text.to_owned())
+    }
+
+    /// A channel the member confirmed `seconds` after the epoch, its code drawn a second before.
+    fn confirmed(member: MemberId, kind: ChannelKind, text: &str, seconds: i64) -> ChannelRecord {
+        ChannelRecord {
+            member,
+            kind,
+            state: ChannelState::Confirmed {
+                address: address(kind, text),
+                at: at(seconds),
+            },
+            created_at: at(seconds - 1),
+        }
+    }
+
+    /// A Telegram link waiting for its code, which stops being valid at `expires`.
+    fn pending_link(member: MemberId, hash: &str, expires: i64) -> ChannelRecord {
+        ChannelRecord {
+            member,
+            kind: ChannelKind::Telegram,
+            state: ChannelState::Pending {
+                address: None,
+                code: code(hash),
+                expires_at: at(expires),
+                tries_used: 0,
+            },
+            created_at: at(expires - 900),
+        }
+    }
+
+    /// An email channel waiting for the code sent to it.
+    fn pending_email(member: MemberId, text: &str, hash: &str, expires: i64) -> ChannelRecord {
+        ChannelRecord {
+            member,
+            kind: ChannelKind::Email,
+            state: ChannelState::Pending {
+                address: Some(address(ChannelKind::Email, text)),
+                code: code(hash),
+                expires_at: at(expires),
+                tries_used: 2,
+            },
+            created_at: at(expires - 900),
+        }
+    }
+
+    /// A pending notification of the message `subject` to `member`.
+    fn notification(
+        id: u64,
+        member: MemberId,
+        subject: u64,
+        thread: ThreadId,
+        created: i64,
+    ) -> NotificationRecord {
+        NotificationRecord {
+            id: NotificationId(id),
+            member,
+            subject: NotifySubject::Message(MessageId(subject)),
+            thread,
+            created_at: at(created),
+            state: NotificationState::Pending,
+        }
+    }
+
+    fn pending_send(notification: u64, kind: ChannelKind, next: i64) -> SendRecord {
+        SendRecord {
+            notification: NotificationId(notification),
+            kind,
+            state: SendState::Pending,
+            attempts: 0,
+            next_attempt_at: at(next),
+        }
+    }
+
+    fn sent(notification: u64, kind: ChannelKind, batch: u64, seconds: i64) -> SendRecord {
+        SendRecord {
+            state: SendState::Sent {
+                at: at(seconds),
+                batch: BatchId(batch),
+            },
+            attempts: 1,
+            ..pending_send(notification, kind, seconds)
+        }
+    }
+
+    /// The seeded projects with a conversation each: thread 81 in `widgets`, started by bob, with
+    /// messages 91 and 92; thread 83 in `gadgets`, started by dave, with message 95.
+    async fn seed_conversations(store: &Arc<dyn Store>) -> (ThreadRecord, ThreadRecord) {
+        seed(store).await;
+        let widgets = thread(ThreadId(81), BOB, None, 60);
+        let gadgets = thread(ThreadId(83), DAVE, None, 60);
+        let mut tx = store.begin().await.unwrap();
+        tx.insert_thread(A, &widgets).await.unwrap();
+        tx.insert_thread(B, &gadgets).await.unwrap();
+        for id in [91, 92] {
+            tx.insert_message(A, &message(id, widgets.id, BOB, 61))
+                .await
+                .unwrap();
+        }
+        tx.insert_message(B, &message(95, gadgets.id, DAVE, 61))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        (widgets, gadgets)
+    }
+
+    async fn a_channel_is_one_per_member_and_kind_and_keeps_its_state(store: Arc<dyn Store>) {
+        seed(&store).await;
+        let email = pending_email(ALICE, "alice@example.com", "code-email", 900);
+        let link = pending_link(ALICE, "code-link", 900);
+        let slack = ChannelRecord {
+            member: ALICE,
+            kind: ChannelKind::Slack,
+            state: ChannelState::Broken {
+                address: address(ChannelKind::Slack, "U0ALICE01"),
+                at: at(50),
+                reason: "refused address".to_owned(),
+            },
+            created_at: at(10),
+        };
+        let mut tx = store.begin().await.unwrap();
+        for channel in [&email, &link, &slack] {
+            tx.put_channel(A, channel).await.unwrap();
+        }
+        tx.put_channel(A, &confirmed(BOB, ChannelKind::Slack, "U0BOB0001", 20))
+            .await
+            .unwrap();
+        tx.put_channel(
+            B,
+            &confirmed(DAVE, ChannelKind::Email, "dave@example.com", 20),
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.channels_of(A, ALICE).await.unwrap(),
+            [email.clone(), slack.clone(), link],
+            "ordered by the kind's key"
+        );
+        assert!(tx.channels_of(B, ALICE).await.unwrap().is_empty());
+        let linked = confirmed(ALICE, ChannelKind::Telegram, "4242", 60);
+        tx.put_channel(A, &linked).await.unwrap();
+        assert!(
+            tx.delete_channel(A, ALICE, ChannelKind::Email)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !tx.delete_channel(A, ALICE, ChannelKind::Email)
+                .await
+                .unwrap(),
+            "nothing is left to delete"
+        );
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.channels_of(A, ALICE).await.unwrap(),
+            [slack, linked],
+            "a channel set again replaces the one of its kind"
+        );
+        assert_eq!(tx.delete_channels_of(A, ALICE).await.unwrap(), 2);
+        assert!(tx.channels_of(A, ALICE).await.unwrap().is_empty());
+        assert_eq!(tx.channels_of(A, BOB).await.unwrap().len(), 1);
+        assert_eq!(tx.channels_of(B, DAVE).await.unwrap().len(), 1);
+    }
+
+    async fn members_count_from_their_earliest_confirmed_channel_and_projects_once_one_is_confirmed(
+        store: Arc<dyn Store>,
+    ) {
+        seed(&store).await;
+        let mut tx = store.begin().await.unwrap();
+        tx.put_channel(A, &confirmed(ALICE, ChannelKind::Slack, "U0ALICE01", 30))
+            .await
+            .unwrap();
+        tx.put_channel(
+            A,
+            &confirmed(ALICE, ChannelKind::Email, "alice@example.com", 20),
+        )
+        .await
+        .unwrap();
+        tx.put_channel(A, &pending_link(ALICE, "code-alice", 900))
+            .await
+            .unwrap();
+        let broken = ChannelRecord {
+            member: BOB,
+            kind: ChannelKind::Slack,
+            state: ChannelState::Broken {
+                address: address(ChannelKind::Slack, "U0BOB0001"),
+                at: at(15),
+                reason: "refused address".to_owned(),
+            },
+            created_at: at(5),
+        };
+        tx.put_channel(A, &broken).await.unwrap();
+        tx.put_channel(A, &pending_email(BOB, "bob@example.com", "code-bob", 900))
+            .await
+            .unwrap();
+        tx.put_channel(B, &pending_link(DAVE, "code-dave", 900))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.members_confirmed_since(A).await.unwrap(),
+            [(ALICE, at(20))],
+            "a pending or a broken channel is not confirmed"
+        );
+        assert!(tx.members_confirmed_since(B).await.unwrap().is_empty());
+        assert_eq!(tx.notify_projects().await.unwrap(), [A]);
+        tx.put_channel(B, &confirmed(DAVE, ChannelKind::Telegram, "4244", 40))
+            .await
+            .unwrap();
+        assert_eq!(tx.notify_projects().await.unwrap(), [A, B]);
+    }
+
+    async fn a_pending_link_is_found_by_its_code_in_whichever_project_holds_it(
+        store: Arc<dyn Store>,
+    ) {
+        seed(&store).await;
+        let dave = pending_link(DAVE, "code-dave", 900);
+        let mut tx = store.begin().await.unwrap();
+        tx.put_channel(B, &dave).await.unwrap();
+        tx.put_channel(
+            A,
+            &pending_email(ALICE, "alice@example.com", "code-alice", 900),
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.pending_link_by_code_any_project(&code("code-dave"))
+                .await
+                .unwrap(),
+            Some(InProject {
+                project: B,
+                record: dave,
+            })
+        );
+        assert_eq!(
+            tx.pending_link_by_code_any_project(&code("code-alice"))
+                .await
+                .unwrap(),
+            None,
+            "a pending email channel is no Telegram link"
+        );
+        assert!(
+            is_duplicate(
+                tx.put_channel(A, &pending_link(ALICE, "code-dave", 900))
+                    .await
+            ),
+            "a pending code is unique across projects"
+        );
+        tx.put_channel(B, &confirmed(DAVE, ChannelKind::Telegram, "4244", 40))
+            .await
+            .unwrap();
+        assert_eq!(
+            tx.pending_link_by_code_any_project(&code("code-dave"))
+                .await
+                .unwrap(),
+            None,
+            "a confirmed link is not found by the code that confirmed it"
+        );
+    }
+
+    async fn expired_pending_channels_go_and_only_an_unexpired_link_keeps_links_pending(
+        store: Arc<dyn Store>,
+    ) {
+        seed(&store).await;
+        let email = pending_email(ALICE, "alice@example.com", "code-email", 1200);
+        let mut tx = store.begin().await.unwrap();
+        tx.put_channel(A, &pending_link(ALICE, "code-alice", 900))
+            .await
+            .unwrap();
+        tx.put_channel(A, &email).await.unwrap();
+        tx.put_channel(A, &confirmed(BOB, ChannelKind::Slack, "U0BOB0001", 20))
+            .await
+            .unwrap();
+        tx.put_channel(B, &pending_link(DAVE, "code-dave", 300))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert!(
+            tx.unexpired_link_pending_any_project(at(899))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !tx.unexpired_link_pending_any_project(at(900))
+                .await
+                .unwrap(),
+            "a code stops being valid when it expires, and a pending email channel is no link"
+        );
+        assert_eq!(
+            tx.delete_expired_pending_channels(A, at(900))
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(tx.channels_of(A, ALICE).await.unwrap(), [email]);
+        assert_eq!(tx.channels_of(A, BOB).await.unwrap().len(), 1);
+        assert_eq!(
+            tx.channels_of(B, DAVE).await.unwrap().len(),
+            1,
+            "another project's expired link is its own retention's"
+        );
+    }
+
+    async fn a_notification_is_one_per_member_and_subject_and_keeps_its_state(
+        store: Arc<dyn Store>,
+    ) {
+        let (widgets, _) = seed_conversations(&store).await;
+        let urgent = notification(101, ALICE, 91, widgets.id, 70);
+        let escalated = NotificationRecord {
+            subject: NotifySubject::Escalation(MessageId(92)),
+            ..notification(102, BOB, 92, widgets.id, 71)
+        };
+        let bobs = notification(104, BOB, 91, widgets.id, 73);
+        let mut tx = store.begin().await.unwrap();
+        assert!(tx.insert_notification(A, &urgent).await.unwrap());
+        assert!(tx.insert_notification(A, &escalated).await.unwrap());
+        assert!(
+            !tx.insert_notification(A, &notification(103, ALICE, 91, widgets.id, 72))
+                .await
+                .unwrap(),
+            "a second notification of the same subject to the same member is no new one"
+        );
+        assert!(tx.insert_notification(A, &bobs).await.unwrap());
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(tx.notification(A, NotificationId(103)).await.unwrap(), None);
+        assert_eq!(
+            tx.notification(A, NotificationId(101)).await.unwrap(),
+            Some(urgent.clone())
+        );
+        assert!(
+            tx.has_notification(A, ALICE, NotifySubject::Message(MessageId(91)))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !tx.has_notification(A, ALICE, NotifySubject::Escalation(MessageId(92)))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !tx.has_notification(B, ALICE, NotifySubject::Message(MessageId(91)))
+                .await
+                .unwrap()
+        );
+        assert_eq!(
+            tx.pending_notifications(A).await.unwrap(),
+            [urgent.clone(), escalated.clone(), bobs.clone()]
+        );
+        let withdrawn = NotificationState::Withdrawn { at: at(80) };
+        let done = NotificationState::Done { at: at(81) };
+        assert!(
+            tx.set_notification_state(A, urgent.id, withdrawn)
+                .await
+                .unwrap()
+        );
+        assert!(
+            tx.set_notification_state(A, escalated.id, done)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !tx.set_notification_state(A, NotificationId(999), done)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !tx.set_notification_state(B, bobs.id, done).await.unwrap(),
+            "another project's notification is not reached"
+        );
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.notification(A, urgent.id).await.unwrap(),
+            Some(NotificationRecord {
+                state: withdrawn,
+                ..urgent
+            })
+        );
+        assert_eq!(
+            tx.notification(A, escalated.id).await.unwrap(),
+            Some(NotificationRecord {
+                state: done,
+                ..escalated
+            })
+        );
+        assert_eq!(tx.pending_notifications(A).await.unwrap(), [bobs]);
+        assert!(
+            !tx.insert_notification(A, &notification(105, ALICE, 91, widgets.id, 90))
+                .await
+                .unwrap(),
+            "a settled notification still holds its subject"
+        );
+    }
+
+    async fn a_notification_that_leaves_pending_takes_its_pending_sends_and_keeps_what_was_sent(
+        store: Arc<dyn Store>,
+    ) {
+        let (widgets, _) = seed_conversations(&store).await;
+        let mut tx = store.begin().await.unwrap();
+        for id in [101, 102, 103] {
+            tx.insert_notification(A, &notification(id, ALICE, id, widgets.id, 70))
+                .await
+                .unwrap();
+            tx.insert_send(A, &pending_send(id, ChannelKind::Slack, 80))
+                .await
+                .unwrap();
+        }
+        let earlier = sent(101, ChannelKind::Email, 1, 75);
+        tx.insert_send(A, &earlier).await.unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        for (id, state) in [
+            (101, NotificationState::Withdrawn { at: at(90) }),
+            (102, NotificationState::Done { at: at(90) }),
+            (103, NotificationState::Pending),
+        ] {
+            tx.set_notification_state(A, NotificationId(id), state)
+                .await
+                .unwrap();
+        }
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.sends_of(A, NotificationId(101)).await.unwrap(),
+            [earlier]
+        );
+        assert!(
+            tx.sends_of(A, NotificationId(102))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            tx.sends_of(A, NotificationId(103)).await.unwrap(),
+            [pending_send(103, ChannelKind::Slack, 80)],
+            "a notification still pending keeps its sends"
+        );
+    }
+
+    async fn a_send_is_one_per_notification_and_kind_and_keeps_its_state(store: Arc<dyn Store>) {
+        let (widgets, _) = seed_conversations(&store).await;
+        let slack = pending_send(101, ChannelKind::Slack, 80);
+        let email = pending_send(101, ChannelKind::Email, 80);
+        let telegram = pending_send(101, ChannelKind::Telegram, 85);
+        let mut tx = store.begin().await.unwrap();
+        tx.insert_notification(A, &notification(101, ALICE, 91, widgets.id, 70))
+            .await
+            .unwrap();
+        assert!(tx.insert_send(A, &slack).await.unwrap());
+        assert!(
+            !tx.insert_send(
+                A,
+                &SendRecord {
+                    attempts: 3,
+                    ..pending_send(101, ChannelKind::Slack, 99)
+                }
+            )
+            .await
+            .unwrap(),
+            "a notification has one send per kind of channel"
+        );
+        assert!(tx.insert_send(A, &email).await.unwrap());
+        assert!(tx.insert_send(A, &telegram).await.unwrap());
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.sends_of(A, NotificationId(101)).await.unwrap(),
+            [email.clone(), slack.clone(), telegram.clone()],
+            "ordered by the kind's key"
+        );
+        let delivered = sent(101, ChannelKind::Slack, 7, 81);
+        let failed = SendRecord {
+            state: SendState::Failed {
+                at: at(82),
+                reason: "http 503".to_owned(),
+            },
+            attempts: 6,
+            next_attempt_at: at(82),
+            ..email
+        };
+        let retried = SendRecord {
+            attempts: 1,
+            next_attempt_at: at(145),
+            ..telegram
+        };
+        assert!(tx.update_send(A, &delivered).await.unwrap());
+        assert!(tx.update_send(A, &failed).await.unwrap());
+        assert!(tx.update_send(A, &retried).await.unwrap());
+        assert!(
+            !tx.update_send(A, &pending_send(999, ChannelKind::Slack, 80))
+                .await
+                .unwrap()
+        );
+        assert!(!tx.update_send(B, &delivered).await.unwrap());
+        assert_eq!(
+            tx.sends_of(A, NotificationId(101)).await.unwrap(),
+            [failed.clone(), delivered.clone(), retried.clone()]
+        );
+        tx.delete_send(A, NotificationId(101), ChannelKind::Telegram)
+            .await
+            .unwrap();
+        assert!(
+            !tx.update_send(A, &retried).await.unwrap(),
+            "a send that is gone is not made again"
+        );
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.sends_of(A, NotificationId(101)).await.unwrap(),
+            [failed, delivered]
+        );
+        assert!(
+            tx.sends_of(B, NotificationId(101))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    async fn due_send_groups_come_oldest_first_bounded_by_group_and_each_is_read_whole(
+        store: Arc<dyn Store>,
+    ) {
+        use ChannelKind::{Email, Slack, Telegram};
+
+        let (widgets, gadgets) = seed_conversations(&store).await;
+        let mut tx = store.begin().await.unwrap();
+        for (id, member) in [(101, ALICE), (102, ALICE), (103, BOB), (106, ALICE)] {
+            tx.insert_notification(A, &notification(id, member, id, widgets.id, 70))
+                .await
+                .unwrap();
+        }
+        tx.insert_notification(
+            A,
+            &NotificationRecord {
+                state: NotificationState::Done { at: at(75) },
+                ..notification(104, BOB, 104, widgets.id, 70)
+            },
+        )
+        .await
+        .unwrap();
+        tx.insert_notification(B, &notification(105, DAVE, 105, gadgets.id, 70))
+            .await
+            .unwrap();
+        for send in [
+            pending_send(101, Slack, 120),
+            pending_send(101, Email, 100),
+            pending_send(102, Slack, 100),
+            pending_send(103, Slack, 100),
+            sent(103, Email, 1, 60),
+            pending_send(104, Slack, 50),
+            pending_send(106, Telegram, 150),
+            pending_send(106, Slack, 151),
+        ] {
+            tx.insert_send(A, &send).await.unwrap();
+        }
+        for send in [
+            pending_send(105, Email, 90),
+            pending_send(105, Telegram, 100),
+        ] {
+            tx.insert_send(B, &send).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+
+        let group = |project, member, kind| SendGroup {
+            project,
+            member,
+            kind,
+        };
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.due_send_groups_any_project(at(150), 10).await.unwrap(),
+            [
+                group(B, DAVE, Email),
+                group(A, ALICE, Email),
+                group(A, ALICE, Slack),
+                group(A, BOB, Slack),
+                group(B, DAVE, Telegram),
+                group(A, ALICE, Telegram),
+            ],
+            "by the earliest due send, then project, member and kind; a send due at the moment is \
+             due; a send of a settled notification, a sent one and a later one are not"
+        );
+        assert_eq!(
+            tx.due_send_groups_any_project(at(150), 3).await.unwrap(),
+            [
+                group(B, DAVE, Email),
+                group(A, ALICE, Email),
+                group(A, ALICE, Slack),
+            ],
+            "the bound counts groups, not sends"
+        );
+        let second = notification(102, ALICE, 102, widgets.id, 70);
+        let first = notification(101, ALICE, 101, widgets.id, 70);
+        assert_eq!(
+            tx.due_sends_of(A, ALICE, Slack, at(150)).await.unwrap(),
+            [
+                DueSend {
+                    send: pending_send(102, Slack, 100),
+                    notification: second,
+                    thread: widgets.clone(),
+                },
+                DueSend {
+                    send: pending_send(101, Slack, 120),
+                    notification: first,
+                    thread: widgets,
+                },
+            ],
+            "every due send of the group, oldest due first, and none due later"
+        );
+        let bobs: Vec<NotificationId> = tx
+            .due_sends_of(A, BOB, Slack, at(150))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|due| due.notification.id)
+            .collect();
+        assert_eq!(bobs, [NotificationId(103)]);
+        assert!(
+            tx.due_sends_of(B, ALICE, Slack, at(150))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    async fn sent_times_are_one_per_batch_and_a_members_pending_sends_go_by_channel(
+        store: Arc<dyn Store>,
+    ) {
+        use ChannelKind::{Email, Slack};
+
+        let (widgets, _) = seed_conversations(&store).await;
+        let mut tx = store.begin().await.unwrap();
+        for id in [101, 102, 103, 104, 106, 107] {
+            tx.insert_notification(A, &notification(id, ALICE, id, widgets.id, 5))
+                .await
+                .unwrap();
+        }
+        for id in [105, 108] {
+            tx.insert_notification(A, &notification(id, BOB, id, widgets.id, 5))
+                .await
+                .unwrap();
+        }
+        let failed = SendRecord {
+            state: SendState::Failed {
+                at: at(25),
+                reason: "timeout".to_owned(),
+            },
+            ..pending_send(104, Slack, 25)
+        };
+        for send in [
+            sent(101, Slack, 1, 10),
+            sent(102, Slack, 1, 10),
+            sent(103, Slack, 2, 20),
+            failed,
+            sent(101, Email, 3, 15),
+            sent(105, Slack, 4, 12),
+            pending_send(106, Slack, 30),
+            pending_send(107, Email, 30),
+            pending_send(108, Slack, 30),
+        ] {
+            tx.insert_send(A, &send).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.sent_batches_since(A, ALICE, Slack, at(10))
+                .await
+                .unwrap(),
+            [at(10), at(20)],
+            "one time for each batch sent on the channel from the moment on"
+        );
+        assert_eq!(
+            tx.sent_batches_since(A, ALICE, Slack, at(11))
+                .await
+                .unwrap(),
+            [at(20)]
+        );
+        assert!(
+            tx.sent_batches_since(B, ALICE, Slack, at(0))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            tx.delete_pending_sends_of(A, ALICE, Slack).await.unwrap(),
+            1
+        );
+        assert!(
+            tx.sends_of(A, NotificationId(106))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        for (id, what) in [
+            (107, "her pending send on another channel"),
+            (108, "another member's pending send"),
+            (103, "her sent send"),
+        ] {
+            assert_eq!(
+                tx.sends_of(A, NotificationId(id)).await.unwrap().len(),
+                1,
+                "{what} stays"
+            );
+        }
+    }
+
+    async fn raised_messages_are_the_high_and_urgent_of_a_window_with_their_grant_and_escalation(
+        store: Arc<dyn Store>,
+    ) {
+        seed(&store).await;
+        let to_bob = ThreadRecord {
+            recipients: Recipients::members([BOB].into()).unwrap(),
+            ..thread(ThreadId(81), ALICE, Some(FIRST), 60)
+        };
+        let raised = |id, author, importance, created| MessageRecord {
+            importance,
+            ..message(id, to_bob.id, author, created)
+        };
+        let high = raised(92, ALICE, Importance::High, 100);
+        let asks = raised(93, BOB, Importance::Urgent, 110);
+        let escalated = system_message(94, to_bob.id, 120);
+        let mut tx = store.begin().await.unwrap();
+        tx.insert_thread(A, &to_bob).await.unwrap();
+        for record in [
+            raised(91, ALICE, Importance::Normal, 150),
+            high.clone(),
+            asks.clone(),
+            escalated.clone(),
+            raised(95, ALICE, Importance::High, 200),
+            raised(96, ALICE, Importance::Urgent, 99),
+        ] {
+            tx.insert_message(A, &record).await.unwrap();
+        }
+        tx.insert_asked_grant(A, &asked_grant(93, BOB, FIRST, "default:billing", ALICE))
+            .await
+            .unwrap();
+        tx.settle_asked_grant(A, MessageId(93), at(115))
+            .await
+            .unwrap();
+        tx.insert_escalation(
+            A,
+            &EscalationRecord {
+                arbiters: [ALICE, BOB].into(),
+                ..escalation(94, to_bob.id, 120)
+            },
+        )
+        .await
+        .unwrap();
+        tx.insert_ack(A, &ack(94, ALICE, 125)).await.unwrap();
+        tx.insert_thread(B, &thread(ThreadId(83), DAVE, None, 60))
+            .await
+            .unwrap();
+        tx.insert_message(
+            B,
+            &MessageRecord {
+                importance: Importance::High,
+                ..message(97, ThreadId(83), DAVE, 150)
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = store.read().await.unwrap();
+        let candidate = |message, asks_grant, escalation_arbiters| RaisedMessage {
+            message,
+            thread: to_bob.clone(),
+            asks_grant,
+            escalation_arbiters,
+        };
+        assert_eq!(
+            tx.raised_messages(A, at(100), at(200)).await.unwrap(),
+            [
+                candidate(high, false, None),
+                candidate(asks, true, None),
+                candidate(escalated, false, Some([ALICE, BOB].into())),
+            ],
+            "oldest first from the window's start up to its end; a normal message, one outside \
+             the window and another project's are left out; a settled request and a settled \
+             escalation are still reported"
+        );
+    }
+
+    async fn settled_notifications_go_with_their_sends_before_a_time_and_pending_ones_stay(
+        store: Arc<dyn Store>,
+    ) {
+        let (widgets, gadgets) = seed_conversations(&store).await;
+        let mut tx = store.begin().await.unwrap();
+        tx.insert_notification(
+            A,
+            &NotificationRecord {
+                state: NotificationState::Withdrawn { at: at(10) },
+                ..notification(101, ALICE, 101, widgets.id, 5)
+            },
+        )
+        .await
+        .unwrap();
+        tx.insert_send(A, &sent(101, ChannelKind::Slack, 1, 8))
+            .await
+            .unwrap();
+        tx.insert_notification(
+            A,
+            &NotificationRecord {
+                state: NotificationState::Done { at: at(20) },
+                ..notification(102, ALICE, 102, widgets.id, 5)
+            },
+        )
+        .await
+        .unwrap();
+        tx.insert_notification(A, &notification(103, ALICE, 103, widgets.id, 0))
+            .await
+            .unwrap();
+        tx.insert_notification(
+            B,
+            &NotificationRecord {
+                state: NotificationState::Done { at: at(5) },
+                ..notification(105, DAVE, 105, gadgets.id, 0)
+            },
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.delete_settled_notifications_before(A, at(20))
+                .await
+                .unwrap(),
+            1
+        );
+        tx.commit().await.unwrap();
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(tx.notification(A, NotificationId(101)).await.unwrap(), None);
+        assert!(
+            tx.sends_of(A, NotificationId(101))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            tx.notification(A, NotificationId(102))
+                .await
+                .unwrap()
+                .is_some(),
+            "settled at the moment itself, so not before it"
+        );
+        assert!(
+            tx.notification(A, NotificationId(103))
+                .await
+                .unwrap()
+                .is_some(),
+            "a pending notification is never pruned, however old"
+        );
+        assert!(
+            tx.notification(B, NotificationId(105))
+                .await
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    async fn a_notify_row_naming_a_missing_record_fails_the_commit(store: Arc<dyn Store>) {
+        let (widgets, _) = seed_conversations(&store).await;
+        let mut tx = store.begin().await.unwrap();
+        tx.put_channel(
+            A,
+            &confirmed(MemberId(99), ChannelKind::Slack, "U0NOBODY1", 20),
+        )
+        .await
+        .unwrap();
+        assert!(
+            matches!(tx.commit().await, Err(StoreError::Backend(_))),
+            "a channel of no member"
+        );
+        let mut tx = store.begin().await.unwrap();
+        tx.insert_notification(A, &notification(101, ALICE, 91, ThreadId(99), 70))
+            .await
+            .unwrap();
+        assert!(
+            matches!(tx.commit().await, Err(StoreError::Backend(_))),
+            "a notification of no thread"
+        );
+        let mut tx = store.begin().await.unwrap();
+        tx.insert_notification(A, &notification(101, MemberId(99), 91, widgets.id, 70))
+            .await
+            .unwrap();
+        assert!(
+            matches!(tx.commit().await, Err(StoreError::Backend(_))),
+            "a notification to no member"
+        );
+        let mut tx = store.begin().await.unwrap();
+        tx.insert_send(A, &pending_send(999, ChannelKind::Slack, 80))
+            .await
+            .unwrap();
+        assert!(
+            matches!(tx.commit().await, Err(StoreError::Backend(_))),
+            "a send of no notification"
+        );
     }
 }

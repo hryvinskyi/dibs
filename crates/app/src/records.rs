@@ -11,7 +11,8 @@ use dibs_domain::escalation::EscalationSubject;
 use dibs_domain::grant::{AskedGrant, Grant, GrantDecision};
 use dibs_domain::handle::Handle;
 use dibs_domain::ids::{
-    EventId, GrantId, ItemId, MemberId, MessageId, ProjectId, SessionId, ThreadId,
+    BatchId, EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId,
+    ThreadId,
 };
 use dibs_domain::import::KnownItem;
 use dibs_domain::item::{
@@ -20,6 +21,7 @@ use dibs_domain::item::{
 };
 use dibs_domain::member::Role;
 use dibs_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
+use dibs_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
 use dibs_domain::ready::Candidate;
 use dibs_domain::session::HostName;
 use dibs_domain::wide::WideAsk;
@@ -461,6 +463,162 @@ pub struct EscalationRecord {
     pub arbiters: BTreeSet<MemberId>,
     /// When.
     pub created_at: OffsetDateTime,
+}
+
+/// A member's channel of one kind, which they confirm with a code before dibs tells them anything
+/// there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelRecord {
+    /// Whose channel it is.
+    pub member: MemberId,
+    /// Its kind; a member has at most one channel of each kind.
+    pub kind: ChannelKind,
+    /// Where it stands, with the address it has in that state.
+    pub state: ChannelState,
+    /// When its current code was drawn.
+    pub created_at: OffsetDateTime,
+}
+
+/// Where a member's channel stands. A confirmed or broken channel always has its address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChannelState {
+    /// Waiting for the member to give back its code.
+    Pending {
+        /// Where the code was sent: a Slack member or an email address. `None` for a Telegram
+        /// link, whose chat is learned from the message that carries the code.
+        address: Option<ChannelAddress>,
+        /// The hash of the code; the code itself is never stored.
+        code: TokenHash,
+        /// When the code stops being valid.
+        expires_at: OffsetDateTime,
+        /// How many wrong codes were entered for it.
+        tries_used: u32,
+    },
+    /// Confirmed: dibs tells the member through it.
+    Confirmed {
+        /// The confirmed address.
+        address: ChannelAddress,
+        /// When it was confirmed.
+        at: OffsetDateTime,
+    },
+    /// The channel answered that the address is gone: nothing more goes there until the member
+    /// sets it again.
+    Broken {
+        /// The address that was confirmed.
+        address: ChannelAddress,
+        /// When it broke.
+        at: OffsetDateTime,
+        /// Why, as a short category dibs wrote, never the channel's own text.
+        reason: String,
+    },
+}
+
+/// A raised message a member may be told about, with what decides it that no other read gives
+/// cheaply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RaisedMessage {
+    /// The message.
+    pub message: MessageRecord,
+    /// Its conversation.
+    pub thread: ThreadRecord,
+    /// Whether it carries a request for a grant, settled or not.
+    pub asks_grant: bool,
+    /// The arbiters of the escalation whose message it is, settled or open; `None` when it is the
+    /// message of no escalation.
+    pub escalation_arbiters: Option<BTreeSet<MemberId>>,
+}
+
+/// One thing a member is told about outside their sessions: at most one per member and subject.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotificationRecord {
+    /// Its id.
+    pub id: NotificationId,
+    /// Whom it tells.
+    pub member: MemberId,
+    /// What it tells about.
+    pub subject: NotifySubject,
+    /// The conversation of what it tells about; it goes with that conversation.
+    pub thread: ThreadId,
+    /// When it was made.
+    pub created_at: OffsetDateTime,
+    /// Where it stands.
+    pub state: NotificationState,
+}
+
+/// Where a notification stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationState {
+    /// Still to be sent on some channel.
+    Pending,
+    /// No longer to be sent: what it tells about was seen or settled first.
+    Withdrawn {
+        /// When.
+        at: OffsetDateTime,
+    },
+    /// Every channel's send is over, sent or given up.
+    Done {
+        /// When.
+        at: OffsetDateTime,
+    },
+}
+
+/// The sending of one notification on one kind of channel: at most one per notification and kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SendRecord {
+    /// The notification it sends.
+    pub notification: NotificationId,
+    /// The kind of the member's channel it goes to.
+    pub kind: ChannelKind,
+    /// Where it stands.
+    pub state: SendState,
+    /// How many times it was tried.
+    pub attempts: u32,
+    /// When it may be tried next.
+    pub next_attempt_at: OffsetDateTime,
+}
+
+/// Where a send stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SendState {
+    /// Still to be sent.
+    Pending,
+    /// Sent, as part of one message to the channel.
+    Sent {
+        /// When.
+        at: OffsetDateTime,
+        /// The message it went out in.
+        batch: BatchId,
+    },
+    /// Given up.
+    Failed {
+        /// When.
+        at: OffsetDateTime,
+        /// Why, as a short category dibs wrote (`timeout`, `http 503`, `refused address`), never
+        /// the channel's own text.
+        reason: String,
+    },
+}
+
+/// The sends due for one member on one kind of channel in one project, which go out together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SendGroup {
+    /// The project.
+    pub project: ProjectId,
+    /// The member.
+    pub member: MemberId,
+    /// The kind of channel.
+    pub kind: ChannelKind,
+}
+
+/// A send that is due, with the notification it sends and that notification's conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DueSend {
+    /// The send.
+    pub send: SendRecord,
+    /// Its notification.
+    pub notification: NotificationRecord,
+    /// The notification's conversation.
+    pub thread: ThreadRecord,
 }
 
 /// When a conversation was last active, and the work item it is about.

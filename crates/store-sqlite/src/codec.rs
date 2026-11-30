@@ -6,6 +6,7 @@
 //! Whatever a row holds that does not parse is reported as a corrupt record, naming the table and
 //! the column but never the value.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt::Display;
 
@@ -66,16 +67,33 @@ pub(crate) fn from_name<T: DeserializeOwned>(text: &str) -> Result<T, serde_json
     serde_json::from_value(Value::String(text.to_owned()))
 }
 
-/// The columns of one row of one table, read into the values they hold.
+/// The columns of one row of one table, read into the values they hold. A row that joins several
+/// records holds each one's columns under a prefix of its own.
 pub(crate) struct Fields<'r> {
     row: &'r SqliteRow,
     table: &'static str,
+    prefix: &'static str,
 }
 
 impl<'r> Fields<'r> {
     /// The row, from the table named for the error a bad column reports.
     pub(crate) fn of(row: &'r SqliteRow, table: &'static str) -> Self {
-        Self { row, table }
+        Self::prefixed(row, table, "")
+    }
+
+    /// The columns of the row that start with `prefix`, each read by its name without it, from
+    /// the table named for the error a bad column reports.
+    pub(crate) fn prefixed(row: &'r SqliteRow, table: &'static str, prefix: &'static str) -> Self {
+        Self { row, table, prefix }
+    }
+
+    /// The name the row gives a column of this table.
+    fn column_name<'c>(&self, column: &'c str) -> Cow<'c, str> {
+        if self.prefix.is_empty() {
+            Cow::Borrowed(column)
+        } else {
+            Cow::Owned(format!("{}{column}", self.prefix))
+        }
     }
 
     /// The error for a column that does not hold a valid value.
@@ -86,14 +104,14 @@ impl<'r> Fields<'r> {
     /// An integer column.
     pub(crate) fn int(&self, column: &str) -> StoreResult<i64> {
         self.row
-            .try_get::<i64, _>(column)
+            .try_get::<i64, _>(&*self.column_name(column))
             .map_err(|error| self.bad(column, error))
     }
 
     /// An integer column that may be null.
     pub(crate) fn opt_int(&self, column: &str) -> StoreResult<Option<i64>> {
         self.row
-            .try_get::<Option<i64>, _>(column)
+            .try_get::<Option<i64>, _>(&*self.column_name(column))
             .map_err(|error| self.bad(column, error))
     }
 
@@ -113,14 +131,14 @@ impl<'r> Fields<'r> {
     /// A text column.
     pub(crate) fn text(&self, column: &str) -> StoreResult<String> {
         self.row
-            .try_get::<String, _>(column)
+            .try_get::<String, _>(&*self.column_name(column))
             .map_err(|error| self.bad(column, error))
     }
 
     /// A text column that may be null.
     pub(crate) fn opt_text(&self, column: &str) -> StoreResult<Option<String>> {
         self.row
-            .try_get::<Option<String>, _>(column)
+            .try_get::<Option<String>, _>(&*self.column_name(column))
             .map_err(|error| self.bad(column, error))
     }
 

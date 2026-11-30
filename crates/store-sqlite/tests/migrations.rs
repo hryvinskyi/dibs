@@ -706,6 +706,7 @@ mod migrations {
                 "messages_asking_ack",
                 "messages_by_thread",
                 "messages_by_thread_time",
+                "messages_raised",
                 "threads_by_item"
             ],
             "the rebuilt tables keep their indexes"
@@ -2105,5 +2106,253 @@ mod migrations {
             "a settled announcement is not judged; those left to their holders still wait to close"
         );
         assert_eq!(tx.open_wide_asks(project).await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn notifications_start_empty_find_the_raised_messages_of_before_and_refuse_a_malformed_row()
+     {
+        use std::collections::BTreeSet;
+
+        use dibs_app::ports::StoreError;
+        use dibs_app::records::{
+            ChannelRecord, ChannelState, NotificationRecord, NotificationState, SendRecord,
+            SendState,
+        };
+        use dibs_domain::ids::{BatchId, NotificationId};
+        use dibs_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
+        use time::{Duration, OffsetDateTime};
+
+        let rows = format!(
+            "{}\n\
+             INSERT INTO escalations (project_id, message_id, thread_id, subject, by_id, \
+             arbiters, created_at, raised_by_dibs, ties) \
+             VALUES (1, 91, 81, '{{\"thread\": 81}}', 12, '[11]', 22, 0, '[]');",
+            answered_and_unanswered_rows()
+        );
+        let (_dir, path) = database_at(18, &rows).await;
+        let store = open(&path).await.unwrap();
+        let project = ProjectId(1);
+        let alice = MemberId(11);
+        let nanos = |n: i64| OffsetDateTime::UNIX_EPOCH + Duration::nanoseconds(n);
+        let mut tx = store.begin().await.unwrap();
+        assert!(tx.notify_projects().await.unwrap().is_empty());
+        assert!(tx.channels_of(project, alice).await.unwrap().is_empty());
+        let raised: Vec<(MessageId, bool, Option<BTreeSet<MemberId>>)> = tx
+            .raised_messages(project, nanos(0), nanos(100))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|found| {
+                (
+                    found.message.id,
+                    found.asks_grant,
+                    found.escalation_arbiters,
+                )
+            })
+            .collect();
+        assert_eq!(
+            raised,
+            [
+                (MessageId(91), false, Some([alice].into())),
+                (MessageId(93), true, None),
+            ],
+            "the raised messages of before are found with their request and their escalation"
+        );
+        let channel = ChannelRecord {
+            member: alice,
+            kind: ChannelKind::Email,
+            state: ChannelState::Confirmed {
+                address: ChannelAddress::parse(ChannelKind::Email, "alice@example.com").unwrap(),
+                at: nanos(40),
+            },
+            created_at: nanos(39),
+        };
+        tx.put_channel(project, &channel).await.unwrap();
+        tx.insert_notification(
+            project,
+            &NotificationRecord {
+                id: NotificationId(101),
+                member: alice,
+                subject: NotifySubject::Message(MessageId(93)),
+                thread: ThreadId(82),
+                created_at: nanos(41),
+                state: NotificationState::Pending,
+            },
+        )
+        .await
+        .unwrap();
+        let send = SendRecord {
+            notification: NotificationId(101),
+            kind: ChannelKind::Email,
+            state: SendState::Pending,
+            attempts: 0,
+            next_attempt_at: nanos(41),
+        };
+        tx.insert_send(project, &send).await.unwrap();
+        tx.commit().await.unwrap();
+        drop(store);
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(&path)
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        for (what, bad) in [
+            (
+                "a channel of a kind dibs does not know",
+                "UPDATE notify_channels SET kind = 'fax'",
+            ),
+            (
+                "a channel in a state dibs does not know",
+                "UPDATE notify_channels SET state = 'lost'",
+            ),
+            (
+                "a confirmed channel without its address",
+                "UPDATE notify_channels SET address = NULL",
+            ),
+            (
+                "a confirmed channel without the time it was confirmed",
+                "UPDATE notify_channels SET at = NULL",
+            ),
+            (
+                "a pending channel without its code",
+                "UPDATE notify_channels SET state = 'pending', at = NULL",
+            ),
+            (
+                "a broken channel without its reason",
+                "UPDATE notify_channels SET state = 'broken'",
+            ),
+            (
+                "a channel of no member",
+                "UPDATE notify_channels SET member_id = 99",
+            ),
+            (
+                "a time that is no time",
+                "UPDATE notify_channels SET created_at = 'soon'",
+            ),
+            (
+                "two pending channels with one code",
+                "INSERT INTO notify_channels (project_id, member_id, kind, state, address, \
+                 code_hash, expires_at, tries_used, at, reason, created_at) VALUES \
+                 (1, 11, 'telegram', 'pending', NULL, 'code-1', 900, 0, NULL, NULL, 0), \
+                 (1, 12, 'telegram', 'pending', NULL, 'code-1', 900, 0, NULL, NULL, 0)",
+            ),
+            (
+                "a notification in a state dibs does not know",
+                "UPDATE notifications SET state = 'sent'",
+            ),
+            (
+                "a settled notification without the time it was settled",
+                "UPDATE notifications SET state = 'done'",
+            ),
+            (
+                "a pending notification with a settled time",
+                "UPDATE notifications SET settled_at = 50",
+            ),
+            (
+                "a notification of no thread",
+                "UPDATE notifications SET thread_id = 99",
+            ),
+            (
+                "two notifications of one subject to one member",
+                "INSERT INTO notifications (project_id, id, member_id, subject, thread_id, \
+                 created_at, state, settled_at) VALUES \
+                 (1, 102, 11, 'message:93', 82, 42, 'pending', NULL)",
+            ),
+            (
+                "a send on a kind dibs does not know",
+                "UPDATE notification_sends SET kind = 'fax'",
+            ),
+            (
+                "a send in a state dibs does not know",
+                "UPDATE notification_sends SET state = 'lost'",
+            ),
+            (
+                "a sent send without its batch",
+                "UPDATE notification_sends SET state = 'sent', at = 50",
+            ),
+            (
+                "a failed send without its reason",
+                "UPDATE notification_sends SET state = 'failed', at = 50",
+            ),
+            (
+                "a pending send with the time it was sent",
+                "UPDATE notification_sends SET at = 50",
+            ),
+            (
+                "a negative count of attempts",
+                "UPDATE notification_sends SET attempts = -1",
+            ),
+            (
+                "a send of no notification",
+                "UPDATE notification_sends SET notification_id = 999",
+            ),
+        ] {
+            assert!(
+                sqlx::query(sqlx::AssertSqlSafe(bad))
+                    .execute(&pool)
+                    .await
+                    .is_err(),
+                "{what}"
+            );
+        }
+        for good in [
+            "UPDATE notification_sends SET state = 'sent', at = 50, batch_id = 7, attempts = 1",
+            "UPDATE notifications SET state = 'done', settled_at = 51",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(good))
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        pool.close().await;
+
+        let store = open(&path).await.unwrap();
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.sends_of(project, NotificationId(101)).await.unwrap(),
+            [SendRecord {
+                state: SendState::Sent {
+                    at: nanos(50),
+                    batch: BatchId(7),
+                },
+                attempts: 1,
+                ..send
+            }]
+        );
+        assert_eq!(
+            tx.notification(project, NotificationId(101))
+                .await
+                .unwrap()
+                .map(|record| record.state),
+            Some(NotificationState::Done { at: nanos(51) })
+        );
+        assert_eq!(tx.notify_projects().await.unwrap(), [project]);
+        drop(tx);
+        drop(store);
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+        sqlx::query("UPDATE notify_channels SET address = 'alice at example.com'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+        let store = open(&path).await.unwrap();
+        let mut tx = store.begin().await.unwrap();
+        assert!(
+            matches!(
+                tx.channels_of(project, alice).await,
+                Err(StoreError::Corrupt { .. })
+            ),
+            "an address its kind refuses is a corrupt row"
+        );
     }
 }

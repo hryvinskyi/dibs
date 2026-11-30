@@ -23,6 +23,7 @@ macro_rules! message_columns {
          m.created_at"
     };
 }
+pub(super) use message_columns;
 
 /// The statement that removes the rows of `$table` that refer to a message of the thread `?2` of
 /// the project `?1`.
@@ -74,18 +75,24 @@ fn author_id(author: Author) -> StoreResult<Option<i64>> {
 }
 
 fn thread(row: &SqliteRow) -> StoreResult<ThreadRecord> {
-    let f = Fields::of(row, "threads");
+    thread_fields(&Fields::of(row, "threads"))
+}
+
+/// A thread from the columns `thread` reads, with the members it is addressed to as a JSON array
+/// in `recipients`.
+pub(super) fn thread_fields(f: &Fields<'_>) -> StoreResult<ThreadRecord> {
     Ok(ThreadRecord {
         id: ThreadId(f.number("id")?),
         subject: f.parse("subject", Subject::parse)?,
         item: f.opt_number("item_id")?.map(ItemId),
-        author: author(&f)?,
-        recipients: recipients(&f)?,
+        author: author(f)?,
+        recipients: recipients(f)?,
         created_at: f.time("created_at")?,
     })
 }
 
-fn message(row: &SqliteRow) -> StoreResult<MessageRecord> {
+/// A message from the columns [`message_columns`] names.
+pub(super) fn message(row: &SqliteRow) -> StoreResult<MessageRecord> {
     let f = Fields::of(row, "messages");
     Ok(MessageRecord {
         id: MessageId(f.number("id")?),
@@ -354,6 +361,14 @@ impl ThreadRows for SqliteTx {
             .bind(thread),
         )
         .await?;
+        for statement in [
+            "DELETE FROM notification_sends WHERE project_id = ?1 AND notification_id IN \
+             (SELECT id FROM notifications WHERE project_id = ?1 AND thread_id = ?2)",
+            "DELETE FROM notifications WHERE project_id = ?1 AND thread_id = ?2",
+        ] {
+            self.run(sqlx::query(statement).bind(project).bind(thread))
+                .await?;
+        }
         let messages = self
             .run(
                 sqlx::query("DELETE FROM messages WHERE project_id = ?1 AND thread_id = ?2")

@@ -20,10 +20,12 @@ use dibs_domain::event::{Event, EventKind};
 use dibs_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 use dibs_domain::handle::Handle;
 use dibs_domain::ids::{
-    EventId, GrantId, ItemId, MemberId, MessageId, ProjectId, SessionId, ThreadId,
+    BatchId, EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId,
+    ThreadId,
 };
 use dibs_domain::item::{ExternalRef, ItemStatus};
-use dibs_domain::message::{Ack, Recipients, SessionLabel, speaks_for};
+use dibs_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
+use dibs_domain::notify::{ChannelKind, NotifySubject};
 use dibs_domain::paths::{RelPath, RepoPath};
 use dibs_domain::radar::{Footprint, FootprintDigest, FootprintEntry, Overlap, OverlapKey};
 use dibs_domain::repo::RepoId;
@@ -38,15 +40,16 @@ use dibs_domain::worktree::{PoolKey, WorktreePool};
 
 use crate::ports::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
-    EscalationRows, EventRows, GrantRows, ItemRows, MemberRows, ProjectRows, RadarRows, RaisedRows,
-    ReportRows, SessionRows, SettingsRows, SlotRows, Store, StoreError, StoreResult, ThreadRows,
-    TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
+    EscalationRows, EventRows, GrantRows, ItemRows, MemberRows, NotifyRows, ProjectRows, RadarRows,
+    RaisedRows, ReportRows, SessionRows, SettingsRows, SlotRows, Store, StoreError, StoreResult,
+    ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
 };
 use crate::records::{
-    AskedGrantRecord, ClaimThread, CompletionRecord, EscalationRecord, GrantRecord, InProject,
-    ItemFilter, ItemRecord, MemberRecord, MessageRecord, ProjectRecord, PrunedEvents, ReadMark,
-    SessionRecord, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord,
-    WideAskRecord, WrittenBy,
+    AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
+    EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
+    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, RaisedMessage, ReadMark,
+    SendGroup, SendRecord, SendState, SessionRecord, ThreadActivity, ThreadRecord, ThreadSummary,
+    TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use dibs_domain::project::ProjectSlug;
@@ -99,6 +102,9 @@ struct State {
     worktrees: BTreeMap<(ProjectId, PoolKey), WorktreePool>,
     deliveries: BTreeMap<(ProjectId, MemberId, DeliverySubject), Delivery>,
     raised: BTreeMap<(ProjectId, MessageId), (MemberId, OffsetDateTime)>,
+    channels: BTreeMap<(ProjectId, MemberId, ChannelKind), ChannelRecord>,
+    notifications: BTreeMap<(ProjectId, NotificationId), NotificationRecord>,
+    sends: BTreeMap<(ProjectId, NotificationId, ChannelKind), SendRecord>,
     calls: BTreeMap<(ProjectId, MemberId), OffsetDateTime>,
     events: Vec<Event>,
     last_event: u64,
@@ -280,7 +286,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 31] = [
+        let checks: [(&'static str, bool); 34] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -449,6 +455,22 @@ impl State {
             (
                 "a recorded call",
                 self.calls.keys().all(|(p, m)| member(*p, *m)),
+            ),
+            (
+                "a channel",
+                self.channels.keys().all(|(p, m, _)| member(*p, *m)),
+            ),
+            (
+                "a notification",
+                self.notifications
+                    .iter()
+                    .all(|((p, _), n)| member(*p, n.member) && thread(*p, n.thread)),
+            ),
+            (
+                "a notification's send",
+                self.sends
+                    .keys()
+                    .all(|(p, n, _)| self.notifications.contains_key(&(*p, *n))),
             ),
             ("an event", self.events.iter().all(|e| project(&e.project))),
             ("a settings document", self.settings.keys().all(project)),
@@ -1388,6 +1410,16 @@ impl ThreadRows for MemoryTx {
         work.deliveries.retain(|(p, _, subject), _| {
             !(*p == project && matches!(subject, DeliverySubject::Message(id) if gone.contains(id)))
         });
+        let told: BTreeSet<NotificationId> = work
+            .notifications
+            .iter()
+            .filter(|((p, _), n)| *p == project && n.thread == thread)
+            .map(|((_, id), _)| *id)
+            .collect();
+        work.sends
+            .retain(|(p, id, _), _| !(*p == project && told.contains(id)));
+        work.notifications
+            .retain(|(p, id), _| !(*p == project && told.contains(id)));
         work.claim_threads.remove(&(project, thread));
         work.threads.remove(&(project, thread));
         Ok(u64::try_from(gone.len()).unwrap_or(u64::MAX))
@@ -2075,6 +2107,447 @@ impl RaisedRows for MemoryTx {
             .collect();
         times.sort_unstable();
         Ok(times)
+    }
+}
+
+impl MemoryTx {
+    /// The pending sends of pending notifications due at `now`, each with the member their
+    /// notification tells.
+    fn due_sends(
+        &self,
+        now: OffsetDateTime,
+    ) -> impl Iterator<Item = (ProjectId, MemberId, &SendRecord)> {
+        self.work
+            .sends
+            .iter()
+            .filter(move |(_, send)| {
+                send.state == SendState::Pending && send.next_attempt_at <= now
+            })
+            .filter_map(|((p, id, _), send)| {
+                self.work
+                    .notifications
+                    .get(&(*p, *id))
+                    .filter(|n| n.state == NotificationState::Pending)
+                    .map(|n| (*p, n.member, send))
+            })
+    }
+
+    /// The ids of the member's notifications.
+    fn notifications_of(&self, project: ProjectId, member: MemberId) -> BTreeSet<NotificationId> {
+        self.work
+            .notifications
+            .iter()
+            .filter(|((p, _), n)| *p == project && n.member == member)
+            .map(|((_, id), _)| *id)
+            .collect()
+    }
+}
+
+#[async_trait]
+impl NotifyRows for MemoryTx {
+    async fn raised_messages(
+        &mut self,
+        project: ProjectId,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> StoreResult<Vec<RaisedMessage>> {
+        let mut found: Vec<RaisedMessage> = self
+            .work
+            .messages
+            .iter()
+            .filter(|((p, _), m)| {
+                *p == project
+                    && matches!(m.importance, Importance::High | Importance::Urgent)
+                    && from <= m.created_at
+                    && m.created_at < to
+            })
+            .filter_map(|((p, id), m)| {
+                let thread = self.work.threads.get(&(*p, m.thread))?;
+                Some(RaisedMessage {
+                    message: m.clone(),
+                    thread: thread.clone(),
+                    asks_grant: self.work.asked_grants.contains_key(&(*p, *id)),
+                    escalation_arbiters: self
+                        .work
+                        .escalations
+                        .get(&(*p, *id))
+                        .map(|e| e.arbiters.clone()),
+                })
+            })
+            .collect();
+        found.sort_by_key(|raised| (raised.message.created_at, raised.message.id));
+        Ok(found)
+    }
+
+    async fn notify_projects(&mut self) -> StoreResult<Vec<ProjectId>> {
+        let projects: BTreeSet<ProjectId> = self
+            .work
+            .channels
+            .iter()
+            .filter(|(_, c)| matches!(c.state, ChannelState::Confirmed { .. }))
+            .map(|((p, _, _), _)| *p)
+            .collect();
+        Ok(projects.into_iter().collect())
+    }
+
+    async fn put_channel(
+        &mut self,
+        project: ProjectId,
+        channel: &ChannelRecord,
+    ) -> StoreResult<()> {
+        let key = (project, channel.member, channel.kind);
+        if let ChannelState::Pending { code, .. } = &channel.state {
+            let taken = self.work.channels.iter().any(|(other, c)| {
+                *other != key
+                    && matches!(&c.state, ChannelState::Pending { code: theirs, .. } if theirs == code)
+            });
+            if taken {
+                return Err(StoreError::Duplicate);
+            }
+        }
+        self.work.channels.insert(key, channel.clone());
+        Ok(())
+    }
+
+    async fn channels_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<Vec<ChannelRecord>> {
+        let mut found: Vec<ChannelRecord> = self
+            .work
+            .channels
+            .iter()
+            .filter(|((p, m, _), _)| *p == project && *m == member)
+            .map(|(_, c)| c.clone())
+            .collect();
+        found.sort_by_key(|c| c.kind.key());
+        Ok(found)
+    }
+
+    async fn delete_channel(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<bool> {
+        Ok(self
+            .work
+            .channels
+            .remove(&(project, member, kind))
+            .is_some())
+    }
+
+    async fn delete_channels_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<u64> {
+        let before = self.work.channels.len();
+        self.work
+            .channels
+            .retain(|(p, m, _), _| !(*p == project && *m == member));
+        Ok(u64::try_from(before - self.work.channels.len()).unwrap_or(u64::MAX))
+    }
+
+    async fn members_confirmed_since(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<(MemberId, OffsetDateTime)>> {
+        let mut since: BTreeMap<MemberId, OffsetDateTime> = BTreeMap::new();
+        for ((p, m, _), channel) in &self.work.channels {
+            if let (true, ChannelState::Confirmed { at, .. }) = (*p == project, &channel.state) {
+                since
+                    .entry(*m)
+                    .and_modify(|earliest| *earliest = (*earliest).min(*at))
+                    .or_insert(*at);
+            }
+        }
+        Ok(since.into_iter().collect())
+    }
+
+    async fn pending_link_by_code_any_project(
+        &mut self,
+        code: &TokenHash,
+    ) -> StoreResult<Option<InProject<ChannelRecord>>> {
+        Ok(self
+            .work
+            .channels
+            .iter()
+            .find(|((_, _, kind), c)| {
+                *kind == ChannelKind::Telegram
+                    && matches!(&c.state, ChannelState::Pending { code: theirs, .. } if theirs == code)
+            })
+            .map(|((p, _, _), c)| InProject {
+                project: *p,
+                record: c.clone(),
+            }))
+    }
+
+    async fn unexpired_link_pending_any_project(
+        &mut self,
+        now: OffsetDateTime,
+    ) -> StoreResult<bool> {
+        Ok(self.work.channels.iter().any(|((_, _, kind), c)| {
+            *kind == ChannelKind::Telegram
+                && matches!(c.state, ChannelState::Pending { expires_at, .. } if expires_at > now)
+        }))
+    }
+
+    async fn delete_expired_pending_channels(
+        &mut self,
+        project: ProjectId,
+        now: OffsetDateTime,
+    ) -> StoreResult<u64> {
+        let before = self.work.channels.len();
+        self.work.channels.retain(|(p, _, _), c| {
+            !(*p == project
+                && matches!(c.state, ChannelState::Pending { expires_at, .. } if expires_at <= now))
+        });
+        Ok(u64::try_from(before - self.work.channels.len()).unwrap_or(u64::MAX))
+    }
+
+    async fn insert_notification(
+        &mut self,
+        project: ProjectId,
+        notification: &NotificationRecord,
+    ) -> StoreResult<bool> {
+        let held = self.work.notifications.iter().any(|((p, _), n)| {
+            *p == project && n.member == notification.member && n.subject == notification.subject
+        });
+        if held {
+            return Ok(false);
+        }
+        let key = (project, notification.id);
+        if self.work.notifications.contains_key(&key) {
+            return Err(StoreError::Duplicate);
+        }
+        self.work.notifications.insert(key, notification.clone());
+        Ok(true)
+    }
+
+    async fn notification(
+        &mut self,
+        project: ProjectId,
+        id: NotificationId,
+    ) -> StoreResult<Option<NotificationRecord>> {
+        Ok(self.work.notifications.get(&(project, id)).cloned())
+    }
+
+    async fn has_notification(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        subject: NotifySubject,
+    ) -> StoreResult<bool> {
+        Ok(self
+            .work
+            .notifications
+            .iter()
+            .any(|((p, _), n)| *p == project && n.member == member && n.subject == subject))
+    }
+
+    async fn pending_notifications(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<NotificationRecord>> {
+        let mut found: Vec<NotificationRecord> = self
+            .work
+            .notifications
+            .iter()
+            .filter(|((p, _), n)| *p == project && n.state == NotificationState::Pending)
+            .map(|(_, n)| n.clone())
+            .collect();
+        found.sort_by_key(|n| (n.created_at, n.id));
+        Ok(found)
+    }
+
+    async fn set_notification_state(
+        &mut self,
+        project: ProjectId,
+        id: NotificationId,
+        state: NotificationState,
+    ) -> StoreResult<bool> {
+        let Some(notification) = self.work.notifications.get_mut(&(project, id)) else {
+            return Ok(false);
+        };
+        notification.state = state;
+        if state != NotificationState::Pending {
+            self.work.sends.retain(|(p, n, _), send| {
+                !(*p == project && *n == id && send.state == SendState::Pending)
+            });
+        }
+        Ok(true)
+    }
+
+    async fn delete_settled_notifications_before(
+        &mut self,
+        project: ProjectId,
+        before: OffsetDateTime,
+    ) -> StoreResult<u64> {
+        let gone: BTreeSet<NotificationId> =
+            self.work
+                .notifications
+                .iter()
+                .filter(|((p, _), n)| {
+                    *p == project
+                        && match n.state {
+                            NotificationState::Pending => false,
+                            NotificationState::Withdrawn { at }
+                            | NotificationState::Done { at } => at < before,
+                        }
+                })
+                .map(|((_, id), _)| *id)
+                .collect();
+        self.work
+            .sends
+            .retain(|(p, id, _), _| !(*p == project && gone.contains(id)));
+        self.work
+            .notifications
+            .retain(|(p, id), _| !(*p == project && gone.contains(id)));
+        Ok(u64::try_from(gone.len()).unwrap_or(u64::MAX))
+    }
+
+    async fn insert_send(&mut self, project: ProjectId, send: &SendRecord) -> StoreResult<bool> {
+        let key = (project, send.notification, send.kind);
+        if self.work.sends.contains_key(&key) {
+            return Ok(false);
+        }
+        self.work.sends.insert(key, send.clone());
+        Ok(true)
+    }
+
+    async fn sends_of(
+        &mut self,
+        project: ProjectId,
+        notification: NotificationId,
+    ) -> StoreResult<Vec<SendRecord>> {
+        let mut found: Vec<SendRecord> = self
+            .work
+            .sends
+            .iter()
+            .filter(|((p, n, _), _)| *p == project && *n == notification)
+            .map(|(_, send)| send.clone())
+            .collect();
+        found.sort_by_key(|send| send.kind.key());
+        Ok(found)
+    }
+
+    async fn due_send_groups_any_project(
+        &mut self,
+        now: OffsetDateTime,
+        limit: usize,
+    ) -> StoreResult<Vec<SendGroup>> {
+        let mut earliest: BTreeMap<SendGroup, OffsetDateTime> = BTreeMap::new();
+        for (project, member, send) in self.due_sends(now) {
+            let group = SendGroup {
+                project,
+                member,
+                kind: send.kind,
+            };
+            earliest
+                .entry(group)
+                .and_modify(|at| *at = (*at).min(send.next_attempt_at))
+                .or_insert(send.next_attempt_at);
+        }
+        let mut groups: Vec<(OffsetDateTime, SendGroup)> = earliest
+            .into_iter()
+            .map(|(group, at)| (at, group))
+            .collect();
+        groups.sort_by_key(|(at, group)| (*at, group.project, group.member, group.kind.key()));
+        Ok(groups
+            .into_iter()
+            .take(limit)
+            .map(|(_, group)| group)
+            .collect())
+    }
+
+    async fn due_sends_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        now: OffsetDateTime,
+    ) -> StoreResult<Vec<DueSend>> {
+        let mut found: Vec<DueSend> = self
+            .due_sends(now)
+            .filter(|(p, m, send)| *p == project && *m == member && send.kind == kind)
+            .filter_map(|(p, _, send)| {
+                let notification = self.work.notifications.get(&(p, send.notification))?;
+                let thread = self.work.threads.get(&(p, notification.thread))?;
+                Some(DueSend {
+                    send: send.clone(),
+                    notification: notification.clone(),
+                    thread: thread.clone(),
+                })
+            })
+            .collect();
+        found.sort_by_key(|due| (due.send.next_attempt_at, due.send.notification));
+        Ok(found)
+    }
+
+    async fn update_send(&mut self, project: ProjectId, send: &SendRecord) -> StoreResult<bool> {
+        let Some(stored) = self
+            .work
+            .sends
+            .get_mut(&(project, send.notification, send.kind))
+        else {
+            return Ok(false);
+        };
+        stored.state = send.state.clone();
+        stored.attempts = send.attempts;
+        stored.next_attempt_at = send.next_attempt_at;
+        Ok(true)
+    }
+
+    async fn delete_send(
+        &mut self,
+        project: ProjectId,
+        notification: NotificationId,
+        kind: ChannelKind,
+    ) -> StoreResult<()> {
+        self.work.sends.remove(&(project, notification, kind));
+        Ok(())
+    }
+
+    async fn sent_batches_since(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        since: OffsetDateTime,
+    ) -> StoreResult<Vec<OffsetDateTime>> {
+        let theirs = self.notifications_of(project, member);
+        let mut batches: BTreeMap<BatchId, OffsetDateTime> = BTreeMap::new();
+        for ((p, n, k), send) in &self.work.sends {
+            if let (true, SendState::Sent { at, batch }) = (
+                *p == project && *k == kind && theirs.contains(n),
+                &send.state,
+            ) && *at >= since
+            {
+                batches
+                    .entry(*batch)
+                    .and_modify(|first| *first = (*first).min(*at))
+                    .or_insert(*at);
+            }
+        }
+        let mut times: Vec<OffsetDateTime> = batches.into_values().collect();
+        times.sort_unstable();
+        Ok(times)
+    }
+
+    async fn delete_pending_sends_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<u64> {
+        let theirs = self.notifications_of(project, member);
+        let before = self.work.sends.len();
+        self.work.sends.retain(|(p, n, k), send| {
+            !(*p == project && *k == kind && theirs.contains(n) && send.state == SendState::Pending)
+        });
+        Ok(u64::try_from(before - self.work.sends.len()).unwrap_or(u64::MAX))
     }
 }
 

@@ -11,6 +11,7 @@ mod grant_asks;
 mod grants;
 mod items;
 mod members;
+mod notify;
 mod projects;
 mod radar;
 mod reports;

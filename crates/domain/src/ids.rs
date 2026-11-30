@@ -69,6 +69,14 @@ id_type!(
     /// A member's place in a slot's queue; places taken at the same moment are ordered by it.
     WaiterId
 );
+id_type!(
+    /// A notification: one thing a member is told about outside their sessions.
+    NotificationId
+);
+id_type!(
+    /// One message sent to a member's channel, which may tell about several notifications.
+    BatchId
+);
 
 #[cfg(test)]
 mod tests {

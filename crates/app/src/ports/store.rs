@@ -11,8 +11,12 @@
 //! [`UiSessionRows::ui_session`]), create, look up or list projects themselves ([`ProjectRows`]),
 //! sweep expired browser sessions of every project ([`UiSessionRows::delete_expired_ui_sessions`]),
 //! or find the projects whose slots are in use ([`SlotRows::busy_slot_projects`]), the worktree
-//! pools with a hold ([`WorktreeRows::busy_worktree_pools`]) or the projects whose claims wait for
-//! areas ([`ClaimRows::pending_projects`]).
+//! pools with a hold ([`WorktreeRows::busy_worktree_pools`]), the projects whose claims wait for
+//! areas ([`ClaimRows::pending_projects`]) or the projects with a confirmed channel
+//! ([`NotifyRows::notify_projects`]). Three more cross projects and say so in their names: the
+//! Telegram link a code was sent for ([`NotifyRows::pending_link_by_code_any_project`]), whether
+//! any link waits for its code ([`NotifyRows::unexpired_link_pending_any_project`]), and the sends
+//! that are due ([`NotifyRows::due_send_groups_any_project`]).
 
 use std::collections::BTreeSet;
 
@@ -28,10 +32,11 @@ use dibs_domain::event::{Event, EventKind};
 use dibs_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 use dibs_domain::handle::Handle;
 use dibs_domain::ids::{
-    EventId, GrantId, ItemId, MemberId, MessageId, ProjectId, SessionId, ThreadId,
+    EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId, ThreadId,
 };
 use dibs_domain::item::{ExternalRef, ItemStatus};
 use dibs_domain::message::{Ack, SessionLabel};
+use dibs_domain::notify::{ChannelKind, NotifySubject};
 use dibs_domain::paths::RelPath;
 use dibs_domain::radar::{Footprint, FootprintDigest, FootprintEntry, Overlap, OverlapKey};
 use dibs_domain::repo::RepoId;
@@ -45,10 +50,11 @@ use dibs_domain::wide::WideAsk;
 use dibs_domain::worktree::{PoolKey, WorktreePool};
 
 use crate::records::{
-    AskedGrantRecord, ClaimThread, CompletionRecord, EscalationRecord, GrantRecord, InProject,
-    ItemFilter, ItemRecord, MemberRecord, MessageRecord, ProjectRecord, PrunedEvents, ReadMark,
-    SessionRecord, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord,
-    WideAskRecord, WrittenBy,
+    AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
+    GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
+    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, RaisedMessage, ReadMark,
+    SendGroup, SendRecord, SessionRecord, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
+    UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use dibs_domain::project::ProjectSlug;
@@ -113,6 +119,7 @@ pub trait Tx:
     + WorktreeRows
     + DeliveryRows
     + RaisedRows
+    + NotifyRows
     + EventRows
     + ReportRows
     + SettingsRows
@@ -481,11 +488,12 @@ pub trait ThreadRows: Send {
         project: ProjectId,
         before: OffsetDateTime,
     ) -> StoreResult<Vec<ThreadActivity>>;
-    /// Removes a thread with its recipients, its messages and the claim it is the conversation of
-    /// ([`ClaimThreadRows`]), and with each message what refers to it: read marks,
-    /// acknowledgements, a wide claim's announcement, a request for a grant, the record that it
-    /// counted toward its author's limit, its deliveries and its escalation. Answers how many
-    /// messages went; a thread that does not exist removes nothing.
+    /// Removes a thread with its recipients, its messages, the claim it is the conversation of
+    /// ([`ClaimThreadRows`]) and the notifications of what it holds with all their sends
+    /// ([`NotifyRows`]), and with each message what refers to it: read marks, acknowledgements, a
+    /// wide claim's announcement, a request for a grant, the record that it counted toward its
+    /// author's limit, its deliveries and its escalation. Answers how many messages went; a
+    /// thread that does not exist removes nothing.
     async fn delete_thread(&mut self, project: ProjectId, thread: ThreadId) -> StoreResult<u64>;
     /// Records every message of the thread that does not speak for `reader` as read by them;
     /// answers how many were not before. A member's own messages, and what dibs wrote on their
@@ -759,6 +767,203 @@ pub trait RaisedRows: Send {
         member: MemberId,
         since: OffsetDateTime,
     ) -> StoreResult<Vec<OffsetDateTime>>;
+}
+
+/// What dibs tells members outside their sessions: their channels, the notifications it made for
+/// them, and the sends of each notification on each channel, with the reads that decide what is
+/// told and what is sent.
+///
+/// A notification is unique per member and subject, and a send per notification and kind, so
+/// recording either twice changes nothing. A notification that leaves
+/// [`NotificationState::Pending`] takes its pending sends with it. A member's channels, the
+/// notifications and their sends go with their member's removal through the use case, and with
+/// their conversation through [`ThreadRows::delete_thread`].
+#[async_trait]
+pub trait NotifyRows: Send {
+    /// The project's messages of high or urgent importance written at or after `from` and before
+    /// `to`, oldest first (by time, then by id), each with its conversation, whether a request
+    /// for a grant was made by it (settled or not), and the arbiters of the escalation whose
+    /// message it is (settled or open). Whom each one reaches is the caller's to decide. The cost
+    /// follows how many raised messages the window holds, not how many messages there are.
+    async fn raised_messages(
+        &mut self,
+        project: ProjectId,
+        from: OffsetDateTime,
+        to: OffsetDateTime,
+    ) -> StoreResult<Vec<RaisedMessage>>;
+
+    /// Every project in which a member has a confirmed channel, ordered by id.
+    async fn notify_projects(&mut self) -> StoreResult<Vec<ProjectId>>;
+
+    /// Stores the member's channel of its kind, replacing the one they had. A pending channel
+    /// whose code hash another pending channel of any project has fails with
+    /// [`StoreError::Duplicate`].
+    async fn put_channel(&mut self, project: ProjectId, channel: &ChannelRecord)
+    -> StoreResult<()>;
+
+    /// The member's channels, in whatever state, ordered by the kind's key.
+    async fn channels_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<Vec<ChannelRecord>>;
+
+    /// Removes the member's channel of this kind; answers whether there was one.
+    async fn delete_channel(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<bool>;
+
+    /// Removes every channel of the member; answers how many.
+    async fn delete_channels_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<u64>;
+
+    /// Every member of the project with a confirmed channel, with when the earliest of their
+    /// confirmed channels was confirmed, ordered by member. A pending or a broken channel does
+    /// not count.
+    async fn members_confirmed_since(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<(MemberId, OffsetDateTime)>>;
+
+    /// The pending Telegram link whose code has this hash, in whichever project it is, expired or
+    /// not: whether its code is still valid is the caller's to decide. A pending channel of
+    /// another kind is never found here.
+    async fn pending_link_by_code_any_project(
+        &mut self,
+        code: &TokenHash,
+    ) -> StoreResult<Option<InProject<ChannelRecord>>>;
+
+    /// Whether a pending Telegram link of any project has a code still valid at `now`: one that
+    /// expires after it.
+    async fn unexpired_link_pending_any_project(
+        &mut self,
+        now: OffsetDateTime,
+    ) -> StoreResult<bool>;
+
+    /// Removes the project's pending channels, of every kind, whose code is no longer valid at
+    /// `now`: it expired at or before it. Answers how many went.
+    async fn delete_expired_pending_channels(
+        &mut self,
+        project: ProjectId,
+        now: OffsetDateTime,
+    ) -> StoreResult<u64>;
+
+    /// Stores a notification; answers whether it is new. When the member already has one of the
+    /// same subject, whatever its state, nothing changes and the answer is `false`. One whose id
+    /// another notification of the project has fails with [`StoreError::Duplicate`].
+    async fn insert_notification(
+        &mut self,
+        project: ProjectId,
+        notification: &NotificationRecord,
+    ) -> StoreResult<bool>;
+
+    /// The notification of this id.
+    async fn notification(
+        &mut self,
+        project: ProjectId,
+        id: NotificationId,
+    ) -> StoreResult<Option<NotificationRecord>>;
+
+    /// Whether the member has a notification of this subject, whatever its state.
+    async fn has_notification(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        subject: NotifySubject,
+    ) -> StoreResult<bool>;
+
+    /// The project's pending notifications, oldest first (by creation, then by id).
+    async fn pending_notifications(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<NotificationRecord>>;
+
+    /// Replaces the notification's state; answers whether it exists. A state other than
+    /// [`NotificationState::Pending`] removes, in the same call, every send of it still pending,
+    /// and keeps the sent and failed ones.
+    async fn set_notification_state(
+        &mut self,
+        project: ProjectId,
+        id: NotificationId,
+        state: NotificationState,
+    ) -> StoreResult<bool>;
+
+    /// Removes the project's notifications withdrawn or done before `before`, with all their
+    /// sends; a pending one is never removed here. Answers how many notifications went.
+    async fn delete_settled_notifications_before(
+        &mut self,
+        project: ProjectId,
+        before: OffsetDateTime,
+    ) -> StoreResult<u64>;
+
+    /// Stores a send; answers whether it is new. When the notification already has a send of the
+    /// same kind, nothing changes and the answer is `false`.
+    async fn insert_send(&mut self, project: ProjectId, send: &SendRecord) -> StoreResult<bool>;
+
+    /// The sends of a notification, in whatever state, ordered by the kind's key.
+    async fn sends_of(
+        &mut self,
+        project: ProjectId,
+        notification: NotificationId,
+    ) -> StoreResult<Vec<SendRecord>>;
+
+    /// Up to `limit` groups, of every project, each with a pending send of a pending notification
+    /// due at `now` (its next attempt at or before it): oldest due first, by the earliest next
+    /// attempt among the group's due sends, then by project, member and the kind's key. The bound
+    /// counts groups, so a group is never cut in two ([`NotifyRows::due_sends_of`] reads it whole).
+    async fn due_send_groups_any_project(
+        &mut self,
+        now: OffsetDateTime,
+        limit: usize,
+    ) -> StoreResult<Vec<SendGroup>>;
+
+    /// Every pending send of a pending notification of the member, on this kind of channel, due
+    /// at `now`, each with its notification and that notification's conversation; oldest due
+    /// first (by next attempt, then by notification).
+    async fn due_sends_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        now: OffsetDateTime,
+    ) -> StoreResult<Vec<DueSend>>;
+
+    /// Replaces the state, the attempts and the next attempt of the send of this notification and
+    /// kind; answers whether it exists. A send that no longer exists is not stored again.
+    async fn update_send(&mut self, project: ProjectId, send: &SendRecord) -> StoreResult<bool>;
+
+    /// Removes the send of this notification and kind, if there is one.
+    async fn delete_send(
+        &mut self,
+        project: ProjectId,
+        notification: NotificationId,
+        kind: ChannelKind,
+    ) -> StoreResult<()>;
+
+    /// When each message sent to the member's channel of this kind at or after `since` was sent:
+    /// one time per batch, oldest first.
+    async fn sent_batches_since(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+        since: OffsetDateTime,
+    ) -> StoreResult<Vec<OffsetDateTime>>;
+
+    /// Removes every pending send to the member's channel of this kind, keeping the sent and
+    /// failed ones; answers how many went.
+    async fn delete_pending_sends_of(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        kind: ChannelKind,
+    ) -> StoreResult<u64>;
 }
 
 /// The holds, waiters and offers of the project's slots.

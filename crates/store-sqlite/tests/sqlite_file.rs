@@ -87,7 +87,7 @@ mod sqlite_file {
         .await;
         assert_eq!(
             applied,
-            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1"
+            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1"
         );
         assert_eq!(scalar(&path, "PRAGMA journal_mode").await, "wal");
     }
@@ -153,6 +153,46 @@ mod sqlite_file {
                 "EXPLAIN QUERY PLAN DELETE FROM overlaps WHERE project_id = 1 AND overlap_key IN \
                  (SELECT overlap_key FROM overlap_items WHERE project_id = 1 AND item_id = 5)",
                 "overlap_items_by_item",
+            ),
+        ] {
+            let steps: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .fetch_all(&mut connection)
+                .await
+                .unwrap();
+            let plan = steps
+                .into_iter()
+                .map(|(_, _, _, detail)| detail)
+                .collect::<Vec<_>>()
+                .join(" | ");
+            assert!(plan.contains(index), "{plan}");
+        }
+    }
+
+    #[tokio::test]
+    async fn the_raised_messages_the_due_sends_and_the_waiting_links_are_found_through_indexes() {
+        let (_dir, path) = file();
+        SqliteStore::open(&path).await.unwrap().close().await;
+        let mut connection = raw(&path).await;
+        for (sql, index) in [
+            (
+                "EXPLAIN QUERY PLAN SELECT m.id FROM messages m \
+                 WHERE m.project_id = 1 AND m.importance IN ('high', 'urgent') \
+                 AND m.created_at >= 10 AND m.created_at < 20 ORDER BY m.created_at, m.id",
+                "messages_raised (project_id=? AND created_at>? AND created_at<?)",
+            ),
+            (
+                "EXPLAIN QUERY PLAN SELECT s.project_id, n.member_id, s.kind, \
+                 MIN(s.next_attempt_at) AS due_at FROM notification_sends s \
+                 JOIN notifications n ON n.project_id = s.project_id AND n.id = s.notification_id \
+                 WHERE s.state = 'pending' AND s.next_attempt_at <= 10 AND n.state = 'pending' \
+                 GROUP BY s.project_id, n.member_id, s.kind \
+                 ORDER BY due_at, s.project_id, n.member_id, s.kind LIMIT 10",
+                "notification_sends_due (next_attempt_at<?)",
+            ),
+            (
+                "EXPLAIN QUERY PLAN SELECT EXISTS (SELECT 1 FROM notify_channels \
+                 WHERE state = 'pending' AND kind = 'telegram' AND expires_at > 10)",
+                "notify_links_pending (expires_at>?)",
             ),
         ] {
             let steps: Vec<(i64, i64, i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
