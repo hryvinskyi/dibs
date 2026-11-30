@@ -181,7 +181,10 @@ What each needs from you:
   (`getUpdates`), and only while a member's link waits for its code, so the bot must have **no webhook** set: Telegram
   answers polling or a webhook, never both. If the bot had one, remove it with the Bot API's `deleteWebhook` before you
   start the server. Use a bot for this server alone, since a second program reading its messages takes them away from
-  dibs. Only a person's own chat with the bot can be linked; a code sent from a group is refused.
+  dibs. Only a person's own chat with the bot can be linked; a code sent from a group is refused. When a chat is
+  linked, dibs also writes the member a message in dibs naming the project, so a link they did not make shows in their
+  inbox. A message sent to the bot 15 minutes or more before the server reads it gets no answer: no code it carries can
+  still be valid.
 - **Email**: an account on a mail server that may send as `DIBS_SMTP_FROM`. The server connects to
   `DIBS_SMTP_HOST`:`DIBS_SMTP_PORT`, protected by STARTTLS by default and refused if the server does not offer it, and
   logs in when `DIBS_SMTP_USERNAME` and `DIBS_SMTP_PASSWORD` are set. `DIBS_SMTP_SECURITY=none` is accepted only for a
@@ -332,6 +335,7 @@ checkpointed.
 | That a session works in a checkout | an hour after the session last reported it, as long as the report counts; until the session ends, when it ends first |
 | A browser session | 12 hours after it was last used |
 | A snapshot | the newest `DIBS_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
+| A notification still waiting to be sent | withdrawn by the first pass a day or more after it was made, in every project, whether or not a channel is left to send it on |
 | A notification and its sends | 30 days after it was sent, given up or withdrawn |
 | A channel waiting for its code | until its code expires |
 
@@ -1029,7 +1033,7 @@ the repository.
 | *another server, a restore or a migration holds the database* | Another process has the database; stop it. |
 | The server exits at start with *DIBS_PUBLIC_URL is not set* | A notification channel is configured; set the address members open dibs at. |
 | The server exits at start with *the … channel could not be set up* | The sentence says why: for email, most often `DIBS_SMTP_FROM` is not a mail address. |
-| Members linking Telegram never get an answer from the bot | The bot has a webhook set, or another program reads its messages. Remove the webhook (`deleteWebhook`) and give dibs a bot of its own. |
+| Members linking Telegram never get an answer from the bot | The bot has a webhook set, or another program reads its messages: remove the webhook (`deleteWebhook`) and give dibs a bot of its own. Or the message was sent 15 minutes or more before the server read it (the server was down): the member sets the channel again and sends the new code. |
 | A member's channel shows `broken` | The channel answered that the address is gone. The member sets it again with `dibs notify`. |
 | A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `DIBS_TRUST_PROXY` and `DIBS_TRUSTED_PROXIES` are not set as above. |
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |

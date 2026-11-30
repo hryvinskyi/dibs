@@ -311,11 +311,12 @@ replaces the caller's channel of the kind, a confirmed one included, with one wa
 the address, and answers `200 { "state": "pending", "expires_at": "…" }`. Nothing but the code goes to an address before
 it is confirmed. Telegram takes `{}`: the answer carries the code and the bot, `{ "state": "pending", "expires_at": "…",
 "code": "K7QM2XPN4R", "bot": "acme_dibs_bot" }`, and the member sends `/start <code>` to the bot from their own chat
-with it, which links that chat; the bot answers in the chat either way. A code is valid for 15 minutes, and a new one
-for the same kind may be asked for a minute after the last. Refusals: `channel_unavailable` (`409`: the server has no
-bot or mail account for the kind), `channel_address_invalid` (`422`), `code_too_soon` (`429`, details: `retry_at`),
-`channel_unreachable` (`422`: the code did not go out, and the caller has no channel of the kind until they set it
-again).
+with it, which links that chat. The bot answers in the chat either way; when a chat is linked, dibs also writes the
+member a message naming the project, so a link they did not make shows in their inbox. A code is valid for 15 minutes,
+and a new one for the same kind may be asked for a minute after the last, whether the channel was removed, confirmed or
+ended by wrong codes meanwhile. Refusals: `channel_unavailable` (`409`: the server has no bot or mail account for the
+kind), `channel_address_invalid` (`422`), `code_too_soon` (`429`, details: `retry_at`), `channel_unreachable` (`422`:
+the code did not go out, and the caller has no channel of the kind until they set it again).
 
 `POST /v1/me/notify/confirm` with `{ "code": "K7QM2XPN4R" }` confirms the caller's pending Slack or email channel whose
 code it is, and answers `200 { "kind": "slack", "state": "confirmed" }`. Refusals: `nothing_to_confirm` (`404`: no
