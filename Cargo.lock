@@ -973,6 +973,8 @@ dependencies = [
  "axum",
  "dibs-app",
  "dibs-domain",
+ "dibs-fake-endpoints",
+ "dibs-notify",
  "dibs-server",
  "dibs-store-sqlite",
  "semver",

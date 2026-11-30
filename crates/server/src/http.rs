@@ -142,6 +142,12 @@ pub fn router(app: Arc<UseCases>, streams: EventStreams, options: HttpOptions) -
         .route("/health", get(routes::health))
         .route(VERSION_ROUTE, get(routes::version::version))
         .route("/v1/me", get(routes::me::me))
+        .route("/v1/me/notify", get(routes::notify::list))
+        .route("/v1/me/notify/confirm", post(routes::notify::confirm))
+        .route(
+            "/v1/me/notify/{kind}",
+            put(routes::notify::set).delete(routes::notify::remove),
+        )
         .route("/v1/members", get(routes::members::list))
         .route("/v1/sessions", post(routes::sessions::register))
         .route("/v1/sessions/{id}/end", post(routes::sessions::end))

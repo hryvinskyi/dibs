@@ -17,13 +17,17 @@ use time::macros::datetime;
 use tower::ServiceExt;
 
 use dibs_app::fakes::Fakes;
+use dibs_app::ports::PublicUrl;
 use dibs_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
 use dibs_app::{Actor, Dependencies};
 use dibs_domain::handle::Handle;
 use dibs_domain::member::{DisplayName, Role};
 use dibs_domain::project::ProjectSlug;
 use dibs_domain::settings::SettingsDocument;
+use dibs_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
+use dibs_notify::{Secret, SmtpSecurity, SmtpSettings};
 use dibs_server::adapters::BroadcastNotifier;
+use dibs_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use dibs_server::http::{HttpOptions, router};
 use dibs_server::notify::notify_parts;
 use dibs_server::stream::{EventStreams, Shutdown, StreamOptions};
@@ -34,6 +38,122 @@ pub const START: OffsetDateTime = datetime!(2026-03-02 09:00:00 UTC);
 
 /// The address requests come from unless a test says otherwise.
 pub const PEER: &str = "203.0.113.10:50000";
+
+/// The address every notice of a world with channels links below.
+pub const PUBLIC_URL: &str = "https://dibs.example.com";
+
+/// The username of the Telegram bot of a world with channels.
+pub const BOT_NAME: &str = "acme_dibs_bot";
+
+/// Stand-ins for the Slack and Telegram APIs and for a mail server, which a world's channels are
+/// pointed at. Slack answers every call with success; Telegram answers every call with success and
+/// no update, unless a test queues another answer.
+pub struct Endpoints {
+    /// Slack's Web API.
+    pub slack: FakeHttp,
+    /// Telegram's Bot API.
+    pub telegram: FakeHttp,
+    /// The mail server.
+    pub smtp: FakeSmtp,
+}
+
+impl Endpoints {
+    /// The three endpoints, started.
+    pub fn start() -> Self {
+        Self {
+            slack: FakeHttp::start(HttpAnswer::new(200, r#"{"ok":true}"#)).unwrap(),
+            telegram: FakeHttp::start(HttpAnswer::new(200, r#"{"ok":true,"result":[]}"#)).unwrap(),
+            smtp: FakeSmtp::start().unwrap(),
+        }
+    }
+
+    /// The configuration of all three channels, pointed at the endpoints, with [`PUBLIC_URL`].
+    pub fn config(&self) -> NotifyConfig {
+        NotifyConfig {
+            public_url: PublicUrl::parse(PUBLIC_URL).unwrap(),
+            slack: Some(SlackConfig {
+                token: Secret::new("xoxb-0000000000-acme"),
+                api: self.slack.url(),
+            }),
+            telegram: Some(TelegramConfig {
+                token: Secret::new("123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
+                name: BOT_NAME.to_owned(),
+                api: self.telegram.url(),
+            }),
+            email: Some(SmtpSettings {
+                host: self.smtp.host(),
+                port: self.smtp.port(),
+                security: SmtpSecurity::None,
+                login: None,
+                from: "dibs <dibs@example.com>".to_owned(),
+            }),
+        }
+    }
+
+    /// Queues Telegram's answer to the next call: the bot received these texts, each from the
+    /// private chat beside it.
+    pub fn telegram_receives(&self, messages: &[(i64, &str)]) {
+        let result: Vec<Value> = messages
+            .iter()
+            .zip(1_i64..)
+            .map(|((chat, text), update_id)| {
+                serde_json::json!({
+                    "update_id": update_id,
+                    "message": {"chat": {"id": chat, "type": "private"}, "text": text},
+                })
+            })
+            .collect();
+        let body = serde_json::json!({"ok": true, "result": result}).to_string();
+        self.telegram.then_answer(HttpAnswer::new(200, &body));
+    }
+
+    /// The `sendMessage` calls Telegram received, as (chat, text), oldest first.
+    pub fn telegram_sent(&self) -> Vec<(i64, String)> {
+        self.telegram
+            .requests()
+            .into_iter()
+            .filter(|request| request.path.ends_with("/sendMessage"))
+            .map(|request| {
+                let body: Value = serde_json::from_str(&request.body_text()).unwrap();
+                (
+                    body["chat_id"].as_i64().unwrap(),
+                    body["text"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+
+    /// The messages Slack was asked to post, as (channel, text), oldest first.
+    pub fn slack_sent(&self) -> Vec<(String, String)> {
+        self.slack
+            .requests()
+            .into_iter()
+            .map(|request| {
+                let body: Value = serde_json::from_str(&request.body_text()).unwrap();
+                (
+                    body["channel"].as_str().unwrap().to_owned(),
+                    body["text"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    }
+}
+
+/// The confirmation code a text of dibs carries: its one word of ten letters and digits of the
+/// code's alphabet.
+pub fn code_in(text: &str) -> String {
+    let codes: Vec<&str> = text
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| {
+            word.len() == 10
+                && word
+                    .bytes()
+                    .all(|byte| dibs_domain::notify::CODE_ALPHABET.contains(&byte))
+        })
+        .collect();
+    assert_eq!(codes.len(), 1, "{text}");
+    codes[0].to_owned()
+}
 
 /// One member signed in.
 #[derive(Clone)]
@@ -79,6 +199,31 @@ impl World {
 
     /// A world with these network and stream options.
     pub async fn with(options: HttpOptions, stream: StreamOptions) -> Self {
+        Self::composed(options, stream, None).await
+    }
+
+    /// A world whose Slack, Telegram and mail channels are the endpoints answered beside it.
+    pub async fn with_channels() -> (Self, Endpoints) {
+        let endpoints = Endpoints::start();
+        let world = Self::with_notify(&endpoints.config()).await;
+        (world, endpoints)
+    }
+
+    /// A world whose channels are those `config` configures.
+    pub async fn with_notify(config: &NotifyConfig) -> Self {
+        Self::composed(
+            HttpOptions::default(),
+            StreamOptions::default(),
+            Some(config),
+        )
+        .await
+    }
+
+    async fn composed(
+        options: HttpOptions,
+        stream: StreamOptions,
+        notify: Option<&NotifyConfig>,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let fakes = Fakes::new(START);
         let options = HttpOptions {
@@ -92,7 +237,7 @@ impl World {
                 .unwrap(),
         );
         let notifier = Arc::new(BroadcastNotifier::new(64));
-        let notify = notify_parts(None).unwrap();
+        let notify = notify_parts(notify).unwrap();
         let deps = Dependencies {
             store: store.clone(),
             notifier: notifier.clone(),

@@ -95,15 +95,15 @@ cause of an internal failure and answers `internal`.
 | `400` | `invalid_json` (the body is not JSON of the shape the route expects), `invalid_query` |
 | `401` | `unauthorized` |
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
-| `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`) |
+| `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held` |
+| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable` |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice) |
+| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted` |
 | `426` | `client_too_old` (details: `min_client`) |
-| `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`) |
+| `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
 | `500` | `internal` |
 | `503` | `timeout`, `too_many_streams` |
 
@@ -117,6 +117,10 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/version` | any | The server's version, the oldest client it serves and the client it recommends; answered to a client of any version. |
 | `GET /v1/me` | any | The caller, their project and its settings. |
 | `GET /v1/members` | any | The project's members. |
+| `GET /v1/me/notify` | people | Your outside channels — Slack, Telegram, email — and where each stands. |
+| `PUT /v1/me/notify/{kind}` | people | Set your channel of a kind; dibs hands out the code that confirms it. |
+| `POST /v1/me/notify/confirm` | people | Confirm a channel with the code dibs sent to it. |
+| `DELETE /v1/me/notify/{kind}` | people | Remove your channel of a kind. |
 | `POST /v1/sessions` | people | Register a session, or update the one of the same label. |
 | `POST /v1/heartbeat` | people | A session's sign of life, the checkout it works in and its branch, the edits its machine let through unchecked, and what it counted. |
 | `POST /v1/sessions/{id}/end` | people | A session of yours ended: the worktree holds it and its agents have end. |
@@ -277,6 +281,50 @@ day.
 
 `settings` is the settings document in its normal form (see [Settings](#settings)); applying it again changes nothing.
 `GET /v1/members` answers `{ "members": [member, …] }`, ordered by handle.
+
+### Outside channels
+
+When a message waits for a member that none of their sessions showed them within 10 minutes — a high or urgent message
+another member wrote, other than a request for a grant, or an urgent message of dibs — or an escalation names them as an
+arbiter, dibs tells them through their confirmed channels: a direct message from the server's Slack bot, a message from
+its Telegram bot, or a mail. A notice names the project, what waits and who wrote it, the conversation's subject and a
+link to it below the server's public address; never a message's body. Each member sets their own channels, per project;
+`{kind}` is `slack`, `telegram` or `email`, and any other text is answered `404 not_found`. The server offers a kind
+only when its operator configured the bot or the mail account for it.
+
+`GET /v1/me/notify` lists every kind the server offers and every kind the caller has a channel of, in that order:
+
+```json
+{ "channels": [
+  { "kind": "slack", "offered": true, "address": "U0ALICE01", "state": "confirmed" },
+  { "kind": "telegram", "offered": true, "state": "pending", "expires_at": "2026-03-02T09:15:00Z" },
+  { "kind": "email", "offered": true, "state": "none" }
+] }
+```
+
+`state` is `none` (no channel of the kind), `pending` (waiting for its code; `expires_at` says until when), `confirmed`
+(dibs tells the caller there) or `broken` (the channel answered that the address is gone; nothing goes there until it is
+set again). `address` is absent for `none` and for a Telegram chat still to be linked.
+
+`PUT /v1/me/notify/{kind}` with `{ "address": "U0ALICE01" }` (a Slack member id) or `{ "address": "alice@example.com" }`
+replaces the caller's channel of the kind, a confirmed one included, with one waiting for a new code, sends the code to
+the address, and answers `200 { "state": "pending", "expires_at": "…" }`. Nothing but the code goes to an address before
+it is confirmed. Telegram takes `{}`: the answer carries the code and the bot, `{ "state": "pending", "expires_at": "…",
+"code": "K7QM2XPN4R", "bot": "acme_dibs_bot" }`, and the member sends `/start <code>` to the bot from their own chat
+with it, which links that chat; the bot answers in the chat either way. A code is valid for 15 minutes, and a new one
+for the same kind may be asked for a minute after the last. Refusals: `channel_unavailable` (`409`: the server has no
+bot or mail account for the kind), `channel_address_invalid` (`422`), `code_too_soon` (`429`, details: `retry_at`),
+`channel_unreachable` (`422`: the code did not go out, and the caller has no channel of the kind until they set it
+again).
+
+`POST /v1/me/notify/confirm` with `{ "code": "K7QM2XPN4R" }` confirms the caller's pending Slack or email channel whose
+code it is, and answers `200 { "kind": "slack", "state": "confirmed" }`. Refusals: `nothing_to_confirm` (`404`: no
+channel of the caller waits for a code), `confirm_wrong` (`422`, details: `left`, the fewest tries left on the caller's
+pending channels), `confirm_exhausted` (`422`: that was the fifth wrong code; the pending channel ended),
+`confirm_expired` (`422`).
+
+`DELETE /v1/me/notify/{kind}` removes the caller's channel of the kind and everything waiting to be sent there, and
+answers `204`, whether or not there was one.
 
 ### Sessions
 

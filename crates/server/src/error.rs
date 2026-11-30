@@ -300,6 +300,7 @@ fn status_of(error: &AppError) -> StatusCode {
             ..
         }) => StatusCode::FORBIDDEN,
         AppError::NotFound(_)
+        | AppError::NothingToConfirm
         | AppError::Slot(Refusal {
             reason: SlotRefused::UnknownSlot { .. },
             ..
@@ -363,7 +364,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::Escalation(EscalationRefused::NoArbiters)
         | AppError::AlreadyEscalated { .. }
         | AppError::Worktree(WorktreeRefused::NotHeld)
-        | AppError::NothingToConfirm
+        | AppError::ChannelUnavailable
         | AppError::SelfRemoval => StatusCode::CONFLICT,
         AppError::CursorExpired { .. } => StatusCode::GONE,
         AppError::NotARecipient(_)
@@ -399,7 +400,6 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::EditCheck(EditCheckRefused::UnknownRepo { .. })
         | AppError::Worktree(WorktreeRefused::NoNames | WorktreeRefused::NamedTwice { .. })
         | AppError::Recipients(RecipientsError::Empty)
-        | AppError::ChannelUnavailable
         | AppError::ChannelUnreachable
         | AppError::ChannelAddressInvalid(_)
         | AppError::ConfirmWrong { .. }
@@ -502,6 +502,8 @@ fn details_of(error: &AppError) -> Map<String, Value> {
             details.put("limit", limited.limit);
             details.time("frees_at", limited.frees_at);
         }
+        AppError::ConfirmWrong { left } => details.put("left", left),
+        AppError::CodeTooSoon { retry_at } => details.time("retry_at", *retry_at),
         AppError::Batch(BatchRefused::Duplicate { reference }) => details.put("ref", reference),
         AppError::Batch(BatchRefused::TooMany { max }) => details.put("max", max),
         AppError::HolderOnly(Refusal {
@@ -769,6 +771,11 @@ mod tests {
             ),
             (AppError::SelfRemoval, StatusCode::CONFLICT, "self_removal"),
             (
+                AppError::NothingToConfirm,
+                StatusCode::NOT_FOUND,
+                "nothing_to_confirm",
+            ),
+            (
                 AppError::AlreadyEscalated {
                     thread: dibs_domain::ids::ThreadId(31),
                 },
@@ -811,6 +818,15 @@ mod tests {
             let answer = ApiError::from(error);
             assert_eq!((answer.status(), answer.code()), (status, code));
         }
+    }
+
+    #[tokio::test]
+    async fn a_code_asked_too_soon_says_when_to_ask_again() {
+        let retry_at = time::macros::datetime!(2026-03-02 09:01:00 UTC);
+        let (status, body, _) = body_of(ApiError::from(AppError::CodeTooSoon { retry_at })).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(body["error"]["code"], "code_too_soon");
+        assert_eq!(body["error"]["details"]["retry_at"], "2026-03-02T09:01:00Z");
     }
 
     #[test]

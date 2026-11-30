@@ -7,13 +7,17 @@
 //! prove that something made no request, and every answer can be held back by a delay the test
 //! sets, so a test can stand in for a slow server.
 //!
+//! A server started [with channels](TestServer::with_channels) tells its members through Slack,
+//! Telegram and mail, each pointed at a stand-in the test reads what was sent to, and runs the
+//! notification passes only when the test asks.
+//!
 //! The server runs on a runtime of its own, so a test may drive it from plain synchronous code (a
 //! child process it spawns) or from a runtime of its own. Setting up projects and members goes
 //! through the use cases directly, as no route creates a project.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration as StdDuration;
 
@@ -28,9 +32,10 @@ use time::{Duration, OffsetDateTime};
 use tokio::runtime::Runtime;
 
 use dibs_app::fakes::Fakes;
+use dibs_app::ports::PublicUrl;
 use dibs_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
-    InitProjectInput, NewMember, StartThreadInput, UseCases,
+    InitProjectInput, LinkReport, NewMember, NotifySweep, SendReport, StartThreadInput, UseCases,
 };
 use dibs_app::{Actor, Dependencies};
 use dibs_domain::handle::Handle;
@@ -41,15 +46,77 @@ use dibs_domain::paths::RelPath;
 use dibs_domain::project::ProjectSlug;
 use dibs_domain::radar::{BranchName, CommitSha, FootprintBase};
 use dibs_domain::settings::SettingsDocument;
+use dibs_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
+use dibs_notify::{Secret, SmtpSecurity, SmtpSettings};
 use dibs_server::adapters::BroadcastNotifier;
+use dibs_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use dibs_server::http::{HttpOptions, router};
 use dibs_server::notify::notify_parts;
 use dibs_server::stream::{EventStreams, Shutdown, StreamOptions};
 use dibs_server::versions::ClientVersions;
 use dibs_store_sqlite::SqliteStore;
 
+pub use dibs_fake_endpoints::Mail;
+
 /// When every test server's clock starts.
 pub const START: OffsetDateTime = datetime!(2026-03-02 09:00:00 UTC);
+
+/// The address every notice of a server with channels links below.
+pub const PUBLIC_URL: &str = "https://dibs.example.com";
+
+/// The username of the Telegram bot of a server with channels.
+pub const BOT_NAME: &str = "acme_dibs_bot";
+
+/// The stand-ins a server with channels sends to: Slack's Web API, which answers every call with
+/// success; Telegram's Bot API, which answers every call with success and no message for the bot
+/// unless the test queued one; and a mail server, which takes every mail.
+struct Endpoints {
+    slack: FakeHttp,
+    telegram: FakeHttp,
+    smtp: FakeSmtp,
+    next_update: AtomicI64,
+}
+
+impl Endpoints {
+    fn start() -> Setup<Self> {
+        Ok(Self {
+            slack: FakeHttp::start(HttpAnswer::new(200, r#"{"ok":true}"#))
+                .map_err(failed("a stand-in for Slack"))?,
+            telegram: FakeHttp::start(HttpAnswer::new(200, r#"{"ok":true,"result":[]}"#))
+                .map_err(failed("a stand-in for Telegram"))?,
+            smtp: FakeSmtp::start().map_err(failed("a stand-in for a mail server"))?,
+            next_update: AtomicI64::new(1),
+        })
+    }
+
+    /// The configuration of all three channels, pointed at the stand-ins.
+    fn config(&self) -> Setup<NotifyConfig> {
+        Ok(NotifyConfig {
+            public_url: PublicUrl::parse(PUBLIC_URL).map_err(failed("the public address"))?,
+            slack: Some(SlackConfig {
+                token: Secret::new("xoxb-0000000000-acme"),
+                api: self.slack.url(),
+            }),
+            telegram: Some(TelegramConfig {
+                token: Secret::new("123456789:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
+                name: BOT_NAME.to_owned(),
+                api: self.telegram.url(),
+            }),
+            email: Some(SmtpSettings {
+                host: self.smtp.host(),
+                port: self.smtp.port(),
+                security: SmtpSecurity::None,
+                login: None,
+                from: "dibs <dibs@example.com>".to_owned(),
+            }),
+        })
+    }
+}
+
+/// The JSON body of a request a stand-in received; `Null` when it is none.
+fn json_body(request: &dibs_fake_endpoints::HttpRequest) -> Value {
+    serde_json::from_str(&request.body_text()).unwrap_or(Value::Null)
+}
 
 /// One member, signed in.
 #[derive(Clone)]
@@ -144,6 +211,7 @@ pub struct TestServer {
     shutdown: Mutex<Arc<Shutdown>>,
     address: SocketAddr,
     traffic: Arc<Traffic>,
+    endpoints: Option<Endpoints>,
     _dir: TempDir,
 }
 
@@ -193,7 +261,20 @@ impl TestServer {
     /// # Errors
     /// When the runtime, the database or the port cannot be set up.
     pub fn start() -> Setup<Self> {
-        Self::serving(ClientVersions::default())
+        Self::serving(ClientVersions::default(), None)
+    }
+
+    /// Starts a server, as [`start`](Self::start) does, whose members can be told through Slack,
+    /// Telegram and mail: each channel is pointed at a stand-in on the loopback address, every
+    /// notice links below [`PUBLIC_URL`], and the bot is [`BOT_NAME`]. Nothing is sent on a
+    /// schedule: [`tick_notifications`](Self::tick_notifications),
+    /// [`send_notifications`](Self::send_notifications) and
+    /// [`take_channel_links`](Self::take_channel_links) each run one pass.
+    ///
+    /// # Errors
+    /// When a stand-in, the runtime, the database or the port cannot be set up.
+    pub fn with_channels() -> Setup<Self> {
+        Self::serving(ClientVersions::default(), Some(Endpoints::start()?))
     }
 
     /// Starts a server that serves `dibs` clients from `min` on and recommends `latest`, each a
@@ -209,10 +290,11 @@ impl TestServer {
         };
         let versions = ClientVersions::new(parse(min)?, parse(latest)?)
             .map_err(failed("the client versions"))?;
-        Self::serving(versions)
+        Self::serving(versions, None)
     }
 
-    fn serving(versions: ClientVersions) -> Setup<Self> {
+    fn serving(versions: ClientVersions, endpoints: Option<Endpoints>) -> Setup<Self> {
+        let config = endpoints.as_ref().map(Endpoints::config).transpose()?;
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -231,7 +313,8 @@ impl TestServer {
                         .map_err(failed("the database opens"))?,
                 );
                 let notifier = Arc::new(BroadcastNotifier::new(64));
-                let notify = notify_parts(None).map_err(failed("the notification channels"))?;
+                let notify =
+                    notify_parts(config.as_ref()).map_err(failed("the notification channels"))?;
                 let deps = Dependencies {
                     store,
                     notifier: notifier.clone(),
@@ -267,8 +350,106 @@ impl TestServer {
             shutdown: Mutex::new(shutdown),
             address,
             traffic,
+            endpoints,
             _dir: dir,
         })
+    }
+
+    /// Runs one pass of the sweep that decides which notifications are due and which are
+    /// withdrawn.
+    ///
+    /// # Errors
+    /// When the pass fails.
+    pub fn tick_notifications(&self) -> Setup<NotifySweep> {
+        self.runtime
+            .block_on(self.app.tick_notifications.execute())
+            .map_err(failed("the notification sweep"))
+    }
+
+    /// Runs one pass of the sender, which sends the notifications that are due.
+    ///
+    /// # Errors
+    /// When the pass fails.
+    pub fn send_notifications(&self) -> Setup<SendReport> {
+        self.runtime
+            .block_on(self.app.send_notifications.execute())
+            .map_err(failed("the notification sender"))
+    }
+
+    /// Reads the Telegram bot's messages once, linking the chats that sent a valid code.
+    ///
+    /// # Errors
+    /// When the pass fails.
+    pub fn take_channel_links(&self) -> Setup<LinkReport> {
+        self.runtime
+            .block_on(self.app.take_channel_links.execute())
+            .map_err(failed("reading the bot's messages"))
+    }
+
+    /// Queues the answer of the stand-in for Telegram to its next call: the bot received `text`
+    /// from the private chat `chat`. [`take_channel_links`](Self::take_channel_links) reads it,
+    /// while some member's link waits for its code.
+    ///
+    /// # Errors
+    /// When the server was not started [with channels](Self::with_channels).
+    pub fn telegram_receives(&self, chat: i64, text: &str) -> Setup<()> {
+        let endpoints = self.endpoints()?;
+        let update_id = endpoints.next_update.fetch_add(1, Ordering::SeqCst);
+        let body = serde_json::json!({
+            "ok": true,
+            "result": [{
+                "update_id": update_id,
+                "message": {"chat": {"id": chat, "type": "private"}, "text": text},
+            }],
+        });
+        endpoints
+            .telegram
+            .then_answer(HttpAnswer::new(200, &body.to_string()));
+        Ok(())
+    }
+
+    /// The texts the Telegram bot sent, as (chat, text), oldest first: linking replies and
+    /// notices alike. Empty for a server without channels.
+    pub fn telegram_sent(&self) -> Vec<(i64, String)> {
+        self.endpoints
+            .iter()
+            .flat_map(|endpoints| endpoints.telegram.requests())
+            .filter(|request| request.path.ends_with("/sendMessage"))
+            .filter_map(|request| {
+                let body = json_body(&request);
+                Some((body["chat_id"].as_i64()?, body["text"].as_str()?.to_owned()))
+            })
+            .collect()
+    }
+
+    /// The direct messages the Slack bot posted, as (member id, text), oldest first: codes and
+    /// notices alike. Empty for a server without channels.
+    pub fn slack_sent(&self) -> Vec<(String, String)> {
+        self.endpoints
+            .iter()
+            .flat_map(|endpoints| endpoints.slack.requests())
+            .filter_map(|request| {
+                let body = json_body(&request);
+                Some((
+                    body["channel"].as_str()?.to_owned(),
+                    body["text"].as_str()?.to_owned(),
+                ))
+            })
+            .collect()
+    }
+
+    /// The mails the mail server received, oldest first. Empty for a server without channels.
+    pub fn mails(&self) -> Vec<Mail> {
+        self.endpoints
+            .iter()
+            .flat_map(|endpoints| endpoints.smtp.mails())
+            .collect()
+    }
+
+    fn endpoints(&self) -> Setup<&Endpoints> {
+        self.endpoints
+            .as_ref()
+            .ok_or_else(|| SetupError("the server was started without channels".to_owned()))
     }
 
     /// How many requests the server has received.

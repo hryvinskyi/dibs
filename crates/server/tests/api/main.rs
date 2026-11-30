@@ -26,6 +26,8 @@ mod handover;
 #[cfg(test)]
 mod items;
 #[cfg(test)]
+mod notify;
+#[cfg(test)]
 mod people;
 #[cfg(test)]
 mod radar;

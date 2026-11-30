@@ -40,6 +40,7 @@ use dibs_domain::session::{AgentLabel, HostName};
 
 use crate::error::ApiError;
 
+pub mod notify;
 pub mod slots;
 pub mod worktrees;
 
