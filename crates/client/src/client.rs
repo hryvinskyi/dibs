@@ -25,6 +25,7 @@ use dibs_domain::edit::ReportedEdits;
 use dibs_domain::handle::Handle;
 use dibs_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
 use dibs_domain::item::{ExternalRef, ItemKey};
+use dibs_domain::notify::ChannelKind;
 use dibs_domain::report::{DayReport, MachineId};
 use dibs_domain::session::CheckoutToken;
 use dibs_domain::settings::SettingsDocument;
@@ -44,6 +45,7 @@ use crate::api::{
     TakeWorktreeRequest, TookWorktree, WorktreeForced, WorktreeReleased, Worktrees,
     WorktreesBeaten,
 };
+use crate::api::{ConfirmAnswer, ConfirmChannel, NotifyChannels, SetChannel, SetChannelAnswer};
 use crate::api::{
     Escalated, EscalationRequest, FeedbackGiven, FeedbackRequest, ForceReleaseSlotRequest,
     MemberRemoved, ReleaseSlotRequest, SlotAnswer, SlotForced, SlotReleased, SlotTakenOver, Slots,
@@ -789,6 +791,57 @@ impl Client {
                 .json(escalation),
         )
         .await
+    }
+
+    /// `GET /v1/me/notify`: the caller's outside channels, one line for each kind.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn notify_channels(&self) -> Result<NotifyChannels, ClientError> {
+        self.send_repeatable(self.request(Method::GET, "/v1/me/notify"))
+            .await
+    }
+
+    /// `PUT /v1/me/notify/{kind}`: sets the caller's channel of the kind and has its code
+    /// handed out.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn set_channel(
+        &self,
+        kind: ChannelKind,
+        channel: &SetChannel,
+    ) -> Result<SetChannelAnswer, ClientError> {
+        self.send(
+            self.request(Method::PUT, &format!("/v1/me/notify/{}", kind.key()))
+                .json(channel),
+        )
+        .await
+    }
+
+    /// `POST /v1/me/notify/confirm`: confirms the caller's pending channel whose code this is.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn confirm_channel(
+        &self,
+        confirm: &ConfirmChannel,
+    ) -> Result<ConfirmAnswer, ClientError> {
+        self.send(
+            self.request(Method::POST, "/v1/me/notify/confirm")
+                .json(confirm),
+        )
+        .await
+    }
+
+    /// `DELETE /v1/me/notify/{kind}`: removes the caller's channel of the kind, if they have
+    /// one; the server answers no content.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn remove_channel(&self, kind: ChannelKind) -> Result<(), ClientError> {
+        self.send_repeatable(self.request(Method::DELETE, &format!("/v1/me/notify/{}", kind.key())))
+            .await
     }
 
     /// `DELETE /v1/admin/tokens/{prefix}`: revokes one token by its prefix.

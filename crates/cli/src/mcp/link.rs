@@ -7,14 +7,15 @@ use std::path::PathBuf;
 
 use dibs_client::Client;
 use dibs_client::api::{
-    Acked, ClaimRequest, Claimed, CreatedItem, DropPrRequest, EditCheck, Ended, GrantAsked,
-    Granted, Inbox, InboxRequest, Items, MarkedRead, NarrowRequest, Narrowed, PostMessage, Posted,
-    ReadTogether, ReadyList, ReviewRequest, Reviewed, Revoked, StartThread, Started, Status,
-    TakeOverRequest, TakenOver, ThreadDetail,
+    Acked, ClaimRequest, Claimed, ConfirmAnswer, ConfirmChannel, CreatedItem, DropPrRequest,
+    EditCheck, Ended, GrantAsked, Granted, Inbox, InboxRequest, Items, MarkedRead, NarrowRequest,
+    Narrowed, PostMessage, Posted, ReadTogether, ReadyList, ReviewRequest, Reviewed, Revoked,
+    StartThread, Started, Status, TakeOverRequest, TakenOver, ThreadDetail,
 };
 use dibs_client::api::{
-    Escalated, EscalationRequest, FeedbackGiven, HoldMode, ReleaseSlotRequest, SlotAnswer,
-    SlotReleased, Slots, TakeSlotRequest, Took, WorktreeRelease, WorktreeReleased,
+    Escalated, EscalationRequest, FeedbackGiven, HoldMode, NotifyChannels, ReleaseSlotRequest,
+    SetChannel, SetChannelAnswer, SlotAnswer, SlotReleased, Slots, TakeSlotRequest, Took,
+    WorktreeRelease, WorktreeReleased,
 };
 use dibs_client::locations::Locations;
 use dibs_client::state::WorktreeHoldRecord;
@@ -26,6 +27,7 @@ use dibs_domain::worktree::WorktreeName;
 
 use crate::commands::check::Governed;
 use crate::commands::feedback;
+use crate::commands::notify::ChannelRemoved;
 use crate::commands::work::branch::{self, NamedBranch};
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::ShellCommands;
@@ -37,9 +39,10 @@ use crate::failure::Failure;
 use crate::guard::SystemClock;
 use crate::mcp::inputs::{
     AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, EscalationTarget,
-    FeedbackInput, GrantInput, InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput, ReadInput,
-    Reading, Releasing, ReviewInput, RevokeGrantInput, SendInput, Sending, SlotInput,
-    SlotTakeInput, TakeoverInput, ThreadInput, WorktreeReleaseInput, WorktreeTakeInput,
+    FeedbackInput, GrantInput, InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput,
+    NotifyInput, NotifyRequest, ReadInput, Reading, Releasing, ReviewInput, RevokeGrantInput,
+    SendInput, Sending, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput, WorktreeReleaseInput,
+    WorktreeTakeInput,
 };
 
 /// The kind of agent the sessions of a tool server that pushes nothing report.
@@ -50,6 +53,20 @@ const SLOT_POLL: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// How often a waiting worktree take asks again.
 const WORKTREE_POLL: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// What `dibs_notify` answered: the answer of the call its action made.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum NotifyAnswer {
+    /// Each kind of channel.
+    Channels(NotifyChannels),
+    /// A channel set, waiting for its code.
+    Set(SetChannelAnswer),
+    /// A channel confirmed.
+    Confirmed(ConfirmAnswer),
+    /// A channel removed.
+    Removed(ChannelRemoved),
+}
 
 /// A worktree taken for an agent of the tool server's session: the worktree made ready, and what
 /// the take did along the way.
@@ -436,6 +453,35 @@ impl Link {
                 .escalate(&EscalationRequest::about(subject, reason)),
         )
         .await
+    }
+
+    /// Lists, sets, confirms or removes one of the caller's outside channels.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, or of the call.
+    pub async fn notify(&self, input: NotifyInput) -> Result<NotifyAnswer, Failure> {
+        let client = &self.connection.client;
+        match input.request()? {
+            NotifyRequest::List => self
+                .call(client.notify_channels())
+                .await
+                .map(NotifyAnswer::Channels),
+            NotifyRequest::Set { kind, address } => self
+                .call(client.set_channel(kind, &SetChannel { address }))
+                .await
+                .map(NotifyAnswer::Set),
+            NotifyRequest::Confirm { code } => self
+                .call(client.confirm_channel(&ConfirmChannel { code }))
+                .await
+                .map(NotifyAnswer::Confirmed),
+            NotifyRequest::Remove { kind } => {
+                self.call(client.remove_channel(kind)).await?;
+                Ok(NotifyAnswer::Removed(ChannelRemoved {
+                    kind,
+                    state: "none",
+                }))
+            }
+        }
     }
 
     /// Tells the project's admins that a refusal was wrong, or that a rebase conflict was resolved

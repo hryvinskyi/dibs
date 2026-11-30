@@ -253,7 +253,8 @@ pub(crate) struct Response<'a> {
     pub body: &'a [u8],
 }
 
-/// The answer a response carries, or why it carries none.
+/// The answer a response carries, or why it carries none. A `204` with an empty body carries the
+/// unit answer, and no other.
 ///
 /// # Errors
 /// The [`ClientError`] the response stands for.
@@ -270,6 +271,9 @@ pub(crate) fn decode<T: DeserializeOwned>(response: Response<'_>) -> Result<T, C
             status: response.status,
         }
     };
+    if response.status == 204 && response.body.is_empty() {
+        return serde_json::from_slice(b"null").map_err(|_| unexpected());
+    }
     if !is_json(response.content_type) {
         return Err(unexpected());
     }

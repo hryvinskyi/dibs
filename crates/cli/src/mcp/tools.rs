@@ -24,7 +24,7 @@ use crate::hosts::{FollowedSession, HostSession};
 use crate::mcp::answer;
 use crate::mcp::inputs::{
     AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, FeedbackInput, GrantInput,
-    InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput, ReadInput, ReviewInput,
+    InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput, NotifyInput, ReadInput, ReviewInput,
     RevokeGrantInput, SendInput, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput,
     WorktreeReleaseInput, WorktreeTakeInput,
 };
@@ -313,6 +313,14 @@ impl Tools {
     )]
     async fn dibs_escalate(&self, Parameters(input): Parameters<EscalateInput>) -> CallToolResult {
         self.perform(|link| async move { link.escalate(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Set where dibs tells your person, outside any session, when an urgent or high message has waited unseen for 10 minutes, or an escalation waits for them as arbiter: Slack, Telegram or email. action list shows each kind of channel, whether the server offers it and where it stands (none, pending, confirmed, broken: set a broken one again to use it). action set with channel slack or email and the address sends a code there; the person gives the address, and you never guess one. action set with channel telegram gives a code and the bot's name: the person sends /start and the code to that bot. action confirm with the code finishes it; a Slack or email code reaches your person there, never you, so ask them for it. action remove with channel removes a channel. A code is good for 15 minutes, one is sent a minute at most, and five wrong codes end the pending channel. Only set a channel when your person asks you to."
+    )]
+    async fn dibs_notify(&self, Parameters(input): Parameters<NotifyInput>) -> CallToolResult {
+        self.perform(|link| async move { link.notify(input).await })
             .await
     }
 
@@ -672,6 +680,7 @@ mod tests {
                 "dibs_items",
                 "dibs_narrow",
                 "dibs_new",
+                "dibs_notify",
                 "dibs_read",
                 "dibs_ready",
                 "dibs_release",
@@ -749,6 +758,10 @@ mod tests {
             (
                 "dibs_escalate",
                 "Where a rule of dibs settles the question, follow the rule and do not escalate",
+            ),
+            (
+                "dibs_notify",
+                "the person gives the address, and you never guess one",
             ),
             (
                 "dibs_takeover",

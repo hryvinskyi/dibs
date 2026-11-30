@@ -689,6 +689,9 @@ dibs thread 31                                    # read one, with each message'
 dibs read 31                                      # mark it read
 dibs ack 57                                       # acknowledge message 57 once you have read it (for a wide claim's announcement, that grants)
 dibs escalate gh:acme/widgets#42 --reason "alice's agent and mine both need billing today"   # or --slot, --thread
+dibs notify                                       # your outside channels (Slack, Telegram, email) and where each stands
+dibs notify email alice@example.com               # dibs mails a code there; or `slack <member-id>`, or `telegram` (send `/start <code>` to its bot)
+dibs notify confirm K7QM2XPN4R                    # finish with the code; `dibs notify off <slack|telegram|email>` removes a channel
 dibs feedback false-refusal r-7f3a51 --reason "billing was released an hour ago"   # a refusal that was wrong, by its id
 dibs feedback conflict src/billing/rates.rs --reason "rebased over a rounding change"   # a conflict resolved by hand
 dibs slot take deploy:prod --purpose "ship 2.4" [--wait 9m] [--until-run deploy.yml@<sha>]   # exit 1 while queued

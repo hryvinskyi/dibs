@@ -9,6 +9,7 @@ pub mod graph;
 pub mod hook;
 pub mod login;
 pub mod messages;
+pub mod notify;
 pub mod self_update;
 pub mod slot;
 pub mod sync;
@@ -44,6 +45,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Inbox(args) => messages::inbox(args, ctx).await,
         Command::Ack(args) => messages::ack(args, ctx).await,
         Command::Escalate(args) => messages::escalate(args, ctx).await,
+        Command::Notify(args) => notify::run(args, ctx).await,
         Command::Feedback(command) => feedback::feedback(command, ctx).await,
         Command::Thread(args) => messages::thread(args, ctx).await,
         Command::Read(args) => messages::read(args, ctx).await,

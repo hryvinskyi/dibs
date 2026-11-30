@@ -26,6 +26,10 @@ use crate::commands::feedback::FeedbackOn;
 use crate::commands::work::branch::NamedBranch;
 use crate::failure::{Failure, sentence};
 
+mod notify;
+
+pub use notify::{NotifyInput, NotifyRequest};
+
 /// A work item: its local id or its reference.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(untagged)]

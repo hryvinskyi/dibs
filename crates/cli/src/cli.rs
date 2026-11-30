@@ -13,6 +13,7 @@ use dibs_domain::ids::{GrantId, MessageId, ThreadId};
 use dibs_domain::item::{ExternalRef, ItemKey, ItemStatus, Title};
 use dibs_domain::member::{DisplayName, ExternalLogin, Role};
 use dibs_domain::message::{Importance, Subject};
+use dibs_domain::notify::ChannelKind;
 use dibs_domain::radar::BranchName;
 use dibs_domain::repo::RepoId;
 use dibs_domain::report::RefusalId;
@@ -107,6 +108,10 @@ pub enum Command {
     /// Ask the project's arbiters to settle what you and another member's agent do not agree on:
     /// who goes first on a work item, a slot, or a conversation left unanswered.
     Escalate(EscalateArgs),
+    /// List where dibs tells you when something waits for you and none of your sessions showed it
+    /// (Slack, Telegram, email), set one of them, confirm it with the code dibs sends, or remove
+    /// one.
+    Notify(NotifyArgs),
     /// Tell the project's admins that a refusal of dibs was wrong, or that you resolved a rebase
     /// conflict by hand.
     #[command(subcommand)]
@@ -574,6 +579,60 @@ pub struct EscalateArgs {
     /// Why, as the arbiters read it: what each side wants, and what has been tried.
     #[arg(long, value_parser = EscalationReason::parse)]
     pub reason: EscalationReason,
+}
+
+/// `dibs notify`: without a subcommand, lists the channels.
+#[derive(Debug, Args)]
+pub struct NotifyArgs {
+    /// What to do with the channels.
+    #[command(subcommand)]
+    pub command: Option<NotifyCommand>,
+}
+
+/// `dibs notify <subcommand>`.
+#[derive(Debug, Subcommand)]
+pub enum NotifyCommand {
+    /// Tell you in Slack: dibs sends a code to your Slack member id, which you confirm with
+    /// `dibs notify confirm`.
+    Slack(NotifySlackArgs),
+    /// Tell you in Telegram: dibs gives a code, which you send to its bot as `/start <code>`.
+    Telegram,
+    /// Tell you by email: dibs sends a code to the address, which you confirm with
+    /// `dibs notify confirm`.
+    Email(NotifyEmailArgs),
+    /// Confirm the channel dibs sent a code to, with that code.
+    Confirm(NotifyConfirmArgs),
+    /// Remove a channel; nothing more is sent there.
+    Off(NotifyOffArgs),
+}
+
+/// `dibs notify slack`.
+#[derive(Debug, Args)]
+pub struct NotifySlackArgs {
+    /// Your Slack member id (`U0ALICE01`), from your Slack profile.
+    pub member: String,
+}
+
+/// `dibs notify email`.
+#[derive(Debug, Args)]
+pub struct NotifyEmailArgs {
+    /// The address to tell you at.
+    pub address: String,
+}
+
+/// `dibs notify confirm`.
+#[derive(Debug, Args)]
+pub struct NotifyConfirmArgs {
+    /// The code dibs sent to the channel.
+    pub code: String,
+}
+
+/// `dibs notify off`.
+#[derive(Debug, Args)]
+pub struct NotifyOffArgs {
+    /// The channel to remove: `slack`, `telegram` or `email`.
+    #[arg(value_parser = ChannelKind::parse)]
+    pub kind: ChannelKind,
 }
 
 /// `dibs read`: one conversation, everything dibs wrote, or everything about a work item.

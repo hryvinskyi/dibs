@@ -25,7 +25,16 @@ pub struct Setup {
 impl Setup {
     /// The server and its people, both signed in through `dibs login`.
     pub fn new() -> Self {
-        let server = TestServer::start().unwrap();
+        Self::on(TestServer::start().unwrap())
+    }
+
+    /// As [`new`](Self::new), on a server that can tell its members through Slack, Telegram and
+    /// mail, each pointed at a stand-in the test reads.
+    pub fn with_channels() -> Self {
+        Self::on(TestServer::with_channels().unwrap())
+    }
+
+    fn on(server: TestServer) -> Self {
         let alice = server.project("acme", "alice").unwrap();
         let bob = server.member(&alice, "bob", Role::Member).unwrap();
         server.settings(&alice, two_repositories()).unwrap();

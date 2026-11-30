@@ -519,6 +519,15 @@ unless you say otherwise; do not raise a reply's importance to answer one that w
 `high` or `urgent` messages an hour (the project may set another number); past that dibs refuses with
 `importance_limited` and says when the next one is allowed — send it as `normal`. What dibs writes is never counted.
 
+## Telling your person outside a session
+
+dibs can tell a member in Slack, Telegram or by email when an urgent or high message has waited 10 minutes and none of
+their sessions showed it, or when an escalation waits for them as arbiter. Only your person decides this: when they ask
+you to set it up, use `dibs_notify` (`dibs notify`), and take the address from them, never guess one. `set` with a
+Slack member id or an email address sends a code there; `set` for Telegram answers a code that your person sends to the
+bot as `/start <code>`. The code of a Slack or email channel reaches your person, not you: ask them for it, then
+`confirm` it. `list` shows where each channel stands, and `remove` removes one.
+
 ## When dibs is down
 
 If the server cannot be reached, dibs says so in one line and lets your edits through; it is a coordination aid,

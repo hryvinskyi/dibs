@@ -10,12 +10,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use crate::notify::code_in;
 use crate::support::{API_REMOTE, Setup, make_checkout, status, text};
 
 const WAIT: Duration = Duration::from_secs(30);
 
 /// The tools the server offers, by name.
-const TOOLS: [&str; 28] = [
+const TOOLS: [&str; 29] = [
     "dibs_ack",
     "dibs_ask_grant",
     "dibs_check",
@@ -28,6 +29,7 @@ const TOOLS: [&str; 28] = [
     "dibs_items",
     "dibs_narrow",
     "dibs_new",
+    "dibs_notify",
     "dibs_read",
     "dibs_ready",
     "dibs_release",
@@ -235,6 +237,7 @@ fn the_handshake_names_the_server_and_lists_every_tool_with_a_schema() {
     assert_eq!(schema("dibs_check")["required"], json!(["paths"]));
     assert_eq!(schema("dibs_send")["required"], json!(["body"]));
     assert_eq!(schema("dibs_status")["type"], "object");
+    assert_eq!(schema("dibs_notify")["required"], json!(["action"]));
 }
 
 #[test]
@@ -688,6 +691,63 @@ fn an_escalation_through_the_tools_reaches_the_arbiter_from_dibs_and_counts_towa
     assert_eq!(unacked[0]["message"]["importance"], "urgent");
     let status = alice.tool("dibs_status", json!({}));
     assert_eq!(status.ok()["escalations"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_member_lists_sets_confirms_and_removes_a_channel_through_the_tool() {
+    let setup = Setup::with_channels();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let mut alice = Mcp::start(&setup, "alice", &api);
+    let email_of = |listed: &Reply| {
+        listed.ok()["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|channel| channel["kind"] == "email")
+            .unwrap()
+            .clone()
+    };
+
+    let none = alice.tool("dibs_notify", json!({"action": "list"}));
+    assert_eq!(none.ok()["channels"].as_array().unwrap().len(), 3);
+    assert_eq!(email_of(&none)["state"], "none");
+    assert_eq!(email_of(&none)["offered"], true);
+
+    let set = alice.tool(
+        "dibs_notify",
+        json!({"action": "set", "channel": "email", "address": "alice@example.com"}),
+    );
+    assert_eq!(set.ok()["state"], "pending");
+    assert!(
+        set.ok().get("code").is_none(),
+        "a code sent to an address is never in the answer: {}",
+        set.text
+    );
+    let waiting = email_of(&alice.tool("dibs_notify", json!({"action": "list"})));
+    assert_eq!(waiting["state"], "pending");
+    assert_eq!(waiting["address"], "alice@example.com");
+
+    let code = code_in(&setup.server.mails()[0].data);
+    let confirmed = alice.tool("dibs_notify", json!({"action": "confirm", "code": code}));
+    assert_eq!(
+        confirmed.ok(),
+        &json!({"kind": "email", "state": "confirmed"})
+    );
+
+    let removed = alice.tool(
+        "dibs_notify",
+        json!({"action": "remove", "channel": "email"}),
+    );
+    assert_eq!(removed.ok(), &json!({"kind": "email", "state": "none"}));
+    let gone = email_of(&alice.tool("dibs_notify", json!({"action": "list"})));
+    assert_eq!(gone["state"], "none");
+
+    let missing = alice.tool("dibs_notify", json!({"action": "set"}));
+    assert!(
+        missing.error().starts_with("`channel`: "),
+        "{}",
+        missing.text
+    );
 }
 
 #[test]

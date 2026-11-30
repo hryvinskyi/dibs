@@ -30,9 +30,13 @@ use dibs_domain::worktree::{PoolId, WorktreeName};
 
 use crate::token::Token;
 
+mod notify;
 mod slots;
 mod worktrees;
 
+pub use notify::{
+    ConfirmAnswer, ConfirmChannel, NotifyChannel, NotifyChannels, SetChannel, SetChannelAnswer,
+};
 pub use slots::{
     ForceReleaseSlotRequest, HoldMode, PendingOffer, ReleaseSlotRequest, Slot, SlotAnswer,
     SlotForced, SlotHold, SlotOffer, SlotReleased, SlotTakenOver, SlotWaiter, Slots, TakeOutcome,

@@ -25,6 +25,8 @@ mod mcp;
 #[cfg(test)]
 mod messages;
 #[cfg(test)]
+mod notify;
+#[cfg(test)]
 mod push;
 #[cfg(test)]
 mod report;
