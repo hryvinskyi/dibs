@@ -1,0 +1,297 @@
+//! The email channel: a plain-text mail through the server's SMTP account.
+//!
+//! The exchange is driven command by command, so a refusal is told by the command it answered: a
+//! recipient the server does not know breaks the member's channel, while a refusal of the
+//! server's own sender or login breaks nothing.
+
+use std::fmt;
+
+use async_trait::async_trait;
+use lettre::Message;
+use lettre::address::Envelope;
+use lettre::message::Mailbox;
+use lettre::message::header::ContentType;
+use lettre::transport::smtp::Error as SmtpError;
+use lettre::transport::smtp::authentication::{Credentials, Mechanism};
+use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
+use lettre::transport::smtp::commands::{Data, Mail, Rcpt};
+use lettre::transport::smtp::extension::ClientId;
+
+use dibs_app::ports::{ChannelSender, FailureReason, Outgoing, PublicUrl, SendFailure};
+use dibs_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
+
+use crate::http::TOTAL_TIMEOUT;
+use crate::{NotifyError, Secret, address_gone, install_crypto_provider, permanent, transient};
+
+/// The subject of a mail that carries a text of dibs other than a notice.
+const PLAIN_SUBJECT: &str = "A message from dibs";
+
+/// How the connection to the mail server is protected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpSecurity {
+    /// TLS from the first byte.
+    Tls,
+    /// A plain connection that `STARTTLS` turns into TLS before anything else is sent; a server
+    /// that does not offer it is refused.
+    StartTls,
+    /// No protection at all, which only a mail server on this machine may be reached with.
+    None,
+}
+
+/// The account the server logs in to the mail server with.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SmtpLogin {
+    /// The user name.
+    pub user: String,
+    /// The password.
+    pub password: Secret,
+}
+
+impl fmt::Debug for SmtpLogin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SmtpLogin")
+            .field("user", &self.user)
+            .field("password", &self.password)
+            .finish()
+    }
+}
+
+/// Where and as whom the server sends its mails.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SmtpSettings {
+    /// The mail server's host.
+    pub host: String,
+    /// Its port.
+    pub port: u16,
+    /// How the connection is protected.
+    pub security: SmtpSecurity,
+    /// The account to log in with; `None` sends without logging in.
+    pub login: Option<SmtpLogin>,
+    /// The sender of every mail, such as `dibs <dibs@example.com>`.
+    pub from: String,
+}
+
+/// How a connection is opened, with the TLS settings it needs.
+enum Wrap {
+    Implicit(TlsParameters),
+    StartTls(TlsParameters),
+    Plain,
+}
+
+/// Sends plain-text mails through one SMTP server, one connection per mail.
+pub struct EmailSender {
+    host: String,
+    port: u16,
+    wrap: Wrap,
+    login: Option<SmtpLogin>,
+    from: Mailbox,
+    hello: ClientId,
+}
+
+impl EmailSender {
+    /// A sender through the server `settings` names.
+    ///
+    /// # Errors
+    /// [`NotifyError::Sender`] when the sender is not a mailbox, and [`NotifyError::Tls`] when
+    /// the TLS settings for the host cannot be set up.
+    pub fn new(settings: SmtpSettings) -> Result<Self, NotifyError> {
+        install_crypto_provider();
+        let from: Mailbox = settings.from.parse().map_err(|_| NotifyError::Sender)?;
+        let tls = || {
+            TlsParameters::builder(settings.host.clone())
+                .build_rustls()
+                .map_err(|_| NotifyError::Tls)
+        };
+        let wrap = match settings.security {
+            SmtpSecurity::Tls => Wrap::Implicit(tls()?),
+            SmtpSecurity::StartTls => Wrap::StartTls(tls()?),
+            SmtpSecurity::None => Wrap::Plain,
+        };
+        let hello = ClientId::Domain(from.email.domain().to_owned());
+        Ok(Self {
+            host: settings.host,
+            port: settings.port,
+            wrap,
+            login: settings.login,
+            from,
+            hello,
+        })
+    }
+
+    /// The mail that carries `what` to `to`.
+    fn mail(&self, to: &ChannelAddress, what: &Outgoing) -> Result<Message, SendFailure> {
+        let (subject, body) = match what {
+            Outgoing::Notice { text, base } => (one_line(&text.title), notice_body(text, base)),
+            Outgoing::Plain(text) => (PLAIN_SUBJECT.to_owned(), text.clone()),
+        };
+        let to: Mailbox = to
+            .as_str()
+            .parse()
+            .map_err(|_| permanent(FailureReason::Refused))?;
+        Message::builder()
+            .from(self.from.clone())
+            .to(to)
+            .subject(subject)
+            .header(ContentType::TEXT_PLAIN)
+            .body(body)
+            .map_err(|_| permanent(FailureReason::Refused))
+    }
+
+    /// Opens a connection, protected as configured, and logs in when an account is set.
+    async fn connect(&self) -> Result<AsyncSmtpConnection, SendFailure> {
+        let implicit = match &self.wrap {
+            Wrap::Implicit(tls) => Some(tls.clone()),
+            Wrap::StartTls(_) | Wrap::Plain => None,
+        };
+        let mut connection = AsyncSmtpConnection::connect_tokio1(
+            (self.host.as_str(), self.port),
+            Some(TOTAL_TIMEOUT),
+            &self.hello,
+            implicit,
+            None,
+        )
+        .await
+        .map_err(failed_at(Step::Connect))?;
+        let opened = async {
+            if let Wrap::StartTls(tls) = &self.wrap {
+                connection
+                    .starttls(tls.clone(), &self.hello)
+                    .await
+                    .map_err(failed_at(Step::Connect))?;
+            }
+            if let Some(login) = &self.login {
+                let credentials =
+                    Credentials::new(login.user.clone(), login.password.expose().to_owned());
+                connection
+                    .auth(&[Mechanism::Plain, Mechanism::Login], &credentials)
+                    .await
+                    .map_err(failed_at(Step::Login))?;
+            }
+            Ok(())
+        }
+        .await;
+        match opened {
+            Ok(()) => Ok(connection),
+            Err(failure) => {
+                connection.abort().await;
+                Err(failure)
+            }
+        }
+    }
+
+    /// Sends the mail of `envelope` and `data` over a new connection, command by command.
+    async fn deliver(&self, envelope: &Envelope, data: &[u8]) -> Result<(), SendFailure> {
+        let mut connection = self.connect().await?;
+        let sent = async {
+            connection
+                .command(Mail::new(envelope.from().cloned(), Vec::new()))
+                .await
+                .map_err(failed_at(Step::Sender))?;
+            for recipient in envelope.to() {
+                connection
+                    .command(Rcpt::new(recipient.clone(), Vec::new()))
+                    .await
+                    .map_err(failed_at(Step::Recipient))?;
+            }
+            connection
+                .command(Data)
+                .await
+                .map_err(failed_at(Step::Content))?;
+            connection
+                .message(data)
+                .await
+                .map_err(failed_at(Step::Content))?;
+            Ok(())
+        }
+        .await;
+        match sent {
+            Ok(()) => {
+                let _ = connection.quit().await;
+                Ok(())
+            }
+            Err(failure) => {
+                connection.abort().await;
+                Err(failure)
+            }
+        }
+    }
+}
+
+impl fmt::Debug for EmailSender {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("EmailSender")
+    }
+}
+
+#[async_trait]
+impl ChannelSender for EmailSender {
+    fn kind(&self) -> ChannelKind {
+        ChannelKind::Email
+    }
+
+    async fn send(&self, to: &ChannelAddress, what: &Outgoing) -> Result<(), SendFailure> {
+        let mail = self.mail(to, what)?;
+        let data = mail.formatted();
+        tokio::time::timeout(TOTAL_TIMEOUT, self.deliver(mail.envelope(), &data))
+            .await
+            .unwrap_or(Err(transient(FailureReason::Timeout)))
+    }
+}
+
+/// The part of the exchange a reply answered.
+#[derive(Clone, Copy)]
+enum Step {
+    Connect,
+    Login,
+    Sender,
+    Recipient,
+    Content,
+}
+
+/// The failure an error of the mail client is at `step`. The error itself is dropped here, as its
+/// text may quote the server.
+fn failed_at(step: Step) -> impl Fn(SmtpError) -> SendFailure {
+    move |error| match error.status() {
+        Some(code) => reply_failure(step, u16::from(code)),
+        None if error.is_timeout() => transient(FailureReason::Timeout),
+        None if error.is_client() => permanent(FailureReason::Refused),
+        None => transient(FailureReason::Refused),
+    }
+}
+
+/// What a negative reply of `code` at `step` means for the send: an unknown recipient breaks the
+/// channel, a refused login concerns the operator, any other 4xx may pass, any other 5xx is final.
+fn reply_failure(step: Step, code: u16) -> SendFailure {
+    match (step, code) {
+        (Step::Recipient, 550 | 551 | 553) => address_gone(),
+        (Step::Login, 535) => permanent(FailureReason::Credentials),
+        (_, 400..=499) => transient(FailureReason::Smtp4xx),
+        _ => permanent(FailureReason::Smtp5xx),
+    }
+}
+
+/// `text` with every line break turned into a space, so it stays one header line.
+fn one_line(text: &str) -> String {
+    text.replace(['\r', '\n'], " ")
+}
+
+/// The plain body of a notice: the title, then per thing that waits its headline and subject and,
+/// on the next line, its full link, then the count of the rest.
+fn notice_body(text: &NoticeText, base: &PublicUrl) -> String {
+    let mut out = one_line(&text.title);
+    out.push('\n');
+    for line in &text.lines {
+        out.push_str(&format!(
+            "\n- {}: {}\n  {}\n",
+            line.headline,
+            line.subject,
+            base.join(&line.path)
+        ));
+    }
+    if let Some(more) = text.more_line() {
+        out.push('\n');
+        out.push_str(&more);
+        out.push('\n');
+    }
+    out
+}

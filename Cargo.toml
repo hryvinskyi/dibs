@@ -10,6 +10,8 @@ members = [
     "crates/host-claude-code",
     "crates/cli",
     "crates/test-server",
+    "crates/notify",
+    "crates/fake-endpoints",
     "xtask",
     "tests/e2e",
 ]
