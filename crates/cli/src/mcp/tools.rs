@@ -472,9 +472,7 @@ mod tests {
     use time::OffsetDateTime;
 
     use yw_agent_host::neutral::Neutral;
-    use yw_agent_host::ports::{
-        DeliveryLedger, Pending, PendingMessage, PushedDelivery, SessionLedger,
-    };
+    use yw_agent_host::ports::{Pending, PendingMessage, PushedDelivery, SessionLedger};
     use yw_agent_host::{
         Capabilities, GuardOutcome, HostAdapter, HostEvent, HostId, HostRegistry, HostReply,
         ParseError,
@@ -485,6 +483,7 @@ mod tests {
     use yw_domain::message::{Importance, Subject};
     use yw_test_server::{TestServer, two_repositories};
 
+    use crate::guard::ledger::opened_when_free;
     use crate::output::Printer;
 
     use super::*;
@@ -603,13 +602,13 @@ mod tests {
             let session = pusher.ledger_session(&link).unwrap();
             let ledgers = SessionLedgers::new(link.connection().state.clone());
             {
-                let entry = ledgers.open(&session).unwrap();
+                let entry = opened_when_free(&ledgers, &session);
                 assert!(entry.write(&SessionLedger {
                     pushed: vec![waiting_push(thread, 1), waiting_push(other, 2)],
                     ..SessionLedger::default()
                 }));
             }
-            let waiting = || ledgers.open(&session).unwrap().read().pushed.len();
+            let waiting = || opened_when_free(&ledgers, &session).read().pushed.len();
 
             let started = tools
                 .yw_send(Parameters(send(
@@ -625,9 +624,7 @@ mod tests {
                 )))
                 .await;
             assert_eq!(answered.is_error, Some(false), "{answered:?}");
-            let left: Vec<ThreadId> = ledgers
-                .open(&session)
-                .unwrap()
+            let left: Vec<ThreadId> = opened_when_free(&ledgers, &session)
                 .read()
                 .pushed
                 .iter()

@@ -196,6 +196,26 @@ impl LedgerEntry for LockedLedger {
     }
 }
 
+/// The ledger of `session` for a test, opened while nobody holds it. A process another test starts
+/// at that moment can briefly share the lock file it inherited, so a free lock may answer busy for a
+/// moment; this waits that out, and fails when the lock stays busy.
+#[cfg(test)]
+pub(crate) fn opened_when_free<'a>(
+    ledgers: &'a SessionLedgers,
+    session: &SessionRef,
+) -> Box<dyn LedgerEntry + 'a> {
+    for _ in 0..200 {
+        if let Some(entry) = ledgers.open(session) {
+            return entry;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    panic!(
+        "the ledger of {} stayed locked for two seconds",
+        session.key
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use yw_agent_host::{HostId, SessionKey};
@@ -222,17 +242,9 @@ mod tests {
         }
     }
 
-    /// The ledger of `key`, opened while nobody holds it. A process another test starts at that
-    /// moment can briefly share the lock file it inherited, so a free lock may answer busy for a
-    /// moment; this waits that out, and fails when the lock stays busy.
+    /// The ledger of `key`, opened while nobody holds it.
     fn reopened<'a>(ledgers: &'a SessionLedgers, key: &str) -> Box<dyn LedgerEntry + 'a> {
-        for _ in 0..200 {
-            if let Some(entry) = ledgers.open(&session(key)) {
-                return entry;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        panic!("the ledger of {key} stayed locked for two seconds");
+        opened_when_free(ledgers, &session(key))
     }
 
     #[test]
