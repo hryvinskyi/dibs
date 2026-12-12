@@ -785,6 +785,7 @@ dependencies = [
  "dibs-client",
  "dibs-domain",
  "dibs-host-claude-code",
+ "dibs-host-codex",
  "dibs-test-server",
  "futures-util",
  "gethostname",
@@ -902,6 +903,13 @@ dependencies = [
  "serde",
  "serde_json",
  "time",
+]
+
+[[package]]
+name = "dibs-host-codex"
+version = "0.1.12"
+dependencies = [
+ "dibs-agent-host",
 ]
 
 [[package]]

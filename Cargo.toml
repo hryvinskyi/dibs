@@ -8,6 +8,7 @@ members = [
     "crates/client",
     "crates/agent-host",
     "crates/host-claude-code",
+    "crates/host-codex",
     "crates/cli",
     "crates/test-server",
     "crates/notify",

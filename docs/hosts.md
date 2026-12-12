@@ -13,7 +13,7 @@ An agent host is the program an agent runs in: Claude Code, Codex CLI, OpenCode.
 | Host | Status | What its guard sees |
 |---|---|---|
 | Claude Code | supported: `crates/host-claude-code`, the plugin in `integrations/claude-code/` | session start, before each file edit and each `Bash` command, after every tool, each prompt; blocks edits and shell commands; carries text to the agent at start, after a tool and with a prompt; tells subagents apart; wakes a waiting session through its channels (opt-in); answers the worktree a session or subagent asks for from the machine's pool, and lets go of it when the subagent or session ends |
-| Codex CLI | planned | command hooks from its hook configuration (project hooks only in a trusted project) |
+| Codex CLI | `crates/host-codex`, `integrations/codex/hook.py` | session start, prompts, Bash and patch checks, tool results, stop and session end |
 | OpenCode | planned | an in-process plugin; a small shim calls `dibs hook neutral <event>` |
 
 ## The rules every host gets
@@ -383,6 +383,20 @@ person, and on `deny` stops the tool with `reason`.
 
 Within protocol 1 a field may be added to either side, and none is renamed or removed; readers ignore fields they do
 not know. A different `protocol` number is answered with a notice and no decision.
+
+## Codex CLI
+
+Register the stdio server with `codex mcp add dibs -- dibs mcp --host codex`. The client reads
+`CODEX_SESSION_ID` in the shell and the tool server. Without it the tool server has a session of its own.
+Older clients that reject the host name can serve tools with `mcp --host neutral` in their own session.
+
+For a trusted project, use the [Codex hook format](https://developers.openai.com/codex/hooks/) in
+`.codex/hooks.json`. Set the command to `python3 /absolute/path/to/integrations/codex/hook.py /absolute/path/to/dibs codex`
+for SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SubagentStop and SessionEnd. Quote paths
+containing spaces. Review the commands in `/hooks`. The bridge speaks protocol 1 to the client and forwards
+explicit refusals to Codex. It checks the paths in a patch, including both ends of a move, and shell commands.
+It does not intercept arbitrary file writes inside other tools. Worktree operations use the MCP tools.
+Run `python3 -B -m unittest discover -s integrations/codex` to test the bridge.
 
 ## Adding a host
 

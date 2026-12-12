@@ -1,0 +1,18 @@
+[package]
+name = "dibs-host-codex"
+description = "Codex adapter of yw"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+dibs-agent-host = { path = "../agent-host" }
+
+[dev-dependencies]
+dibs-agent-host = { path = "../agent-host", features = ["conformance"] }

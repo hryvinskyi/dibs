@@ -524,7 +524,7 @@ a host.
 | Host | Status | What its guard sees |
 |---|---|---|
 | Claude Code | supported, through the `dibs` plugin | session start, each file edit before it is written, each `Bash` command before it runs, every tool after it ran, each prompt; edits another member holds and commands that need a slot another member holds are refused, a message a teammate wrote to you (at any importance) or a slot offered to you arrives between tool calls (or, when it is raised and the session opted in, wakes a session that waits for you), and subagents are told apart; the worktree a session or subagent asks for is lent from the machine's [pool](#worktree-pools) and let go of when it ends |
-| Codex CLI | planned | its command hooks |
+| Codex CLI | [command hooks and MCP](docs/hosts.md#codex-cli) | session start, prompts, Bash and patch checks, tool results, stop and session end |
 | OpenCode | planned | its in-process plugins, through a shim over `dibs hook neutral` |
 
 `dibs doctor` shows the hosts this binary supports and what each can carry. `DIBS_OFF=1` switches the guard off on a
