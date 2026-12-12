@@ -4,7 +4,6 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 use std::time::Duration;
 
 use time::OffsetDateTime;
@@ -12,7 +11,9 @@ use time::OffsetDateTime;
 use yw_agent_host::ports::SessionRef;
 use yw_client::api::{Me, RegisterSession};
 use yw_client::checkout::Checkout;
-use yw_client::credentials::{CredentialKey, Credentials, OsKeychain, ReadMode, TokenLookup};
+use yw_client::credentials::{
+    CredentialKey, Credentials, ReadMode, TokenLookup, os_credential_store,
+};
 use yw_client::locations::Locations;
 use yw_client::private_file::Principal;
 use yw_client::state::StateDir;
@@ -92,9 +93,12 @@ impl Remote {
     /// [`RemoteError::Config`] when no token can be read without asking.
     pub fn client_with(&self, options: ClientOptions) -> Result<Client, RemoteError> {
         let lookup = |name: &str| self.env.get(name).cloned();
-        let credentials =
-            Credentials::new(self.credentials_file.clone(), Arc::new(OsKeychain), &lookup)
-                .map_err(|error| RemoteError::Config(sentence(&error.to_string())))?;
+        let credentials = Credentials::new(
+            self.credentials_file.clone(),
+            os_credential_store(),
+            &lookup,
+        )
+        .map_err(|error| RemoteError::Config(sentence(&error.to_string())))?;
         let token = match credentials
             .token(&self.key, ReadMode::Hook)
             .map_err(|error| RemoteError::Config(sentence(&error.to_string())))?

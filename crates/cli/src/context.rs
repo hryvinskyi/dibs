@@ -4,14 +4,13 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use time::OffsetDateTime;
 
 use yw_client::api::{Me, RegisterSession, Session};
 use yw_client::checkout::Checkout;
 use yw_client::credentials::{
-    CredentialKey, Credentials, OsKeychain, ReadMode, TokenLookup, TokenSource,
+    CredentialKey, Credentials, ReadMode, TokenLookup, TokenSource, os_credential_store,
 };
 use yw_client::locations::Locations;
 use yw_client::state::StateDir;
@@ -108,7 +107,7 @@ impl Context {
         let locations = self.locations()?;
         Credentials::new(
             locations.credentials_file(),
-            Arc::new(OsKeychain),
+            os_credential_store(),
             &|name| self.var(name),
         )
         .map_err(credential_failure)
@@ -143,7 +142,7 @@ impl Context {
             None => credentials.sole_key().map_err(credential_failure)?.ok_or_else(|| {
                 Failure::config(
                     "no_checkout",
-                    "No .yw.toml was found here or above in this repository, and no single sign-in is stored; run the command inside a checkout, or sign in with yw login --server <url>.",
+                    "No .yw.toml was found here or above in this repository (nor the older .dibs.toml), and no single sign-in is stored; run the command inside a checkout, or sign in with yw login --server <url>.",
                 )
             })?,
         };

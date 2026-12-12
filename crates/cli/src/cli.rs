@@ -649,7 +649,7 @@ pub struct ReadArgs {
     #[arg(value_parser = parse_thread)]
     pub id: Option<ThreadId>,
     /// Every message yw wrote that you may read, in every conversation, instead.
-    #[arg(long)]
+    #[arg(long, alias = "dibs")]
     pub yw: bool,
     /// Every message of every conversation about this work item that you may read, instead: its
     /// local id or its reference.
@@ -1157,6 +1157,8 @@ mod tests {
         );
         let yw = read(&["yw", "read", "--yw"]);
         assert_eq!((yw.id, yw.yw), (None, true));
+        let older = read(&["yw", "read", "--dibs"]);
+        assert_eq!((older.id, older.yw), (None, true), "--dibs is --yw");
         let item = read(&["yw", "read", "--item", "gh:acme/widgets#42"]);
         assert_eq!(
             item.item.map(|key| key.to_string()).as_deref(),
@@ -1166,6 +1168,7 @@ mod tests {
         assert!(parse(&["yw", "read", "41", "--yw"]).is_err());
         assert!(parse(&["yw", "read", "41", "--item", "12"]).is_err());
         assert!(parse(&["yw", "read", "--yw", "--item", "12"]).is_err());
+        assert!(parse(&["yw", "read", "41", "--dibs"]).is_err());
     }
 
     #[test]

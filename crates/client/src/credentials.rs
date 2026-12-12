@@ -6,6 +6,10 @@
 //! is private to its user ([`crate::private_file`]); the OS store is used only when the person
 //! asked for it at sign-in. A read of the OS store from a hook never waits on a prompt: it has a
 //! deadline, and a read that misses it finds no token.
+//!
+//! In the OS store, tokens are filed under the service `yw`. One filed under the program's older
+//! name, the service `dibs`, is read when `yw` holds none for the key; a token is only ever written
+//! under `yw` ([`WithOlderService`]).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,6 +19,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use yw_domain::program;
 use yw_domain::project::ProjectSlug;
 
 use crate::locations::Lookup;
@@ -29,7 +34,11 @@ pub const TOKEN_VAR: &str = "YW_TOKEN";
 pub const HOOK_DEADLINE: Duration = Duration::from_secs(1);
 
 /// The service name tokens are filed under in the OS credential store.
-pub const KEYCHAIN_SERVICE: &str = "yw";
+pub const KEYCHAIN_SERVICE: &str = program::NAME;
+
+/// The older service name a token may still be filed under, read when [`KEYCHAIN_SERVICE`] holds
+/// none for the key.
+pub const OLDER_KEYCHAIN_SERVICE: &str = program::OLDER_NAME;
 
 /// Which token: the one of a project on a server.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -337,23 +346,68 @@ fn read_within(
     receiver.recv_timeout(deadline).ok()
 }
 
-/// The operating system's credential store: the macOS Keychain, the Windows Credential Manager,
-/// the Secret Service on Linux.
-#[derive(Debug, Default)]
-pub struct OsKeychain;
+/// A store that reads a second store, filed under the older service name, when the first holds no
+/// token for the key, and writes the first alone. The second is asked only after the first answered
+/// that it holds none, never beside it, so a read takes no longer than the two one after the
+/// other; a failure of the first is the answer.
+pub struct WithOlderService {
+    current: Arc<dyn SecretStore>,
+    older: Arc<dyn SecretStore>,
+}
+
+impl WithOlderService {
+    /// `current`, falling back on `older` for reads.
+    pub fn new(current: Arc<dyn SecretStore>, older: Arc<dyn SecretStore>) -> Self {
+        Self { current, older }
+    }
+}
+
+impl SecretStore for WithOlderService {
+    fn read(&self, key: &CredentialKey) -> Result<Option<Token>, String> {
+        match self.current.read(key)? {
+            Some(token) => Ok(Some(token)),
+            None => self.older.read(key),
+        }
+    }
+
+    fn write(&self, key: &CredentialKey, token: &Token) -> Result<(), String> {
+        self.current.write(key, token)
+    }
+}
+
+/// The operating system's credential store under [`KEYCHAIN_SERVICE`], read under
+/// [`OLDER_KEYCHAIN_SERVICE`] when it holds no token for the key.
+pub fn os_credential_store() -> Arc<dyn SecretStore> {
+    Arc::new(WithOlderService::new(
+        Arc::new(OsKeychain::new(KEYCHAIN_SERVICE)),
+        Arc::new(OsKeychain::new(OLDER_KEYCHAIN_SERVICE)),
+    ))
+}
+
+/// The operating system's credential store, under one service name: the macOS Keychain, the
+/// Windows Credential Manager, the Secret Service on Linux.
+#[derive(Debug)]
+pub struct OsKeychain {
+    service: &'static str,
+}
 
 impl OsKeychain {
-    fn entry(key: &CredentialKey) -> Result<keyring_core::Entry, String> {
+    /// The store's entries filed under `service`.
+    pub fn new(service: &'static str) -> Self {
+        Self { service }
+    }
+
+    fn entry(&self, key: &CredentialKey) -> Result<keyring_core::Entry, String> {
         let store = native_store()?;
         store
-            .build(KEYCHAIN_SERVICE, &key.account(), None)
+            .build(self.service, &key.account(), None)
             .map_err(|error| error.to_string())
     }
 }
 
 impl SecretStore for OsKeychain {
     fn read(&self, key: &CredentialKey) -> Result<Option<Token>, String> {
-        match Self::entry(key)?.get_password() {
+        match self.entry(key)?.get_password() {
             Ok(text) => Token::parse(&text)
                 .map(Some)
                 .map_err(|error| error.to_string()),
@@ -363,7 +417,7 @@ impl SecretStore for OsKeychain {
     }
 
     fn write(&self, key: &CredentialKey, token: &Token) -> Result<(), String> {
-        Self::entry(key)?
+        self.entry(key)?
             .set_password(token.expose())
             .map_err(|error| error.to_string())
     }
@@ -402,11 +456,12 @@ mod tests {
 
     use super::*;
 
-    /// A store in memory that can be made slow, and counts its reads.
+    /// A store in memory that can be made slow or failing, and counts its reads.
     #[derive(Default)]
     struct MemoryStore {
         tokens: Mutex<HashMap<String, Token>>,
         delay: Option<Duration>,
+        fails: bool,
         reads: Mutex<u32>,
     }
 
@@ -415,6 +470,9 @@ mod tests {
             *self.reads.lock().unwrap() += 1;
             if let Some(delay) = self.delay {
                 std::thread::sleep(delay);
+            }
+            if self.fails {
+                return Err("the store is locked".to_owned());
             }
             Ok(self.tokens.lock().unwrap().get(&key.account()).cloned())
         }
@@ -532,6 +590,101 @@ mod tests {
                 source: TokenSource::Keychain
             }
         );
+    }
+
+    /// A store in memory holding `token` for `key`, when one is given.
+    fn holding(key: &CredentialKey, token_text: Option<&str>) -> Arc<MemoryStore> {
+        let store = Arc::new(MemoryStore::default());
+        if let Some(text) = token_text {
+            store
+                .tokens
+                .lock()
+                .unwrap()
+                .insert(key.account(), token(text));
+        }
+        store
+    }
+
+    /// Credentials whose store reads `current`, then `older` when `current` holds nothing, with a
+    /// note in the file that the token for `key` lives in the store.
+    fn over_both(
+        dir: &std::path::Path,
+        key: &CredentialKey,
+        current: Arc<MemoryStore>,
+        older: Arc<MemoryStore>,
+    ) -> Credentials {
+        let store: Arc<dyn SecretStore> = Arc::new(WithOlderService::new(current.clone(), older));
+        let lookup = |var: &str| std::env::var(var).ok().filter(|_| var.starts_with("USER"));
+        let creds = Credentials::new(dir.join("credentials.toml"), store, &lookup).unwrap();
+        let before = current.tokens.lock().unwrap().clone();
+        creds.save_in_store(key, &token("yw_placeholder")).unwrap();
+        *current.tokens.lock().unwrap() = before;
+        creds
+    }
+
+    #[test]
+    fn a_login_under_the_older_service_is_read_when_the_new_one_holds_none() {
+        let acme = key("https://yw.example.com", "acme");
+        for (new, old, found) in [
+            (None, Some("yw_older"), Some("yw_older")),
+            (Some("yw_newer"), None, Some("yw_newer")),
+            (Some("yw_newer"), Some("yw_older"), Some("yw_newer")),
+            (None, None, None),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let creds = over_both(dir.path(), &acme, holding(&acme, new), holding(&acme, old));
+            let expected = found.map_or(TokenLookup::Missing, |text| TokenLookup::Found {
+                token: token(text),
+                source: TokenSource::Keychain,
+            });
+            for mode in [ReadMode::Interactive, ReadMode::Hook] {
+                assert_eq!(
+                    creds.token(&acme, mode).unwrap(),
+                    expected,
+                    "new {new:?}, old {old:?}, {mode:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_login_is_stored_under_the_new_service_alone() {
+        let acme = key("https://yw.example.com", "acme");
+        let dir = tempfile::tempdir().unwrap();
+        let current = holding(&acme, None);
+        let older = holding(&acme, Some("yw_older"));
+        let creds = over_both(dir.path(), &acme, current.clone(), older.clone());
+        creds.save_in_store(&acme, &token("yw_fresh")).unwrap();
+        assert_eq!(
+            current.tokens.lock().unwrap().get(&acme.account()),
+            Some(&token("yw_fresh"))
+        );
+        assert_eq!(
+            older.tokens.lock().unwrap().get(&acme.account()),
+            Some(&token("yw_older")),
+            "the older service is never written"
+        );
+    }
+
+    #[test]
+    fn a_failing_new_service_is_the_answer_and_the_older_one_is_not_asked() {
+        let acme = key("https://yw.example.com", "acme");
+        let dir = tempfile::tempdir().unwrap();
+        let current = Arc::new(MemoryStore {
+            fails: true,
+            ..MemoryStore::default()
+        });
+        let older = holding(&acme, Some("yw_older"));
+        let creds = over_both(dir.path(), &acme, current, older.clone());
+        assert!(matches!(
+            creds.token(&acme, ReadMode::Interactive),
+            Err(CredentialError::Store(_))
+        ));
+        assert_eq!(
+            creds.token(&acme, ReadMode::Hook).unwrap(),
+            TokenLookup::StoreUnavailable
+        );
+        assert_eq!(*older.reads.lock().unwrap(), 0);
     }
 
     #[test]

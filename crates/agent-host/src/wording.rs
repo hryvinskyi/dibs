@@ -1101,8 +1101,7 @@ fn sentence(text: &str) -> String {
 pub const WORKTREE_SWITCHED_OFF: &str = "yw is switched off on this machine";
 
 /// Why the pool of worktrees did not serve a worktree wanted where no checkout is governed.
-pub const WORKTREE_UNGOVERNED: &str =
-    "no .yw.toml governs this directory, so no pool of worktrees lends to it";
+pub const WORKTREE_UNGOVERNED: &str = "no .yw.toml governs this directory (nor the older .dibs.toml), so no pool of worktrees lends to it";
 
 /// Why the pool of worktrees did not serve a worktree wanted in a checkout that lends none.
 pub const WORKTREE_NO_POOL: &str =

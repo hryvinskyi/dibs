@@ -1,6 +1,12 @@
 //! A checkout's configuration: the `.yw.toml` nearest to a directory, the repository of the
 //! project it governs, and paths turned into the repository-relative form the server reads.
 //!
+//! The file still governs under the program's older name, `.dibs.toml`. Both names are looked for
+//! in every directory, the new one first: a directory holding either is the nearest, so an older
+//! file nearer than a new one governs. Where one directory holds both, `.yw.toml` governs and
+//! `.dibs.toml` is ignored, which the checkout can say ([`Checkout::ignored_file`]). The file is
+//! only ever read.
+//!
 //! The nearest file wins, and the search never leaves the git repository it starts in: it stops at
 //! the first directory holding a `.git` entry (the directory of a clone, or the file of a worktree
 //! or a submodule). A checkout nested inside another (a clone the outer one ignores) therefore
@@ -17,6 +23,7 @@
 //! table found in a `.yw.toml` is therefore never acted on; the rest of the file still applies,
 //! and the checkout says where such a table belongs instead.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -25,6 +32,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use yw_domain::paths::RelPath;
+use yw_domain::program::InUse;
 use yw_domain::project::ProjectSlug;
 use yw_domain::repo::{RemoteUrl, RepoId};
 use yw_domain::session::CheckoutToken;
@@ -39,6 +47,10 @@ use crate::worktree_pool::{MARKER_FILE, SETTINGS_FILE, settings_file};
 
 /// The name of a checkout's configuration file.
 pub const FILE_NAME: &str = ".yw.toml";
+
+/// The older name of a checkout's configuration file, which still governs where no file under
+/// [`FILE_NAME`] sits beside it.
+pub const OLDER_FILE_NAME: &str = ".dibs.toml";
 
 /// What a `.yw.toml` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +103,19 @@ pub struct Checkout {
     root: PathBuf,
     file: PathBuf,
     config: CheckoutConfig,
+    ignored_file: Option<PathBuf>,
+}
+
+/// The configuration file a directory holds, when it holds one: the file under the new name, else
+/// the one under the older name, and the older one when it lies beside a new one and is ignored.
+fn file_in(directory: &Path) -> Option<(PathBuf, Option<PathBuf>)> {
+    let new = directory.join(FILE_NAME);
+    let old = directory.join(OLDER_FILE_NAME);
+    let (new_is, old_is) = (new.is_file(), old.is_file());
+    let ignored = (new_is && old_is).then(|| old.clone());
+    InUse::of(new_is, old_is)
+        .existing(new, old)
+        .map(|file| (file, ignored))
 }
 
 /// Why a checkout's configuration cannot be used.
@@ -211,9 +236,8 @@ impl Checkout {
     /// [`CheckoutError`] when the file found cannot be read or is not valid.
     pub fn discover(start: &Path) -> Result<Option<Self>, CheckoutError> {
         for directory in start.ancestors() {
-            let path = directory.join(FILE_NAME);
-            if path.is_file() {
-                return Self::read(directory, &path).map(Some);
+            if let Some((path, ignored)) = file_in(directory) {
+                return Self::read(directory, &path, ignored).map(Some);
             }
             let dot_git = directory.join(".git");
             if dot_git.is_file() {
@@ -236,15 +260,14 @@ impl Checkout {
         else {
             return Ok(None);
         };
-        let path = main.join(FILE_NAME);
-        if !path.is_file() {
+        let Some((path, ignored)) = file_in(&main) else {
             return Ok(None);
-        }
-        Self::read(work_tree, &path).map(Some)
+        };
+        Self::read(work_tree, &path, ignored).map(Some)
     }
 
-    /// The checkout at `root` governed by the file at `path`.
-    fn read(root: &Path, path: &Path) -> Result<Self, CheckoutError> {
+    /// The checkout at `root` governed by the file at `path`, beside which `ignored` lies unread.
+    fn read(root: &Path, path: &Path, ignored: Option<PathBuf>) -> Result<Self, CheckoutError> {
         let text = fs::read_to_string(path).map_err(|source| CheckoutError::Unreadable {
             path: path.to_path_buf(),
             source,
@@ -254,13 +277,19 @@ impl Checkout {
             root: root.to_path_buf(),
             file: path.to_path_buf(),
             config,
+            ignored_file: ignored,
         })
     }
 
-    /// A checkout at `root`, its file at the root, with this configuration.
-    pub fn new(root: PathBuf, config: CheckoutConfig) -> Self {
-        let file = root.join(FILE_NAME);
-        Self { root, file, config }
+    /// A checkout at `root`, its file at the root under `file_name`, with this configuration.
+    pub fn new(root: PathBuf, file_name: &OsStr, config: CheckoutConfig) -> Self {
+        let file = root.join(file_name);
+        Self {
+            root,
+            file,
+            config,
+            ignored_file: None,
+        }
     }
 
     /// Parses the text of the configuration file at `path`. A table about a pool of worktrees is
@@ -314,6 +343,25 @@ impl Checkout {
     /// The configuration file that governs the checkout.
     pub fn file(&self) -> &Path {
         &self.file
+    }
+
+    /// The name the governing file goes by, `.yw.toml` or `.dibs.toml`.
+    pub fn file_name(&self) -> &OsStr {
+        self.file
+            .file_name()
+            .unwrap_or_else(|| OsStr::new(FILE_NAME))
+    }
+
+    /// The sentence telling the person that the file under the older name beside the governing one
+    /// is ignored; `None` when there is none.
+    pub fn ignored_file(&self) -> Option<String> {
+        self.ignored_file.as_ref().map(|ignored| {
+            format!(
+                "{} is ignored: {} beside it governs this checkout.",
+                ignored.display(),
+                self.file.display()
+            )
+        })
     }
 
     /// What the file says.
@@ -554,6 +602,35 @@ mod tests {
         let outer_found = Checkout::discover(&outer.join("src")).unwrap().unwrap();
         assert_eq!(outer_found.root(), outer);
         assert_eq!(outer_found.config().repo.as_ref().unwrap().as_str(), "api");
+        assert_eq!(outer_found.ignored_file(), None);
+
+        fs::remove_file(inner.join(FILE_NAME)).unwrap();
+        write(
+            &inner.join(OLDER_FILE_NAME),
+            "server = \"https://yw.example.com/\"\nproject = \"acme\"\nrepo = \"web\"\n",
+        );
+        let older_nearer = Checkout::discover(&inner.join("src/deep"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(older_nearer.root(), inner, "a nearer older file still wins");
+        assert_eq!(older_nearer.file(), inner.join(OLDER_FILE_NAME));
+        assert_eq!(older_nearer.config().repo.as_ref().unwrap().as_str(), "web");
+        assert_eq!(
+            older_nearer.ignored_file(),
+            None,
+            "alone, it ignores nothing"
+        );
+
+        write(&outer.join(OLDER_FILE_NAME), "not toml at all");
+        let both = Checkout::discover(&outer.join("src")).unwrap().unwrap();
+        assert_eq!(both.file(), outer.join(FILE_NAME), "the new file governs");
+        assert_eq!(both.config().repo.as_ref().unwrap().as_str(), "api");
+        let said = both.ignored_file().unwrap();
+        assert!(
+            said.contains(&outer.join(OLDER_FILE_NAME).display().to_string())
+                && said.contains("ignored"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -716,6 +793,13 @@ mod tests {
         let own = Checkout::discover(&worktree.join("src")).unwrap().unwrap();
         assert_eq!(own.file(), worktree.join(FILE_NAME), "its own file wins");
         assert_eq!(own.config().repo.as_ref().unwrap().as_str(), "web");
+
+        fs::remove_file(worktree.join(FILE_NAME)).unwrap();
+        fs::rename(main.join(FILE_NAME), main.join(OLDER_FILE_NAME)).unwrap();
+        let older = Checkout::discover(&worktree.join("src")).unwrap().unwrap();
+        assert_eq!(older.root(), worktree, "paths are still the worktree's own");
+        assert_eq!(older.file(), main.join(OLDER_FILE_NAME));
+        assert_eq!(older.config().repo.as_ref().unwrap().as_str(), "api");
     }
 
     #[test]
@@ -801,6 +885,7 @@ mod tests {
     fn checkout(repo: Option<&str>) -> Checkout {
         Checkout::new(
             PathBuf::from("/work/api"),
+            OsStr::new(FILE_NAME),
             CheckoutConfig {
                 server: ServerUrl::parse("https://yw.example.com").unwrap(),
                 project: ProjectSlug::parse("acme").unwrap(),
@@ -904,7 +989,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("api");
         fs::create_dir_all(root.join("src/billing")).unwrap();
-        let checkout = Checkout::new(root.clone(), checkout(Some("api")).config().clone());
+        let checkout = Checkout::new(
+            root.clone(),
+            OsStr::new(FILE_NAME),
+            checkout(Some("api")).config().clone(),
+        );
         let cwd = root.join("src");
         for (given, expected) in [
             (PathBuf::from("billing/a.rs"), "src/billing/a.rs"),
@@ -939,7 +1028,11 @@ mod tests {
         fs::create_dir_all(root.join("src")).unwrap();
         let link = dir.path().join("link");
         std::os::unix::fs::symlink(&root, &link).unwrap();
-        let checkout = Checkout::new(root, checkout(Some("api")).config().clone());
+        let checkout = Checkout::new(
+            root,
+            OsStr::new(FILE_NAME),
+            checkout(Some("api")).config().clone(),
+        );
         assert_eq!(
             checkout
                 .relative_path(dir.path(), &link.join("src/new.rs"))
@@ -959,11 +1052,12 @@ mod tests {
         std::os::unix::fs::symlink(&root, &link).unwrap();
         let config = checkout(Some("api")).config().clone();
         let key = CheckoutKey::from_bytes([7; CheckoutKey::BYTES]);
-        let real = Checkout::new(root.clone(), config.clone()).token(&key);
-        let linked = Checkout::new(link, config.clone()).token(&key);
+        let real = Checkout::new(root.clone(), OsStr::new(FILE_NAME), config.clone()).token(&key);
+        let linked = Checkout::new(link, OsStr::new(FILE_NAME), config.clone()).token(&key);
         assert!(real.is_some());
         assert_eq!(linked, real);
-        let other = Checkout::new(dir.path().join("web"), config).token(&key);
+        let other =
+            Checkout::new(dir.path().join("web"), OsStr::new(FILE_NAME), config).token(&key);
         assert_ne!(other, real);
     }
 
@@ -972,6 +1066,7 @@ mod tests {
     fn a_drive_and_its_directories_compare_without_case_and_either_separator() {
         let checkout = Checkout::new(
             PathBuf::from(r"C:\work\api"),
+            OsStr::new(FILE_NAME),
             checkout(Some("api")).config().clone(),
         );
         let cwd = PathBuf::from(r"C:\");

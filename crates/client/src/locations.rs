@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
+use crate::paths::own_dir;
+
 /// A lookup of an environment variable: its value, or `None` when it is not set.
 pub type Lookup<'a> = &'a dyn Fn(&str) -> Option<String>;
 
@@ -42,6 +44,8 @@ impl Locations {
     /// - state: `YW_STATE_DIR`; else `$XDG_STATE_HOME/yw` or `~/.local/state/yw` on Linux,
     ///   `~/Library/Application Support/yw` on macOS, `%LOCALAPPDATA%\yw` on Windows.
     ///
+    /// Where a platform's directory does not exist and the one beside it under the program's older
+    /// name `dibs` does, that one is used instead ([`own_dir`]); nothing is created or moved here.
     /// An empty variable counts as not set.
     ///
     /// # Errors
@@ -81,7 +85,7 @@ fn platform_config_dir(
     _get: &dyn Fn(&str) -> Option<String>,
     _home: &dyn Fn() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    dirs::config_dir().map(|dir| dir.join("yw"))
+    dirs::config_dir().map(|dir| own_dir(&dir))
 }
 
 #[cfg(not(windows))]
@@ -92,7 +96,7 @@ fn platform_config_dir(
     get("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| home().map(|home| home.join(".config")))
-        .map(|dir| dir.join("yw"))
+        .map(|dir| own_dir(&dir))
 }
 
 #[cfg(windows)]
@@ -100,7 +104,7 @@ fn platform_state_dir(
     _get: &dyn Fn(&str) -> Option<String>,
     _home: &dyn Fn() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    dirs::data_local_dir().map(|dir| dir.join("yw"))
+    dirs::data_local_dir().map(|dir| own_dir(&dir))
 }
 
 #[cfg(target_os = "macos")]
@@ -108,7 +112,7 @@ fn platform_state_dir(
     _get: &dyn Fn(&str) -> Option<String>,
     home: &dyn Fn() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    home().map(|home| home.join("Library/Application Support/yw"))
+    home().map(|home| own_dir(&home.join("Library/Application Support")))
 }
 
 #[cfg(all(not(windows), not(target_os = "macos")))]
@@ -119,7 +123,7 @@ fn platform_state_dir(
     get("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| home().map(|home| home.join(".local/state")))
-        .map(|dir| dir.join("yw"))
+        .map(|dir| own_dir(&dir))
 }
 
 #[cfg(test)]
@@ -128,7 +132,7 @@ mod tests {
 
     use super::*;
 
-    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> + use<> {
         let map: HashMap<String, String> = pairs
             .iter()
             .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
@@ -161,6 +165,56 @@ mod tests {
         assert_eq!(
             Locations::from_env(&xdg).unwrap().config_dir,
             PathBuf::from("/xdg/yw")
+        );
+    }
+
+    /// The state directory's parent under `home`, where the platform puts it.
+    #[cfg(not(windows))]
+    fn state_parent(home: &Path) -> PathBuf {
+        if cfg!(target_os = "macos") {
+            home.join("Library/Application Support")
+        } else {
+            home.join(".local/state")
+        }
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn an_older_directory_is_used_when_the_new_one_does_not_exist() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let home_text = home.to_string_lossy().into_owned();
+        let lookup = env(&[("HOME", &home_text)]);
+        let config = home.join(".config");
+        let state = state_parent(home);
+
+        std::fs::create_dir_all(config.join("dibs")).unwrap();
+        std::fs::create_dir_all(state.join("dibs")).unwrap();
+        let older = Locations::from_env(&lookup).unwrap();
+        assert_eq!(older.config_dir, config.join("dibs"));
+        assert_eq!(older.state_dir, state.join("dibs"));
+        assert!(!config.join("yw").exists(), "nothing is created by looking");
+
+        let explicit = env(&[("HOME", &home_text), (CONFIG_DIR_VAR, "/tmp/c")]);
+        assert_eq!(
+            Locations::from_env(&explicit).unwrap().config_dir,
+            PathBuf::from("/tmp/c"),
+            "a variable still wins over both"
+        );
+
+        std::fs::create_dir_all(config.join("yw")).unwrap();
+        std::fs::create_dir_all(state.join("yw")).unwrap();
+        let both = Locations::from_env(&lookup).unwrap();
+        assert_eq!(both.config_dir, config.join("yw"));
+        assert_eq!(both.state_dir, state.join("yw"));
+
+        std::fs::remove_dir(config.join("yw")).unwrap();
+        std::fs::remove_dir(config.join("dibs")).unwrap();
+        std::fs::write(config.join("dibs"), "").unwrap();
+        assert_eq!(
+            Locations::from_env(&lookup).unwrap().config_dir,
+            config.join("yw"),
+            "a file under the older name is no directory to use"
         );
     }
 

@@ -13,6 +13,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use yw_domain::program::{self, InUse};
+
 /// `path` in its ordinary spelling: on Windows without a verbatim prefix whenever it can be named
 /// without one, its separators written as `\`; elsewhere unchanged.
 #[cfg(windows)]
@@ -65,6 +67,14 @@ pub fn same_dir(a: &Path, b: &Path) -> bool {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
+}
+
+/// The directory of the program's own under `parent`: `parent/yw` when it is a directory,
+/// otherwise `parent/dibs` when that one is, otherwise `parent/yw`, which whoever writes into it
+/// creates. Anything else under either name, a file included, counts as no directory.
+pub fn own_dir(parent: &Path) -> PathBuf {
+    let [new, old] = program::NAMES.map(|name| parent.join(name));
+    InUse::of(new.is_dir(), old.is_dir()).pick(new, old)
 }
 
 #[cfg(windows)]

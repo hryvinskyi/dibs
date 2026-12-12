@@ -38,7 +38,7 @@ pub async fn login(args: LoginArgs, ctx: &Context) -> Result<(), Failure> {
         (None, None) => {
             return Err(Failure::config(
                 "no_server",
-                "No .yw.toml was found here or above in this repository; name the server with yw login --server <url>.",
+                "No .yw.toml was found here or above in this repository (nor the older .dibs.toml); name the server with yw login --server <url>.",
             ));
         }
     };

@@ -8,6 +8,10 @@
 //! never moved — and the changes are committed on it whole, without the repository's hooks, as the
 //! member. A rescue answers the untracked files it committed, so that a stray dump or a credential
 //! is seen before the branch is pushed. yw never pushes and never deletes a rescue branch.
+//!
+//! A rescue branch under the program's older name, `dibs/rescue/<name>-<time>`, is still one: every
+//! listing of a worktree's rescue branches names both kinds. A new one is always made under
+//! `yw/rescue/`.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,8 +22,12 @@ use yw_client::api::Member;
 use yw_client::paths::plain;
 use yw_domain::worktree::WorktreeName;
 
-/// The prefix of every rescue branch.
+/// The prefix of every rescue branch made.
 pub const RESCUE_PREFIX: &str = "yw/rescue/";
+
+/// The prefixes of every rescue branch listed: the one branches are made under, and the program's
+/// older one.
+pub const RESCUE_PREFIXES: [&str; 2] = [RESCUE_PREFIX, "dibs/rescue/"];
 
 /// Why git could not tell or do what was asked of a worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,15 +214,14 @@ impl WorktreeGit {
             .filter(|email| !email.is_empty())
     }
 
-    /// The rescue branches made from the worktree `name`, by name.
+    /// The rescue branches made from the worktree `name`, under either prefix, by name.
     pub fn rescue_branches(&self, name: &WorktreeName) -> Vec<String> {
-        let pattern = format!("refs/heads/{RESCUE_PREFIX}{name}-*");
-        self.text(
-            &["for-each-ref", "--format=%(refname:short)", &pattern],
-            "list the rescue branches",
-        )
-        .map(|text| text.lines().map(str::to_owned).collect())
-        .unwrap_or_default()
+        let patterns = RESCUE_PREFIXES.map(|prefix| format!("refs/heads/{prefix}{name}-*"));
+        let mut args = vec!["for-each-ref", "--format=%(refname:short)"];
+        args.extend(patterns.iter().map(String::as_str));
+        self.text(&args, "list the rescue branches")
+            .map(|text| text.lines().map(str::to_owned).collect())
+            .unwrap_or_default()
     }
 
     fn is_dirty(&self) -> Result<bool, GitFailed> {

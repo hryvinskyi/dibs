@@ -730,6 +730,7 @@ pub struct ReadInput {
     /// The id of the one conversation to mark read.
     pub thread: Option<u64>,
     /// true to mark read every message yw wrote to you, in every conversation, instead.
+    #[serde(alias = "dibs")]
     pub yw: Option<bool>,
     /// The work item whose conversations to mark read, instead: its local id or its reference.
     pub item: Option<ItemKeyInput>,
@@ -1350,6 +1351,20 @@ mod tests {
             Reading::Thread(ThreadId(9))
         );
         assert_eq!(reading(json!({"yw": true})).unwrap(), Reading::FromDibs);
+        assert_eq!(
+            reading(json!({"dibs": true})).unwrap(),
+            Reading::FromDibs,
+            "dibs is read as yw"
+        );
+        let schema = serde_json::to_value(schemars::schema_for!(ReadInput)).unwrap();
+        let mut published: Vec<&String> =
+            schema["properties"].as_object().unwrap().keys().collect();
+        published.sort();
+        assert_eq!(
+            published,
+            ["item", "thread", "yw"],
+            "the older name is not published"
+        );
         assert_eq!(
             reading(json!({"item": "gh:acme/widgets#42"})).unwrap(),
             Reading::Item(ItemKey::parse("gh:acme/widgets#42").unwrap())

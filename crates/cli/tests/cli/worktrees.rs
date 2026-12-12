@@ -57,7 +57,7 @@ struct Pool {
 }
 
 const PREPARE: &str = r#"#!/bin/sh
-echo "prepare $YW_WORKTREE_NAME|$YW_WORKTREE_PATH|$YW_WORKTREE_BASE|$YW_CHECKOUT|$(pwd -P)" >> "$KIT/log"
+echo "prepare $YW_WORKTREE_NAME|$YW_WORKTREE_PATH|$YW_WORKTREE_BASE|$YW_CHECKOUT|$(pwd -P)|$DIBS_WORKTREE_NAME|$DIBS_WORKTREE_PATH|$DIBS_WORKTREE_BASE|$DIBS_CHECKOUT" >> "$KIT/log"
 if [ -e "$KIT/slow-prepare" ]; then sleep 3; fi
 if [ -e "$KIT/fail-prepare-$YW_WORKTREE_NAME" ]; then exit 5; fi
 if [ ! -e "$YW_WORKTREE_PATH/.git" ]; then
@@ -381,6 +381,16 @@ fn a_take_prepares_a_new_worktree_and_resets_it_when_it_is_taken_again() {
         canonical(&pool.checkout),
         "a command runs in the checkout"
     );
+    assert_eq!(
+        [fields[5], fields[6], fields[7], fields[8]],
+        [
+            fields[0].trim_start_matches("prepare "),
+            fields[1],
+            fields[2],
+            fields[3]
+        ],
+        "each variable is set under its older name too, to the same value"
+    );
     let said = text(&out.stderr);
     assert!(said.contains("prepared worktree1"), "{said}");
     assert!(
@@ -531,14 +541,19 @@ fn the_work_a_reused_worktree_held_is_rescued_and_a_clean_one_is_not() {
         "changed after the commit\n",
         "the uncommitted change is kept"
     );
+    let older = "dibs/rescue/worktree1-20250101T000000";
+    git(&pool.checkout, &["branch", older, "main"]);
     let listed = pool.listed();
-    assert_eq!(
-        listed["worktrees"][0]["rescue_branches"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
+    let listed_rescues = listed["worktrees"][0]["rescue_branches"]
+        .as_array()
+        .unwrap();
+    assert_eq!(listed_rescues.len(), 4, "{listed_rescues:?}");
+    assert!(
+        listed_rescues.contains(&serde_json::json!(older)),
+        "a rescue branch under the older prefix is listed: {listed_rescues:?}"
     );
+    let said = text(&pool.yw(&["worktree", "list"]).stdout);
+    assert!(said.contains(older), "{said}");
 }
 
 #[test]
@@ -854,6 +869,28 @@ fn a_pool_worktree_is_marked_in_its_git_directory_and_its_tree_holds_nothing_yw_
     let listed = pool.listed();
     assert_eq!(listed["worktrees"][0]["prepared"], true, "{listed}");
     assert_eq!(listed["worktrees"][1]["prepared"], false, "{listed}");
+}
+
+#[test]
+fn a_pool_declared_and_marked_in_the_older_git_directories_is_the_pool_and_nothing_is_moved() {
+    let pool = Pool::new(2);
+    let older = pool.checkout.join(".git/dibs");
+    fs::rename(pool.checkout.join(".git/yw"), &older).unwrap();
+    let settings = fs::read(older.join("worktrees.toml")).unwrap();
+    let path = pool.take("agent-1");
+    assert_eq!(path, pool.worktree("worktree1"));
+    assert_eq!(pool.steps(), ["prepare worktree1"]);
+    assert!(
+        pool.marker("worktree1").is_file(),
+        "a worktree's git directory with neither gets the new one"
+    );
+    let mark_dir = pool.marker("worktree1").parent().unwrap().to_path_buf();
+    fs::rename(&mark_dir, mark_dir.with_file_name("dibs")).unwrap();
+    let listed = pool.listed();
+    assert_eq!(listed["worktrees"][0]["prepared"], true, "{listed}");
+    assert_eq!(listed["worktrees"][1]["prepared"], false, "{listed}");
+    assert!(!pool.checkout.join(".git/yw").exists(), "nothing is moved");
+    assert_eq!(fs::read(older.join("worktrees.toml")).unwrap(), settings);
 }
 
 #[test]

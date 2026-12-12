@@ -11,7 +11,9 @@ use time::OffsetDateTime;
 
 use yw_agent_host::{HostAdapter, Probe};
 use yw_client::checkout::Checkout;
-use yw_client::credentials::{CredentialKey, Credentials, OsKeychain, ReadMode, TokenLookup};
+use yw_client::credentials::{
+    CredentialKey, Credentials, ReadMode, TokenLookup, os_credential_store,
+};
 use yw_client::locations::Locations;
 use yw_client::state::StateDir;
 
@@ -120,13 +122,9 @@ fn checkout_report(
         project: checkout.config().project.clone(),
     };
     let signed_in = locations.is_some_and(|locations| {
-        Credentials::new(
-            locations.credentials_file(),
-            std::sync::Arc::new(OsKeychain),
-            lookup,
-        )
-        .and_then(|credentials| credentials.token(&key, ReadMode::Hook))
-        .is_ok_and(|found| matches!(found, TokenLookup::Found { .. }))
+        Credentials::new(locations.credentials_file(), os_credential_store(), lookup)
+            .and_then(|credentials| credentials.token(&key, ReadMode::Hook))
+            .is_ok_and(|found| matches!(found, TokenLookup::Found { .. }))
     });
     let unreachable_since = locations
         .and_then(|locations| StateDir::new(locations.state_dir(), &key).unreachable_since());

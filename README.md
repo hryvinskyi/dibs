@@ -273,7 +273,9 @@ reads it the same way). The nearest one wins, and the search stops at the first 
 clone nested in another answers for itself. A linked worktree of the checkout (`git worktree add`) without a file of
 its own is governed by the file at the top of its main checkout, found by reading git's own files; its paths are its
 own. The file never configures a [pool of worktrees](#worktree-pools): a pool's commands live in the repository's git
-directory, where no branch can carry them.
+directory, where no branch can carry them. A `.dibs.toml`, the file's older name, still governs a directory that holds
+no `.yw.toml`, and yw never changes or moves it; where one directory holds both, `.yw.toml` governs and yw says that
+`.dibs.toml` is ignored.
 
 ```toml
 server = "https://yw.example.com"   # https, except for a loopback address
@@ -344,7 +346,8 @@ token alone and their sentence on standard error. Pipe only your own token into 
 you in as them. If the login half fails after the rotation (the server cannot be reached, the pipe breaks), the new
 token is lost and the old one is revoked already: rotate again on the server with
 `yw-server admin token rotate <project> <handle>`. The token is found, in order, in the `YW_TOKEN` variable, then in the credentials file, then (if you signed
-in with `--keychain`) in the operating system's credential store.
+in with `--keychain`) in the operating system's credential store. A login stored there under the older service name
+`dibs` is read when `yw` holds none; a new login is stored under `yw`.
 
 | | Credentials file | State (caches, sessions) |
 |---|---|---|
@@ -352,7 +355,8 @@ in with `--keychain`) in the operating system's credential store.
 | Linux | `$XDG_CONFIG_HOME/yw/credentials.toml`, else `~/.config/yw/…` | `$XDG_STATE_HOME/yw`, else `~/.local/state/yw` |
 | Windows | `%APPDATA%\yw\credentials.toml` | `%LOCALAPPDATA%\yw` |
 
-`YW_CONFIG_DIR` and `YW_STATE_DIR` move them. On macOS and Linux the credentials file must be readable by its user
+`YW_CONFIG_DIR` and `YW_STATE_DIR` move them. Where the `yw` directory of the table does not exist and a `dibs`
+directory beside it does, yw reads and writes that one instead, and never moves it. On macOS and Linux the credentials file must be readable by its user
 alone (mode `0600`) and is refused otherwise; on Windows it is written with an ACL that grants only the current user.
 `yw login --keychain` keeps the token in the macOS Keychain, the Linux Secret Service or the Windows Credential
 Manager instead. A hook never waits on the credential store: it reads it with a one-second deadline, and a store that
@@ -378,7 +382,8 @@ silent for 20 minutes (an agent) or 12 hours (a session).
 
 A checkout lends a pool when its repository's git directory declares one: a `[worktrees]` table in
 `.git/yw/worktrees.toml` (in the repository's common directory, `git rev-parse --git-common-dir`, which is `.git` of an
-ordinary clone). The table names commands yw runs as you, with your environment. A file in the git directory is never
+ordinary clone). A `.git/dibs/` directory is read and written in place of a missing `.git/yw/`, here and in a
+worktree's own git directory. The table names commands yw runs as you, with your environment. A file in the git directory is never
 tracked, pulled or part of a branch, so those commands are only ever your own; in a file a branch can carry, such as
 `.yw.toml`, they would be whatever the branch checked out says, run on the machine of every member who checks it out.
 `.yw.toml` therefore stays committed, or local, as before: yw never acts on a `[worktrees]` or `[pool_worktree]` table
@@ -458,7 +463,8 @@ the background also leaves alone a worktree that was prepared while it waited fo
 remote ref contains, yw makes a branch `yw/rescue/<name>-<UTC time>` at `HEAD`, commits the changes onto it whole
 (without the repository's hooks, as the member), and says so; the take's answer names the branch, and the notice names
 the untracked files it committed (how many, and the first five), so a stray dump or a credential is seen before the
-branch is pushed. yw never pushes it and never deletes it. The worktree is then checked out on that branch, so the `reset` command must leave it by detaching
+branch is pushed. yw never pushes it and never deletes it. Branches under `dibs/rescue/`, the older prefix, are listed
+with the rest. The worktree is then checked out on that branch, so the `reset` command must leave it by detaching
 (`git checkout --detach "$YW_WORKTREE_BASE"`) and must never move or delete it. A worktree in the middle of a rebase,
 merge, cherry-pick, revert or bisect cannot be committed whole: it is set aside as broken instead.
 
@@ -472,6 +478,9 @@ Windows) with these in its environment:
 | `YW_WORKTREE_PATH` | its absolute directory; for `prepare` it may not exist yet |
 | `YW_WORKTREE_BASE` | the ref it is reset to |
 | `YW_CHECKOUT` | the absolute directory of the checkout that lends the pool |
+
+Each is also set under its older name, with the same value: `DIBS_WORKTREE_NAME`, `DIBS_WORKTREE_PATH`,
+`DIBS_WORKTREE_BASE` and `DIBS_CHECKOUT`.
 
 The working directory is the checkout's root, standard input is closed, and, on Unix, the command runs in a process group
 of its own, which is killed when its time is over. Its standard output and error go to yw's standard error (so they

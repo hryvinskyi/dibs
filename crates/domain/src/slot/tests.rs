@@ -748,10 +748,45 @@ fn patterns_match_first_slot_first_and_unless_excludes() {
     assert_eq!(needs("make deploy --dry-run"), None);
     assert_eq!(needs("echo './deploy.sh prod'"), None);
     assert_eq!(needs("ls && git status"), None);
-    assert_eq!(
-        needs("yw slot run deploy:prod --purpose x -- ./deploy.sh prod"),
-        None,
-        "yw slot run takes the slot itself"
+}
+
+#[test]
+fn the_slot_wrapper_under_either_of_the_programs_names_takes_the_slot_itself() {
+    let run = Run {
+        catalog: settings(
+            r#"{"slots":[{"name":"deploy:prod","max_hold":"30m",
+                "commands":[{"matches":"deploy\\.sh prod"}]}]}"#,
+        )
+        .slots()
+        .clone(),
+        board: SlotBoard::default(),
+    };
+    for (line, wrapper) in [
+        (
+            "yw slot run deploy:prod --purpose x -- ./deploy.sh prod",
+            true,
+        ),
+        (
+            "dibs slot run deploy:prod --purpose x -- ./deploy.sh prod",
+            true,
+        ),
+        ("ywx slot run deploy:prod -- ./deploy.sh prod", false),
+    ] {
+        let verdict = verdict(&run, line, ALICE);
+        assert_eq!(
+            verdict == CommandVerdict::Free,
+            wrapper,
+            "{line}: {verdict:?}"
+        );
+    }
+    assert!(
+        slots_in_question(
+            &split_commands("dibs slot run deploy:prod -- ./deploy.sh prod"),
+            &RepoId::implicit(),
+            &run.catalog
+        )
+        .is_empty(),
+        "a wrapped line asks about no slot"
     );
 }
 

@@ -129,7 +129,7 @@ fn locate(ctx: &Context) -> Result<(Pool, Option<WorktreeName>, Locations), Fail
     let here = ctx.checkout()?.ok_or_else(|| {
         Failure::config(
             "no_checkout",
-            "No .yw.toml governs this directory; run the command in a checkout whose repository declares a pool of worktrees in .git/yw/worktrees.toml, or in one of its worktrees.",
+            "No .yw.toml governs this directory (nor the older .dibs.toml); run the command in a checkout whose repository declares a pool of worktrees in .git/yw/worktrees.toml, or in one of its worktrees.",
         )
     })?;
     let locations = ctx.locations()?;

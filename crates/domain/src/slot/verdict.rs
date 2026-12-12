@@ -8,7 +8,8 @@
 //! member freezes (`Frozen`: waiting is the way on, not taking the slot), on a best-effort reading;
 //! then the first declared slot whose pattern matches any simple command decides (`NeedsSlot`, or `Holding` while
 //! the member holds it, unless the slot runs only inside `yw slot run` and the hold is not kept
-//! by a run or a workflow); with no match the line is `Free`.
+//! by a run or a workflow); with no match the line is `Free`. The slot wrapper itself, `yw slot …`
+//! or the same under the program's older name `dibs slot …`, is never a command a slot governs.
 
 use std::collections::BTreeSet;
 
@@ -16,6 +17,7 @@ use time::OffsetDateTime;
 
 use crate::handle::Handle;
 use crate::ids::MemberId;
+use crate::program;
 use crate::protection::ProtectedTarget;
 use crate::push::{PushProtection, git_pushes};
 use crate::repo::RepoId;
@@ -202,8 +204,8 @@ fn freezing<'a>(
 }
 
 /// The slot the commands of a line need by its pattern, as [`command_verdict`] finds it: the first
-/// declared slot whose pattern matches one of them, `yw slot …` left out. `None` when only the
-/// refs a line pushes to bring slots into question.
+/// declared slot whose pattern matches one of them, `yw slot …` and `dibs slot …` left out. `None`
+/// when only the refs a line pushes to bring slots into question.
 pub fn slot_needed(commands: &[SimpleCommand], catalog: &SlotCatalog) -> Option<SlotName> {
     let governed: Vec<&SimpleCommand> = commands.iter().filter(|c| !is_slot_wrapper(c)).collect();
     first_matching(catalog, &governed).map(|spec| spec.name.clone())
@@ -222,10 +224,14 @@ fn first_matching<'c>(
     })
 }
 
-/// Whether the command is `yw slot …`, which takes the slot itself.
+/// Whether the command is `yw slot …`, or the same under the program's older name `dibs slot …`,
+/// which takes the slot itself.
 fn is_slot_wrapper(command: &SimpleCommand) -> bool {
-    let name = command.words.first().map(|word| program_name(word));
-    name == Some("yw") && command.words.get(1).map(String::as_str) == Some("slot")
+    command
+        .words
+        .first()
+        .is_some_and(|word| program::is_name(program_name(word)))
+        && command.words.get(1).map(String::as_str) == Some("slot")
 }
 
 fn program_name(word: &str) -> &str {

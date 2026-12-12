@@ -672,7 +672,7 @@ impl Link {
         let here = self.connection.checkout.as_ref().ok_or_else(|| {
             Failure::config(
                 "no_checkout",
-                "No .yw.toml governs this directory; start the tool server in a checkout whose repository declares a pool of worktrees in .git/yw/worktrees.toml, or in one of its worktrees.",
+                "No .yw.toml governs this directory (nor the older .dibs.toml); start the tool server in a checkout whose repository declares a pool of worktrees in .git/yw/worktrees.toml, or in one of its worktrees.",
             )
         })?;
         Pool::locate(here, self.locations.state_dir()).map(|(pool, _)| pool)

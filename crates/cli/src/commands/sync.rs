@@ -130,7 +130,7 @@ async fn sync_now(args: SyncArgs, ctx: &Context) -> Result<(), Failure> {
     let Some(checkout) = ctx.checkout()? else {
         return Err(Failure::config(
             "no_checkout",
-            "No .yw.toml was found here or above in this repository; run yw sync inside a checkout.",
+            "No .yw.toml was found here or above in this repository (nor the older .dibs.toml); run yw sync inside a checkout.",
         ));
     };
     let remote = Remote::new(&checkout, &ctx.locations()?, ctx.env());

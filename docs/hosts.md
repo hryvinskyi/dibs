@@ -47,7 +47,8 @@ An agent host is the program an agent runs in: Claude Code, Codex CLI, OpenCode.
   checkout.
 - **A command line never leaves the machine.** A shell command is split into simple commands and judged locally,
   from the cached settings; the server is asked only where the slots it touches stand, and a line no slot governs asks
-  nothing.
+  nothing. The slot wrapper takes the slot itself, so its own line is never judged as a governed command run outside a
+  slot: `yw slot run …`, and `dibs slot run …` under the program's older name.
 - **Delivery only where it lands.** A message a teammate wrote to the member, at any importance, or a slot offered to
   the member, is shown to the agent after a tool runs or with a prompt — only on a host that carries text there and
   says which thread an event comes from, and only on the main thread, since what reaches a subagent ends with it — or,

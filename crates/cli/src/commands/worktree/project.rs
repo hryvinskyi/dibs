@@ -10,16 +10,20 @@
 //! running in the background would hold them open. It learns which worktree from the environment:
 //! `YW_WORKTREE_NAME` (`worktree2`), `YW_WORKTREE_PATH` (its absolute directory, which may not
 //! exist yet for `prepare`), `YW_WORKTREE_BASE` (the ref it is reset to) and `YW_CHECKOUT`
-//! (the checkout's absolute directory), beside everything yw's own environment holds. Exit `0` is
+//! (the checkout's absolute directory), each also set under the program's older name with the same
+//! value (`DIBS_WORKTREE_NAME`, `DIBS_WORKTREE_PATH`, `DIBS_WORKTREE_BASE`, `DIBS_CHECKOUT`) for a
+//! script that reads those, beside everything yw's own environment holds. Exit `0` is
 //! success; any other status, or no end within the step's time, is a failure, and a command still
 //! running then is killed with whatever it started in its process group.
 
+use std::ffi::OsStr;
 use std::io;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use yw_client::private_file::{self, Principal};
+use yw_domain::config_names;
 use yw_domain::worktree::WorktreeName;
 
 use crate::commands::worktree::BACKGROUND_PREPARE;
@@ -171,12 +175,19 @@ impl ProjectCommands for ShellCommands {
             StepFailed::NotStarted { step: word }
         })?;
         let mut shell = shell(command);
+        shell.current_dir(site.checkout);
+        let told: [(&str, &OsStr); 4] = [
+            ("WORKTREE_NAME", OsStr::new(site.name.as_str())),
+            ("WORKTREE_PATH", site.path.as_os_str()),
+            ("WORKTREE_BASE", OsStr::new(site.base)),
+            ("CHECKOUT", site.checkout.as_os_str()),
+        ];
+        for (name, value) in told {
+            for prefix in [config_names::PREFIX, config_names::OLD_PREFIX] {
+                shell.env(format!("{prefix}{name}"), value);
+            }
+        }
         shell
-            .current_dir(site.checkout)
-            .env("YW_WORKTREE_NAME", site.name.as_str())
-            .env("YW_WORKTREE_PATH", site.path)
-            .env("YW_WORKTREE_BASE", site.base)
-            .env("YW_CHECKOUT", site.checkout)
             .env_remove(BACKGROUND_PREPARE)
             .stdin(Stdio::null())
             .stdout(stdout)

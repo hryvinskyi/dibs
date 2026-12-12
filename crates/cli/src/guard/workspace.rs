@@ -235,6 +235,10 @@ impl Workspace for ClientWorkspace {
     }
 
     fn config_advice(&self) -> Option<String> {
-        self.checkout.ignored_tables()
+        let advice: Vec<String> = [self.checkout.ignored_tables(), self.checkout.ignored_file()]
+            .into_iter()
+            .flatten()
+            .collect();
+        (!advice.is_empty()).then(|| advice.join(" "))
     }
 }

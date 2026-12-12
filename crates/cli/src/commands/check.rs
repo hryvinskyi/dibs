@@ -68,7 +68,7 @@ impl Governed {
         let Some(checkout) = connection.checkout.clone() else {
             return Err(Failure::config(
                 "no_checkout",
-                "No .yw.toml was found here or above in this repository; run yw check inside a checkout.",
+                "No .yw.toml was found here or above in this repository (nor the older .dibs.toml); run yw check inside a checkout.",
             ));
         };
         let settings = settings_of(me)?;

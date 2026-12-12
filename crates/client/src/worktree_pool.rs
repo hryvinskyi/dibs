@@ -10,6 +10,10 @@
 //! prepared by `yw/pool-worktree.toml` in its own git directory (`.git/worktrees/<id>/`), whose
 //! `[pool_worktree]` table names the checkout that lends it and its name, so nothing yw writes
 //! about a worktree lies in its tree.
+//!
+//! In either git directory, the `yw` directory is the one in use when it exists; otherwise a `dibs`
+//! directory there, the program's older name for it, is read and written in its place; otherwise
+//! `yw` is created when something is written ([`own_dir`]).
 
 use std::fs;
 use std::io::{self, Write as _};
@@ -24,13 +28,21 @@ use yw_domain::worktree::{PoolId, PoolIdError, WorktreeName};
 
 use crate::checkout::{CheckoutError, lexical};
 use crate::git_dirs::GitDirs;
-use crate::paths::{plain, resolved};
+use crate::paths::{own_dir, plain, resolved};
 
-/// Where a repository's pool settings live, from its common directory.
+/// Where a repository's pool settings live, from its common directory, as the program names the
+/// file when it has none to point at.
 pub const SETTINGS_FILE: &str = "yw/worktrees.toml";
 
-/// Where a pool worktree's mark lives, from its own git directory.
+/// Where a pool worktree's mark lives, from its own git directory, as the program names the file
+/// when it has none to point at.
 pub const MARKER_FILE: &str = "yw/pool-worktree.toml";
+
+/// The name of the settings file, in the program's directory of the common directory.
+const SETTINGS_NAME: &str = "worktrees.toml";
+
+/// The name of the mark, in the program's directory of a worktree's git directory.
+const MARKER_NAME: &str = "pool-worktree.toml";
 
 /// The pool of worktrees a checkout lends: `<prefix>1` to `<prefix><count>` under `root`, and the
 /// project's commands that prepare a missing one, reset a reused one and stop the environment of
@@ -115,18 +127,9 @@ struct MarkerTable {
 }
 
 /// The file of the pool settings of the repository `dirs` is a work tree of, in its ordinary
-/// spelling.
+/// spelling, in the program's directory in use of its common directory.
 pub fn settings_file(dirs: &GitDirs) -> PathBuf {
-    within(&plain(dirs.common_dir()), SETTINGS_FILE)
-}
-
-/// The file `relative`, written with `/`, under `dir`: each of its parts added on its own, so that
-/// it is written with the system's own separator, and a verbatim `dir`, which reads no `/` as one,
-/// still names the file.
-fn within(dir: &Path, relative: &str) -> PathBuf {
-    let mut path = dir.to_path_buf();
-    path.extend(relative.split('/'));
-    path
+    own_dir(&plain(dirs.common_dir())).join(SETTINGS_NAME)
 }
 
 /// The pool settings of the repository `dirs` is a work tree of, for the checkout whose main work
@@ -250,9 +253,10 @@ fn default_root(directory: &Path) -> Result<PathBuf, String> {
     Ok(directory.with_file_name(sibling))
 }
 
-/// The file of the mark of the work tree `dirs` describes.
+/// The file of the mark of the work tree `dirs` describes, in the program's directory in use of
+/// its git directory.
 pub fn marker_file(dirs: &GitDirs) -> PathBuf {
-    within(dirs.git_dir(), MARKER_FILE)
+    own_dir(dirs.git_dir()).join(MARKER_NAME)
 }
 
 /// The mark of the work tree `dirs` describes; `None` when it has none, or one that cannot be read
@@ -401,10 +405,43 @@ mod tests {
             settings_file(&dirs),
             checkout.join(".git/yw/worktrees.toml")
         );
+        fs::create_dir_all(checkout.join(".git/dibs")).unwrap();
+        fs::write(checkout.join(".git/dibs/worktrees.toml"), POOL).unwrap();
+        assert_eq!(
+            settings_file(&dirs),
+            checkout.join(".git/dibs/worktrees.toml"),
+            "the older directory is used while the new one does not exist"
+        );
+        let pool = read_settings(&dirs, &checkout).unwrap().unwrap();
+        assert_eq!(pool.count, 3);
         fs::create_dir_all(checkout.join(".git/yw")).unwrap();
+        assert_eq!(
+            read_settings(&dirs, &checkout).unwrap(),
+            None,
+            "once the new directory exists, the older one is not read"
+        );
         fs::write(settings_file(&dirs), POOL).unwrap();
         let pool = read_settings(&dirs, &checkout).unwrap().unwrap();
         assert_eq!(pool.root, dir.path().join("widgets-worktrees"));
+    }
+
+    #[test]
+    fn a_mark_in_the_older_directory_is_read_and_written_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let worktree = dir.path().join("worktree2");
+        let dirs = git_dirs(&worktree);
+        fs::create_dir_all(worktree.join(".git/dibs")).unwrap();
+        let mark = PoolWorktree {
+            checkout: dir.path().join("widgets"),
+            name: WorktreeName::parse("worktree2").unwrap(),
+        };
+        write_marker(&dirs, &mark).unwrap();
+        assert!(worktree.join(".git/dibs/pool-worktree.toml").is_file());
+        assert!(
+            !worktree.join(".git/yw").exists(),
+            "no new directory is made"
+        );
+        assert_eq!(read_marker(&dirs), Some(mark));
     }
 
     #[test]

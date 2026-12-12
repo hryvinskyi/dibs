@@ -124,7 +124,9 @@ impl Pool {
             .ok()
             .flatten()
             .filter(|lender| lender.root() == main)
-            .unwrap_or_else(|| Checkout::new(main.clone(), here.config().clone()));
+            .unwrap_or_else(|| {
+                Checkout::new(main.clone(), here.file_name(), here.config().clone())
+            });
         let main_git = GitDirs::at(&main).ok_or_else(|| {
             unusable(format!(
                 "The checkout at {} that lends the pool is no git work tree.",

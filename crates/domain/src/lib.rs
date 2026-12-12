@@ -26,6 +26,7 @@ pub mod message;
 pub mod notify;
 pub mod paths;
 pub mod pr_status;
+pub mod program;
 pub mod project;
 pub mod protection;
 pub mod push;

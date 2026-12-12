@@ -25,6 +25,7 @@ use std::time::Instant;
 
 use clap::Parser;
 use clap::error::ErrorKind;
+use yw_client::checkout::Checkout;
 use yw_domain::config_names::{self, ConfigNames};
 
 use crate::cli::{Cli, Command, Invocation};
@@ -44,7 +45,7 @@ fn main() -> ExitCode {
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
             .collect(),
     );
-    let old_names = OldNames::of(&names);
+    let mut old_names = OldNames::of(&names);
     let env = names.variables;
     if let Some(level) = env
         .get(LOG_VAR)
@@ -76,6 +77,7 @@ fn main() -> ExitCode {
             return commands::hook::hook(&hook.host, &hook.event, &env, started);
         }
         Invocation::Doctor => {
+            old_names.add_ignored_file();
             old_names.to_person(printer);
             return match commands::doctor::doctor(&env, printer) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -87,6 +89,7 @@ fn main() -> ExitCode {
         }
         Invocation::Service(command) => command,
     };
+    old_names.add_ignored_file();
     if command.speaks_to_an_agent_host() {
         old_names.to_log();
     } else {
@@ -101,8 +104,9 @@ fn main() -> ExitCode {
     }
 }
 
-/// What the environment's older variable names came to: each read in place of an unset new one,
-/// and each ignored because its new one is set to another value. It is said once per run.
+/// What the older names came to: each variable read in place of an unset new one, each ignored
+/// because its new one is set to another value, and a checkout's configuration file under its
+/// older name ignored beside the new one. It is said once per run.
 struct OldNames {
     notices: Vec<String>,
 }
@@ -116,6 +120,17 @@ impl OldNames {
             .chain(names.ignored.iter().map(ToString::to_string))
             .collect();
         Self { notices }
+    }
+
+    /// Adds the sentence saying that the checkout of the current directory ignores its
+    /// configuration file under the older name, when it does. A hook never adds it: there the
+    /// session's brief says it.
+    fn add_ignored_file(&mut self) {
+        let ignored = std::env::current_dir()
+            .ok()
+            .and_then(|cwd| Checkout::discover(&cwd).ok().flatten())
+            .and_then(|checkout| checkout.ignored_file());
+        self.notices.extend(ignored);
     }
 
     /// Says it on standard error, to the person who runs the command.
