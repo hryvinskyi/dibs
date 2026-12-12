@@ -48,7 +48,8 @@ impl Channel {
             .arg("mcp")
             .args(args)
             .env("CLAUDE_CODE_SESSION_ID", SESSION)
-            .env_remove("YW_PUSH_TO_IDLE");
+            .env_remove("YW_PUSH_TO_IDLE")
+            .env_remove("DIBS_PUSH_TO_IDLE");
         for (name, value) in env {
             command.env(name, value);
         }

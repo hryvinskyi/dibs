@@ -81,8 +81,12 @@ impl Setup {
             .current_dir(cwd)
             .env("YW_CONFIG_DIR", home.join("config"))
             .env("YW_STATE_DIR", home.join("state"))
+            .env_remove("DIBS_CONFIG_DIR")
+            .env_remove("DIBS_STATE_DIR")
             .env_remove("YW_TOKEN")
+            .env_remove("DIBS_TOKEN")
             .env_remove("YW_LOG")
+            .env_remove("DIBS_LOG")
             .timeout(std::time::Duration::from_secs(60));
         command
     }
@@ -96,8 +100,12 @@ impl Setup {
             .current_dir(cwd)
             .env("YW_CONFIG_DIR", home.join("config"))
             .env("YW_STATE_DIR", home.join("state"))
+            .env_remove("DIBS_CONFIG_DIR")
+            .env_remove("DIBS_STATE_DIR")
             .env_remove("YW_TOKEN")
-            .env_remove("YW_LOG");
+            .env_remove("DIBS_TOKEN")
+            .env_remove("YW_LOG")
+            .env_remove("DIBS_LOG");
         command
     }
 

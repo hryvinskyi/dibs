@@ -74,7 +74,11 @@ impl Setup {
     /// `yw` run as the person with this handle in `cwd`, its directories the person's own.
     pub fn yw(&self, handle: &str, cwd: &Path) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_yw"));
-        self.as_person(handle, cwd, command.env_remove("YW_OFF"));
+        self.as_person(
+            handle,
+            cwd,
+            command.env_remove("YW_OFF").env_remove("DIBS_OFF"),
+        );
         command.timeout(Duration::from_secs(60));
         command
     }
@@ -86,8 +90,12 @@ impl Setup {
             .current_dir(cwd)
             .env("YW_CONFIG_DIR", home.join("config"))
             .env("YW_STATE_DIR", home.join("state"))
+            .env_remove("DIBS_CONFIG_DIR")
+            .env_remove("DIBS_STATE_DIR")
             .env_remove("YW_TOKEN")
+            .env_remove("DIBS_TOKEN")
             .env_remove("YW_LOG")
+            .env_remove("DIBS_LOG")
             .env_remove(SESSION_VAR)
             .env_remove(PROCESS_VAR);
     }
@@ -100,9 +108,14 @@ impl Setup {
             .current_dir(cwd)
             .env("YW_CONFIG_DIR", home.join("config"))
             .env("YW_STATE_DIR", home.join("state"))
+            .env_remove("DIBS_CONFIG_DIR")
+            .env_remove("DIBS_STATE_DIR")
             .env_remove("YW_TOKEN")
+            .env_remove("DIBS_TOKEN")
             .env_remove("YW_LOG")
+            .env_remove("DIBS_LOG")
             .env_remove("YW_OFF")
+            .env_remove("DIBS_OFF")
             .env_remove(SESSION_VAR)
             .env_remove(PROCESS_VAR);
         command

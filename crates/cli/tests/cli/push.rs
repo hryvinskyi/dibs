@@ -144,6 +144,7 @@ fn push(checkout: &Path, args: &[&str]) -> Output {
         .arg("push")
         .args(args)
         .env_remove("YW_TOKEN")
+        .env_remove("DIBS_TOKEN")
         .output()
         .unwrap()
 }

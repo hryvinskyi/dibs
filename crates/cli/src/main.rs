@@ -1,6 +1,7 @@
-//! The `yw` command-line binary and its composition root: it reads the environment once, builds
-//! the client from it, runs one command, and exits `0` when it succeeded, `1` when the service
-//! refused, `2` for a usage or configuration error, `3` when the server could not be reached.
+//! The `yw` command-line binary and its composition root: it reads the environment once, takes
+//! each older `DIBS_<X>` for an unset `YW_<X>`, builds the client from it, runs one command, and
+//! exits `0` when it succeeded, `1` when the service refused, `2` for a usage or configuration
+//! error, `3` when the server could not be reached.
 //!
 //! `yw hook` is the exception: it answers an agent host, and its status is the host adapter's,
 //! never `2`, whatever went wrong — a command line clap refuses included.
@@ -24,6 +25,7 @@ use std::time::Instant;
 
 use clap::Parser;
 use clap::error::ErrorKind;
+use yw_domain::config_names::{self, ConfigNames};
 
 use crate::cli::{Cli, Command, Invocation};
 use crate::context::Context;
@@ -37,9 +39,13 @@ fn main() -> ExitCode {
     let started = Instant::now();
     remove_replaced_binary();
     let args: Vec<OsString> = std::env::args_os().collect();
-    let env: HashMap<String, String> = std::env::vars_os()
-        .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
-        .collect();
+    let names = config_names::resolve(
+        std::env::vars_os()
+            .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
+            .collect(),
+    );
+    let old_names = OldNames::of(&names);
+    let env = names.variables;
     if let Some(level) = env
         .get(LOG_VAR)
         .and_then(|level| level.parse::<tracing::Level>().ok())
@@ -57,6 +63,7 @@ fn main() -> ExitCode {
                 ErrorKind::DisplayHelp | ErrorKind::DisplayVersion
             );
             if let Some((host, event)) = commands::hook::hook_words(&args).filter(|_| !shown) {
+                old_names.to_log();
                 return commands::hook::hook(&host, &event, &env, started);
             }
             error.exit()
@@ -65,9 +72,11 @@ fn main() -> ExitCode {
     let printer = Printer::new(cli.json, std::io::stdout().is_terminal());
     let command = match cli.command {
         Invocation::Hook(hook) => {
+            old_names.to_log();
             return commands::hook::hook(&hook.host, &hook.event, &env, started);
         }
         Invocation::Doctor => {
+            old_names.to_person(printer);
             return match commands::doctor::doctor(&env, printer) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(failure) => {
@@ -78,11 +87,48 @@ fn main() -> ExitCode {
         }
         Invocation::Service(command) => command,
     };
+    if command.speaks_to_an_agent_host() {
+        old_names.to_log();
+    } else {
+        old_names.to_person(printer);
+    }
     match run(command, env, printer) {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             printer.failure(&failure);
             failure.exit_code()
+        }
+    }
+}
+
+/// What the environment's older variable names came to: each read in place of an unset new one,
+/// and each ignored because its new one is set to another value. It is said once per run.
+struct OldNames {
+    notices: Vec<String>,
+}
+
+impl OldNames {
+    fn of(names: &ConfigNames) -> Self {
+        let notices = names
+            .read_in_place
+            .iter()
+            .map(ToString::to_string)
+            .chain(names.ignored.iter().map(ToString::to_string))
+            .collect();
+        Self { notices }
+    }
+
+    /// Says it on standard error, to the person who runs the command.
+    fn to_person(&self, printer: Printer) {
+        for notice in &self.notices {
+            printer.warn(notice);
+        }
+    }
+
+    /// Says it in the log, where an agent host reads the command's standard streams.
+    fn to_log(&self) {
+        for notice in &self.notices {
+            tracing::warn!("{notice}");
         }
     }
 }

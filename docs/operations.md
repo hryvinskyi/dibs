@@ -7,41 +7,41 @@ snapshots and restore, upgrades, the lock file and the GHCR package.
 
 ## The image
 
-Releases publish `ghcr.io/hryvinskyi/dibs:<version>` (and `latest` for a stable release). The image holds one binary,
-`/dibs-server`, which is its entrypoint, so a subcommand is whatever follows the image name:
+Releases publish `ghcr.io/hryvinskyi/yw:<version>` (and `latest` for a stable release). The image holds one binary,
+`/yw-server`, which is its entrypoint, so a subcommand is whatever follows the image name:
 
 ```sh
-docker run --rm ghcr.io/hryvinskyi/dibs:latest --version
-docker run --rm ghcr.io/hryvinskyi/dibs:latest restore /snapshots/<snapshot> --to /data/dibs.db
+docker run --rm ghcr.io/hryvinskyi/yw:latest --version
+docker run --rm ghcr.io/hryvinskyi/yw:latest restore /snapshots/<snapshot> --to /data/yw.db
 ```
 
 - It runs as the unprivileged user `65532`, from a minimal base with no shell.
 - `/data` holds the database and `/snapshots` the snapshots; both are volumes. A named volume starts out writable by the
   user. A bind-mounted directory is not: hand it over once with `chown 65532:65532 <dir>`.
-- The image sets `DIBS_DATABASE=/data/dibs.db` and `DIBS_SNAPSHOT_DIR=/snapshots`, so snapshots are on by default.
+- The image sets `YW_DATABASE=/data/yw.db` and `YW_SNAPSHOT_DIR=/snapshots`, so snapshots are on by default.
 - It has no shell, so it carries no `HEALTHCHECK`. Probe `GET /health` from your orchestrator or monitor: it answers
   `{"ok":true}` without a token and reads nothing.
 - To run a command in a running container, give the binary's full path:
-  `docker compose exec dibs /dibs-server admin snapshot`.
+  `docker compose exec yw /yw-server admin snapshot`.
 
 Build it yourself from the repository root, which is the build context:
 
 ```sh
-docker build -f deploy/Dockerfile -t dibs-server .
+docker build -f deploy/Dockerfile -t yw-server .
 ```
 
 ## Deploying with the compose example
 
-`deploy/compose.example.yml` runs two services on a private network: `dibs`, with no published port, and `caddy`, which
-terminates TLS and is the only thing the host publishes. The compose project is named `dibs`, so it never depends on
+`deploy/compose.example.yml` runs two services on a private network: `yw`, with no published port, and `caddy`, which
+terminates TLS and is the only thing the host publishes. The compose project is named `yw`, so it never depends on
 the directory's name and does not collide with another stack on the host.
 
 ```sh
-mkdir dibs && cd dibs
+mkdir yw && cd yw
 # the files of deploy/, from a clone of the repository at the tag of the release you run
 cp compose.example.yml compose.yml
 cp Caddyfile.example Caddyfile
-cp .env.example .env              # edit DIBS_HOST at least
+cp .env.example .env              # edit YW_HOST at least
 mkdir -p data snapshots certs
 sudo chown 65532:65532 data snapshots
 cp /path/to/cert.pem /path/to/key.pem certs/
@@ -51,26 +51,26 @@ docker compose up -d
 Create the first project and its admin. The command prints the admin's token alone on standard output, once:
 
 ```sh
-docker compose exec dibs /dibs-server admin init --project widgets --admin alice --name "Alice Example"
+docker compose exec yw /yw-server admin init --project widgets --admin alice --name "Alice Example"
 ```
 
 Hand the token over through a password manager, never chat or email. Further members:
-`docker compose exec dibs /dibs-server admin member add bob --project widgets --name "Bob Example"`.
+`docker compose exec yw /yw-server admin member add bob --project widgets --name "Bob Example"`.
 
-The compose file pins the subnet of the `edge` network to `172.31.250.0/24`. `DIBS_TRUSTED_PROXIES` in `.env` names
+The compose file pins the subnet of the `edge` network to `172.31.250.0/24`. `YW_TRUSTED_PROXIES` in `.env` names
 that subnet, which is how the server knows that the address Caddy forwards is to be believed. Change both together if
 the subnet collides with one of your own.
 
-Pin `DIBS_VERSION` in `.env` to a release instead of `latest`, and pin the Caddy image by digest in a deployment you
+Pin `YW_VERSION` in `.env` to a release instead of `latest`, and pin the Caddy image by digest in a deployment you
 keep. Caddy runs with a read-only filesystem, no Docker socket and no admin API. Because the admin API is off, a changed
 Caddyfile takes effect with `docker compose restart caddy`.
 
 ### TLS from certificate files (the default)
 
-`deploy/Caddyfile.example` serves `{$DIBS_HOST}:{$DIBS_PORT}` with the pair mounted read-only at
+`deploy/Caddyfile.example` serves `{$YW_HOST}:{$YW_PORT}` with the pair mounted read-only at
 `/certs/cert.pem` and `/certs/key.pem`, and turns Caddy's automatic HTTPS off. It fits a CDN's origin certificate, a
 corporate CA's certificate or any pair managed outside Caddy. Replace the files and restart Caddy when the pair is
-renewed. `DIBS_PORT` is the port Caddy listens on, inside the container and on the host (443 by default).
+renewed. `YW_PORT` is the port Caddy listens on, inside the container and on the host (443 by default).
 
 ### Caddy's automatic HTTPS
 
@@ -96,7 +96,7 @@ a proxy it trusts.
   server (`header_up X-Edge-Client-IP {client_ip}`). A peer that reached the port without passing the CDN therefore
   cannot forge it: Caddy overwrites the header. Put the ranges your CDN publishes in place of the example ones, and the
   header your CDN uses (a name such as `CF-Connecting-IP` is typical) in place of `X-Edge-Client-IP`.
-- In `.env` set `DIBS_TRUST_PROXY=1`, `DIBS_TRUSTED_PROXIES` to the `edge` subnet and `DIBS_CLIENT_IP_HEADER` to the
+- In `.env` set `YW_TRUST_PROXY=1`, `YW_TRUSTED_PROXIES` to the `edge` subnet and `YW_CLIENT_IP_HEADER` to the
   header the Caddyfile writes.
 - **Firewall.** The published port should admit the CDN's ranges alone. Traffic to a port Docker
   publishes is forwarded to the container, not delivered to the host, so the rules a host firewall such as `ufw` keeps
@@ -106,7 +106,7 @@ a proxy it trusts.
   `Cache-Control: no-cache, no-transform` and `X-Accel-Buffering: no`. The CDN must not buffer, cache or compress
   `/v1/events/stream` or `/ui/events/stream`, and its idle timeout for a connection must exceed 25 seconds. Caddy is
   configured with `flush_interval -1` and no `encode` directive for the same reason.
-- **Challenges.** A CDN's bot or WAF challenge answers non-browser clients with an HTML page. The `dibs` command line,
+- **Challenges.** A CDN's bot or WAF challenge answers non-browser clients with an HTML page. The `yw` command line,
   its hooks and the MCP server are non-browser clients; exempt `/v1/*` and `/health` from challenges, or the clients
   report a server that answers nonsense. The pages under `/ui` are for browsers and can stay challenged.
 
@@ -115,51 +115,60 @@ a proxy it trusts.
 The server reads its configuration from environment variables once, when it starts. An empty value counts as not set.
 A value the server refuses stops it with status 2 and a sentence naming the variable.
 
+Each variable is also read under its older name, `DIBS_` in place of `YW_` (`DIBS_LOG` for `YW_LOG`), when the `YW_`
+name is unset, empty or only spaces. The server then logs a warning naming both, once; rename the variable. Both names set to the
+same value log nothing. Both set to different values: the `YW_` name is used, and a warning says the older one is
+ignored. `YW_DATABASE` and `YW_SNAPSHOT_DIR` are the exception: set beside a `DIBS_DATABASE` or `DIBS_SNAPSHOT_DIR`
+of another value, they stop every command but `restore` with status 2 and a sentence naming both, before any
+database is opened. The image sets `YW_DATABASE` and `YW_SNAPSHOT_DIR` itself, so an older name in your environment
+file would otherwise lose to the image's value, and the server would serve an empty database. Rename the older
+variable, or remove it.
+
 | Variable | Default | Meaning |
 |---|---|---|
-| `DIBS_DATABASE` | none; required | The path of the SQLite database file. Created by `admin init` when it does not exist. |
-| `DIBS_LISTEN` | `0.0.0.0:8080` | The address and port to listen on. |
-| `DIBS_TRUST_PROXY` | `0` | `1` to take the client's address from a proxy; needs `DIBS_TRUSTED_PROXIES`. |
-| `DIBS_TRUSTED_PROXIES` | none | The proxies' addresses, comma-separated, each an IP or a CIDR block (`172.31.250.0/24`). |
-| `DIBS_CLIENT_IP_HEADER` | `X-Forwarded-For` | The header a trusted proxy names the client in. |
-| `DIBS_LOG` | `info` | The most detailed level logged: `error`, `warn`, `info`, `debug`, `trace` or `off`. |
-| `DIBS_SNAPSHOT_DIR` | none (snapshots off) | The directory snapshots are written into. It must exist. |
-| `DIBS_SNAPSHOT_EVERY` | `6h` | The time between snapshots: a whole number and `s`, `m`, `h` or `d`, from `1m` to `30d`. |
-| `DIBS_SNAPSHOT_KEEP` | `28` | How many of the newest snapshots are kept, 1 to 10000. |
-| `DIBS_MIN_CLIENT` | none (every client served) | The oldest `dibs` client served, a release version such as `0.4.0`; older ones are answered `426`. See [Client versions](#client-versions). |
-| `DIBS_LATEST_CLIENT` | none (no update recommended) | The `dibs` release clients are told to update to; not older than `DIBS_MIN_CLIENT`. |
-| `DIBS_PUBLIC_URL` | none; required with any channel below | The address members open dibs at in a browser, such as `https://dibs.example.com`. Every notification links below it. See [Notifications](#notifications). |
-| `DIBS_SLACK_BOT_TOKEN` | none (no Slack) | The token of the server's Slack bot. |
-| `DIBS_TELEGRAM_BOT_TOKEN` | none (no Telegram) | The token BotFather gave the server's Telegram bot: its id, a colon and at least 30 letters, digits, `-` or `_`. Needs `DIBS_TELEGRAM_BOT_NAME`. |
-| `DIBS_TELEGRAM_BOT_NAME` | none | The bot's username, such as `acme_dibs_bot` (a leading `@` is dropped). Needs `DIBS_TELEGRAM_BOT_TOKEN`. |
-| `DIBS_SMTP_HOST` | none (no email) | The mail server mails are sent through. Every other `DIBS_SMTP_*` variable needs it. |
-| `DIBS_SMTP_PORT` | `587` | The mail server's port, 1 to 65535. |
-| `DIBS_SMTP_SECURITY` | `starttls` | `starttls`, `tls` (TLS from the first byte, usually port 465) or `none`. `none` is refused for a host other than `localhost`, `127.0.0.1` or `::1`. |
-| `DIBS_SMTP_USERNAME`, `DIBS_SMTP_PASSWORD` | none (no login) | The account the server logs in with; both or neither. |
-| `DIBS_SMTP_FROM` | none; required with `DIBS_SMTP_HOST` | The sender of the mails, such as `dibs <dibs@example.com>`. |
+| `YW_DATABASE` | none; required | The path of the SQLite database file. Created by `admin init` when it does not exist. |
+| `YW_LISTEN` | `0.0.0.0:8080` | The address and port to listen on. |
+| `YW_TRUST_PROXY` | `0` | `1` to take the client's address from a proxy; needs `YW_TRUSTED_PROXIES`. |
+| `YW_TRUSTED_PROXIES` | none | The proxies' addresses, comma-separated, each an IP or a CIDR block (`172.31.250.0/24`). |
+| `YW_CLIENT_IP_HEADER` | `X-Forwarded-For` | The header a trusted proxy names the client in. |
+| `YW_LOG` | `info` | The most detailed level logged: `error`, `warn`, `info`, `debug`, `trace` or `off`. |
+| `YW_SNAPSHOT_DIR` | none (snapshots off) | The directory snapshots are written into. It must exist. |
+| `YW_SNAPSHOT_EVERY` | `6h` | The time between snapshots: a whole number and `s`, `m`, `h` or `d`, from `1m` to `30d`. |
+| `YW_SNAPSHOT_KEEP` | `28` | How many of the newest snapshots are kept, 1 to 10000. |
+| `YW_MIN_CLIENT` | none (every client served) | The oldest `yw` client served, a release version such as `0.4.0`; older ones are answered `426`. See [Client versions](#client-versions). |
+| `YW_LATEST_CLIENT` | none (no update recommended) | The `yw` release clients are told to update to; not older than `YW_MIN_CLIENT`. |
+| `YW_PUBLIC_URL` | none; required with any channel below | The address members open yw at in a browser, such as `https://yw.example.com`. Every notification links below it. See [Notifications](#notifications). |
+| `YW_SLACK_BOT_TOKEN` | none (no Slack) | The token of the server's Slack bot. |
+| `YW_TELEGRAM_BOT_TOKEN` | none (no Telegram) | The token BotFather gave the server's Telegram bot: its id, a colon and at least 30 letters, digits, `-` or `_`. Needs `YW_TELEGRAM_BOT_NAME`. |
+| `YW_TELEGRAM_BOT_NAME` | none | The bot's username, such as `acme_yw_bot` (a leading `@` is dropped). Needs `YW_TELEGRAM_BOT_TOKEN`. |
+| `YW_SMTP_HOST` | none (no email) | The mail server mails are sent through. Every other `YW_SMTP_*` variable needs it. |
+| `YW_SMTP_PORT` | `587` | The mail server's port, 1 to 65535. |
+| `YW_SMTP_SECURITY` | `starttls` | `starttls`, `tls` (TLS from the first byte, usually port 465) or `none`. `none` is refused for a host other than `localhost`, `127.0.0.1` or `::1`. |
+| `YW_SMTP_USERNAME`, `YW_SMTP_PASSWORD` | none (no login) | The account the server logs in with; both or neither. |
+| `YW_SMTP_FROM` | none; required with `YW_SMTP_HOST` | The sender of the mails, such as `yw <yw@example.com>`. |
 
-`DIBS_SNAPSHOT_EVERY` and `DIBS_SNAPSHOT_KEEP` without `DIBS_SNAPSHOT_DIR` are refused, and so is a channel without
-`DIBS_PUBLIC_URL` or a variable without the one it comes with. With `X-Forwarded-For` the
+`YW_SNAPSHOT_EVERY` and `YW_SNAPSHOT_KEEP` without `YW_SNAPSHOT_DIR` are refused, and so is a channel without
+`YW_PUBLIC_URL` or a variable without the one it comes with. With `X-Forwarded-For` the
 client is the right-most address outside the trusted set; any other header is read as one address. A malformed header
 from a trusted proxy falls back to the proxy's address and logs a warning.
 
 The server logs JSON lines to standard output. The request log names the method and the path, never a header, so a
 token in `Authorization` or a cookie is not written anywhere. Every command other than `serve` writes its answer to
 standard output and its log to standard error. The HTTP, TLS and mail libraries the server sends notifications with are
-logged only from `warn` up, whatever `DIBS_LOG` says: at `debug` they describe the requests they make, and the address
+logged only from `warn` up, whatever `YW_LOG` says: at `debug` they describe the requests they make, and the address
 of a request to a Telegram bot holds its token. No log line and no refusal at start quotes a token or a password.
 
 ## Notifications
 
-dibs can tell a member through Slack, Telegram or email when something waits for them and none of their sessions has
-shown it: a high or urgent message a member wrote to them (a request for a grant aside), an urgent message dibs wrote
+yw can tell a member through Slack, Telegram or email when something waits for them and none of their sessions has
+shown it: a high or urgent message a member wrote to them (a request for a grant aside), an urgent message yw wrote
 (a request to hand over an area, a tie between two claims, an escalation's message to its parties), and an escalation
 they are an arbiter of. A message notifies once it has gone 10 minutes unseen; an escalation reaches its arbiters at
 once. A notification goes no further than the project's slug, who wrote, the conversation's subject and a link to it;
 never the message's body.
 
 The server holds one Slack bot, one Telegram bot and one mail account for every project. Each member sets their own
-channels in each project with `dibs notify` (or the `dibs_notify` tool) and confirms each with a code: Slack and email
+channels in each project with `yw notify` (or the `yw_notify` tool) and confirms each with a code: Slack and email
 get the code sent to them, and Telegram is linked by sending `/start <code>` to the bot. A member who asks for a kind
 the server has no bot or account for is answered `channel_unavailable`. Configure only the channels you need; with
 none, the server tells members only in their sessions, and its start says so in the log (*no notification channel is
@@ -167,27 +176,27 @@ configured*).
 
 What each needs from you:
 
-- **`DIBS_PUBLIC_URL`** is the address members open dibs at in a browser: the scheme and the host (and a port, if any),
+- **`YW_PUBLIC_URL`** is the address members open yw at in a browser: the scheme and the host (and a port, if any),
   with no path. It must be `https://`, or `http://` for `localhost`, `127.0.0.1` or `[::1]`. Every notification links
   to a conversation below it (`<public url>/ui/inbox/<thread>#m-<message>`), so it must be the address of the pages, the
-  one Caddy serves in the compose example (`https://<DIBS_HOST>`, with `:<DIBS_PORT>` when that is not 443), not the
+  one Caddy serves in the compose example (`https://<YW_HOST>`, with `:<YW_PORT>` when that is not 443), not the
   container's own.
 - **Slack**: create a Slack app in your workspace with a bot user and the bot scope `chat:write`, install it to the
-  workspace, and set `DIBS_SLACK_BOT_TOKEN` to its *Bot User OAuth Token*. Members give their Slack member id (in their
+  workspace, and set `YW_SLACK_BOT_TOKEN` to its *Bot User OAuth Token*. Members give their Slack member id (in their
   Slack profile, *Copy member ID*, such as `U0ALICE01`). One bot serves one workspace: a member id from another
   workspace is not reached.
-- **Telegram**: create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and set `DIBS_TELEGRAM_BOT_TOKEN` and
-  `DIBS_TELEGRAM_BOT_NAME` to the token and the username it gives you. The server reads the bot's messages by polling
+- **Telegram**: create a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and set `YW_TELEGRAM_BOT_TOKEN` and
+  `YW_TELEGRAM_BOT_NAME` to the token and the username it gives you. The server reads the bot's messages by polling
   (`getUpdates`), and only while a member's link waits for its code, so the bot must have **no webhook** set: Telegram
   answers polling or a webhook, never both. If the bot had one, remove it with the Bot API's `deleteWebhook` before you
   start the server. Use a bot for this server alone, since a second program reading its messages takes them away from
-  dibs. Only a person's own chat with the bot can be linked; a code sent from a group is refused. When a chat is
-  linked, dibs also writes the member a message in dibs naming the project, so a link they did not make shows in their
+  yw. Only a person's own chat with the bot can be linked; a code sent from a group is refused. When a chat is
+  linked, yw also writes the member a message in yw naming the project, so a link they did not make shows in their
   inbox. A message sent to the bot 15 minutes or more before the server reads it gets no answer: no code it carries can
   still be valid.
-- **Email**: an account on a mail server that may send as `DIBS_SMTP_FROM`. The server connects to
-  `DIBS_SMTP_HOST`:`DIBS_SMTP_PORT`, protected by STARTTLS by default and refused if the server does not offer it, and
-  logs in when `DIBS_SMTP_USERNAME` and `DIBS_SMTP_PASSWORD` are set. `DIBS_SMTP_SECURITY=none` is accepted only for a
+- **Email**: an account on a mail server that may send as `YW_SMTP_FROM`. The server connects to
+  `YW_SMTP_HOST`:`YW_SMTP_PORT`, protected by STARTTLS by default and refused if the server does not offer it, and
+  logs in when `YW_SMTP_USERNAME` and `YW_SMTP_PASSWORD` are set. `YW_SMTP_SECURITY=none` is accepted only for a
   mail server on the same machine.
 
 The server must reach `slack.com`, `api.telegram.org` and the mail server over the network. Each call waits at most 3
@@ -199,23 +208,23 @@ one member's channel in any hour; what falls due meanwhile waits and goes in the
 that fails for a while (a timeout, Slack or Telegram answering 429 or 5xx, the mail server answering 4xx) is tried again
 after 1, 2, 4, 8 and 16 minutes, then given up. A channel that answers that the address itself is gone (a Slack member
 not found, a Telegram chat that blocked the bot, a mail server refusing the recipient) is marked `broken` for its
-member, who sees it in `dibs notify`, and nothing more goes there until they set it again. When Slack refuses the
+member, who sees it in `yw notify`, and nothing more goes there until they set it again. When Slack refuses the
 bot's token, or the mail server the login, the notification is given up and the log has an `ERROR` naming the
 channel: renew the token or the password, and restart the server. A notification may arrive twice if the server stops
 between sending it and recording that it did.
 
 ## Client versions
 
-Every `dibs` client names its version in its `User-Agent` (`dibs/0.4.2`). Two settings decide what the server does with
+Every `yw` client names its version in its `User-Agent` (`yw/0.4.2`). Two settings decide what the server does with
 it:
 
-- **`DIBS_LATEST_CLIENT`** is the release the team should run. At the start of an agent's session, at most once a day
+- **`YW_LATEST_CLIENT`** is the release the team should run. At the start of an agent's session, at most once a day
   and in the background, each client asks `GET /v1/version`; when this release is newer than its own, it says so in the
-  session's brief (`[DIBS] update dibs: 0.4.1 → 0.4.2`) and installs it the way `dibs self-update` does, checked
+  session's brief (`[YW] update yw: 0.4.1 → 0.4.2`) and installs it the way `yw self-update` does, checked
   against the release key built into it. On Windows the background only tells, since a download there would hold
-  the hook that started the sync; the person runs `dibs self-update`. A client that cannot install it (a directory
+  the hook that started the sync; the person runs `yw self-update`. A client that cannot install it (a directory
   its user cannot write to, a build without a release key) keeps running and keeps saying so.
-- **`DIBS_MIN_CLIENT`** is the oldest client served. An older one is answered `426 client_too_old` with a sentence
+- **`YW_MIN_CLIENT`** is the oldest client served. An older one is answered `426 client_too_old` with a sentence
   saying how to update. Its hooks read that as a server that cannot be reached: no decision, one warning a minute,
   and every edit goes through, so an old client never stops anyone's work; it is simply no longer coordinated. Its
   daily check still works, because `GET /v1/version` is never refused.
@@ -223,22 +232,22 @@ it:
 The order of an upgrade:
 
 1. Upgrade the server first; it serves the clients it served before.
-2. Once the new release's client binaries are published, set `DIBS_LATEST_CLIENT` to it and restart the server. The
+2. Once the new release's client binaries are published, set `YW_LATEST_CLIENT` to it and restart the server. The
    clients update themselves over the following day, as each person starts a session.
-3. Raise `DIBS_MIN_CLIENT` only after `DIBS_LATEST_CLIENT` has been out for a week, so that a laptop that was closed for
+3. Raise `YW_MIN_CLIENT` only after `YW_LATEST_CLIENT` has been out for a week, so that a laptop that was closed for
    a few days has had its chance to update.
 
-`dibs` also checks that the project's plugin is not newer than the binary (the plugin's `min_binary`): a plugin that
+`yw` also checks that the project's plugin is not newer than the binary (the plugin's `min_binary`): a plugin that
 auto-updated ahead of the binary prints the update hint once per session and its hooks still exit 0.
 
-**Release notes for the first release.** The plugin's tool server now starts as `dibs mcp --host <host>` and its hooks
+**Release notes for the first release.** The plugin's tool server now starts as `yw mcp --host <host>` and its hooks
 include the end of a turn (`stop`), which a binary older than that release does not know: its tool server would not
 start and the end of every turn would show a notice. The release raises the plugin's `min_binary` to itself, so a
 plugin that updates ahead of its binary says so once per session; until then the two are released together.
 
 ## The release signing key
 
-The client binaries are not code-signed, so `dibs self-update` takes their origin from a signature instead: each
+The client binaries are not code-signed, so `yw self-update` takes their origin from a signature instead: each
 release carries `SHA256SUMS.minisig`, a [minisign](https://jedisct1.github.io/minisign/) signature of its `SHA256SUMS`
 made with the project's ed25519 release key. The public half is `keys/release.pub`, compiled into every binary; the
 secret half is the repository secret `DIBS_RELEASE_SIGNING_KEY`, which the release workflow signs with. The release
@@ -252,15 +261,15 @@ the release workflow refuses to publish a release whose signature does not verif
 ## Commands
 
 ```text
-dibs-server [serve]                                  serve until SIGTERM or Ctrl-C (the default)
-dibs-server admin init --project <slug> --admin <handle> --name <name> [--login <login>]
-dibs-server admin member add <handle> --project <slug> --name <name> [--github <login>] [--role admin|member|importer]
-dibs-server admin member remove <handle> --project <slug>
-dibs-server admin token rotate <project> <handle>
-dibs-server admin thread delete <id> --project <slug>
-dibs-server admin snapshot
-dibs-server restore <snapshot> --to <database>
-dibs-server migrate
+yw-server [serve]                                  serve until SIGTERM or Ctrl-C (the default)
+yw-server admin init --project <slug> --admin <handle> --name <name> [--login <login>]
+yw-server admin member add <handle> --project <slug> --name <name> [--github <login>] [--role admin|member|importer]
+yw-server admin member remove <handle> --project <slug>
+yw-server admin token rotate <project> <handle>
+yw-server admin thread delete <id> --project <slug>
+yw-server admin snapshot
+yw-server restore <snapshot> --to <database>
+yw-server migrate
 ```
 
 `--github` is another name of `--login`: the member's login in the outside tracker, which an integration maps to them.
@@ -269,38 +278,38 @@ The commands that issue a token (`admin init`, `admin member add`, `admin token 
 standard output and a sentence about it on standard error, so `token=$(… 2>/dev/null)` captures exactly the token. The
 token is shown once; the server keeps only a hash. Exit status: 0 done, 1 refused or failed, 2 configuration refused.
 
-Members can also be added, and their tokens rotated, with `dibs admin member add` and `dibs admin token rotate` from a
+Members can also be added, and their tokens rotated, with `yw admin member add` and `yw admin token rotate` from a
 client signed in as an admin. At a terminal they print the sentence with the token on the line after it; into a pipe or
 a file (and without `--json`) they keep to the contract above, the token alone on standard output and the sentence on
-standard error, so an admin replaces their own token with `dibs admin token rotate <your-handle> | dibs login`. Pipe
+standard error, so an admin replaces their own token with `yw admin token rotate <your-handle> | yw login`. Pipe
 only your own token into your login: another member's would sign you in as them. If the login half fails after the
 rotation, the new token is lost and the old one is revoked already: rotate again on the server,
-`dibs-server admin token rotate <project> <handle>`. A token that cannot be written (the pipe closed early) is
+`yw-server admin token rotate <project> <handle>`. A token that cannot be written (the pipe closed early) is
 reported on standard error with exit status 1, and is just as lost. `--role` is `member` by default; `importer` makes the token of an integration worker that
 feeds the project's items from an outside tracker (`PUT /v1/items`): it may read members, items, the event log and the
 ready list, and nothing else — no claim, no conversation.
 
 ## Members joining and leaving
 
-**Joining.** `dibs admin member add <handle> --name <name> [--github <login>] [--role member|admin]` (from a client
-signed in as an admin) or `dibs-server admin member add` (on the server) prints the new member's token once. Hand it
-over through a password manager, never chat or email. The member stores it with `dibs login`, in the credentials file
+**Joining.** `yw admin member add <handle> --name <name> [--github <login>] [--role member|admin]` (from a client
+signed in as an admin) or `yw-server admin member add` (on the server) prints the new member's token once. Hand it
+over through a password manager, never chat or email. The member stores it with `yw login`, in the credentials file
 readable by them alone (`0600` on macOS and Linux, an access list granting only them on Windows), or with
-`dibs login --keychain` in the operating system's credential store. The handle `dibs` is taken: it is the name what
-dibs writes itself goes by.
+`yw login --keychain` in the operating system's credential store. The handle `dibs` is taken: it is the name what
+yw writes itself goes by.
 
-**Leaving.** `dibs admin member remove <handle>` (or `dibs-server admin member remove <handle> --project <slug>`) does
+**Leaving.** `yw admin member remove <handle>` (or `yw-server admin member remove <handle> --project <slug>`) does
 all of this in one transaction, so it happens whole or not at all:
 
 - every token of the member is revoked and every browser session of theirs ends; their machines answer
-  `dibs login` from then on, and their hooks fall silent with one warning;
+  `yw login` from then on, and their hooks fall silent with one warning;
 - each of their claims is released and its item is open again (`force_released`, naming the admin, or `null` for the
   operator);
 - each hold of theirs on a slot ends, their places in slot queues and the offers to them go, and a freed slot is offered
   to the next member waiting (`slot_force_released`, cause `member_removed`);
 - each hold of their worktree pools ends (`worktree_released`, cause `member_removed`);
 - they are marked removed (`member_removed`) and leave `GET /v1/members`;
-- dibs tells the project, in one message from dibs addressed to everyone, what was released (the first 20 of each
+- yw tells the project, in one message from yw addressed to everyone, what was released (the first 20 of each
   kind by name, then how many more, however much they held).
 
 A request of theirs that was signed in before the removal is decided before it or refused after it: every request
@@ -314,11 +323,11 @@ another admin or the operator can. A member removed by mistake is added again un
 Rotate on an event: someone leaves, a token leaks, a laptop is lost. Tokens have no expiry.
 
 ```sh
-docker compose exec dibs /dibs-server admin token rotate widgets bob
+docker compose exec yw /yw-server admin token rotate widgets bob
 ```
 
 This revokes every token of the member, ends the browser sessions those tokens opened, and prints one new token. The
-member signs in again with `dibs login`.
+member signs in again with `yw login`.
 
 ## How long records are kept
 
@@ -334,7 +343,7 @@ checkpointed.
 | What an integration last said of a pull request | 90 days after it last reported the pull request |
 | That a session works in a checkout | an hour after the session last reported it, as long as the report counts; until the session ends, when it ends first |
 | A browser session | 12 hours after it was last used |
-| A snapshot | the newest `DIBS_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
+| A snapshot | the newest `YW_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
 | A notification still waiting to be sent | withdrawn by the first pass a day or more after it was made, in every project, whether or not a channel is left to send it on |
 | A notification and its sends | 30 days after it was sent, given up or withdrawn |
 | A channel waiting for its code | until its code expires |
@@ -342,7 +351,7 @@ checkpointed.
 Each pass that removed anything appends one `pruned` event with the counts (`threads`, `messages`, `events`) to the
 project's log. A reader whose cursor is behind the events removed — an integration that was off for longer than the log
 keeps — is answered `410 cursor_expired` (`details.pruned_through`): it reads the state again, then follows the log from
-the start (`after=0`). An admin deletes a conversation at once with `dibs admin thread delete <id>` (a secret pasted by
+the start (`after=0`). An admin deletes a conversation at once with `yw admin thread delete <id>` (a secret pasted by
 mistake): its messages go, and the log keeps a `thread_deleted` event with its id alone.
 
 When a project's stored settings no longer parse (a rule kind this build does not know, after a rollback for example),
@@ -353,26 +362,26 @@ internal error meanwhile.
 
 ## Snapshots
 
-With `DIBS_SNAPSHOT_DIR` set, a background task writes a consistent copy of the database (`VACUUM INTO`) every
-`DIBS_SNAPSHOT_EVERY`, starting as the server starts, and keeps the newest `DIBS_SNAPSHOT_KEEP`, of which it deletes
+With `YW_SNAPSHOT_DIR` set, a background task writes a consistent copy of the database (`VACUUM INTO`) every
+`YW_SNAPSHOT_EVERY`, starting as the server starts, and keeps the newest `YW_SNAPSHOT_KEEP`, of which it deletes
 those older than 30 days too. The newest snapshot is never deleted, however old it is.
 
-- A snapshot is named `dibs-<UTC timestamp>.db`, such as `dibs-20261019T215526.072Z.db`, so the names sort by age. It
+- A snapshot is named `yw-<UTC timestamp>.db`, such as `yw-20261019T215526.072Z.db`, so the names sort by age. It
   is written under a hidden temporary name, flushed to disk and renamed, so a file with a final name is whole. A crash
-  in the middle can leave a hidden `.dibs-<UTC timestamp>.db.partial` file; the next snapshot removes such a file once
+  in the middle can leave a hidden `.yw-<UTC timestamp>.db.partial` file; the next snapshot removes such a file once
   it is more than an hour old.
 - Only files of that name form are counted or deleted; the directory may hold other files.
-- `dibs-server admin snapshot` writes one now (and applies the retention). The server logs each snapshot's size and
+- `yw-server admin snapshot` writes one now (and applies the retention). The server logs each snapshot's size and
   duration.
 - Snapshots on the same disk as the database protect against a mistake, not against losing the machine. Copy the
-  directory off the host on a schedule. Do not copy the live `dibs.db`: it is in write-ahead-log mode, and a file copied
+  directory off the host on a schedule. Do not copy the live `yw.db`: it is in write-ahead-log mode, and a file copied
   while the server runs may miss what is still in the `-wal` file.
 
 ## Slots
 
 A project declares its slots — the shared actions one member does at a time — in its settings, beside its areas, and
-applies them with `dibs admin settings apply <file>`; `docs/api.md` lists every field. A slot's command patterns live
-only there, never in a checkout's `.dibs.toml`:
+applies them with `yw admin settings apply <file>`; `docs/api.md` lists every field. A slot's command patterns live
+only there, never in a checkout's `.yw.toml`:
 
 ```toml
 [[slots]]
@@ -388,19 +397,19 @@ group = "staging"
 run_only = true
 freezes = ["refs/heads/main"]
 commands = [{ matches = '^migrate( |$)' }]
-note = "a migration runs inside dibs slot run"
+note = "a migration runs inside yw slot run"
 ```
 
-- **Prove the patterns before applying them.** `dibs slot test settings.toml -- '<command line>'` prints the simple
+- **Prove the patterns before applying them.** `yw slot test settings.toml -- '<command line>'` prints the simple
   commands a line splits into and the slot it needs, without a server; run it over a table of the real command lines.
 - **`max_hold`** ends a hold its member forgot. While somebody waits, a holder can renew only up to twice `max_hold`
   from the take.
 - **`group`** makes slots exclude each other: a deploy and a migration of the same environment in one group are never
   held at once.
-- **`run_only`** slots are done through `dibs slot run <slot> --purpose … -- <command>`, which keeps the hold alive with
+- **`run_only`** slots are done through `yw slot run <slot> --purpose … -- <command>`, which keeps the hold alive with
   a heartbeat every 30 seconds and releases it with the command's exit status. To stop a run from a script, send
-  `SIGTERM` to `dibs slot run`: it passes the signal to the command and records it as the release's exit. A run whose heartbeats stop for 2
-  minutes is shown stalled, not freed; another member takes it over only with `dibs slot takeover <slot> --reason …`.
+  `SIGTERM` to `yw slot run`: it passes the signal to the command and records it as the release's exit. A run whose heartbeats stop for 2
+  minutes is shown stalled, not freed; another member takes it over only with `yw slot takeover <slot> --reason …`.
 - **`freezes`** names branches nobody but the holder may push while the slot is held; a tag is refused there.
 - Removing a slot from the settings ends its hold, its queue and its offer in the same change.
 
@@ -408,7 +417,7 @@ The server sweeps the slots every 30 seconds — expiries, stalls, lapsed offers
 next waiter — for every project with a hold, a waiter or an offer (the same sweep then applies the
 [waiting areas](#feature-work-over-debt-work)). The sweep stops when the server is told to stop,
 after the requests in flight, and finishes a sweep it is running before the write-ahead log is checkpointed. An admin
-ends any hold with `dibs admin slot force-release <slot> --reason …`; the holder is sent the reason.
+ends any hold with `yw admin slot force-release <slot> --reason …`; the holder is sent the reason.
 
 ## Worktrees
 
@@ -454,9 +463,9 @@ describe_holder = false
 
 - **Protected branches** are what keeps the agents to the rule where the forge's plan has no branch protection or
   required reviews: a push there by anyone not in `pushers` is refused by the agent's command check and by
-  `dibs check --push`, and so is a push whose branches cannot be read. Each push is judged against the repository of
+  `yw check --push`, and so is a push whose branches cannot be read. Each push is judged against the repository of
   the remote it goes to; a fork protects nothing. Install the pre-push hook so that it passes git's arguments on:
-  `exec dibs check --push --remote "$1" --url "$2"`. It judges protected branches from what the machine remembers, so
+  `exec yw check --push --remote "$1" --url "$2"`. It judges protected branches from what the machine remembers, so
   a push to one is refused while the server cannot be reached. Nothing on the server can stop a person who pushes with
   `git push --no-verify`, or a merge through the forge's web pages; the rule is the team's agreement.
 - **Branch patterns** (`refs/heads/<prefix>*`) protect every branch whose name starts with the prefix, such as the
@@ -477,19 +486,19 @@ describe_holder = false
   resolve to that tag), deletes one (`:refs/tags/v1.0`, `--delete`), or may push any tag (`--tags`, `--follow-tags`,
   `push.followTags`, `--mirror`, a `remote.<name>.push` setting) is refused for anyone not in `pushers`. A tag's
   refusal names no way past it. A slot's `freezes` takes branches only.
-- **Do not rely on a tag rule until every member runs dibs 0.1.1 or newer.** A client older than 0.1.1 cannot read a
+- **Do not rely on a tag rule until every member runs yw 0.1.1 or newer.** A client older than 0.1.1 cannot read a
   tag rule, so the server leaves tag rules out of the settings it serves such a client (it knows the version from the
   `User-Agent`): that client still judges the protected branches, and lets every tag push through, from its agents'
-  command check and from its pre-push hook alike. Once 0.1.1 has been out long enough, raise `DIBS_MIN_CLIENT` to it
+  command check and from its pre-push hook alike. Once 0.1.1 has been out long enough, raise `YW_MIN_CLIENT` to it
   ([client versions](#client-versions)); an older client is then refused and says so, rather than letting tags through
   without a word.
-- **Do not rely on a branch pattern until every member runs dibs 0.1.2 or newer.** A client older than 0.1.2 cannot
+- **Do not rely on a branch pattern until every member runs yw 0.1.2 or newer.** A client older than 0.1.2 cannot
   read one, so the server leaves the branch patterns out of what it serves such a client — the protected refs and the
   frozen refs that are patterns, in the settings and in the slots' answers — and keeps the branches named exactly: that
   client lets a push to a branch only a pattern protects or freezes through, from its agents' command check and its
   pre-push hook alike. A machine that upgrades fetches the settings again rather than judging from what its older
-  release remembered. Once 0.1.2 has been out long enough, raise `DIBS_MIN_CLIENT` to it.
-- **A claim lives through review.** A member records their pull request on their claim (`dibs claim review <item> --pr
+  release remembered. Once 0.1.2 has been out long enough, raise `YW_MIN_CLIENT` to it.
+- **A claim lives through review.** A member records their pull request on their claim (`yw claim review <item> --pr
   <owner>/<repo>#<number>`); the claim never goes stale and is never released while in review, and it keeps its areas
   unless its item's tracker moves into a state the project lists in `free_areas_at` (it then gives up every area) or
   the sweep gives back an area that saw no edit of its work for `idle_area_after`; declaring the area again takes it
@@ -497,11 +506,11 @@ describe_holder = false
   recorded, or when its holder removes one recorded by mistake (`--drop-pr`); and the claim itself still ends as any
   claim does — its holder releases or completes it, an admin forces its release, or the member is removed. Only a
   merge into a protected branch (any branch, in a repository that protects none) completes it.
-- **An integration closes the loop.** dibs speaks no forge API. A worker holding an `importer` token
-  (`dibs admin member add worker --name "Integration" --role importer`) watches the forge and calls
+- **An integration closes the loop.** yw speaks no forge API. A worker holding an `importer` token
+  (`yw admin member add worker --name "Integration" --role importer`) watches the forge and calls
   `GET /v1/review-claims`, `POST /v1/prs/merged`, `POST /v1/prs/closed` and `GET /v1/pr-status` (and reports a pull
   request the forge says does not merge cleanly on `POST /v1/prs/state`, for the [pilot figures](#a-pilots-figures) and
-  so that dibs tells the holder of the claim that records it),
+  so that yw tells the holder of the claim that records it),
   then writes the status
   on each open pull request's head commit — only when its state or description changed since it last wrote one for that
   commit, since a forge keeps a bounded number of statuses per commit and counts each write against its limits. On
@@ -510,8 +519,8 @@ describe_holder = false
   before its holder recorded it, or while the worker was down, is reported that way and no other. Every report is
   idempotent: a repeat answers `matched: false`.
 - **A silent integration is shown** where the project relies on one: while a claim is in review or a repository's
-  `pr_status` is enabled. dibs records an `importer`'s calls, at most one a minute; when none has called for 15
-  minutes, `GET /v1/status`, the session brief, `dibs status` and the *Integration* card of Now say since when. Merges
+  `pr_status` is enabled. yw records an `importer`'s calls, at most one a minute; when none has called for 15
+  minutes, `GET /v1/status`, the session brief, `yw status` and the *Integration* card of Now say since when. Merges
   then complete no claims and statuses go stale until it calls again: check the worker. A project that relies on no
   integration shows nothing.
 - **`describe_holder`** decides whether a status names the slot, its holder and their purpose. Everyone who can read the
@@ -519,7 +528,7 @@ describe_holder = false
 
 ## Branches and overlaps
 
-dibs tells two members when their branches meet, before the second merge does: both change one file, one changes a
+yw tells two members when their branches meet, before the second merge does: both change one file, one changes a
 published contract the other's work depends on, or a merge into the base changed files a branch still changes on an old
 base. Every claim records the branch its holder's checkout is on (the hook and the heartbeat send it); the rest comes
 from the integration and the settings.
@@ -555,10 +564,10 @@ from the integration and the settings.
 - **What it costs.** A footprint's paths are kept one row each, under an index by path, so the claims sharing a path
   are found by looking up the reported paths, not by reading every footprint; the contract overlaps are derived from a
   small summary of each footprint (its areas and its contract paths). A settings change reads every footprint once.
-- **What people see.** Each overlap is announced once in a message from dibs to the holders it concerns (`high` for a
+- **What people see.** Each overlap is announced once in a message from yw to the holders it concerns (`high` for a
   shared file or a contract, saying which claim lands first; `normal` for a moved base, which every merge brings, to be
   rebased onto when the claim is next worked on), and listed by `GET /v1/status`,
-  `dibs status`, the Overlap card of Now and the claim's inspector in Claims while its claims are live. A claim going
+  `yw status`, the Overlap card of Now and the claim's inspector in Claims while its claims are live. A claim going
   stale ends no overlap and is not told again when it comes back; an overlap ends when a footprint, a branch or the
   settings it rests on change, when a merge brings its branch in, or when a claim it names ends. Removing a repository
   from the settings drops its footprints and what they made.
@@ -569,17 +578,17 @@ from the integration and the settings.
 
 ## Feature work over debt work
 
-A claim is of a kind, `feature` (the default) or `debt` (`dibs claim <item> --debt`, MCP `dibs_claim` with
+A claim is of a kind, `feature` (the default) or `debt` (`yw claim <item> --debt`, MCP `yw_claim` with
 `debt: true`), so that feature work does not wait days behind a clean-up. A feature claim that declares an area other
-members hold only under debt claims waits for it instead of being refused, and dibs asks the debt holder, in an
+members hold only under debt claims waits for it instead of being refused, and yw asks the debt holder, in an
 `urgent` message that asks to be acknowledged, to tell their person and, once they agree, to commit, push and hand the
-area over with `dibs claim narrow <item> --area …` (MCP `dibs_narrow`). One feature claim's areas waited for from one
+area over with `yw claim narrow <item> --area …` (MCP `yw_narrow`). One feature claim's areas waited for from one
 debt claim share one conversation. The area moves to the feature claim once no other member's claim holds it, in the
 transaction that lets the last one go — the narrowing, the debt claim's completion, release, takeover or merge, the
 removal of its member — and the feature claim's holder is told. A debt claim in review is not asked until it is worked
 on again. Two features, or debt work asking a feature, keep the plain refusal; who takes over the debt in the files
 handed over is the team's own rule. A claim keeps the kind it was made with: to change it, release and claim again
-(`dibs takeover --debt` or `--feature` names the kind of a taken-over claim).
+(`yw takeover --debt` or `--feature` names the kind of a taken-over claim).
 
 The same 30-second sweep that applies the slots applies what time changes here, for every project with a claim that
 waits for an area: an area whose debt claim went stale is handed over, a feature claim gone stale stops waiting and the
@@ -599,7 +608,7 @@ area of a project, but cannot check the kind, which lives in another table than 
 
 The same 30-second sweep releases, in every project, each working claim that went the project's `release_after` without
 a sign of its own work (an edit made under it, a push of its branch, claiming it again): its item is open again, an
-area another claim waits for moves to that claim, the log records `released_stale`, and dibs tells the holder in the
+area another claim waits for moves to that claim, the log records `released_stale`, and yw tells the holder in the
 claim's conversation. A claim in review is never released this way. `release_after` is a top-level setting, 1 to 90
 days and longer than the project's `stale_after`; it defaults to 7 days, or to one day more than `stale_after` when that
 is 7 days or longer, so settings written before the setting existed keep parsing. A project with no claim due is read
@@ -614,7 +623,7 @@ declared or gained it, moved by every later declaration of it, every edit of the
 finds the claim's footprint keeping it) is older than that,
 no path of the claim's stored footprints falls in it, and the footprint of its repository, when there is one, is not
 truncated. The claim holds the area no more, the grants given in it end, an area another claim waits for moves to that
-claim, the log records `areas_returned`, and dibs tells the holder in the claim's conversation. When the claim was last
+claim, the log records `areas_returned`, and yw tells the holder in the claim's conversation. When the claim was last
 seen stays as it was, so a claim whose areas went back still reaches the release rule. Only a claim with an area whose
 clock is past the delay has its footprints read. An area kept that way has its clock restarted, which is written, so
 its footprints are not read again until the delay has passed once more; a project with no area past the delay is left
@@ -622,44 +631,44 @@ without a write.
 `idle_area_after` is a top-level setting, 1 to 90 days, 7 days by default. The upgrade that brings area clocks starts
 the clock of every area held then at the time the migration runs, so nothing is given back for the time before it.
 
-## What dibs decides on its own
+## What yw decides on its own
 
-dibs settles from what it stores, never from the text of a message, three questions it used to leave to people.
+yw settles from what it stores, never from the text of a message, three questions it used to leave to people.
 
 - **Grants.** A request for a grant (`POST /v1/grant-requests`) is decided on the holder's behalf at once, in the
-  transaction that asks it, and then by the same 30-second sweep while it is not settled. dibs looks at the holder's live
+  transaction that asks it, and then by the same 30-second sweep while it is not settled. yw looks at the holder's live
   claim that holds the area and grants when that claim is in review, when the area is idle on it by the rule above, or
   when the claim has a footprint in the area's repository, none truncated, and no path of it lies in the area. Otherwise
   the request waits the project's `grant_after` since it was asked and is granted then; the holder may grant it sooner.
   The grant is the holder's (`from` is the holder, and it ends as the holder's grants end); its `decided` and the
-  `granted` event name why dibs gave it (`in_review`, `idle`, `untouched` or `waited`), and dibs writes the reason, the
+  `granted` event name why yw gave it (`in_review`, `idle`, `untouched` or `waited`), and yw writes the reason, the
   grant's id and how to revoke it in the request's conversation; when it grants at once, the asking message itself is
-  `normal` and does not count toward the asker's `raised_per_hour`. dibs decides a request once: one it granted, one the
+  `normal` and does not count toward the asker's `raised_per_hour`. yw decides a request once: one it granted, one the
   holder answered with a grant for its item, one whose grant was revoked, one whose claim has ended and one whose holder
   holds the area through no claim any more (they released the claim or narrowed the area away; a holder whose claim
   only went stale keeps it) are settled and never judged again, so an asker whose holder holds the area again later
-  asks again. A request a revoke between the same two claims stands against is left to the holder for good: dibs never
+  asks again. A request a revoke between the same two claims stands against is left to the holder for good: yw never
   grants it, its asking message says so instead of promising a grant after the wait, and the holder's inbox and their
   agent's brief mark it. It is still settled as any other once its claim ends or its holder holds the area through no
   claim, and once the revoke stops applying because the holder holds the area through another claim, so the holder is
   not shown it on a claim the revoke does not reach. A request for another item of a member the holder granted the area
   to lapses while that grant is in force. Once the grant ends, the request is judged again with its wait timed from when
-  it was asked: dibs grants it at the next sweep if `grant_after` has passed since then, and once it has otherwise,
+  it was asked: yw grants it at the next sweep if `grant_after` has passed since then, and once it has otherwise,
   unless it closes or a revoke leaves it to the holder.
-- **Wide claims' announcements.** dibs acknowledges an announcement for its holder by the same test, judged for every
+- **Wide claims' announcements.** yw acknowledges an announcement for its holder by the same test, judged for every
   area of the holder it names, and by the same wait. A holder whose claim is in review is announced to as well, and
-  dibs acknowledges that at once. The grants it makes are the holder's, with the reason as their `decided`. One a
-  revoke stands against is left to the holder: dibs never acknowledges it, says so once in its conversation, and
+  yw acknowledges that at once. The grants it makes are the holder's, with the reason as their `decided`. One a
+  revoke stands against is left to the holder: yw never acknowledges it, says so once in its conversation, and
   settles it once the revoke stops applying. One whose wide claim ended, or whose holder
-  holds none of its areas through any claim, is closed and settled, left to the holder or not: dibs stops judging it,
+  holds none of its areas through any claim, is closed and settled, left to the holder or not: yw stops judging it,
   and the holder may still acknowledge it. A holder
-  who holds a closed announcement's area again, or whose grants from dibs's acknowledgement ended with their claim, is
+  who holds a closed announcement's area again, or whose grants from yw's acknowledgement ended with their claim, is
   sent a new announcement.
 - **Which of two colliding claims lands first.** For a shared file or a contract, the claim in review lands before a
   claim at work, then the claim whose item has the higher priority, then the older claim. The order is stored on the
   overlap, and the sweep works it out again so that a claim entering review or a priority change shows. Both holders
   are told when which claim lands first changes, or the order becomes or stops being a tie; a new reason for the same
-  order is stored without a notice. When the rule ties, dibs raises it with the project's `arbiters` itself, in
+  order is stored without a notice. When the rule ties, yw raises it with the project's `arbiters` itself, in
   nobody's name, reaching both holders, or adds it to an escalation of the same item that already stands: **name at
   least one arbiter** for a tie to reach anybody. Without one, both holders are told to agree between them. Ties need
   the same state, the same priority and the same claim time, so they are rare.
@@ -667,10 +676,10 @@ dibs settles from what it stores, never from the text of a message, three questi
 `grant_after` is a top-level setting, 1 minute to 1 day, 10 minutes by default. Clients older than 0.1.11 cannot read
 it, so the server serves them the settings without it, as for the settings above.
 
-**Undoing a grant dibs gave.** The holder, or an admin for any grant, revokes it with `dibs revoke-grant <id>` (MCP
-`dibs_revoke_grant`, or `DELETE /v1/grants/{id}`). The id is in the message dibs wrote in the request's or the
+**Undoing a grant yw gave.** The holder, or an admin for any grant, revokes it with `yw revoke-grant <id>` (MCP
+`yw_revoke_grant`, or `DELETE /v1/grants/{id}`). The id is in the message yw wrote in the request's or the
 announcement's conversation, and in the `granted` or `wide_granted_by_ack` event of the log (`GET /v1/events`). A revoke
-sticks: dibs never again gives that member that area on that holder's behalf while both claims last; only the holder
+sticks: yw never again gives that member that area on that holder's behalf while both claims last; only the holder
 can. The `grant_revoked` event names who revoked it (`by`).
 
 A failure to sweep one project is logged (*the requests for grants of a project could not be swept*, *the overlaps of a
@@ -688,7 +697,7 @@ free_areas_at = ["Ready for QA"]
 When an import (`PUT /v1/items`) moves a claimed item into one of these states from a state not listed (or from none),
 the claim, worked on or in review, gives up every area it holds and stops waiting for every area it waits for, and keeps
 its item. The grants given in those areas end, an area another claim waits for moves to that claim, the log records
-`areas_handed_on`, and dibs tells the holder in the claim's conversation. When the claim was last seen stays as it was.
+`areas_handed_on`, and yw tells the holder in the claim's conversation. When the claim was last seen stays as it was.
 The claim completes as before when the tracker closes the item. Only the item's own tracker does this: the batch names
 its `source` and lists the item with its `source_status`, which is compared exactly as the importer sends it (an
 importer that reads a board sends the item's status there). An item that already sat in a listed state, a blocker row,
@@ -724,9 +733,9 @@ server. What it sees of such a session:
 
 ## A pilot's figures
 
-Before a whole team works with dibs, a few people try it for a while, and their admin reads `GET /v1/stats` (`docs/api.md`
+Before a whole team works with yw, a few people try it for a while, and their admin reads `GET /v1/stats` (`docs/api.md`
 lists every field): claims, takeovers, stalled slot holds, escalations and slot waits from the log, and with them the
-grants by who decided and how long their requests waited, the orders dibs stored for colliding claims and ties, and
+grants by who decided and how long their requests waited, the orders yw stored for colliding claims and ties, and
 how long pull requests' conflicts took to resolve, which tune `grant_after` and the other delays; the refusals,
 answers without the server and sessions run switched off that members' machines counted; how long each hook took on
 each person's machine; and what agents and the integration reported. The figures are read in a transaction that only
@@ -734,16 +743,16 @@ reads, page by page, so reading them holds up no heartbeat or edit check.
 
 - **What each machine counts.** The guard counts, per project and per day (UTC), every refusal by its kind (another
   member's area, a missing claim, a slot needed, a frozen ref, a protected branch — of a shell command and of
-  `dibs check --push` apart), every answer it gave without the server, and every session that ran with `DIBS_OFF` set,
+  `yw check --push` apart), every answer it gave without the server, and every session that ran with `YW_OFF` set,
   once, on the day it was first seen so. A hook never waits to count: it writes each count as one small file of its
   own in the project's state on the machine (`cache/<scope>/report.spool/`), with no lock and without syncing it to the
   disk, and marks a session counted as switched off with a file in `report.spool/sessions/`. The spool holds at most
-  5000 counts; a count past that is dropped, so a machine that never syncs cannot fill its disk. `dibs sync`, and a
-  command that reads the refusals (`dibs feedback`), folds the spool into `report.json` beside it, under that file's
+  5000 counts; a count past that is dropped, so a machine that never syncs cannot fill its disk. `yw sync`, and a
+  command that reads the refusals (`yw feedback`), folds the spool into `report.json` beside it, under that file's
   lock, writes it durably in one step, and then deletes the files it counted; a fold that stops between the two counts
   nothing twice, as `report.json` names the files it counted. The counts are kept for a week, as counts and kinds only:
   never a path, a command line or a work item; the sessions counted stay on the machine. A part of `report.json` this
-  dibs cannot read — a kind or a shape a newer one wrote — is kept and written back; a file that is not JSON at all is
+  yw cannot read — a kind or a shape a newer one wrote — is kept and written back; a file that is not JSON at all is
   moved aside as `report.json.unread`.
 - **The edits let through without asking.** The guard answers most edits from its cache, and never asks about a path
   no area governs, so the server rarely sees an edit check during steady work. A hook therefore records each edit it
@@ -756,7 +765,7 @@ reads, page by page, so reading them holds up no heartbeat or edit check.
   failed leaves them. The server attributes each reported edit to a claim by the rule of an edit check, and that is
   what keeps the claim live: a heartbeat without this record refreshes no claim.
 - **How long hooks take** is the machine's own timing record (`hooks/timings.json` in the state directory, which
-  `dibs doctor` reads too), one histogram per hook adapter that ran (`neutral`, or the host's adapter) and hook event,
+  `yw doctor` reads too), one histogram per hook adapter that ran (`neutral`, or the host's adapter) and hook event,
   measured from the start of the hook's process to its last step. A run switched off is left out of it. A hook that
   finds another one writing it leaves its own run out rather than wait, and the file is not synced to the disk. Every
   report the machine sends carries it.
@@ -777,8 +786,8 @@ reads, page by page, so reading them holds up no heartbeat or edit check.
   for that session within fifteen seconds of it. The file goes when the session ends. `cache/<scope>/sync-started`
   holds when the sync that does everything due was last started, and only that moment spaces such a sync.
 - **Refusal ids and feedback.** Each refusal is shown with a short id of six hexadecimal digits (`refusal r-7f3a51`),
-  so the agent can say it was wrong: `dibs feedback false-refusal r-7f3a51 --reason …` (MCP `dibs_feedback`). A
-  conflict an agent resolved by hand while rebasing is told the same way, `dibs feedback conflict <file> --reason …`;
+  so the agent can say it was wrong: `yw feedback false-refusal r-7f3a51 --reason …` (MCP `yw_feedback`). A
+  conflict an agent resolved by hand while rebasing is told the same way, `yw feedback conflict <file> --reason …`;
   the server keeps the area the file lies in, never its path. The server checks nothing about a refusal's id: the
   figures count what members report. A reason is one line of at most 280 characters (`--reason -` reads it from
   standard input); it is kept as written for 90 days, with the events, and shown to its member and the admins.
@@ -792,8 +801,8 @@ reads, page by page, so reading them holds up no heartbeat or edit check.
   `admin`. `sync`, `mcp`, `self-update`, `hook` and `doctor` start none. Such a sync that fails for another reason than
   an unreachable server holds the next one back for ten minutes, until one succeeds; it does not count as the start the
   hooks space theirs from.
-- **Switching the guard off.** `DIBS_OFF=1` in the environment of an agent's session makes every hook answer with no
-  objection and no call, and makes `dibs check --push` let every push go without a word; the command line keeps
+- **Switching the guard off.** `YW_OFF=1` in the environment of an agent's session makes every hook answer with no
+  objection and no call, and makes `yw check --push` let every push go without a word; the command line keeps
   working. The session is counted on the machine, once, and shows in the next report as `switched_off`, so a switch
   left on is seen rather than hidden.
 - **Who reads what.** The figures are the admins'. A member reads their own `hook_reported` and `feedback_given` events
@@ -809,21 +818,21 @@ A restore is offline and never replaces a database: it writes a new file. It ref
 (see the lock file below), and refuses a target, or a `-wal` or `-shm` file by its name, that exists.
 
 ```sh
-docker compose stop dibs
-mkdir -p data/old && mv data/dibs.db* data/old/
-docker compose run --rm dibs restore /snapshots/dibs-20261019T215526.072Z.db --to /data/dibs.db
-docker compose up -d dibs
+docker compose stop yw
+mkdir -p data/old && mv data/yw.db* data/old/
+docker compose run --rm yw restore /snapshots/yw-20261019T215526.072Z.db --to /data/yw.db
+docker compose up -d yw
 ```
 
 The snapshot is copied under a hidden name beside the target, opened there and brought up to the current schema, and
 only then renamed to the target, so the target appears whole and migrated or not at all. The snapshot is never written
-to. To keep the old database in place instead, restore to another path and point `DIBS_DATABASE` at it in `.env`.
+to. To keep the old database in place instead, restore to another path and point `YW_DATABASE` at it in `.env`.
 
 ## Upgrading
 
 1. Read the release's notes.
-2. Take a snapshot: `docker compose exec dibs /dibs-server admin snapshot`.
-3. Set `DIBS_VERSION` in `.env` to the new release, then `docker compose pull && docker compose up -d`.
+2. Take a snapshot: `docker compose exec yw /yw-server admin snapshot`.
+3. Set `YW_VERSION` in `.env` to the new release, then `docker compose pull && docker compose up -d`.
 
 **0.1.1 and protected tags.** A server of 0.1.1 accepts tag rules in `protected_refs`; clients older than 0.1.1 are
 served the settings without them and judge no tag (see [Pull requests and the integration](#pull-requests-and-the-integration)).
@@ -839,7 +848,7 @@ its `min_binary`.
 **0.1.3, asking for a grant and claiming a done item again.** A server of 0.1.3 answers `POST /v1/grant-requests`
 and lets a done item its tracker still has open be claimed again; neither changes the schema. Clients older than 0.1.3
 have no `ask-grant` and simply never call the route. Upgrade the server first, then the clients; the plugin of 0.1.3
-names 0.1.3 as its `min_binary`, since its workflow tells agents to ask with `dibs_ask_grant`.
+names 0.1.3 as its `min_binary`, since its workflow tells agents to ask with `yw_ask_grant`.
 
 **0.1.4, a fix in the runtime.** Tokio 1.54.0, which 0.1.2 and 0.1.3 run on, could free a timer while the runtime
 fired it (RUSTSEC-2026-0384); the server's event stream ticks on such a timer. 0.1.4 runs on 1.54.1 and changes nothing
@@ -856,13 +865,13 @@ requests from an older server. Upgrade the server first, then the clients.
 
 **0.1.7, the way to a held area.** A client of 0.1.7 says, under other members' claims that hold areas in the session
 brief and at the end of a claim refused because an area is held, how to ask the holder for a grant: claim the item
-without that area, then `dibs ask-grant`. Only the client and the plugin's workflow text change: set
-`DIBS_LATEST_CLIENT` to 0.1.7; the server may stay.
+without that area, then `yw ask-grant`. Only the client and the plugin's workflow text change: set
+`YW_LATEST_CLIENT` to 0.1.7; the server may stay.
 
 **0.1.8, a grant tells its grantee.** A server of 0.1.8 starts a conversation in the grantor's name when a grant is
 given, addressed to the grantee and about their item, so that it reaches the session working under their claim; a
-request for a grant says that giving it tells the asker. No migration. The client's `dibs_grant` describes it. Upgrade
-the server, then set `DIBS_LATEST_CLIENT` to 0.1.8.
+request for a grant says that giving it tells the asker. No migration. The client's `yw_grant` describes it. Upgrade
+the server, then set `YW_LATEST_CLIENT` to 0.1.8.
 
 **0.1.9, a pool of worktrees for a member's agents.** A server of 0.1.9 migrates the database (migration 13,
 `0013_worktree_holds.sql`, a new table of worktree holds) and serves `GET /v1/worktrees`, `POST /v1/worktrees/take`,
@@ -872,24 +881,24 @@ lists them under *Worktrees held* (see [Worktrees](#worktrees)). Older clients n
 
 1. Take the snapshot, as for every release: migrations only go forward.
 2. Upgrade the server. Nothing is configured on it, and a project whose members declare no pool is unchanged.
-3. Once the 0.1.9 client binaries are published, set `DIBS_LATEST_CLIENT` to 0.1.9 and restart the server. Leave
-   `DIBS_MIN_CLIENT` alone: a pool is declared only in the repository's git directory (`.git/dibs/worktrees.toml`), and a
-   pool worktree is marked in its own git directory, so no table about a pool is ever in a `.dibs.toml`. A client of
-   0.1.8 never sees one, and reads every `.dibs.toml` as before.
+3. Once the 0.1.9 client binaries are published, set `YW_LATEST_CLIENT` to 0.1.9 and restart the server. Leave
+   `YW_MIN_CLIENT` alone: a pool is declared only in the repository's git directory (`.git/yw/worktrees.toml`), and a
+   pool worktree is marked in its own git directory, so no table about a pool is ever in a `.yw.toml`. A client of
+   0.1.8 never sees one, and reads every `.yw.toml` as before.
 
-The plugin of 0.1.9 names 0.1.9 as its `min_binary`, because its hooks now ask dibs for a worktree and tell it when an
+The plugin of 0.1.9 names 0.1.9 as its `min_binary`, because its hooks now ask yw for a worktree and tell it when an
 agent or a session ends. A plugin that updated ahead of its binary says so once per session; until the binary follows,
-the worktree a session asks for is the one its host makes itself, and the hooks that tell dibs an agent or a session ended
+the worktree a session asks for is the one its host makes itself, and the hooks that tell yw an agent or a session ended
 are skipped. A client of 0.1.9 ahead of its server is served `404` on the worktree routes and does the same: a worktree is
 the host's own, its signs of life and session ends are dropped, and the server is not asked again for a day. Upgrade the
 server before the clients.
 
 What a member sets up, once per checkout that should lend worktrees: a `[worktrees]` table in the repository's git
-directory, `.git/dibs/worktrees.toml` (`count`, `prepare` and `reset`, and `idle` and `idle_after` to stop an unused
+directory, `.git/yw/worktrees.toml` (`count`, `prepare` and `reset`, and `idle` and `idle_after` to stop an unused
 environment; see the README), mode `0600` since it holds commands. A file there is never tracked, pulled or part of a
-branch, so a command in it is only ever the member's own; the checkout's `.dibs.toml` stays committed or local as before,
-and dibs never acts on a `[worktrees]` table found in it. And a
-schedule, such as launchd, systemd or cron, that runs `dibs worktree upkeep` in the checkout every five minutes. A
+branch, so a command in it is only ever the member's own; the checkout's `.yw.toml` stays committed or local as before,
+and yw never acts on a `[worktrees]` table found in it. And a
+schedule, such as launchd, systemd or cron, that runs `yw worktree upkeep` in the checkout every five minutes. A
 scheduled job starts without the person's shell, so it must be given the `PATH` and the container-runtime settings
 (`DOCKER_HOST` or `DOCKER_CONTEXT`) that the `idle` command needs; without them the environment is not stopped, and
 `upkeep` says which worktree it could not stop. Worktrees are prepared on the first take that finds none prepared.
@@ -897,11 +906,11 @@ scheduled job starts without the person's shell, so it must be given the `PATH` 
 **0.1.10, a session's own work, shell and tool server are that session's.** No migration and no new route: every
 change is in the client. A worktree's sign of life names the session and agent that left it, so a take is kept out
 only by another holder's work, and a worktree the taker's own session works in is offered last instead of never. When
-the agent host names the session a process runs in, `dibs mcp --host <host>` and `dibs worktree take`/`release` from
+the agent host names the session a process runs in, `yw mcp --host <host>` and `yw worktree take`/`release` from
 the session's shell act as that session, and after the host starts a new session in the same process (`/clear`) they
 follow it, through a record the hooks write in `host-processes/` of the state directory (on Windows the tool server
 keeps the session it was started for). On deploy: upgrade the server as for every release (nothing changes on it),
-then, once the 0.1.10 client binaries are published, set `DIBS_LATEST_CLIENT` to 0.1.10. The plugin stays at
+then, once the 0.1.10 client binaries are published, set `YW_LATEST_CLIENT` to 0.1.10. The plugin stays at
 `min_binary` 0.1.9: its hooks ask nothing new.
 
 **0.1.11, a claim's branch keeps where it was learned from.** The migration forgets every branch claims recorded and
@@ -909,15 +918,15 @@ the radar built on them (footprints and overlaps); the log and the conversations
 from what a newer client sends: a checkout token, a named branch, a pull request's head, a pool worktree's branch. An
 older client's heartbeats and edit checks still answer as before, but the `repo` and `branch` they send without a
 checkout token are ignored, so its claims record no branch and see no overlap until it is upgraded. Upgrade the
-server, then publish the 0.1.11 client binaries and set `DIBS_LATEST_CLIENT` to 0.1.11 straight away, so the radar comes
+server, then publish the 0.1.11 client binaries and set `YW_LATEST_CLIENT` to 0.1.11 straight away, so the radar comes
 back as members update.
 
 **0.1.11, one conversation per claim, and the server ends what is over.** Four migrations: 15 adds a table that
 links each claim to its conversation (it goes with its conversation, and conversations that exist stay as they are),
 16 adds a clock to each area a claim holds, started at the upgrade for every area held then, so the first areas can go
 back 7 days after the upgrade at the earliest, 17 marks when a session was ended, so an ended session no longer
-counts as at work (every session that exists stays open), and 18 records what dibs decides on a holder's behalf: who
-decided each grant (every grant stored before was its holder's), when a request was settled, the announcements dibs
+counts as at work (every session that exists stays open), and 18 records what yw decides on a holder's behalf: who
+decided each grant (every grant stored before was its holder's), when a request was settled, the announcements yw
 acknowledged, the revokes that stick and the order of each collision (none is stored before). Five things change with
 the release:
 
@@ -926,13 +935,13 @@ the release:
   releases it `release_after` after that. The same sweep gives idle areas back (`idle_area_after`). Edits the guard
   let through without asking the server reach it with the next heartbeat (see [a pilot's figures](#a-pilots-figures),
   *The edits let through without asking*).
-- **dibs writes everything about a claim into one conversation** for its holder, and people's messages are counted
-  apart from dibs's own.
+- **yw writes everything about a claim into one conversation** for its holder, and people's messages are counted
+  apart from yw's own.
 - **A project that wants a tracker state to free a claim's areas names it in `free_areas_at`** (the team's importer
   sends the board's Status as `source_status`). That makes a per-person job that does the same unnecessary.
-- **dibs decides grants, wide claims' announcements and the order of collisions on its own** (see
-  [What dibs decides on its own](#what-dibs-decides-on-its-own)). A request for a grant or a wide claim's announcement
-  its holder answered in its conversation before the upgrade is left to the holder: dibs never grants or acknowledges
+- **yw decides grants, wide claims' announcements and the order of collisions on its own** (see
+  [What yw decides on its own](#what-yw-decides-on-its-own)). A request for a grant or a wide claim's announcement
+  its holder answered in its conversation before the upgrade is left to the holder: yw never grants or acknowledges
   it on their behalf, since the text they answered said nothing was granted until they gave it, and settles it once it
   closes. One nobody answered, announcements
   included, is decided like a new one at the first sweep: granted or acknowledged then if it passes the test or was
@@ -945,13 +954,13 @@ the release:
   merging cleanly before the upgrade is not told until it is reported merging cleanly and then conflicting again, or
   until a claim records it anew.
 
-What the client version changes, so set `DIBS_LATEST_CLIENT` to 0.1.11 at the upgrade:
+What the client version changes, so set `YW_LATEST_CLIENT` to 0.1.11 at the upgrade:
 
-- **Every member updates (`dibs self-update`).** A heartbeat from a client released before 0.1.11 refreshes no claim,
+- **Every member updates (`yw self-update`).** A heartbeat from a client released before 0.1.11 refreshes no claim,
   and its hooks report no edits, so such a member's claims stay live only by the edit checks that reach the server (the
   first edit after a lull), by pushes and by renewals, and can go stale in the middle of work. The plugin's
   `min_binary` is 0.1.11 for that reason: with an older binary installed, a session starts with the message to run
-  `dibs self-update`. Consider setting `DIBS_MIN_CLIENT` to 0.1.11 once the team has updated.
+  `yw self-update`. Consider setting `YW_MIN_CLIENT` to 0.1.11 once the team has updated.
 - **A person's message reaches a session between tool calls at any importance** only once members run the new client:
   an older client filters the delivery list the server offers down to raised messages and acknowledgement requests, so
   it drops a person's normal message.
@@ -973,20 +982,20 @@ row that exists changes) and serves `GET /v1/me/notify`, `PUT` and `DELETE /v1/m
 1. Take the snapshot, as for every release: migrations only go forward.
 2. Upgrade the server. With no channel configured nothing else changes, and its start logs *no notification channel is
    configured*.
-3. To turn channels on, set `DIBS_PUBLIC_URL` and the settings of each channel you want (see
+3. To turn channels on, set `YW_PUBLIC_URL` and the settings of each channel you want (see
    [Notifications](#notifications)), and restart the server. A member is told only about what began waiting after
    their first channel was confirmed, so nothing that waits from before is sent at the upgrade.
-4. Once the 0.1.12 client binaries are published, set `DIBS_LATEST_CLIENT` to 0.1.12 and restart the server.
+4. Once the 0.1.12 client binaries are published, set `YW_LATEST_CLIENT` to 0.1.12 and restart the server.
 
-`dibs notify` and the `dibs_notify` tool come with the 0.1.12 client; an older client never calls the routes. A 0.1.12
-client ahead of its server answers *the dibs server at … is older than this client and does not serve this request*.
+`yw notify` and the `yw_notify` tool come with the 0.1.12 client; an older client never calls the routes. A 0.1.12
+client ahead of its server answers *the yw server at … is older than this client and does not serve this request*.
 The plugin's `min_binary` stays 0.1.11: an agent sets a channel only when its person asks for one.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, and this release migrates
 the schema (migrations 15 to 18). Going back from it therefore means restoring the snapshot taken before the upgrade
 onto the older release; the settings changed after the upgrade are not in that snapshot.
-`dibs-server migrate` migrates a database file without serving, offline.
+`yw-server migrate` migrates a database file without serving, offline.
 
 ### Two spellings of one ticket
 
@@ -997,7 +1006,7 @@ records of one ticket, and only a person can tell which one carries the work. Me
 after a snapshot:
 
 ```sh
-sqlite3 dibs.db "SELECT project_id, id, external_ref, status FROM items
+sqlite3 yw.db "SELECT project_id, id, external_ref, status FROM items
                  WHERE lower(external_ref) = lower('gh:acme/web#3');"
 ```
 
@@ -1018,14 +1027,14 @@ A reference of another shape is corrected in place (`UPDATE items SET external_r
 given a scheme of its own (`note:…`). Then start the server again; the migration lowers the remaining `gh` references.
 The event log keeps the dropped id where it already named it.
 
-Upgrade the server before the clients, then move the clients with `DIBS_LATEST_CLIENT` and `DIBS_MIN_CLIENT` (see
+Upgrade the server before the clients, then move the clients with `YW_LATEST_CLIENT` and `YW_MIN_CLIENT` (see
 [Client versions](#client-versions)). A stop is graceful on `SIGTERM`: the server stops accepting connections, ends the
 event streams, gives requests in flight 10 seconds, finishes a snapshot it is writing, checkpoints the write-ahead log
 and closes the database. The compose file allows 20 seconds.
 
 ## The lock file
 
-A server holds `<database>.lock` (`/data/dibs.db.lock`) for as long as it runs, as an exclusive advisory lock on that
+A server holds `<database>.lock` (`/data/yw.db.lock`) for as long as it runs, as an exclusive advisory lock on that
 file. `restore` and `migrate` take the same lock while they run, so they refuse a database a server is serving, and a
 second server refuses it too: *another process holds the database*. The operating system releases the lock when the
 process ends, however it ends, so a crashed server leaves nothing to clean up. The lock file itself stays and is reused;
@@ -1036,7 +1045,7 @@ Keep the database on a local disk. Locks and SQLite's write-ahead log are unreli
 
 ## The GHCR package
 
-The first push creates `ghcr.io/hryvinskyi/dibs` as a **private** package, and it stays private until its visibility is
+The first push creates `ghcr.io/hryvinskyi/yw` as a **private** package, and it stays private until its visibility is
 set: until then `docker pull` fails for everyone not logged in to `ghcr.io` with a token that may read packages. After
 the first release, open the package on GitHub (the repository's *Packages* section, then *Package settings*) and change
 its visibility to public. The image carries the `org.opencontainers.image.source` label, which connects the package to
@@ -1048,11 +1057,11 @@ the repository.
 |---|---|
 | The server exits at start with *the database … could not be opened* | The `/data` directory is not writable by user `65532`. |
 | *another server, a restore or a migration holds the database* | Another process has the database; stop it. |
-| The server exits at start with *DIBS_PUBLIC_URL is not set* | A notification channel is configured; set the address members open dibs at. |
-| The server exits at start with *the … channel could not be set up* | The sentence says why: for email, most often `DIBS_SMTP_FROM` is not a mail address. |
-| Members linking Telegram never get an answer from the bot | The bot has a webhook set, or another program reads its messages: remove the webhook (`deleteWebhook`) and give dibs a bot of its own. Or the message was sent 15 minutes or more before the server read it (the server was down): the member sets the channel again and sends the new code. |
-| A member's channel shows `broken` | The channel answered that the address is gone. The member sets it again with `dibs notify`. |
-| A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `DIBS_TRUST_PROXY` and `DIBS_TRUSTED_PROXIES` are not set as above. |
+| The server exits at start with *YW_PUBLIC_URL is not set* | A notification channel is configured; set the address members open yw at. |
+| The server exits at start with *the … channel could not be set up* | The sentence says why: for email, most often `YW_SMTP_FROM` is not a mail address. |
+| Members linking Telegram never get an answer from the bot | The bot has a webhook set, or another program reads its messages: remove the webhook (`deleteWebhook`) and give yw a bot of its own. Or the message was sent 15 minutes or more before the server read it (the server was down): the member sets the channel again and sends the new code. |
+| A member's channel shows `broken` | The channel answered that the address is gone. The member sets it again with `yw notify`. |
+| A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `YW_TRUST_PROXY` and `YW_TRUSTED_PROXIES` are not set as above. |
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |
 | Now shows an *Integration* card, *The pull request integration has been silent since …* | Claims wait in review, or pull requests get a status, and no `importer` token has called for 15 minutes: the worker is down, its token was revoked, or it cannot reach the server. Merges complete no claims until it calls again. |
 | An integration reports `410` with `cursor_expired` | It was off for longer than the log keeps events (90 days); it reads the state again and follows the log from `after=0`. |

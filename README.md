@@ -1,6 +1,8 @@
-# dibs
+# Yardwright
 
-dibs is a small coordination service for teams in which people and AI coding agents work on the same repositories.
+Yardwright's command is `yw`, and its server is `yw-server`; the rest of this page calls the program `yw`.
+
+yw is a small coordination service for teams in which people and AI coding agents work on the same repositories.
 Members claim the files and areas they are about to change, so that overlapping edits are caught before they are
 written instead of at merge time. Agents and people also talk through threaded messages, from a web UI, a command
 line, an MCP server and a guard that hooks into the agent hosts.
@@ -11,7 +13,7 @@ line, an MCP server and a guard that hooks into the agent hosts.
 
 ### The command line
 
-`dibs` is one binary for macOS, Linux and Windows. The install scripts pick the archive for your machine, check it
+`yw` is one binary for macOS, Linux and Windows. The install scripts pick the archive for your machine, check it
 against the release's `SHA256SUMS`, and refuse to install anything that does not match. When [minisign](https://jedisct1.github.io/minisign/)
 is installed, `install.sh` also checks the release's signature of `SHA256SUMS` against the release key written into
 it, and refuses a signature that does not verify; without minisign it says that it checked the checksum only.
@@ -23,64 +25,64 @@ macOS and Linux, into `~/.local/bin`:
 curl -fsSL https://github.com/hryvinskyi/yardwright/releases/latest/download/install.sh | sh
 ```
 
-A particular release: `… | sh -s -- --version 1.2.3`. Set `DIBS_INSTALL_DIR` to install somewhere else.
+A particular release: `… | sh -s -- --version 1.2.3`. Set `YW_INSTALL_DIR` to install somewhere else.
 
-Windows, in PowerShell, into `%LOCALAPPDATA%\Programs\dibs` (which the script adds to your user `PATH`):
+Windows, in PowerShell, into `%LOCALAPPDATA%\Programs\yw` (which the script adds to your user `PATH`):
 
 ```powershell
 irm https://github.com/hryvinskyi/yardwright/releases/latest/download/install.ps1 | iex
 ```
 
-A particular release: set `$env:DIBS_VERSION = '1.2.3'` first.
+A particular release: set `$env:YW_VERSION = '1.2.3'` first.
 
 Each release has an archive per platform and a `SHA256SUMS` file listing them:
 
 | Platform | Archive |
 |---|---|
-| macOS, Apple silicon | `dibs-<version>-aarch64-apple-darwin.tar.gz` |
-| macOS, Intel | `dibs-<version>-x86_64-apple-darwin.tar.gz` |
-| Linux, x86-64 | `dibs-<version>-x86_64-unknown-linux-gnu.tar.gz` |
-| Linux, arm64 | `dibs-<version>-aarch64-unknown-linux-gnu.tar.gz` |
-| Windows, x86-64 | `dibs-<version>-x86_64-pc-windows-msvc.zip` |
-| Windows, arm64 | `dibs-<version>-aarch64-pc-windows-msvc.zip` |
+| macOS, Apple silicon | `yw-<version>-aarch64-apple-darwin.tar.gz` |
+| macOS, Intel | `yw-<version>-x86_64-apple-darwin.tar.gz` |
+| Linux, x86-64 | `yw-<version>-x86_64-unknown-linux-gnu.tar.gz` |
+| Linux, arm64 | `yw-<version>-aarch64-unknown-linux-gnu.tar.gz` |
+| Windows, x86-64 | `yw-<version>-x86_64-pc-windows-msvc.zip` |
+| Windows, arm64 | `yw-<version>-aarch64-pc-windows-msvc.zip` |
 
 To install by hand, download the archive and `SHA256SUMS` from the release page, check the archive
 (`sha256sum -c --ignore-missing SHA256SUMS`, `shasum -a 256 -c` on macOS, or compare `Get-FileHash` on Windows), and
-put `dibs` (`dibs.exe`) on your `PATH`. The Linux binaries are built on Ubuntu 22.04 and need its glibc (2.35) or newer; they
-do not run on musl systems such as Alpine. To build from source: `cargo build --release -p dibs`.
+put `yw` (`yw.exe`) on your `PATH`. The Linux binaries are built on Ubuntu 22.04 and need its glibc (2.35) or newer; they
+do not run on musl systems such as Alpine. To build from source: `cargo build --release -p yw`.
 
 **The binaries are unsigned.** There is no Apple Developer ID and no Windows code-signing certificate behind them.
 
 - On macOS, a file downloaded through a browser carries a quarantine attribute and Gatekeeper refuses to run it. Clear
-  it once: `xattr -d com.apple.quarantine <path to dibs>`. The install script and `curl` set no such attribute, so a
+  it once: `xattr -d com.apple.quarantine <path to yw>`. The install script and `curl` set no such attribute, so a
   binary they install runs as it is.
 - On Windows, a file downloaded through a browser carries the mark of the web and SmartScreen warns about it. Clear it
-  once: `Unblock-File <path to dibs.exe>`. The install script does this for the file it installs.
+  once: `Unblock-File <path to yw.exe>`. The install script does this for the file it installs.
 
 ### Updating
 
-`dibs self-update` replaces the installed binary with the newest release (`--version 1.2.3` for a particular one). It
+`yw self-update` replaces the installed binary with the newest release (`--version 1.2.3` for a particular one). It
 never installs an older release than the one installed. Before anything is written it checks the release's
 `SHA256SUMS` against the signature the release carries (`SHA256SUMS.minisig`, a minisign ed25519 signature made with
-the project's release key, whose public half is built into `dibs`), and the archive against `SHA256SUMS`; a missing or
+the project's release key, whose public half is built into `yw`), and the archive against `SHA256SUMS`; a missing or
 wrong signature, or an archive that does not match, installs nothing. The new binary is written beside the old one and
-put in its place in one step. On Windows a running `dibs.exe` cannot be overwritten, so it is renamed to
-`dibs.old.exe` first and deleted the next time `dibs` starts.
+put in its place in one step. On Windows a running `yw.exe` cannot be overwritten, so it is renamed to
+`yw.old.exe` first and deleted the next time `yw` starts.
 
-It needs to write into the directory `dibs` is installed in. When that directory is not yours (a system directory, a
+It needs to write into the directory `yw` is installed in. When that directory is not yours (a system directory, a
 package manager's), it refuses and tells you to install the new release with the install script into a directory you
 own. Like the install script, it downloads from a process, so macOS sets no quarantine attribute on what it installs.
 
-You rarely need to run it. When the team's server recommends a newer release (`DIBS_LATEST_CLIENT`), the start of an
-agent's session says so in its brief (`[DIBS] update dibs: 0.4.1 → 0.4.2 — run dibs self-update in a terminal`) and
+You rarely need to run it. When the team's server recommends a newer release (`YW_LATEST_CLIENT`), the start of an
+agent's session says so in its brief (`[YW] update yw: 0.4.1 → 0.4.2 — run yw self-update in a terminal`) and
 the background sync installs it, at most once a day, never inside a hook's own time. On Windows the background only
-tells: run `dibs self-update` there yourself. A server can also stop serving clients older than a version
-(`DIBS_MIN_CLIENT`): such a client's hooks give one warning a minute and let every edit through, and its commands say
+tells: run `yw self-update` there yourself. A server can also stop serving clients older than a version
+(`YW_MIN_CLIENT`): such a client's hooks give one warning a minute and let every edit through, and its commands say
 how to update. [docs/operations.md](docs/operations.md#client-versions) has the rules for operators.
 
 ### The server
 
-The server is a container image, `ghcr.io/hryvinskyi/dibs`, from the same releases. See
+The server is a container image, `ghcr.io/hryvinskyi/yw`, from the same releases. See
 [Running the server](#running-the-server).
 
 ## Quick start
@@ -89,8 +91,8 @@ The server is a container image, `ghcr.io/hryvinskyi/dibs`, from the same releas
 the real deployment):
 
 ```sh
-docker run -d --name dibs -p 127.0.0.1:8080:8080 -v dibs-data:/data ghcr.io/hryvinskyi/dibs:latest
-docker exec dibs /dibs-server admin init --project widgets --admin alice --name "Alice Example"
+docker run -d --name yw -p 127.0.0.1:8080:8080 -v yw-data:/data ghcr.io/hryvinskyi/yw:latest
+docker exec yw /yw-server admin init --project widgets --admin alice --name "Alice Example"
 ```
 
 The second command prints the admin's token once, on its own line. Keep it.
@@ -99,27 +101,27 @@ The second command prints the admin's token once, on its own line. Keep it.
 
 ```sh
 # 1. Tell the checkout which server and project it belongs to. Commit this file.
-cat > .dibs.toml <<'TOML'
+cat > .yw.toml <<'TOML'
 server = "http://127.0.0.1:8080"
 project = "widgets"
 TOML
 
 # 2. Sign in. The token is read from standard input and stored for the project.
-dibs login
+yw login
 
 # 3. Name the project's areas (once, as an admin). See "Configuring a client" for the file.
-dibs admin settings apply settings.toml
+yw admin settings apply settings.toml
 
 # 4. Claim the work you are about to do, with the areas you will change.
-dibs new gh:acme/widgets#42 --title "Refund rounding"
-dibs claim gh:acme/widgets#42 --area billing
+yw new gh:acme/widgets#42 --title "Refund rounding"
+yw claim gh:acme/widgets#42 --area billing
 
 # 5. Ask before you edit; a teammate who tries the same area is told who holds it.
-dibs check packages/billing/rounding.rs
+yw check packages/billing/rounding.rs
 ```
 
-Add a teammate with `dibs admin member add bob --name "Bob Example" --github bob-gh`, which prints their token once;
-hand it over through a password manager, never chat or email. When someone leaves, `dibs admin member remove bob`
+Add a teammate with `yw admin member add bob --name "Bob Example" --github bob-gh`, which prints their token once;
+hand it over through a password manager, never chat or email. When someone leaves, `yw admin member remove bob`
 revokes their tokens and releases everything they held at once. With the Claude Code plugin, step 5 happens by itself before every edit (see
 [Agent hosts](#agent-hosts)).
 
@@ -133,7 +135,7 @@ revokes their tokens and releases everything they held at once. With the Claude 
   (`gh:acme/widgets#42`), with a title and a status: `open`, `claimed`, `done` or `dropped`. A `gh` reference is kept in
   lower case, so every spelling of one ticket names one item. An importer also reports a priority (0 is soonest, 4
   latest), the areas the work will probably touch, the tracker's own state, and whether the tracker closed it.
-- **Dependency.** "This item is blocked by that one", recorded by a person (`dibs dep add`) or reported by the importer.
+- **Dependency.** "This item is blocked by that one", recorded by a person (`yw dep add`) or reported by the importer.
   An item is *blocked* while one of its blockers is neither done nor closed. A cycle is refused. An import replaces only
   the edges it reported, never a person's.
 - **Ready work.** The open items you can pick up now: nobody holds them live, nothing unfinished blocks them, and no
@@ -145,17 +147,17 @@ revokes their tokens and releases everything they held at once. With the Claude 
   of its branch; claiming it again; a pull request it waits for — and *stale* the project's `stale_after` (24 hours by
   default) after the last of those.
   Only one member holds an area at a time. A stale claim can be taken over by whoever needs its item; a reason is
-  optional, and without one dibs tells the holder how long their claim showed no sign of work.
+  optional, and without one yw tells the holder how long their claim showed no sign of work.
 - **Feature and debt work.** A claim is a feature (the default) or debt work (`--debt`: refactoring, clean-up), and
   keeps that kind. A feature claim that declares an area other members hold only for debt work is not refused: the area
   waits on it, the debt holder is asked, urgently and in one conversation per pair of claims, to hand it over once their
-  person agrees (`dibs claim narrow`), and it moves to the feature claim in the transaction that lets the last holder
+  person agrees (`yw claim narrow`), and it moves to the feature claim in the transaction that lets the last holder
   go — a narrowing, the debt claim's end, or its going stale. A debt claim in review is asked once it is worked on
   again; a request unanswered for the project's `yield_escalates_after` (30 minutes by default) goes to the arbiters.
   Two features keep the plain refusal, and an area waits for one claim at a time. The Claims screen marks debt work
   and what each claim waits for.
 - **Review.** Work reaches a protected branch through pull requests. A member records the pull request of their claim
-  (`dibs claim review`); the claim is then *in review*: it never goes stale or gets released while it waits, and
+  (`yw claim review`); the claim is then *in review*: it never goes stale or gets released while it waits, and
   it keeps its areas, so nobody edits the files under review, unless its tracker moves the item into a state the
   project hands work on at, or an area its work has not touched for the project's idle period is given back. The merge of its last recorded pull request completes it, reported by an integration
   that watches the forge; with `--more`, the merge returns it to work for the next pull request of the item. A pull
@@ -167,21 +169,21 @@ revokes their tokens and releases everything they held at once. With the Claude 
   names its ticket are a team's own conventions; the agents' workflow suggests defaults (`bob/42-slug`, `Refs #42`)
   that many teams use.
 - **Overlap.** Each claim records the branch its work is on in each repository, and where it learned it: its pull
-  request's head (`dibs claim review --head`), a pool worktree held for its item, a branch the claim named
-  (`dibs claim --branch`), or the checkout its session works in, the first that holds winning. A checkout's branch is
+  request's head (`yw claim review --head`), a pool worktree held for its item, a branch the claim named
+  (`yw claim --branch`), or the checkout its session works in, the first that holds winning. A checkout's branch is
   recorded only on the one claim its session works on there alone, never from a checkout another session reported
-  within the last hour (`dibs claim` is a session of its own, so beside an agent's session it names the branch with
+  within the last hour (`yw claim` is a session of its own, so beside an agent's session it names the branch with
   `--branch`); a worktree
   the hooks take learns its item from an edit made in it under a claim of its own session. An integration reports what each branch changes
   against its base (its *footprint*). When two members' branches change one file, when one changes a published
   contract (`contracts`) that the other's area depends on (`area_deps`), or when a merge into the base changes files a
-  branch still changes on its old base, dibs tells the holders once. For two colliding claims it says which lands
+  branch still changes on its old base, yw tells the holders once. For two colliding claims it says which lands
   first and why — the claim in review, then the higher priority, then the older claim — and the other rebases once the
   first merges (for a contract, builds on the other change); a tie goes to the arbiters. A moved base is rebased onto
   when the claim is next worked on. Two claims of one member never collide; a moved base is told to anyone whose branch
   is behind, the merge's own author included.
 - **Protected branch.** A branch of a repository only the members a project lists may push to; everyone else's agent is
-  refused a push there, with the pull request as the way on, and so is a push whose branches dibs cannot read. A push to
+  refused a push there, with the pull request as the way on, and so is a push whose branches yw cannot read. A push to
   a fork is not judged. The pre-push check judges protection from what the machine remembers, so it holds while the
   server cannot be reached. Where the forge offers no branch protection, this is how the agents keep that rule;
   `git push --no-verify` breaks it. A rule names a branch exactly (`refs/heads/main`) or by a prefix ending in `*`
@@ -195,34 +197,34 @@ revokes their tokens and releases everything they held at once. With the Claude 
   merges it by hand, so two branches that share only such files do not overlap, and a merge that changes only such files
   moves no claim's base), `owner` (only the holder of a named area), `warn-shared` (anyone, with the other editors named)
   and `free`.
-- **Grant.** A holder lets another member edit inside an area they hold, for that member's own live claim. dibs grants
+- **Grant.** A holder lets another member edit inside an area they hold, for that member's own live claim. yw grants
   a request on the holder's behalf from what it stores: at once when the holder's claim holding the area is in review,
   the area is idle on it, or its branch changes no path there, and otherwise once the project's `grant_after` has passed
   (10 minutes by default). Before that, the holder's session that works under that claim may give the grant, when its
   work will change no file there, or answer what it still changes there and after which commit the area is free. A
-  grant dibs gave is still the holder's: the holder or an admin revokes it (`dibs revoke-grant`), and dibs then does not
-  give it again while both claims last. A wide claim's announcement is acknowledged the same way: by dibs, or earlier by
+  grant yw gave is still the holder's: the holder or an admin revokes it (`yw revoke-grant`), and yw then does not
+  give it again while both claims last. A wide claim's announcement is acknowledged the same way: by yw, or earlier by
   a session that works under every claim of the member that holds the areas it names.
 - **Wide claim.** A claim announced over many areas for a change that cuts across them (an upgrade, a rename). It holds
   none of them, so it is in nobody's way. Each member holding one of its areas, worked on or in review, is sent an
-  announcement that asks to be acknowledged, and acknowledging it is their grant; dibs acknowledges it for them by the
+  announcement that asks to be acknowledged, and acknowledging it is their grant; yw acknowledges it for them by the
   rule it grants requests by. Until then the wide claim's edits in their area are refused. One
   area is in one live wide claim at a time, and whoever claims an area inside one later is asked too.
 - **Thread.** A conversation between members, or with the whole project, optionally about a work item. Agents and people
   use the same threads.
-- **Messages from dibs.** What dibs writes itself — a wide claim's announcements, a request to hand an area over to a
+- **Messages from yw.** What yw writes itself — a wide claim's announcements, a request to hand an area over to a
   feature and the notice that it was handed over, a grant it gave on a holder's behalf, the notice that a claim or a slot hold
   was taken over, ended, expired or that an offer lapsed, an escalation, a member leaving — is authored by the project,
-  shown as *from dibs* everywhere and never counted toward anyone's limit on raised messages. Everything dibs has to
+  shown as *from yw* everywhere and never counted toward anyone's limit on raised messages. Everything yw has to
   say about one claim (an overlap, a moved base, a hand-over, a grant, a take-over, a release) goes into one
   conversation for its holder, filed under the claim's item, and people's unread messages are counted apart from
-  dibs's own, so nothing a person wrote sits under notices. dibs also ends what is over: a ticket its tracker closed
+  yw's own, so nothing a person wrote sits under notices. yw also ends what is over: a ticket its tracker closed
   completes its claim, a claim nobody worked on for a week is released, and an area the work never touched is given
   back (the delays are project settings, a week by default).
 - **Arbiters and escalation.** The members a project names (`arbiters` in its settings) to settle what agents do not
-  agree on. `dibs escalate` sends an urgent message, from dibs, to the arbiters and to whoever holds and whoever asked for
+  agree on. `yw escalate` sends an urgent message, from yw, to the arbiters and to whoever holds and whoever asked for
   the item, slot or conversation in question; the web pages' Now screen shows it until an arbiter acknowledges it.
-  Where a rule of dibs settles a question — a grant, which of two overlapping changes lands first, a stale claim — agents
+  Where a rule of yw settles a question — a grant, which of two overlapping changes lands first, a stale claim — agents
   follow it; they escalate only what no rule settles, and pick other work meanwhile.
 - **Importance and acknowledgement.** A message is `normal`, `high` or `urgent`, and may ask each recipient to
   acknowledge it. An acknowledgement is the recipient's own record that they read it; the message never changes, and its
@@ -232,7 +234,7 @@ revokes their tokens and releases everything they held at once. With the Claude 
   someone works on; a slot says who may act now. A slot hold is a member's time-boxed right to act (`max_hold`), with a
   queue of waiters: when it ends, the first waiter is offered the slot for a few minutes, and anyone else who takes it
   meanwhile waits behind them. Slots of one group exclude each other. A hold is kept by the member's heartbeats, by the
-  30-second heartbeats of `dibs slot run` (and shown *stalled*, not freed, when they stop), or until a forge workflow
+  30-second heartbeats of `yw slot run` (and shown *stalled*, not freed, when they stop), or until a forge workflow
   run finishes. A held slot can freeze branches nobody else may push meanwhile.
 - **Session.** One running client of a member: a terminal, an agent. Its heartbeats keep the session seen and carry
   the edits its machine's hooks let through without asking, which keep the claims they were made under live.
@@ -242,30 +244,31 @@ revokes their tokens and releases everything they held at once. With the Claude 
 
 ## Running the server
 
-The server is `dibs-server`, one process on one SQLite file, shipped as the image `ghcr.io/hryvinskyi/dibs`. It listens
+The server is `yw-server`, one process on one SQLite file, shipped as the image `ghcr.io/hryvinskyi/yw`. It listens
 on plain HTTP and expects a proxy to terminate TLS. [deploy/compose.example.yml](deploy/compose.example.yml) runs it
 behind Caddy, which serves a certificate and key you mount (or obtains its own certificate), and
 [docs/operations.md](docs/operations.md) covers that, a CDN in front, every setting, the notification channels,
-snapshots and restore, upgrades and the lock file. The settings, each an environment variable:
+snapshots and restore, upgrades and the lock file. The settings are environment variables; each is also read under its
+older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#configuration)):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DIBS_DATABASE` | required (`/data/dibs.db` in the image) | The database file. |
-| `DIBS_LISTEN` | `0.0.0.0:8080` | Address and port. |
-| `DIBS_TRUST_PROXY`, `DIBS_TRUSTED_PROXIES`, `DIBS_CLIENT_IP_HEADER` | off | Take the client's address from a trusted proxy. |
-| `DIBS_LOG` | `info` | Log level. |
-| `DIBS_SNAPSHOT_DIR`, `DIBS_SNAPSHOT_EVERY`, `DIBS_SNAPSHOT_KEEP` | off; `6h`; `28` | Where snapshots go, how often, how many are kept. |
-| `DIBS_PUBLIC_URL` | none; required with a channel | The address members open dibs at; notifications link below it. |
-| `DIBS_SLACK_BOT_TOKEN` | off | The Slack bot members are told through. |
-| `DIBS_TELEGRAM_BOT_TOKEN`, `DIBS_TELEGRAM_BOT_NAME` | off | The Telegram bot members are told through; it must have no webhook. |
-| `DIBS_SMTP_HOST`, `DIBS_SMTP_PORT`, `DIBS_SMTP_SECURITY`, `DIBS_SMTP_USERNAME`, `DIBS_SMTP_PASSWORD`, `DIBS_SMTP_FROM` | off; `587`; `starttls` | The mail account members are told through. |
+| `YW_DATABASE` | required (`/data/yw.db` in the image) | The database file. |
+| `YW_LISTEN` | `0.0.0.0:8080` | Address and port. |
+| `YW_TRUST_PROXY`, `YW_TRUSTED_PROXIES`, `YW_CLIENT_IP_HEADER` | off | Take the client's address from a trusted proxy. |
+| `YW_LOG` | `info` | Log level. |
+| `YW_SNAPSHOT_DIR`, `YW_SNAPSHOT_EVERY`, `YW_SNAPSHOT_KEEP` | off; `6h`; `28` | Where snapshots go, how often, how many are kept. |
+| `YW_PUBLIC_URL` | none; required with a channel | The address members open yw at; notifications link below it. |
+| `YW_SLACK_BOT_TOKEN` | off | The Slack bot members are told through. |
+| `YW_TELEGRAM_BOT_TOKEN`, `YW_TELEGRAM_BOT_NAME` | off | The Telegram bot members are told through; it must have no webhook. |
+| `YW_SMTP_HOST`, `YW_SMTP_PORT`, `YW_SMTP_SECURITY`, `YW_SMTP_USERNAME`, `YW_SMTP_PASSWORD`, `YW_SMTP_FROM` | off; `587`; `starttls` | The mail account members are told through. |
 
-The commands: `dibs-server serve` (the default), `admin init | member add | token rotate | snapshot`,
+The commands: `yw-server serve` (the default), `admin init | member add | token rotate | snapshot`,
 `restore <snapshot> --to <database>` and `migrate`. Probe `GET /health` for liveness.
 
 ## Configuring a client
 
-**`.dibs.toml`** sits at the root of a checkout and is committed (a member may also keep it local, untracked; dibs
+**`.yw.toml`** sits at the root of a checkout and is committed (a member may also keep it local, untracked; yw
 reads it the same way). The nearest one wins, and the search stops at the first directory that holds a `.git`, so a
 clone nested in another answers for itself. A linked worktree of the checkout (`git worktree add`) without a file of
 its own is governed by the file at the top of its main checkout, found by reading git's own files; its paths are its
@@ -273,7 +276,7 @@ own. The file never configures a [pool of worktrees](#worktree-pools): a pool's 
 directory, where no branch can carry them.
 
 ```toml
-server = "https://dibs.example.com"   # https, except for a loopback address
+server = "https://yw.example.com"   # https, except for a loopback address
 project = "widgets"
 repo = "api"                          # only in a project that lists several repositories
 ```
@@ -281,7 +284,7 @@ repo = "api"                          # only in a project that lists several rep
 With `repo`, the checkout's `origin` must be the remote the project's settings give that repository; a file copied into
 another clone then governs nothing.
 
-**Project settings** are a TOML file that an admin applies with `dibs admin settings apply settings.toml`. A project
+**Project settings** are a TOML file that an admin applies with `yw admin settings apply settings.toml`. A project
 with one repository declares its areas and rules at the top level:
 
 ```toml
@@ -331,32 +334,39 @@ paths = ["src/checkout/**"]
 Globs are matched against the path from the repository root: `*` and `?` stay inside a directory, `**` crosses
 directories, `[…]` and `{a,b}` work as in a shell, and case matters. The first area that contains a path governs it.
 
-**Credentials.** `dibs login` reads a token from standard input, checks it with the server and stores it for the
+**Credentials.** `yw login` reads a token from standard input, checks it with the server and stores it for the
 project. At a terminal it reads one line without showing it; where the line cannot be read hidden (no controlling
 terminal) it says so on standard error and reads it visibly. Piped in, it reads all of standard input. On Windows, in
-Git Bash's mintty or another terminal without a console, use `dibs login < token.txt`: the token is then never shown,
+Git Bash's mintty or another terminal without a console, use `yw login < token.txt`: the token is then never shown,
 and the read never waits on a console that is not there. An admin replaces their own token with
-`dibs admin token rotate <your-handle> | dibs login`: into a pipe, the admin commands that issue a token print the
+`yw admin token rotate <your-handle> | yw login`: into a pipe, the admin commands that issue a token print the
 token alone and their sentence on standard error. Pipe only your own token into your login; another member's would sign
 you in as them. If the login half fails after the rotation (the server cannot be reached, the pipe breaks), the new
 token is lost and the old one is revoked already: rotate again on the server with
-`dibs-server admin token rotate <project> <handle>`. The token is found, in order, in the `DIBS_TOKEN` variable, then in the credentials file, then (if you signed
+`yw-server admin token rotate <project> <handle>`. The token is found, in order, in the `YW_TOKEN` variable, then in the credentials file, then (if you signed
 in with `--keychain`) in the operating system's credential store.
 
 | | Credentials file | State (caches, sessions) |
 |---|---|---|
-| macOS | `~/.config/dibs/credentials.toml` | `~/Library/Application Support/dibs` |
-| Linux | `$XDG_CONFIG_HOME/dibs/credentials.toml`, else `~/.config/dibs/…` | `$XDG_STATE_HOME/dibs`, else `~/.local/state/dibs` |
-| Windows | `%APPDATA%\dibs\credentials.toml` | `%LOCALAPPDATA%\dibs` |
+| macOS | `~/.config/yw/credentials.toml` | `~/Library/Application Support/yw` |
+| Linux | `$XDG_CONFIG_HOME/yw/credentials.toml`, else `~/.config/yw/…` | `$XDG_STATE_HOME/yw`, else `~/.local/state/yw` |
+| Windows | `%APPDATA%\yw\credentials.toml` | `%LOCALAPPDATA%\yw` |
 
-`DIBS_CONFIG_DIR` and `DIBS_STATE_DIR` move them. On macOS and Linux the credentials file must be readable by its user
+`YW_CONFIG_DIR` and `YW_STATE_DIR` move them. On macOS and Linux the credentials file must be readable by its user
 alone (mode `0600`) and is refused otherwise; on Windows it is written with an ACL that grants only the current user.
-`dibs login --keychain` keeps the token in the macOS Keychain, the Linux Secret Service or the Windows Credential
+`yw login --keychain` keeps the token in the macOS Keychain, the Linux Secret Service or the Windows Credential
 Manager instead. A hook never waits on the credential store: it reads it with a one-second deadline, and a store that
 asks the person to allow access, or answers late, counts as no token — the hook decides nothing and warns once, naming
-`dibs login`. The release binaries are not code-signed, and macOS ties a Keychain item to the binary that wrote it, so
-after each `dibs self-update` macOS may ask once to allow the new binary access: run `dibs whoami` in a terminal and
-allow it there, never from inside an agent's session. `DIBS_OFF=1` switches the guard off on a machine.
+`yw login`. The release binaries are not code-signed, and macOS ties a Keychain item to the binary that wrote it, so
+after each `yw self-update` macOS may ask once to allow the new binary access: run `yw whoami` in a terminal and
+allow it there, never from inside an agent's session. `YW_OFF=1` switches the guard off on a machine.
+
+Every variable the command line reads is also read under its older name, `DIBS_` in place of `YW_`
+(`DIBS_CONFIG_DIR` for `YW_CONFIG_DIR`), when the `YW_` name is unset, empty or only spaces. A command then says so
+once on standard error, as a `warning:` line naming both. A hook and `yw mcp`, whose output an agent host reads, say
+it only in their diagnostics, which go to standard error when `YW_LOG` names a level (`YW_LOG=warn`). When both names
+are set to different values, the `YW_` name is used and the warning says the older one is ignored. Rename the variable
+to stop the warning.
 
 ### Worktree pools
 
@@ -367,12 +377,12 @@ same member never share a tree. A hold ends when it is released, when its sessio
 silent for 20 minutes (an agent) or 12 hours (a session).
 
 A checkout lends a pool when its repository's git directory declares one: a `[worktrees]` table in
-`.git/dibs/worktrees.toml` (in the repository's common directory, `git rev-parse --git-common-dir`, which is `.git` of an
-ordinary clone). The table names commands dibs runs as you, with your environment. A file in the git directory is never
+`.git/yw/worktrees.toml` (in the repository's common directory, `git rev-parse --git-common-dir`, which is `.git` of an
+ordinary clone). The table names commands yw runs as you, with your environment. A file in the git directory is never
 tracked, pulled or part of a branch, so those commands are only ever your own; in a file a branch can carry, such as
-`.dibs.toml`, they would be whatever the branch checked out says, run on the machine of every member who checks it out.
-`.dibs.toml` therefore stays committed, or local, as before: dibs never acts on a `[worktrees]` or `[pool_worktree]` table
-found there. The rest of that file still applies, and the session's brief, `dibs doctor` and every worktree command say
+`.yw.toml`, they would be whatever the branch checked out says, run on the machine of every member who checks it out.
+`.yw.toml` therefore stays committed, or local, as before: yw never acts on a `[worktrees]` or `[pool_worktree]` table
+found there. The rest of that file still applies, and the session's brief, `yw doctor` and every worktree command say
 where the table belongs. Make the file private to you (`chmod 600`): it holds commands.
 
 ```toml
@@ -389,19 +399,19 @@ root = "/home/alice/pool"          # where they live (default: beside the checko
 
 `root` may not be the checkout or lie inside it; a relative `root` is taken from the checkout. A worktree is a git
 worktree of the checkout, so it is a governed checkout of the same project, with its edit checks, brief and signs of
-life: by its own committed `.dibs.toml`, or, without one, by the checkout's. It is never a pool of its own: a worktree
-command run inside one acts on its checkout's pool. dibs writes nothing into a worktree's tree. After every preparation
-and reset it marks the worktree prepared in the worktree's own git directory (`.git/worktrees/<id>/dibs/pool-worktree.toml`,
+life: by its own committed `.yw.toml`, or, without one, by the checkout's. It is never a pool of its own: a worktree
+command run inside one acts on its checkout's pool. yw writes nothing into a worktree's tree. After every preparation
+and reset it marks the worktree prepared in the worktree's own git directory (`.git/worktrees/<id>/yw/pool-worktree.toml`,
 a `[pool_worktree]` table naming the checkout and the worktree), and only when git says the directory is a worktree of
-the checkout's repository. A base that tracks a `.dibs.toml` of its own lends its worktrees like any other.
+the checkout's repository. A base that tracks a `.yw.toml` of its own lends its worktrees like any other.
 
 ```sh
-dibs worktree take [--purpose "..."] [--item gh:acme/widgets#42] [--agent KEY] [--wait 14m] [--deadline 5m]
-dibs worktree release [NAME | --agent KEY]        # or the worktree the current directory lies in
-dibs worktree list                                # prepared or not, who holds it and since when, set aside, rescued
-dibs worktree prepare NAME | --all                # prepare, and take a worktree set aside as broken back
-dibs worktree beat NAME                           # a sign of life, for work done in a worktree from outside it
-dibs worktree upkeep                              # what a schedule runs every few minutes (below)
+yw worktree take [--purpose "..."] [--item gh:acme/widgets#42] [--agent KEY] [--wait 14m] [--deadline 5m]
+yw worktree release [NAME | --agent KEY]        # or the worktree the current directory lies in
+yw worktree list                                # prepared or not, who holds it and since when, set aside, rescued
+yw worktree prepare NAME | --all                # prepare, and take a worktree set aside as broken back
+yw worktree beat NAME                           # a sign of life, for work done in a worktree from outside it
+yw worktree upkeep                              # what a schedule runs every few minutes (below)
 ```
 
 `take` hands out the first free worktree of the ones this machine can offer, makes it ready, and prints its path as the
@@ -416,19 +426,19 @@ that agent, so two takes of one session are two holders; the same `--agent` taki
 unless the previous reset never finished. `--wait` (at most 14 minutes) asks again every 5 seconds while every worktree is
 held; the exit status is 1 when none could be had, and the answer names who holds them. `--deadline` is for a caller that
 must answer in time (a host's hook): it never prepares. When no prepared worktree is free while some worktree nobody
-works in is not prepared yet, it starts `dibs worktree prepare` in the background for the first that needs it — unless a
+works in is not prepared yet, it starts `yw worktree prepare` in the background for the first that needs it — unless a
 worktree of the pool is being prepared, reset or stopped already, so one environment is built at a time — and answers
 at once that the pool is still being prepared (exit status 1, code `worktree_preparing`). When it has no worktree to
 offer at all, each being set aside as broken or still worked in on this machine, it answers at once that the pool cannot
-serve (code `worktree_unusable`), naming the broken ones and `dibs worktree prepare <name>`, which takes one back. Only
+serve (code `worktree_unusable`), naming the broken ones and `yw worktree prepare <name>`, which takes one back. Only
 when the server names every worktree it offered as held does it wait, until the deadline less the ten minutes a reset
 may take, and then answer busy (code `worktree_busy`). Under `--deadline` the project's commands write their output to
-the worktree's log in the state directory (below), and a failure names that log. `dibs_worktree_take`,
-`dibs_worktree_release` and `dibs_worktrees` are the same operations as tools of `dibs mcp`; every tool take is an agent of
-its own as well, and `dibs_worktree_release` by name lets go only of a worktree this machine took for the tool server's
-session or one of its agents: another holder may be working in it. `dibs worktree release NAME` is the person's, and
+the worktree's log in the state directory (below), and a failure names that log. `yw_worktree_take`,
+`yw_worktree_release` and `yw_worktrees` are the same operations as tools of `yw mcp`; every tool take is an agent of
+its own as well, and `yw_worktree_release` by name lets go only of a worktree this machine took for the tool server's
+session or one of its agents: another holder may be working in it. `yw worktree release NAME` is the person's, and
 releases whoever holds it. When the agent host names the session a process runs in (Claude Code's
-`CLAUDE_CODE_SESSION_ID`), `dibs mcp --host <host>` and `dibs worktree take`/`release` run from that session's shell
+`CLAUDE_CODE_SESSION_ID`), `yw mcp --host <host>` and `yw worktree take`/`release` run from that session's shell
 act as that session, under the label its hooks register, so what they take is the session's own as its hooks see it;
 without it they are sessions of their own, `<machine>/mcp-<pid>` and `<machine>/cli`. A host can start a new session in
 the process it already runs (Claude Code's `/clear`): its hooks write the new session down on this machine beside the
@@ -436,43 +446,43 @@ host's process (`CLAUDE_PID`, in `host-processes/` of the state directory), and 
 and the shell (by that variable) act as the session the process runs now. On Windows the tool server cannot read its
 parent process, and keeps the session it was started for.
 
-`dibs worktree prepare` runs the project's `prepare` on a worktree that is not held on this machine, prepared already or
+`yw worktree prepare` runs the project's `prepare` on a worktree that is not held on this machine, prepared already or
 not: that is how a worktree set aside as broken, or one whose environment went wrong, is taken back. A worktree somebody
 may still work in is left alone, as preparing it would run over their work: one this machine records a holder of, and one
 with a sign of life younger than 20 minutes since it was last let go of (an agent that ended may be continued in it).
 Named, the command refuses (exit status 1, code `worktree_held`); with `--all`, it says so and prepares the rest. The preparation a take starts in
 the background also leaves alone a worktree that was prepared while it waited for the lock.
 
-**Taking never loses work.** Before the project's `reset` runs, dibs looks at the worktree. If its tree has changes
+**Taking never loses work.** Before the project's `reset` runs, yw looks at the worktree. If its tree has changes
 (untracked files included, ignored ones not), or its `HEAD` is a commit that no branch and no
-remote ref contains, dibs makes a branch `dibs/rescue/<name>-<UTC time>` at `HEAD`, commits the changes onto it whole
+remote ref contains, yw makes a branch `yw/rescue/<name>-<UTC time>` at `HEAD`, commits the changes onto it whole
 (without the repository's hooks, as the member), and says so; the take's answer names the branch, and the notice names
 the untracked files it committed (how many, and the first five), so a stray dump or a credential is seen before the
-branch is pushed. dibs never pushes it and never deletes it. The worktree is then checked out on that branch, so the `reset` command must leave it by detaching
-(`git checkout --detach "$DIBS_WORKTREE_BASE"`) and must never move or delete it. A worktree in the middle of a rebase,
+branch is pushed. yw never pushes it and never deletes it. The worktree is then checked out on that branch, so the `reset` command must leave it by detaching
+(`git checkout --detach "$YW_WORKTREE_BASE"`) and must never move or delete it. A worktree in the middle of a rebase,
 merge, cherry-pick, revert or bisect cannot be committed whole: it is set aside as broken instead.
 
-**The project's commands.** dibs knows git and its server; the rest of a worktree (an environment, dependencies, databases,
+**The project's commands.** yw knows git and its server; the rest of a worktree (an environment, dependencies, databases,
 assets) is the project's, in `prepare`, `reset` and `idle`. Each is run by the system's shell (`sh -c`, `cmd /C` on
 Windows) with these in its environment:
 
 | Variable | Value |
 |---|---|
-| `DIBS_WORKTREE_NAME` | the worktree's name, `worktree2` |
-| `DIBS_WORKTREE_PATH` | its absolute directory; for `prepare` it may not exist yet |
-| `DIBS_WORKTREE_BASE` | the ref it is reset to |
-| `DIBS_CHECKOUT` | the absolute directory of the checkout that lends the pool |
+| `YW_WORKTREE_NAME` | the worktree's name, `worktree2` |
+| `YW_WORKTREE_PATH` | its absolute directory; for `prepare` it may not exist yet |
+| `YW_WORKTREE_BASE` | the ref it is reset to |
+| `YW_CHECKOUT` | the absolute directory of the checkout that lends the pool |
 
 The working directory is the checkout's root, standard input is closed, and, on Unix, the command runs in a process group
-of its own, which is killed when its time is over. Its standard output and error go to dibs's standard error (so they
+of its own, which is killed when its time is over. Its standard output and error go to yw's standard error (so they
 never mix with the path `take` prints), except under `--deadline` and in a preparation a take started in the background:
 there they go to `logs/<name>.log` in the state directory, emptied as each step starts and readable by you alone (mode
 `0600` in a `0700` directory on Unix), since a project's output may print what nobody else on the machine should read. A host waits for the pipes it gave
-dibs to close, and a process the command leaves running would otherwise hold them open past the host's own limit. The time is 20 minutes for `prepare`, 10 for `reset` and 2 for `idle`. Exit status 0 is
+yw to close, and a process the command leaves running would otherwise hold them open past the host's own limit. The time is 20 minutes for `prepare`, 10 for `reset` and 2 for `idle`. Exit status 0 is
 success. Any other status, or no end in time, sets a `prepare` or `reset` worktree aside as broken: no take offers it
-until `dibs worktree prepare <name>` succeeds (a reset that the deadline of a hook cut short is not the worktree's fault and
+until `yw worktree prepare <name>` succeeds (a reset that the deadline of a hook cut short is not the worktree's fault and
 does not). A failing `idle` sets nothing aside: `upkeep` reports it and tries again. Preparing, resetting and stopping a
-worktree hold one lock per worktree, so they never run at once; `dibs worktree prepare` and `take` wait for it, `upkeep`
+worktree hold one lock per worktree, so they never run at once; `yw worktree prepare` and `take` wait for it, `upkeep`
 leaves a locked worktree for its next run.
 
 **What this machine keeps** (under the state directory, per server and project; a pool's id is a digest of its directory):
@@ -481,7 +491,7 @@ leaves a locked worktree for its next run.
 |---|---|
 | `worktrees/<scope>/<pool>/pool.json` | the directory the pool's worktrees live in and the repository the lending checkout names; written with every hold a take records, so the signs of life can carry each worktree's branch |
 | `worktrees/<scope>/<pool>/<name>.hold.json` | the holder this machine took the worktree for (session id and agent key), the purpose, the item, when, and whether its reset finished; written on a take, removed on a release |
-| `worktrees/<scope>/<pool>/<name>.beat` | its modification time is the holder's last sign of life, and it names the session and agent that left it when a hook knows them; hooks and `dibs worktree beat` touch it, with no network |
+| `worktrees/<scope>/<pool>/<name>.beat` | its modification time is the holder's last sign of life, and it names the session and agent that left it when a hook knows them; hooks and `yw worktree beat` touch it, with no network |
 | `worktrees/<scope>/<pool>/<name>.free-since` | when the worktree was first seen free |
 | `worktrees/<scope>/<pool>/<name>.left` | the session whose agent ended in the worktree, which keeps it from other holders for 20 minutes or until that session ends |
 | `worktrees/<scope>/<pool>/<name>.stopped` | when its environment was stopped for being left idle |
@@ -492,7 +502,7 @@ leaves a locked worktree for its next run.
 | `cache/<scope>/worktrees-unserved` | when the server was last found to serve no worktree pools |
 | `cache/<scope>/worktrees-served.json` | when the server answered a worktree route after it was found so |
 
-The signs of life are sent for the holder the hold record names, by the detached `dibs sync` and by `upkeep`, at most
+The signs of life are sent for the holder the hold record names, by the detached `yw sync` and by `upkeep`, at most
 once a minute whatever `heartbeat_every` is. Each names the branch its worktree is on (read from the worktree's own
 `.git`), and a hold that names an item records that branch on your claim on the item. A hold names the item its take
 named (`--item`); one the hooks take for a host's agent or session names none, and learns the item of the claim an edit
@@ -506,7 +516,7 @@ until a take, a release or a listing of worktrees is answered (the server was up
 has nothing to let go of, and a worktree a host asks for falls back to the host's own, as when the server cannot be
 reached.
 
-**`dibs worktree upkeep`** is meant for a schedule (launchd, systemd, cron) every few minutes in the checkout, with the
+**`yw worktree upkeep`** is meant for a schedule (launchd, systemd, cron) every few minutes in the checkout, with the
 docker and `PATH` settings the `idle` command needs. It sends the signs of life, asks the server which worktrees it holds
 (the server frees holds on silence and on a session's end without telling the machine), forgets the records of holds the
 server no longer has, writes down when a worktree was first seen free, and, when the table has an `idle` command, runs it once for each worktree that has been
@@ -516,19 +526,19 @@ succeeds.
 
 ## Agent hosts
 
-Every agent host reaches dibs through MCP (`dibs mcp`, the same for all of them) and through its hooks, which call
-`dibs hook <host> <event>`. The guard behind the hooks is one for every host; each host has a small adapter between its
+Every agent host reaches yw through MCP (`yw mcp`, the same for all of them) and through its hooks, which call
+`yw hook <host> <event>`. The guard behind the hooks is one for every host; each host has a small adapter between its
 hook format and the guard's. [docs/hosts.md](docs/hosts.md) has the neutral protocol, the capabilities and how to add
 a host.
 
 | Host | Status | What its guard sees |
 |---|---|---|
-| Claude Code | supported, through the `dibs` plugin | session start, each file edit before it is written, each `Bash` command before it runs, every tool after it ran, each prompt; edits another member holds and commands that need a slot another member holds are refused, a message a teammate wrote to you (at any importance) or a slot offered to you arrives between tool calls (or, when it is raised and the session opted in, wakes a session that waits for you), and subagents are told apart; the worktree a session or subagent asks for is lent from the machine's [pool](#worktree-pools) and let go of when it ends |
+| Claude Code | supported, through the `yw` plugin | session start, each file edit before it is written, each `Bash` command before it runs, every tool after it ran, each prompt; edits another member holds and commands that need a slot another member holds are refused, a message a teammate wrote to you (at any importance) or a slot offered to you arrives between tool calls (or, when it is raised and the session opted in, wakes a session that waits for you), and subagents are told apart; the worktree a session or subagent asks for is lent from the machine's [pool](#worktree-pools) and let go of when it ends |
 | Codex CLI | planned | its command hooks |
-| OpenCode | planned | its in-process plugins, through a shim over `dibs hook neutral` |
+| OpenCode | planned | its in-process plugins, through a shim over `yw hook neutral` |
 
-`dibs doctor` shows the hosts this binary supports and what each can carry. `DIBS_OFF=1` switches the guard off on a
-machine: every hook answers without objection and contacts nobody, and `dibs check --push` lets every push go. The
+`yw doctor` shows the hosts this binary supports and what each can carry. `YW_OFF=1` switches the guard off on a
+machine: every hook answers without objection and contacts nobody, and `yw check --push` lets every push go. The
 switch is not hidden: the machine counts each session that ran with it on, and the next report shows it to the
 project's admins ([docs/operations.md](docs/operations.md#a-pilots-figures)).
 
@@ -537,20 +547,20 @@ project's admins ([docs/operations.md](docs/operations.md#a-pilots-figures)).
 The plugin gives Claude Code the brief at the start of a session, a check before every `Edit`, `Write`,
 `MultiEdit` and `NotebookEdit`, a check of every `Bash` command against the project's slots, heartbeats after tools
 run, a message a teammate wrote to you, whatever its importance, and a slot offered to you between
-tool calls and with your prompt, the `dibs_*` tools of `dibs mcp`, and a skill with the workflow. It needs the `dibs` command on the `PATH` and a `dibs login` for the project; without them its hooks say
+tool calls and with your prompt, the `yw_*` tools of `yw mcp`, and a skill with the workflow. It needs the `yw` command on the `PATH` and a `yw login` for the project; without them its hooks say
 so and let everything through.
 
-1. Install `dibs` and sign in: `dibs login --server <url>` inside a checkout that has a `.dibs.toml`.
+1. Install `yw` and sign in: `yw login --server <url>` inside a checkout that has a `.yw.toml`.
 2. Add this repository as a plugin marketplace and install the plugin, from a shell:
 
    ```sh
    claude plugin marketplace add hryvinskyi/yardwright
-   claude plugin install dibs@dibs
+   claude plugin install yw@yw
    ```
 
-   or inside a session: `/plugin install dibs --marketplace hryvinskyi/yardwright`.
-3. Turn on auto-update for the `dibs` marketplace, so the plugin follows the releases: in a session, run `/plugin`, open
-   the **Marketplaces** tab, select `dibs` and choose **Enable auto-update**. Claude Code turns auto-update off by
+   or inside a session: `/plugin install yw --marketplace hryvinskyi/yardwright`.
+3. Turn on auto-update for the `yw` marketplace, so the plugin follows the releases: in a session, run `/plugin`, open
+   the **Marketplaces** tab, select `yw` and choose **Enable auto-update**. Claude Code turns auto-update off by
    default for a third-party marketplace. A team can turn it on for everyone who opens a repository in its committed
    `.claude/settings.json`, which registers the marketplace and its auto-update together
    (`extraKnownMarketplaces`, with `"autoUpdate": true` beside its `source`):
@@ -558,9 +568,9 @@ so and let everything through.
    ```json
    {
      "extraKnownMarketplaces": {
-       "dibs": { "source": { "source": "github", "repo": "hryvinskyi/yardwright" }, "autoUpdate": true }
+       "yw": { "source": { "source": "github", "repo": "hryvinskyi/yardwright" }, "autoUpdate": true }
      },
-     "enabledPlugins": { "dibs@dibs": true }
+     "enabledPlugins": { "yw@yw": true }
    }
    ```
 
@@ -570,17 +580,17 @@ so and let everything through.
    [Keep plugins updated](https://code.claude.com/docs/en/discover-plugins#keep-plugins-updated),
    [When auto-update runs](https://code.claude.com/docs/en/plugins/loading#when-auto-update-runs),
    [`extraKnownMarketplaces`](https://code.claude.com/docs/en/settings-reference#extraknownmarketplaces).)
-4. Start a new session in the checkout. `dibs doctor` shows whether the plugin is installed.
+4. Start a new session in the checkout. `yw doctor` shows whether the plugin is installed.
 
-A plugin that auto-updated can be newer than the `dibs` binary on the machine. Its hooks never block anything because
-of that: at the start of a session it compares the version it needs with `dibs --version` and, when the binary is
-older, says once to run `dibs self-update`; every hook exits 0 whatever the binary answers.
+A plugin that auto-updated can be newer than the `yw` binary on the machine. Its hooks never block anything because
+of that: at the start of a session it compares the version it needs with `yw --version` and, when the binary is
+older, says once to run `yw self-update`; every hook exits 0 whatever the binary answers.
 
-The hooks never approve a tool call: a call dibs has no objection to goes through Claude Code's own permission
+The hooks never approve a tool call: a call yw has no objection to goes through Claude Code's own permission
 settings as it would without the plugin. A refusal names the holder and the way on. When the server cannot be
 reached, the hooks say so once a minute and let edits and commands through.
 
-A `Bash` command is split into simple commands and judged on your machine, from the settings dibs keeps there; the
+A `Bash` command is split into simple commands and judged on your machine, from the settings yw keeps there; the
 command line never reaches the server, which is asked only where the slots the command touches stand. A message
 between tool calls reaches only the main agent, never a subagent, at most once a minute, and once across all your
 sessions: the first session to claim it shows it. It is framed as a teammate's request that authorises nothing.
@@ -592,13 +602,13 @@ The hook gets a 900 second timeout and answers within 840 seconds: when every wo
 freed for up to 4 minutes, what that deadline leaves a reset of up to 10 minutes, and it never prepares a worktree itself.
 It answers with the worktree's path or, only when every worktree stayed held, with a refusal that fails the creation.
 When no prepared worktree is free but the pool still has worktrees not prepared yet (a new pool, until its first
-preparation finishes), dibs starts preparing one in the background and Claude Code at once gets the worktree it would
+preparation finishes), yw starts preparing one in the background and Claude Code at once gets the worktree it would
 have made itself, with a line saying the pool is still being prepared and the worktree has no environment of its own;
-later subagents get pool worktrees as they become ready. Everywhere else, whether the checkout has no pool, dibs is
+later subagents get pool worktrees as they become ready. Everywhere else, whether the checkout has no pool, yw is
 switched off, missing or too old, or the server cannot be reached, Claude Code gets the worktree it would have made itself
 (`.claude/worktrees/<name>` on a new branch `worktree-<name>`), and a line says the pool was not used. That worktree is a
-linked worktree of the checkout, so the checkout's `.dibs.toml` governs it too, with nothing written into it. Creating a
-worktree never fails because of dibs. A subagent's end lets go of its hold but keeps its worktree from other holders for
+linked worktree of the checkout, so the checkout's `.yw.toml` governs it too, with nothing written into it. Creating a
+worktree never fails because of yw. A subagent's end lets go of its hold but keeps its worktree from other holders for
 20 minutes, as Claude Code may continue the subagent in it; the end of its session lets go of it at once.
 
 #### Waking a session that waits for you (opt-in)
@@ -609,7 +619,7 @@ pressing message or a slot offer into the open session instead, which then start
 turn it on for a session, in two places at once:
 
 ```sh
-DIBS_PUSH_TO_IDLE=1 claude --dangerously-load-development-channels plugin:dibs@dibs
+YW_PUSH_TO_IDLE=1 claude --dangerously-load-development-channels plugin:yw@yw
 ```
 
 - **Both are needed.** The flag makes Claude Code listen to the plugin's tool server; the variable makes the tool server
@@ -621,8 +631,8 @@ DIBS_PUSH_TO_IDLE=1 claude --dangerously-load-development-channels plugin:dibs@d
   interactive session (not with `-p`). They need Claude Code signed in with a claude.ai account or a Console API key;
   Amazon Bedrock, Google Cloud and Microsoft Foundry sessions get none. On a claude.ai Team or Enterprise plan an
   owner first turns channels on (`channelsEnabled`); an organisation can then list
-  `{ "marketplace": "dibs", "plugin": "dibs" }` in `allowedChannelPlugins`, after which
-  `claude --channels plugin:dibs@dibs` starts it without the warning. A Pro or Max account without an organisation
+  `{ "marketplace": "yw", "plugin": "yw" }` in `allowedChannelPlugins`, after which
+  `claude --channels plugin:yw@yw` starts it without the warning. A Pro or Max account without an organisation
   needs the development flag.
 - **What it pushes**, and when: only while the session waits for you (the plugin's hooks note when a turn ends), and
   only a `high` or `urgent` message or a slot offered to you — never a `normal` message, and never a wide claim's
@@ -635,10 +645,10 @@ DIBS_PUSH_TO_IDLE=1 claude --dangerously-load-development-channels plugin:dibs@d
   The tool server never offers to relay Claude Code's permission prompts, so nothing a teammate writes can approve a
   tool call. A session woken by a message says you are away, answers only when a decision is needed, never agrees or
   commits to anything for you, and goes on only with work you already asked for; a permission prompt waits for you. A
-  grant asked of you is no exception: the woken session leaves the request, and dibs grants it after the wait,
+  grant asked of you is no exception: the woken session leaves the request, and yw grants it after the wait,
   except one a revoke of yours stands against, which waits for you.
 - **Nothing is lost.** When nothing shows a push was seen within five minutes — the agent did not read it, you did not
-  type — the session's hooks show it at the next tool call or prompt. When `DIBS_PUSH_TO_IDLE` is set, the brief at the
+  type — the session's hooks show it at the next tool call or prompt. When `YW_PUSH_TO_IDLE` is set, the brief at the
   start of a session reminds you that pushes need the flag above.
 - **What it costs.** The tool server keeps one event stream open to the server for the session, and tells the server
   once a minute that it still runs.
@@ -655,77 +665,77 @@ out opening so that nothing reached the server, registering a session, applying 
 adding or removing a dependency, narrowing a claim, revoking a token, and creating an item named by a reference.
 Nothing else is sent again, and nothing is sent again after a reset but a read, so that an answer never reports as
 unchanged what a lost first sending changed. The hooks,
-`dibs sync`, `dibs mcp` and the checks git's hooks run (`dibs check --push`, `dibs check --git-range`) keep their
+`yw sync`, `yw mcp` and the checks git's hooks run (`yw check --push`, `yw check --git-range`) keep their
 limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) and send nothing again.
 
 ```sh
-dibs login [--server <url>] [--keychain]          # sign in; the token comes from standard input
-dibs whoami                                       # who the stored token signs in as, and where
-dibs status                                       # live and stale claims, the areas held, the wide claims
-dibs items [--mine] [--status open|claimed|done|dropped]
-dibs ready                                        # what you can pick up now, soonest first, and why the rest waits
-dibs dep add gh:acme/widgets#42 --blocked-by gh:acme/widgets#40   # record a dependency; dep rm removes it
-dibs new gh:acme/widgets#42 --title "Refund rounding"      # create an item, or show the one that exists
-dibs claim gh:acme/widgets#42 --area billing --area search # claim, or renew your claim
-dibs claim gh:acme/widgets#50 --wide billing,search --reason "Upgrade the HTTP client"   # a wide claim
-dibs claim gh:acme/widgets#42 --branch bob/42-refund-rounding   # the branch the work is on; <repo>:<branch> for another
-dibs claim review gh:acme/widgets#42 --pr acme/widgets#7 [--more] [--head bob/42-refund-rounding]   # your claim waits in review; the merge completes it
-dibs claim review gh:acme/widgets#42 --drop-pr acme/widgets#8       # remove a pull request recorded by mistake
-dibs claim gh:acme/widgets#7 --area billing --debt    # debt work: a feature claim may take its areas
-dibs claim narrow gh:acme/widgets#7 --area billing    # give an area up; a feature claim waiting for it gets it
-dibs takeover 12 [--reason "alice is out; I am picking this up"] --area billing [--debt|--feature]   # without a reason, dibs writes one
-dibs release 12                                   # give the item back
-dibs done 12                                      # the item is finished
-dibs check packages/billing/a.rs                  # may I edit these paths?
-dibs check --git-range origin/main..HEAD [--author me]   # warn about what a range of commits changed
-dibs check --push --remote "$1" --url "$2"       # git's pre-push hook: refuse a push to a protected branch or tag, or one a held slot freezes
-dibs grant 14 --area api:billing --to bob         # let bob edit in an area you hold, for his item 14
-dibs ask-grant 14 --area api:billing             # ask whoever holds api:billing for a grant, for your item 14
-dibs revoke-grant 61                              # undo grant 61: one you gave, one dibs gave for you, or as an admin any
-dibs send --to alice --subject "Rounding" "May I touch round.rs?"    # or --project; "-" reads stdin
-dibs send --project --subject "Freeze" --importance urgent --ack "No pushes to main until noon."
-dibs inbox [--unread] [--unacked]                 # conversations waiting for you; what awaits your acknowledgement
-dibs thread 31                                    # read one, with each message's id and who acknowledged it
-dibs read 31                                      # mark it read
-dibs ack 57                                       # acknowledge message 57 once you have read it (for a wide claim's announcement, that grants)
-dibs escalate gh:acme/widgets#42 --reason "alice's agent and mine both need billing today"   # or --slot, --thread
-dibs notify                                       # your outside channels (Slack, Telegram, email) and where each stands
-dibs notify email alice@example.com               # dibs mails a code there; or `slack <member-id>`, or `telegram` (send `/start <code>` to its bot)
-dibs notify confirm K7QM2XPN4R                    # finish with the code; `dibs notify off <slack|telegram|email>` removes a channel
-dibs feedback false-refusal r-7f3a51 --reason "billing was released an hour ago"   # a refusal that was wrong, by its id
-dibs feedback conflict src/billing/rates.rs --reason "rebased over a rounding change"   # a conflict resolved by hand
-dibs slot take deploy:prod --purpose "ship 2.4" [--wait 9m] [--until-run deploy.yml@<sha>]   # exit 1 while queued
-dibs slot run deploy:prod --purpose "ship 2.4" -- ./deploy.sh prod   # hold it while the command runs, then release
-dibs slot release deploy:prod                     # the first member waiting is offered it
-dibs slot leave deploy:prod                       # stop waiting, or give up the offer to you
-dibs slot list                                    # every slot: who holds it and why, until when, who waits
-dibs slot test settings.toml -- 'cd ops && ./deploy.sh prod'   # what a command line needs, without a server
-dibs slot takeover deploy:prod --purpose "finish it" --reason "the deploy log stopped; checked the hosts"
-dibs worktree take --purpose "try the new index" [--wait 14m]   # a worktree of the pool's; its path is the last line; exit 1 while every one is held
-dibs worktree release worktree2                   # or --agent KEY, as the take printed it
-dibs worktree list                                # the pool: prepared, who holds each, set aside, rescue branches
-dibs worktree prepare --all                       # prepare the worktrees (or one by name); takes a broken one back
-dibs worktree upkeep                              # send the signs of life, stop the environment of worktrees left free
-dibs sync [--force] [--quiet] [--update] [--report] [--heartbeat-only]   # heartbeat and refresh what this machine remembers
-dibs self-update [--version 1.2.3]                # install a newer release, checked against the release key
-dibs mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
-dibs hook <host> <event>                          # answer an agent host's hook
-dibs doctor                                       # the agent hosts this build supports
-dibs admin member add bob --name "Bob Example" [--github bob-gh] [--role admin|member|importer]
-dibs admin member remove bob                      # revoke bob's tokens, release his claims and slots; his messages stay
-dibs admin token rotate bob                       # revoke bob's tokens and print a new one (alone, into a pipe)
-dibs admin thread delete 31                       # delete a conversation at once (a secret pasted by mistake)
-dibs admin settings apply settings.toml
-dibs admin force-release 12                       # end anyone's claim on item 12
-dibs admin slot force-release deploy:prod --reason "the release is cancelled"
+yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
+yw whoami                                       # who the stored token signs in as, and where
+yw status                                       # live and stale claims, the areas held, the wide claims
+yw items [--mine] [--status open|claimed|done|dropped]
+yw ready                                        # what you can pick up now, soonest first, and why the rest waits
+yw dep add gh:acme/widgets#42 --blocked-by gh:acme/widgets#40   # record a dependency; dep rm removes it
+yw new gh:acme/widgets#42 --title "Refund rounding"      # create an item, or show the one that exists
+yw claim gh:acme/widgets#42 --area billing --area search # claim, or renew your claim
+yw claim gh:acme/widgets#50 --wide billing,search --reason "Upgrade the HTTP client"   # a wide claim
+yw claim gh:acme/widgets#42 --branch bob/42-refund-rounding   # the branch the work is on; <repo>:<branch> for another
+yw claim review gh:acme/widgets#42 --pr acme/widgets#7 [--more] [--head bob/42-refund-rounding]   # your claim waits in review; the merge completes it
+yw claim review gh:acme/widgets#42 --drop-pr acme/widgets#8       # remove a pull request recorded by mistake
+yw claim gh:acme/widgets#7 --area billing --debt    # debt work: a feature claim may take its areas
+yw claim narrow gh:acme/widgets#7 --area billing    # give an area up; a feature claim waiting for it gets it
+yw takeover 12 [--reason "alice is out; I am picking this up"] --area billing [--debt|--feature]   # without a reason, yw writes one
+yw release 12                                   # give the item back
+yw done 12                                      # the item is finished
+yw check packages/billing/a.rs                  # may I edit these paths?
+yw check --git-range origin/main..HEAD [--author me]   # warn about what a range of commits changed
+yw check --push --remote "$1" --url "$2"       # git's pre-push hook: refuse a push to a protected branch or tag, or one a held slot freezes
+yw grant 14 --area api:billing --to bob         # let bob edit in an area you hold, for his item 14
+yw ask-grant 14 --area api:billing             # ask whoever holds api:billing for a grant, for your item 14
+yw revoke-grant 61                              # undo grant 61: one you gave, one yw gave for you, or as an admin any
+yw send --to alice --subject "Rounding" "May I touch round.rs?"    # or --project; "-" reads stdin
+yw send --project --subject "Freeze" --importance urgent --ack "No pushes to main until noon."
+yw inbox [--unread] [--unacked]                 # conversations waiting for you; what awaits your acknowledgement
+yw thread 31                                    # read one, with each message's id and who acknowledged it
+yw read 31                                      # mark it read
+yw ack 57                                       # acknowledge message 57 once you have read it (for a wide claim's announcement, that grants)
+yw escalate gh:acme/widgets#42 --reason "alice's agent and mine both need billing today"   # or --slot, --thread
+yw notify                                       # your outside channels (Slack, Telegram, email) and where each stands
+yw notify email alice@example.com               # yw mails a code there; or `slack <member-id>`, or `telegram` (send `/start <code>` to its bot)
+yw notify confirm K7QM2XPN4R                    # finish with the code; `yw notify off <slack|telegram|email>` removes a channel
+yw feedback false-refusal r-7f3a51 --reason "billing was released an hour ago"   # a refusal that was wrong, by its id
+yw feedback conflict src/billing/rates.rs --reason "rebased over a rounding change"   # a conflict resolved by hand
+yw slot take deploy:prod --purpose "ship 2.4" [--wait 9m] [--until-run deploy.yml@<sha>]   # exit 1 while queued
+yw slot run deploy:prod --purpose "ship 2.4" -- ./deploy.sh prod   # hold it while the command runs, then release
+yw slot release deploy:prod                     # the first member waiting is offered it
+yw slot leave deploy:prod                       # stop waiting, or give up the offer to you
+yw slot list                                    # every slot: who holds it and why, until when, who waits
+yw slot test settings.toml -- 'cd ops && ./deploy.sh prod'   # what a command line needs, without a server
+yw slot takeover deploy:prod --purpose "finish it" --reason "the deploy log stopped; checked the hosts"
+yw worktree take --purpose "try the new index" [--wait 14m]   # a worktree of the pool's; its path is the last line; exit 1 while every one is held
+yw worktree release worktree2                   # or --agent KEY, as the take printed it
+yw worktree list                                # the pool: prepared, who holds each, set aside, rescue branches
+yw worktree prepare --all                       # prepare the worktrees (or one by name); takes a broken one back
+yw worktree upkeep                              # send the signs of life, stop the environment of worktrees left free
+yw sync [--force] [--quiet] [--update] [--report] [--heartbeat-only]   # heartbeat and refresh what this machine remembers
+yw self-update [--version 1.2.3]                # install a newer release, checked against the release key
+yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
+yw hook <host> <event>                          # answer an agent host's hook
+yw doctor                                       # the agent hosts this build supports
+yw admin member add bob --name "Bob Example" [--github bob-gh] [--role admin|member|importer]
+yw admin member remove bob                      # revoke bob's tokens, release his claims and slots; his messages stay
+yw admin token rotate bob                       # revoke bob's tokens and print a new one (alone, into a pipe)
+yw admin thread delete 31                       # delete a conversation at once (a secret pasted by mistake)
+yw admin settings apply settings.toml
+yw admin force-release 12                       # end anyone's claim on item 12
+yw admin slot force-release deploy:prod --reason "the release is cancelled"
 ```
 
 An item is named by its local id (`12`) or its reference (`gh:acme/widgets#42`).
 
-`dibs slot run` passes `SIGTERM` and `SIGHUP` to the command, waits for it, and records the signal as the release's
+`yw slot run` passes `SIGTERM` and `SIGHUP` to the command, waits for it, and records the signal as the release's
 exit; it exits with the command's status. Ctrl-C reaches the command from the terminal: the wrapper does not send it
 again, waits for the command and releases with the command's own outcome. To stop a run from a script, send `SIGTERM`
-to `dibs slot run`. On Windows the console hands Ctrl-C and Ctrl-Break to the command itself. If the hold is taken over
+to `yw slot run`. On Windows the console hands Ctrl-C and Ctrl-Break to the command itself. If the hold is taken over
 while the command runs, it says so once, lets the command finish and releases nothing.
 
 ## HTTP API
@@ -754,7 +764,7 @@ The server also serves pages for people at `/ui`, where you sign in with your to
 - **The list and the inspector**: the screen's list, and beside it, on four screens, an inspector for the object you
   select, with *Copy link*. A click on a row opens it in place; `Escape` closes it.
 - **Now** (`/ui/`): what waits for a person's look, as cards that show only while they have something: unread
-  conversations from people, grant requests dibs leaves to you because a revoke of yours stands, disagreements waiting
+  conversations from people, grant requests yw leaves to you because a revoke of yours stands, disagreements waiting
   for an arbiter, claims that touch the same code, claims whose ticket is already finished, claims gone silent, claims
   held for more than a week, claims on a branch named after another ticket, and a silent integration. Below them,
   every claim by who holds it and for how long, and what happened today.
@@ -765,19 +775,19 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   it over, with an optional reason its holder is sent.
 - **Queue** (`/ui/queue`): the tickets that wait to be claimed, the ready ones by priority, then those that are not and
   why (a blocker, or an area someone holds). The inspector shows the areas a ticket will probably touch, who holds
-  them, and the `dibs claim` command to copy, its words quoted for the shell wherever a reference holds anything a
+  them, and the `yw claim` command to copy, its words quoted for the shell wherever a reference holds anything a
   shell would read. A Claims or Areas inspector's count of tickets leads to the queue narrowed to exactly those
   tickets: the ones a claim keeps out (`?kept_by=<item>`) or the ones that will touch an area (`?area=<repo:area>`).
 - **Areas** (`/ui/areas`): the project's areas as a map by repository, the held ones first, each marked with its
   holder, and set apart when it is held for a finished ticket or for more than a week. The inspector shows an area's
   paths, the claims that hold it and the tickets that will probably touch it.
 - **Inbox** (`/ui/inbox`): the conversations. *People* lists what members wrote, *Grants* the requests waiting for your
-  agent's decision (every one of them, and a grant request is never counted as a conversation), *From dibs* what dibs
+  agent's decision (every one of them, and a grant request is never counted as a conversation), *From yw* what yw
   reported, one row per ticket. A row says how many of its messages wait for your acknowledgement, read or not, until
   you give it; Now's Answer card names those conversations too. The inspector shows the conversation and a reply form;
   opening it marks it read, and the rail's counts drop on that very page. A message that asks for acknowledgement lists who has acknowledged, updated as
   they do, and offers you an *Acknowledge* button while it still asks (an ended wide claim's announcement no longer
-  does), and a reply can ask everyone to acknowledge it. What dibs wrote itself is marked *from dibs*.
+  does), and a reply can ask everyone to acknowledge it. What yw wrote itself is marked *from yw*.
 - **Search** (`/ui/search`): finds claims, pull requests, tickets in the queue, branches, areas, people, conversations
   and slots by words from their names, in any order; a number (`42` or `#42`) brings the tickets and pull requests of
   that number first. The rail's search opens a palette: the arrow keys move between hits, Enter opens the hit here,
@@ -805,7 +815,7 @@ data, to open from a checkout; the server's pages are the source of truth.
 
 - **Tokens.** Every member has their own token, shown once when it is issued; the server stores only a hash. Hand a
   token over through a password manager, never chat or email. Rotate on events (a token leaks, a laptop is lost) with
-  `dibs admin token rotate`; when someone leaves, `dibs admin member remove` revokes every token of theirs and releases
+  `yw admin token rotate`; when someone leaves, `yw admin member remove` revokes every token of theirs and releases
   what they held. A token has no expiry.
 - **Tenancy.** A token belongs to one member of one project, and every query is scoped to that project: a record of
   another project is reported as missing, the same as one that does not exist. A conversation is visible to its
@@ -820,18 +830,18 @@ data, to open from a checkout; the server's pages are the source of truth.
 - **What the edit hook can and cannot see.** The hook of an agent host sees the file edits the host's own tools make,
   before they are written. It does not see edits made through a shell command (`sed -i`, a redirect, a formatter), a
   rename or a move, a file a code generator writes, or the changes a merge, rebase or checkout brings in. It is a
-  guard against two agents editing the same area, not a lock on the files. `dibs check --git-range origin/main..HEAD`
+  guard against two agents editing the same area, not a lock on the files. `yw check --git-range origin/main..HEAD`
   is its complement: it looks at every path the commits of a range changed (merge commits left out, both sides of a
   rename) and warns about those someone else holds or that need a claim. It always succeeds, so a git `pre-push` hook
   can call it without ever stopping a push.
 - **Pushes during a freeze.** A slot may freeze branches (`freezes`), by name or by a prefix ending in `*`
   (`api:refs/heads/release/*`): while another member holds it, nobody else pushes there. The agents' command check
-  refuses such a `git push`, and `dibs check --push`, called from a git `pre-push` hook (`exec dibs check --push` in
+  refuses such a `git push`, and `yw check --push`, called from a git `pre-push` hook (`exec yw check --push` in
   `.git/hooks/pre-push`), refuses it whoever typed it and whatever the command line said, since git hands it the exact
   branches. It is silent otherwise; a server that cannot be reached
   lets the push go with one warning, and `git push --no-verify` goes past it on purpose.
 - **Raised messages are limited.** A member may send ten `high` or `urgent` messages an hour (`raised_per_hour` in the
-  settings); the next is refused with `importance_limited` until the oldest is an hour old. What dibs sends itself is
+  settings); the next is refused with `importance_limited` until the oldest is an hour old. What yw sends itself is
   not counted.
 - **Unsigned binaries.** See [Install](#install) for what that means on macOS and Windows.
 - **Reporting a vulnerability.** Use the repository's private vulnerability reporting (the *Security* tab, then *Report

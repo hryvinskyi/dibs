@@ -11,6 +11,7 @@ use thiserror::Error;
 use tracing::level_filters::LevelFilter;
 
 use semver::Version;
+use yw_domain::config_names::Ignored;
 
 use crate::client_ip::{Cidr, ProxyTrust};
 use crate::versions::ClientVersions;
@@ -93,6 +94,40 @@ pub enum ConfigError {
         /// The rule broken.
         reason: String,
     },
+    /// A variable naming where the data lives is set under its older name too, to another value.
+    #[error(
+        "{new} and {old} are set to different values, and only {new} would be read; unset {old}, or set it to the value of {new}"
+    )]
+    Conflicting {
+        /// The variable's name (`YW_X`).
+        new: String,
+        /// Its older name (`DIBS_X`).
+        old: String,
+    },
+}
+
+/// The variables that name where the data lives. Set under both spellings to different values,
+/// the older one is refused rather than ignored: the image sets the new names itself, so an
+/// operator's own older one would otherwise lose without a word, and the server would serve an
+/// empty database beside the operator's file.
+const DATA_LOCATIONS: [&str; 2] = ["YW_DATABASE", "YW_SNAPSHOT_DIR"];
+
+/// Sorts the variables set under both spellings with different values into those the server
+/// refuses and those it only warns about, which it answers.
+///
+/// # Errors
+/// [`ConfigError::Conflicting`] for the first variable naming where the data lives.
+pub fn ignored_names(ignored: &[Ignored]) -> Result<Vec<Ignored>, ConfigError> {
+    if let Some(pair) = ignored
+        .iter()
+        .find(|pair| DATA_LOCATIONS.contains(&pair.new_name()))
+    {
+        return Err(ConfigError::Conflicting {
+            new: pair.new_name().to_owned(),
+            old: pair.old_name().to_owned(),
+        });
+    }
+    Ok(ignored.to_vec())
 }
 
 impl Config {
@@ -298,6 +333,8 @@ fn parse_header(text: Option<String>) -> Result<HeaderName, ConfigError> {
 mod tests {
     use std::collections::HashMap;
 
+    use yw_domain::config_names::resolve;
+
     use super::*;
 
     fn parse(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
@@ -480,6 +517,34 @@ mod tests {
         assert_eq!(proxy.header().as_str(), "cf-connecting-ip");
         assert_eq!(proxy.trusted().len(), 2);
         assert_eq!(config.log, LevelFilter::DEBUG);
+    }
+
+    #[test]
+    fn an_older_name_for_where_the_data_lives_set_to_another_value_is_refused() {
+        let refused: &[(&str, &str)] = &[
+            ("DIBS_DATABASE", "YW_DATABASE"),
+            ("DIBS_SNAPSHOT_DIR", "YW_SNAPSHOT_DIR"),
+        ];
+        for (old, new) in refused {
+            let names = resolve(
+                [(*old, "/data/old"), (*new, "/data/new")]
+                    .into_iter()
+                    .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                    .collect(),
+            );
+            let error = ignored_names(&names.ignored).unwrap_err();
+            let text = error.to_string();
+            assert!(text.contains(old) && text.contains(new), "{text}");
+        }
+        let names = resolve(
+            [("DIBS_LOG", "debug"), ("YW_LOG", "info")]
+                .into_iter()
+                .map(|(name, value)| (name.to_owned(), value.to_owned()))
+                .collect(),
+        );
+        let warned = ignored_names(&names.ignored).unwrap();
+        assert_eq!(warned, names.ignored);
+        assert_eq!(warned.len(), 1);
     }
 
     #[test]

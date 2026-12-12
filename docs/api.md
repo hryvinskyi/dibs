@@ -16,26 +16,31 @@ members `alice` and `bob`.
 - **Caching.** Every answer carries `Cache-Control: no-store` unless its route sets its own.
 - **Limits.** A request body is at most 128 KiB; an import batch (`PUT /v1/items`) at most 2 MiB and 500 items. A request is answered within 10 seconds or refused with `timeout`
   (the event stream is bounded only until its answer starts). A message body is at most 16 KiB.
-- **Client versions.** The `dibs` client sends `User-Agent: dibs/<version>`. When the server sets `DIBS_MIN_CLIENT`
-  (see [operations](operations.md#client-versions)), a `dibs` client older than it is answered
+- **Client versions.** The `yw` client sends `User-Agent: yw/<version>`. When the server sets `YW_MIN_CLIENT`
+  (see [operations](operations.md#client-versions)), a client older than it is answered
   `426 client_too_old` on every `/v1` route but `GET /v1/version`, with a sentence saying how to update and
   `details.min_client`. Another agent, a browser or a probe is not judged by its `User-Agent`. The client's hooks treat
-  this answer as a server that cannot be reached: no decision, one warning. A `dibs` client older than 0.1.1 cannot
-  read protected tags, so `GET /v1/me` serves it the settings without them (its protected branches stay). A `dibs`
+  this answer as a server that cannot be reached: no decision, one warning. A client older than 0.1.1 cannot
+  read protected tags, so `GET /v1/me` serves it the settings without them (its protected branches stay). A
   client older than 0.1.2 (a pre-release of 0.1.2 reads them) cannot read branch patterns (`refs/heads/<prefix>*`), so
   `GET /v1/me` serves it the settings
   without the protected refs and the frozen refs that are patterns (the branches named exactly stay), and the slots in
-  the answers of `GET /v1/status` and the slot routes without the frozen refs that are patterns. A `dibs` client older
+  the answers of `GET /v1/status` and the slot routes without the frozen refs that are patterns. A client older
   than 0.1.11 cannot read `release_after`, `idle_area_after`, `free_areas_at`, `grant_after` or a hot-file rule's
   `recipe`, so `GET /v1/me` serves it the settings without them (the hot-file rules stay, without their recipes). Every
   other caller gets them whole.
-- **Retries.** The `dibs` command line, run by a person, gives each sending of a request 5 seconds to connect and 20
+- **Retries.** The `yw` command line, run by a person, gives each sending of a request 5 seconds to connect and 20
   seconds in all, so a request sent once more may take up to 40 seconds. It sends once more: a read (`GET`) whose connection timed out opening or was reset; and, only when its connection timed
 out opening so that nothing reached the server, registering a session, applying the settings, acknowledging a message,
 adding or removing a dependency, narrowing a claim, revoking a token, and creating an item named by a reference.
 Nothing else is sent again, and nothing is sent again after a reset but a read, so that an answer never reports as
 unchanged what a lost first sending changed. Its hooks, its background
   sync, its tool server and the checks git's hooks run send nothing again.
+- **Published names.** Names already published keep their `dibs` spelling: the fields `by_dibs`, `raised_by_dibs`,
+  `from_dibs`, `unread_from_dibs`, `acked_by_dibs` and `escalations_by_dibs`; the value `"dibs"` as the `author` and
+  `label` of what yw writes, and as `from` in the body of `POST /v1/threads/read`; the default status context
+  `dibs`; the reserved handle `dibs`; the web UI's cookies `dibs_ui`, `dibs_tz` and `dibs_login`; and the inbox tab
+  `?tab=dibs`.
 - **Unknown fields.** A field a route does not read is ignored in a request, except in the settings document and in an
   import batch (`PUT /v1/items`), which refuse unknown fields.
 
@@ -44,16 +49,17 @@ unchanged what a lost first sending changed. Its hooks, its background
 Every route but `GET /health` and the pages needs a member's token:
 
 ```sh
-curl -H "Authorization: Bearer $DIBS_TOKEN" https://dibs.example.com/v1/me
+curl -H "Authorization: Bearer $YW_TOKEN" https://yw.example.com/v1/me
 ```
 
-A token is `dibs_` followed by 32 to 128 letters, digits, `_` or `-`. It is issued once, by `dibs-server admin init`,
-by `dibs-server admin member add` or `POST /v1/admin/members`, and rotated by `dibs-server admin token rotate` or
+A token is `yw_` followed by 32 to 128 letters, digits, `_` or `-`. A token is issued once, by `yw-server admin init`,
+by `yw-server admin member add` or `POST /v1/admin/members`, and rotated by `yw-server admin token rotate` or
 `POST /v1/admin/members/{handle}/tokens`. The server keeps only a hash. A token belongs to one member of one project,
-and every request sees that project only: a record of another project is reported as missing.
+and every request sees that project only: a record of another project is reported as missing. A token issued by a
+server before 0.2.0 starts with `dibs_` in place of `yw_`, and is accepted the same way.
 
 A missing, malformed, unknown or revoked token is answered `401 unauthorized` with `WWW-Authenticate: Bearer`, the same
-for every cause. Failed attempts are counted per client address (see `DIBS_TRUST_PROXY` in
+for every cause. Failed attempts are counted per client address (see `YW_TRUST_PROXY` in
 [operations](operations.md)): ten in a minute, refilled evenly, after which the address is answered
 `429 too_many_attempts` with a `Retry-After` header and `details.retry_after`, before its token is looked at.
 
@@ -118,8 +124,8 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/me` | any | The caller, their project and its settings. |
 | `GET /v1/members` | any | The project's members. |
 | `GET /v1/me/notify` | people | Your outside channels — Slack, Telegram, email — and where each stands. |
-| `PUT /v1/me/notify/{kind}` | people | Set your channel of a kind; dibs hands out the code that confirms it. |
-| `POST /v1/me/notify/confirm` | people | Confirm a channel with the code dibs sent to it. |
+| `PUT /v1/me/notify/{kind}` | people | Set your channel of a kind; yw hands out the code that confirms it. |
+| `POST /v1/me/notify/confirm` | people | Confirm a channel with the code yw sent to it. |
 | `DELETE /v1/me/notify/{kind}` | people | Remove your channel of a kind. |
 | `POST /v1/sessions` | people | Register a session, or update the one of the same label. |
 | `POST /v1/heartbeat` | people | A session's sign of life, the checkout it works in and its branch, the edits its machine let through unchecked, and what it counted. |
@@ -149,13 +155,13 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/edit-check` | people | May I edit these paths? |
 | `POST /v1/grants` | people | Let another member edit in an area you hold. |
 | `DELETE /v1/grants/{id}` | people | Withdraw a grant you gave, or, as an admin, any grant. |
-| `POST /v1/grant-requests` | people | Ask whoever holds an area for a grant, for your claim on an item; dibs starts the conversation that reaches them, and may grant it on their behalf. |
+| `POST /v1/grant-requests` | people | Ask whoever holds an area for a grant, for your claim on an item; yw starts the conversation that reaches them, and may grant it on their behalf. |
 | `POST /v1/threads` | people | Start a conversation. |
 | `GET /v1/threads` | people | List the conversations you may read. |
 | `GET /v1/threads/{id}` | people | A conversation with its messages. |
 | `POST /v1/threads/{id}/messages` | people | Post a message. |
 | `POST /v1/threads/{id}/read` | people | Mark a conversation read. |
-| `POST /v1/threads/read` | people | Mark read together every message dibs wrote, or every message about a work item. |
+| `POST /v1/threads/read` | people | Mark read together every message yw wrote, or every message about a work item. |
 | `GET /v1/inbox` | people | Conversations waiting for you, the messages awaiting your acknowledgement or still to be delivered to you, the slots offered to you, and the grants asked of you that wait for your decision. |
 | `POST /v1/messages/{id}/ack` | people | Acknowledge a message you were sent. |
 | `POST /v1/escalations` | people | Ask the project's arbiters to settle a dispute about an item, a slot or a conversation. |
@@ -225,32 +231,32 @@ importer's source that lists it) are what an importer reports. An *item ref* is 
 A message's `importance` says how much it asks for its recipients' attention, and `ack_required` whether it asks each of
 them to acknowledge it; `acks` is in a thread read only, for a message that asks.
 
-**What dibs writes.** Some messages no member typed: a wide claim's announcements, the request to hand an area over to a
+**What yw writes.** Some messages no member typed: a wide claim's announcements, the request to hand an area over to a
 feature claim and the notice that it was handed over, the notice to a member whose stale
 claim was taken over, whose claim an admin ended, whose slot hold an admin ended or another member took over, whose slot
 hold expired or whose offer lapsed, whose worktree hold an admin ended, the notice to a claim's holder that its pull
 request merged, was set aside or left review, or that its ticket was closed in its tracker, that it was released because
 nothing of its work showed, that areas of it were given back or handed on, the notice of a grant given, an escalation,
-and the notice that a member left. dibs writes them itself, in the project's name: `author` is
+and the notice that a member left. yw writes them itself, in the project's name: `author` is
 `"dibs"`, `system` is `true` and `label` is `dibs`.
 
-**A claim's conversation.** Everything dibs writes to a claim's holder about that one claim goes into the claim's own
+**A claim's conversation.** Everything yw writes to a claim's holder about that one claim goes into the claim's own
 conversation: an overlap the radar found and a base that moved under its branch (see
 [Branches and overlaps](#branches-and-overlaps)), done by merge, done in the tracker, set aside in review, back from
 review, an area handed over to the claim, a grant given for it, taken over (told to the previous holder, in the previous claim's conversation), ended by
-an admin, released as stale, areas given back as idle, and areas handed on at a tracker state (see [Items](#items)). dibs starts that conversation at the first such message: `thread.author` is `"dibs"`, it is addressed to the
+an admin, released as stale, areas given back as idle, and areas handed on at a tracker state (see [Items](#items)). yw starts that conversation at the first such message: `thread.author` is `"dibs"`, it is addressed to the
 holder alone and filed under the claim's item, and its subject is `Your claim on gh:acme/widgets#42 "Refund rounding"`
 (the item's reference, or `#` and its id, and its title). Each message opens with what happened (`Done by merge: pull
 request …`). A claim is the one a member took: a renewal keeps its conversation, while a take-over or a new claim after
 one ended has a conversation of its own. A conversation deleted by an admin or pruned is started again at the next
 message. Since that conversation reaches the holder alone, a message about another member's action names them and how
-to write to them (`dibs send alice`). Conversations started before keep their subject.
+to write to them (`yw send alice`). Conversations started before keep their subject.
 
 The other messages keep conversations of their own: a request to hand an area over (one per pair of claims), a grant
 request, a wide claim's announcement, an escalation, the notices about slots and worktrees, and a member leaving. When a
 member's action caused one, that member starts its thread (`thread.author` is their handle, `thread.system` is `false`)
 and the message speaks for them: it reaches the thread's other readers, never them, and asks them nothing. When nobody
-acted (an expiry, a lapse, the operator's command), dibs starts the thread too. What dibs writes is never counted toward anyone's limit on raised messages. A message written
+acted (an expiry, a lapse, the operator's command), yw starts the thread too. What yw writes is never counted toward anyone's limit on raised messages. A message written
 before the server knew a system author keeps the author it was stored with. A summary's `importance` is the highest
 among its messages and `awaiting_ack` how many of them ask the caller for an acknowledgement not given yet.
 
@@ -263,7 +269,7 @@ among its messages and `awaiting_ack` how many of them ask the caller for an ack
 ```
 
 `min_client` and `latest_client` are `null` while the server does not set them. This route is never answered
-`426`, so a client too old for the others still learns what to update to; `dibs sync --update` reads it at most once a
+`426`, so a client too old for the others still learns what to update to; `yw sync --update` reads it at most once a
 day.
 
 ### Me and members
@@ -285,8 +291,8 @@ day.
 ### Outside channels
 
 When a message waits for a member that none of their sessions showed them within 10 minutes — a high or urgent message
-another member wrote, other than a request for a grant, or an urgent message of dibs — or an escalation names them as an
-arbiter, dibs tells them through their confirmed channels: a direct message from the server's Slack bot, a message from
+another member wrote, other than a request for a grant, or an urgent message of yw — or an escalation names them as an
+arbiter, yw tells them through their confirmed channels: a direct message from the server's Slack bot, a message from
 its Telegram bot, or a mail. A notice names the project, what waits and who wrote it, the conversation's subject and a
 link to it below the server's public address; never a message's body. Each member sets their own channels, per project;
 `{kind}` is `slack`, `telegram` or `email`, and any other text is answered `404 not_found`. The server offers a kind
@@ -303,15 +309,15 @@ only when its operator configured the bot or the mail account for it.
 ```
 
 `state` is `none` (no channel of the kind), `pending` (waiting for its code; `expires_at` says until when), `confirmed`
-(dibs tells the caller there) or `broken` (the channel answered that the address is gone; nothing goes there until it is
+(yw tells the caller there) or `broken` (the channel answered that the address is gone; nothing goes there until it is
 set again). `address` is absent for `none` and for a Telegram chat still to be linked.
 
 `PUT /v1/me/notify/{kind}` with `{ "address": "U0ALICE01" }` (a Slack member id) or `{ "address": "alice@example.com" }`
 replaces the caller's channel of the kind, a confirmed one included, with one waiting for a new code, sends the code to
 the address, and answers `200 { "state": "pending", "expires_at": "…" }`. Nothing but the code goes to an address before
 it is confirmed. Telegram takes `{}`: the answer carries the code and the bot, `{ "state": "pending", "expires_at": "…",
-"code": "K7QM2XPN4R", "bot": "acme_dibs_bot" }`, and the member sends `/start <code>` to the bot from their own chat
-with it, which links that chat. The bot answers in the chat either way; when a chat is linked, dibs also writes the
+"code": "K7QM2XPN4R", "bot": "acme_yw_bot" }`, and the member sends `/start <code>` to the bot from their own chat
+with it, which links that chat. The bot answers in the chat either way; when a chat is linked, yw also writes the
 member a message naming the project, so a link they did not make shows in their inbox. A code is valid for 15 minutes,
 and a new one for the same kind may be asked for a minute after the last, whether the channel was removed, confirmed or
 ended by wrong codes meanwhile. Refusals: `channel_unavailable` (`409`: the server has no bot or mail account for the
@@ -345,8 +351,8 @@ waits for — and goes stale `stale_after` after the last of those.
 A working claim that goes the project's `release_after` (7 days unless the settings say otherwise) after the last of those
 signs is **released** by the server's sweep, which runs every 30 seconds: the item is `open` again, what the claim held
 or waited for is let go as any ending lets it go (an area another claim waits for moves to it), an event
-`released_stale` is appended, and its holder is told in the claim's conversation, in a `normal` message from dibs:
-"Released: dibs released your claim on work item … because nothing of its work showed for 7d: no edit made under it, no
+`released_stale` is appended, and its holder is told in the claim's conversation, in a `normal` message from yw:
+"Released: yw released your claim on work item … because nothing of its work showed for 7d: no edit made under it, no
 push of its branch, no renewal. The item is open again. If the work goes on, claim it again". A claim in review is never
 released this way. The sweep decides on the claims as stored when it takes the project, so a request that showed the
 claim's work first keeps it.
@@ -365,9 +371,9 @@ may fall in it. Such an area kept by the footprint has its clock restarted by th
 seen, so the footprint is not read for it again before `idle_area_after` has passed once more. An area given back: the
 claim holds the area no more, the grants its holder gave in it end, an area another claim waits for
 moves to that claim, an event `areas_returned` is appended, and its holder is told in the claim's conversation, in a
-`normal` message from dibs: "Areas given back: dibs gave back api:billing of your claim on work item … : no path of its
+`normal` message from yw: "Areas given back: yw gave back api:billing of your claim on work item … : no path of its
 branch is in them and nothing was edited there under the claim for 7d. To take them back while they are free, declare
-them again (dibs claim … --area api:billing)." Giving areas back is no sign of the claim's work: when the claim was last
+them again (yw claim … --area api:billing)." Giving areas back is no sign of the claim's work: when the claim was last
 seen stays as it was. A stale claim keeps its areas for the release rule. To keep an area the branch has not touched
 yet, edit in it or name it when claiming again.
 
@@ -393,8 +399,8 @@ The command line keeps a heartbeat clock for each session: every session whose h
 `heartbeat_every`, and one session's heartbeat never holds back another's, so every active session reports its
 checkout each interval. Another session's sync does not hold a session's heartbeat back: when one runs, or started
 less than fifteen seconds ago, a hook whose session's heartbeat is due starts a sync of that heartbeat alone
-(`dibs sync --heartbeat-only`), which waits up to ten seconds for the running one to end. The sync a hook starts to do
-everything due waits as long, since such a heartbeat-only sync may take the lock first; `dibs sync` run in a terminal
+(`yw sync --heartbeat-only`), which waits up to ten seconds for the running one to end. The sync a hook starts to do
+everything due waits as long, since such a heartbeat-only sync may take the lock first; `yw sync` run in a terminal
 waits a second. The work done once for the
 machine (refreshing its caches, the pool worktrees' signs of life, the check for a newer client) still starts at most
 once in fifteen seconds. A session busy in one long tool call fires no hook, and sends none, until the call ends.
@@ -406,7 +412,7 @@ readable by its user only). The key is never sent, and the machine's id is not p
 tell a member's checkouts apart, but neither it nor anyone holding its database can work out where a checkout is. The
 server compares tokens only between sessions of one member. A client that cannot read or keep its key sends no
 `checkout`. The sync the command line starts in the background after a command, to send what the hooks counted
-(`dibs sync --report` without `--session`), sends no `checkout`, `repo` or `branch`: only a session that works in a
+(`yw sync --report` without `--session`), sends no `checkout`, `repo` or `branch`: only a session that works in a
 checkout reports it. `repo` and `branch` name
 the repository the checkout is of and the branch it is on; a checkout on a detached head sends no `branch`, and a
 `branch` needs its `repo`.
@@ -421,7 +427,7 @@ checkout token does, has them checked and then ignored. Refusals add `invalid_re
 malformed `repo` (whether or not a `branch` comes with it) or `branch`, or a `branch` without `repo`.
 
 `reports`, optional, carries what the session's machine counted, at most 7 days, each day once, and `machine` the id
-the member's dibs gave that machine once (32 lowercase hexadecimal digits, 128 random bits; see
+the member's yw gave that machine once (32 lowercase hexadecimal digits, 128 random bits; see
 [Pilot figures](#pilot-figures)):
 
 ```json
@@ -527,9 +533,9 @@ edges are left as they are; a closed blocker is marked closed, and completes the
   taken while its item sat in such a state is left alone, and the same batch sent again does nothing more. The grants
   its holder gave in those areas end, each wait ends (`wait_withdrawn`, the debt holder told the request no longer
   stands), an area another claim waited for moves to that claim, an event `areas_handed_on` is appended, and the holder
-  is told in the claim's conversation, in a `normal` message from dibs: "Handed on: work item … moved to "Ready for QA"
+  is told in the claim's conversation, in a `normal` message from yw: "Handed on: work item … moved to "Ready for QA"
   in its tracker, so your claim on it gave its areas up (default:billing). The claim and the item stay yours, and the
-  claim completes when the tracker closes the item. Declare an area again (dibs claim … --area <area>) only to edit
+  claim completes when the tracker closes the item. Declare an area again (yw claim … --area <area>) only to edit
   there." It is no sign of the claim's work: when the claim was last seen stays as it was. A claim that neither holds
   nor waits for an area is left alone, and nobody is told. This runs after the closed items' claims are completed.
 
@@ -637,10 +643,10 @@ once; the areas a wide debt claim holds under `areas` are pending like any debt 
 item's `priority`; the request shows it.
 
 In the same transaction the debt claim's holder is asked, once per pair of claims: a conversation about their item,
-started by the feature claim's member and addressed to them, whose message dibs writes, `urgent` and asking to be
+started by the feature claim's member and addressed to them, whose message yw writes, `urgent` and asking to be
 acknowledged, under the subject "Yield default:billing to gh:acme/widgets#42, priority 1", and `yield_requested` is
 appended for each area. Its text asks them to tell their person and, once the person agrees, to commit what they have
-in those areas, push their branch, give them up with `dibs claim narrow <item> --area <area>` and list the files they
+in those areas, push their branch, give them up with `yw claim narrow <item> --area <area>` and list the files they
 hand over in that conversation. A later area the same feature claim waits for from the same debt claim, a request asked
 again after a review, and a reclaim while the conversation is open, add a message to that conversation rather than
 start another. A debt claim **in review** is not asked — its files sit in a pull request under review — until it is
@@ -651,20 +657,20 @@ An area is **handed over** only once no live claim of another member holds it an
 whatever lets the last one go: a debt claim narrows it away (`POST /v1/items/{id}/claim/narrow`), completes, is
 released, force-released or taken over, its member is removed, a merge completes it, or it goes stale (the server's
 sweep, every 30 seconds, applies that). The area then moves to the feature claim's `areas`, the debt claim drops it,
-`area_handed_over` is appended, and the feature claim's holder is told in a `high` message from dibs, in that claim's
+`area_handed_over` is appended, and the feature claim's holder is told in a `high` message from yw, in that claim's
 conversation. When the debt
 claim the wait was on lets go and another debt claim still holds the area, the wait turns to that claim and asks it
 afresh. A wait also ends without a handover, appending `wait_withdrawn` with its `reason`, and the debt holder asked is
 told in the request's conversation, in a `normal` message, that "The request for default:billing no longer stands":
 `stale` (the waiting claim went stale), `narrowed` (its holder gave the area up), `ended` (the waiting claim ended, or a
 takeover made it debt work), `holder_changed` (a claim a feature does not take from holds the area now), `handed_on`
-(the waiting claim's item moved into a tracker state the project lists in `free_areas_at`, so dibs gave its areas up)
-or `returned` (dibs gave the waiting claim's idle areas back).
+(the waiting claim's item moved into a tracker state the project lists in `free_areas_at`, so yw gave its areas up)
+or `returned` (yw gave the waiting claim's idle areas back).
 
 A request that waited the project's `yield_escalates_after` (30 minutes unless the settings say otherwise) without the
 area being handed over is escalated by the sweep, once per pair of claims, to the project's arbiters and the debt
 claim's holder, about the debt claim's item, sent for the feature claim's member (`escalated`). When an escalation of
-that item already stands, the request is added to its conversation instead, in an `urgent` message from dibs. When no
+that item already stands, the request is added to its conversation instead, in an `urgent` message from yw. When no
 arbiter would receive it — the project names none who is a person of it, other than the feature claim's member — each
 of its areas appends `yield_unescalated` with `reason: "no_arbiters"`, the server logs a warning, and it is not tried
 again.
@@ -689,9 +695,9 @@ them, and nobody's claim refuses it; it may still hold areas of its own under `a
 area there, as for any claim), but never one it also names. One area is named by one live wide claim at a time. In the
 same transaction every member whose live claim holds one of the named areas is sent an **announcement**: a conversation
 about the wide claim's item, started by the wide claim's member and addressed to the holder alone, whose one message
-dibs writes (`author` `dibs`, `system`), `high` and asking to be acknowledged; a holder whose claim is in review is sent
-one as well. Its text says dibs sent it for that member, why, which of the recipient's areas it is about, and when dibs
-acknowledges it on their behalf. `announced` in the answer lists them, each with `acked_by_dibs`: why dibs acknowledged
+yw writes (`author` `dibs`, `system`), `high` and asking to be acknowledged; a holder whose claim is in review is sent
+one as well. Its text says yw sent it for that member, why, which of the recipient's areas it is about, and when yw
+acknowledges it on their behalf. `announced` in the answer lists them, each with `acked_by_dibs`: why yw acknowledged
 it on its holder's behalf as it was sent (`untouched`, `idle`, `in_review`, `waited`), or `null` while it waits for the
 holder:
 
@@ -707,32 +713,32 @@ holder:
 through a live claim, the wide claim's member may edit there for the wide claim's item. The grant is like any other: in
 force while both claims are live, ended (`grant_revoked`) when either ends, revocable by the holder or an admin.
 
-**dibs acknowledges an announcement on the holder's behalf** by the test it grants requests by (see
+**yw acknowledges an announcement on the holder's behalf** by the test it grants requests by (see
 [Asking for a grant](#asking-for-a-grant)), judged for every area of the holder the announcement names, against the
 holder's live claim that holds it: at once, as it is sent or at the next sweep, when every such area passes — the
 reason named is `in_review` when any of those claims is in review, else `idle` when any area is idle, else
 `untouched` — and otherwise once the project's `grant_after` has passed since it was sent (`waited`). The grants it
-makes are the holder's, carry that reason as their `decided`, and append `wide_granted_by_ack` with it; dibs says so in
-the announcement's conversation with the grants' ids and how to revoke them. An announcement dibs acknowledged is
+makes are the holder's, carry that reason as their `decided`, and append `wide_granted_by_ack` with it; yw says so in
+the announcement's conversation with the grants' ids and how to revoke them. An announcement yw acknowledged is
 answered: it no longer waits for an acknowledgement (in `unacked`, `deliverable` or anywhere else), and the areas it
-named are not announced again to that holder for that wide claim. A revoke sticks as for a grant: dibs never
+named are not announced again to that holder for that wide claim. A revoke sticks as for a grant: yw never
 acknowledges for that holder an announcement of that wide claim in an area where a grant from them to the wide claim's
-member was revoked while both claims last, and leaves it to the holder: dibs says so once in the announcement's
-conversation, never acknowledges it, and the holder may still acknowledge it. dibs settles it at the next sweep once no
+member was revoked while both claims last, and leaves it to the holder: yw says so once in the announcement's
+conversation, never acknowledges it, and the holder may still acknowledge it. yw settles it at the next sweep once no
 revoke recorded between the two members in its areas applies any more, so a holder who holds those areas through
 another claim is announced to anew. An area the holder no longer holds is left out of the test. An announcement is
 **closed** once no claim, live or stale, leaves an area to judge — its wide claim ended, or its holder holds none of its
-areas through any claim — and dibs settles it at the next sweep, left to the holder or not, and never judges it again;
+areas through any claim — and yw settles it at the next sweep, left to the holder or not, and never judges it again;
 the holder may still acknowledge it. One that only stale claims keep is left as it is, and judged again if they are live again.
 
-Until a holder or dibs acknowledges, the wide claim's member's edits in their area answer `held_by` with
+Until a holder or yw acknowledges, the wide claim's member's edits in their area answer `held_by` with
 `reason: "awaiting_ack"`; in a named
 area nobody holds they answer `allowed`, and nothing is added to the claim's `areas`. A member who comes to hold a named
 area later — by claiming it, by a takeover, or by an edit that adds it — is sent the same announcement in the same
 transaction, and the claim answer lists the area in `inside_wide`:
 `[{ "area": "default:billing", "holder": "bob", "item": item ref, "message_id": 93 }]` (`message_id` is the
 announcement waiting for them, or `null`). Nobody is asked twice about one area while an announcement to them waits for
-them or for dibs — one left to them included — nor while a grant dibs's acknowledgement made is in force, nor after a
+them or for yw — one left to them included — nor while a grant yw's acknowledgement made is in force, nor after a
 revoke of one. Once those grants ended with the holder's claim, or an announcement was settled because it closed, a
 holder who holds the area again is sent a new announcement, judged afresh.
 A renewal adds the requested areas to the scope and takes the new reason; without `wide` the claim keeps its scope. A
@@ -743,9 +749,9 @@ named), `invalid_request` for a missing or invalid `wide.reason` or a missing `w
 
 `POST /v1/items/{id}/takeover`, body `{ "session_id": 7, "reason": "…", "areas": [], "kind": "feature" }` (`kind`
 optional: without it the new claim keeps the previous claim's kind), takes over another member's
-stale claim and tells them the reason in the previous claim's conversation: a `high` message from dibs, asking for no
-acknowledgement, that names the new holder, how to write to them (`dibs send <handle>`), and quotes the reason.
-`reason` is optional from server 0.1.11 on: when it is absent, empty or only whitespace, dibs writes the standing
+stale claim and tells them the reason in the previous claim's conversation: a `high` message from yw, asking for no
+acknowledgement, that names the new holder, how to write to them (`yw send <handle>`), and quotes the reason.
+`reason` is optional from server 0.1.11 on: when it is absent, empty or only whitespace, yw writes the standing
 reason instead, which says that the new holder gave none, how long nothing of the claim's work showed (from its
 `last_seen`, in whole minutes), and that the new holder needs the item. A given reason holds at most 16384 bytes and no
 NUL; anything else is `invalid_request`. A server before 0.1.11 refuses a body without `reason` with `invalid_request`
@@ -801,18 +807,18 @@ cannot decide; it is `null` for a moved base (`main_moved`) and while the order 
 as `GET /v1/worktrees` answers them (see [Worktrees](#worktrees)); silent holds end before it is read.
 
 `escalations` lists, newest first, the escalations the caller may read (it reached them, or they sent it) that no arbiter
-has acknowledged yet. `by` is the member who escalated. `raised_by_dibs` is `true` for an escalation dibs raised on its
+has acknowledged yet. `by` is the member who escalated. `raised_by_dibs` is `true` for an escalation yw raised on its
 own, nobody having asked, as it does for a tie; `by` is then the member it is recorded for, one of its parties, who
-asked nothing, and a client shows it as raised by dibs (`Escalated by dibs: …`). `by` is always a handle; a client
+asked nothing, and a client shows it as raised by yw (`Escalated by yw: …`). `by` is always a handle; a client
 reads a missing `raised_by_dibs` as `false`. `holds` never lists an area a wide claim names. `wide` lists the live wide claims by item, each area with where it
 stands for the wide claim's member: `free` (nobody else holds it), `granted` (its holder acknowledged the announcement,
-or granted the edits, or dibs did on their behalf) or `waiting` (neither has). `ready` is the caller's ready list, as `GET /v1/ready` answers
+or granted the edits, or yw did on their behalf) or `waiting` (neither has). `ready` is the caller's ready list, as `GET /v1/ready` answers
 it.
 
 ### Review
 
-A teammate works on a branch and opens a pull request; whoever the project lets merge reviews and merges it. dibs keeps
-the claim alive through that wait and ends it with the merge, through these routes. dibs speaks no forge API: an
+A teammate works on a branch and opens a pull request; whoever the project lets merge reviews and merges it. yw keeps
+the claim alive through that wait and ends it with the merge, through these routes. yw speaks no forge API: an
 integration watching the forge calls the `import` routes.
 
 `POST /v1/items/{id}/review`, body `{ "pr": "acme/api#12", "more": false, "head": "bob/42-refunds" }`, records a pull
@@ -906,7 +912,7 @@ description changed since the last one it wrote for that commit, and only on pul
 ### Branches and overlaps
 
 Work that collides rarely does so in one commit: it collides over the days a branch spends apart from its base, on the
-files every branch touches, and through a published interface changed in one place and used in another. dibs records
+files every branch touches, and through a published interface changed in one place and used in another. yw records
 which branch each claim works on, keeps what each of those branches changes, and tells the holders when two of them meet.
 
 **Branches.** Which branch a claim works on is recorded, never guessed from a branch's name. A claim keeps one branch
@@ -984,7 +990,7 @@ the claim ends, when its branch changes, when it is the branch of a delivering m
 its repository. Refusals: `not_found` (`404`) for a repository the project does not list, `invalid_request` for a
 missing or malformed field or more than 3000 paths, `forbidden` for anyone but an integration or an admin.
 
-**Overlaps.** From the footprints dibs derives three kinds of overlap:
+**Overlaps.** From the footprints yw derives three kinds of overlap:
 
 - `same_file` — two claims of different members change one path. Its `paths` are the shared ones, apart from those a
   `regenerate` rule of their repository matches first: nobody merges such a file by hand, so two branches that share
@@ -1006,7 +1012,7 @@ missing or malformed field or more than 3000 paths, `forbidden` for anyone but a
 One member's own claims never collide (`same_file`, `contract`).
 
 Each overlap is **announced once**, the first time it is found while every claim it names is live: one message from
-dibs to the holder of each claim it names (both of them; one for `main_moved`), each in that claim's own conversation
+yw to the holder of each claim it names (both of them; one for `main_moved`), each in that claim's own conversation
 (see *A claim's conversation* under [Records](#records)), so neither holder reads the other's. A message opens with what happened (`Overlap: …`,
 `Base moved: …`) and describes the overlap from its reader's side: their branch, and the other claim with its item,
 title, holder and branch, or the merged pull request; the paths, the first 20 by name and then how many more. It is
@@ -1016,25 +1022,25 @@ merges, rebases onto the base and resolves the shared files (for a contract, rea
 then says so in that conversation. A `main_moved` says to rebase onto the base when the claim is next worked on.
 `overlap_found` records each overlap found once, whoever was told. The same overlap on more paths is not new.
 
-**The order of a collision** (`same_file`, `contract`) is decided from what dibs stores: the claim in review lands
+**The order of a collision** (`same_file`, `contract`) is decided from what yw stores: the claim in review lands
 before a claim at work; otherwise the claim whose item has the higher priority (the lower number); otherwise the older
 claim (`claimed_at`). When all three are equal, the rule ties. The order is stored on the overlap and shown as its
 `order`. The server's sweep (every 30 seconds) works it out again for every collision whose claims are all live, so a
 claim entering review or a priority that changed shows: a changed order is stored, and told to both holders in their
 claims' conversations (`The order changed: …`) when which claim lands first changed or the order became or stopped
 being a tie; a change of the reason alone is stored without a notice. A collision found before orders were stored gets
-its first order there, told as a first notice. dibs raises a tie with the project's arbiters itself, as an escalation
-of the lower item that dibs starts in nobody's name (`Escalated by dibs: …`) and that reaches both holders and the
+its first order there, told as a first notice. yw raises a tie with the project's arbiters itself, as an escalation
+of the lower item that yw starts in nobody's name (`Escalated by yw: …`) and that reaches both holders and the
 arbiters; it names both work items and where their changes meet, and asks nobody to stop work, since only the order is
-undecided. When an escalation of that item already stands, dibs adds the tie to its conversation instead, naming any
+undecided. When an escalation of that item already stands, yw adds the tie to its conversation instead, naming any
 holder of the tie who does not read it so that the arbiters write the answer to them too, and that holder's notice says
 so. A tie is not added to an escalation one of whose arbiters holds one of its claims, since that holder could settle
 their own claim's order alone: both holders' notices say that one of them is among the arbiters of the escalation that
 stands, and tell them to write to each other and agree on the order. A pair of claims is put to the arbiters at most
-once while an escalation stands: dibs records on the escalation each pair it raised it for or added to it, and a pair
+once while an escalation stands: yw records on the escalation each pair it raised it for or added to it, and a pair
 that is tied again, after an order in between, is not posted again; the notices say the arbiters were already asked
 about these two claims. The notices say the arbiters were asked; with no arbiter to receive it, they tell both holders
-to write to each other (`dibs send bob`) and agree on the order. While no order is worked out, the notice asks
+to write to each other (`yw send bob`) and agree on the order. While no order is worked out, the notice asks
 the holders to write to each other to agree which lands first.
 
 A moved base is **told at most once a day** for each claim. A `main_moved` found within 24 hours of the last one told in
@@ -1042,7 +1048,7 @@ the same claim's conversation is stored, recorded with `overlap_found` and shown
 into a busy base can bring one, and one word to rebase is enough. A claim whose conversation is new, or was deleted or
 pruned, has been told nothing. A claim's moved bases are part of what it is: `GET /v1/status` lists them among
 `overlaps`, and the session brief adds them to the claim's own line ("the base moved under it: acme/widgets#7 (rebase
-onto the base when you next work on it)"); `dibs status` adds them as well.
+onto the base when you next work on it)"); `yw status` adds them as well.
 
 An overlap **ends** only when what it rests on changes: a footprint it rests on changes so that it no longer holds, a
 claim's branch changes, a merge delivers the branch it rests on, the settings change so that it no longer holds, or a
@@ -1101,7 +1107,7 @@ branch. A malformed `worktree` is `invalid_request` naming it. Answers a verdict
 | `allowed` | The caller may edit. | |
 | `allowed_with_note` | The caller may edit; a hot-file rule has something to say. | `rule`, `note`, `recipe` (for a `regenerate` rule that names one, the command that regenerates the file; absent otherwise), `touched_by: [{ holder, item, item_ref }]` |
 | `needs_claim` | The path is governed, the policy requires a claim, and the caller holds none that covers it. | |
-| `held_by` | Another member's live claim holds the path's area. | `holder`, `item`, `item_ref` (its reference, or `null`), `area`, `reason`, the first that applies: `in_review` (the holder's claim is in review; `prs` lists its pull requests, and the area is free when they merge), `awaiting_ack` (the caller's live wide claim names the area and the holder has not acknowledged its announcement yet), `awaiting_handover` (the caller's live claim waits for the holder's debt claim to hand the area over; `escalates_at` says when the request goes to the arbiters if the area is not handed over by then, absent before the holder was asked and once it was escalated), `ask_holder` with `waiting: { holder, item, item_ref }` (another member's claim already waits for the holder to hand the area over), `ask_handover` (the holder's claim is debt work and the caller's live feature claim did not declare the area: declaring it on the claim `claim` names, `dibs claim <claim> --area <area>`, asks for it), or `ask_holder` (ask them for a grant with `POST /v1/grant-requests`, or message them) |
+| `held_by` | Another member's live claim holds the path's area. | `holder`, `item`, `item_ref` (its reference, or `null`), `area`, `reason`, the first that applies: `in_review` (the holder's claim is in review; `prs` lists its pull requests, and the area is free when they merge), `awaiting_ack` (the caller's live wide claim names the area and the holder has not acknowledged its announcement yet), `awaiting_handover` (the caller's live claim waits for the holder's debt claim to hand the area over; `escalates_at` says when the request goes to the arbiters if the area is not handed over by then, absent before the holder was asked and once it was escalated), `ask_holder` with `waiting: { holder, item, item_ref }` (another member's claim already waits for the holder to hand the area over), `ask_handover` (the holder's claim is debt work and the caller's live feature claim did not declare the area: declaring it on the claim `claim` names, `yw claim <claim> --area <area>`, asks for it), or `ask_holder` (ask them for a grant with `POST /v1/grant-requests`, or message them) |
 | `granted` | The holder granted the caller edits in the area, by a grant or by acknowledging the caller's wide claim's announcement. | `by`, `area` |
 
 An edit allowed in an area none of the caller's claims holds adds the area to the caller's live claim most recently
@@ -1114,41 +1120,41 @@ field or a path that is not a relative path, `not_found` for a session that is n
 
 `POST /v1/grants`, body `{ "item": 14, "area": "default:billing", "to": "bob" }`: the caller, who holds the area, lets
 `to` edit in it, for `to`'s live claim on `item`. Answers `201 { "grant": grant, "created": true, "item": item ref }`,
-or `200` with `"created": false` when the same grant exists. A grant given tells the grantee in a `high` message from dibs
-that says what was granted, who granted it and how to write to them (`dibs send <handle>`), in the conversation of the
+or `200` with `"created": false` when the same grant exists. A grant given tells the grantee in a `high` message from yw
+that says what was granted, who granted it and how to write to them (`yw send <handle>`), in the conversation of the
 grantee's claim on `item`; a grant that exists tells nobody. A grant given settles every request `to` made of the caller
-for that area and `item` (see [Asking for a grant](#asking-for-a-grant)), so dibs never decides those requests. A
+for that area and `item` (see [Asking for a grant](#asking-for-a-grant)), so yw never decides those requests. A
 request of theirs for another item is not answered by it: it lapses while the grant is in force. Once the grant ends,
-the request is judged again with its wait timed from when it was asked: dibs grants it at the next sweep if
+the request is judged again with its wait timed from when it was asked: yw grants it at the next sweep if
 `grant_after` has passed since then, and once it has otherwise, unless it closes or a revoke leaves it to the caller.
 Refusals:
 `not_holder` (`403`), `self_grant`, `grantee_has_no_claim`, `unknown_area`, `not_found`. A grant ends when it is revoked,
 when its grantor no longer holds the area, or when the grantee's claim ends.
 
 A grant's `decided` says who decided it: `holder` for the holder's own grant (and for an acknowledgement of a wide
-claim's announcement), or why dibs gave it on the holder's behalf — `in_review` (the holder's claim is in review),
+claim's announcement), or why yw gave it on the holder's behalf — `in_review` (the holder's claim is in review),
 `idle` (the area is idle on the holder's claim, as the claim sweep judges idle areas), `untouched` (the branch of the
 holder's claim changes no path of the area) or `waited` (the request waited the project's `grant_after`, whatever the holder answered meanwhile).
-A grant dibs gave is still the holder's grant: `from` is the holder, it ends as the holder's grants end, and the holder
+A grant yw gave is still the holder's grant: `from` is the holder, it ends as the holder's grants end, and the holder
 may revoke it. A client reads `decided` leniently, since later releases may add reasons.
 
 `DELETE /v1/grants/{id}` answers `{ "grant": grant }`. The grantor may revoke a grant, and so may an admin of the project,
-any grant, one dibs gave on a holder's behalf included; anyone else is refused (`not_grantor`, `403`). The event `grant_revoked` names who revoked it (`by`). A revoke
-sticks: it settles every request the grantee made of the grantor for that area, and dibs never again grants that member
+any grant, one yw gave on a holder's behalf included; anyone else is refused (`not_grantor`, `403`). The event `grant_revoked` names who revoked it (`by`). A revoke
+sticks: it settles every request the grantee made of the grantor for that area, and yw never again grants that member
 that area on the grantor's behalf while both claims last (the grantee's claim on the grant's item and the grantor's
 claim that held the area, each as claimed then). The grantor may still grant it. The command line revokes with
-`dibs revoke-grant <id>`, and an agent with the tool `dibs_revoke_grant`.
+`yw revoke-grant <id>`, and an agent with the tool `yw_revoke_grant`.
 
 ### Asking for a grant
 
 `POST /v1/grant-requests`, body `{ "item": 14, "area": "billing" }`: the caller asks for edits in `area` (as a person
-writes it: `repo:area`, or a name one repository declares) for their own live claim on `item`. dibs judges the area as
+writes it: `repo:area`, or a name one repository declares) for their own live claim on `item`. yw judges the area as
 an edit check does and answers what it comes to:
 
 | `outcome` | When | What happens |
 |---|---|---|
-| `asked` (`201`) | Another member's live claim holds the area; the lowest item when, against the rules, several do. | dibs starts a conversation in the caller's name, about the holder's item and addressed to the holder alone. The request waits, or is left to the holder (`left_to_holder`). |
-| `granted` (`201`) | As for `asked`, and dibs granted the request on the holder's behalf at once. | dibs starts the conversation, gives the holder's grant, and says so in the conversation. The edit is granted. |
+| `asked` (`201`) | Another member's live claim holds the area; the lowest item when, against the rules, several do. | yw starts a conversation in the caller's name, about the holder's item and addressed to the holder alone. The request waits, or is left to the holder (`left_to_holder`). |
+| `granted` (`201`) | As for `asked`, and yw granted the request on the holder's behalf at once. | yw starts the conversation, gives the holder's grant, and says so in the conversation. The edit is granted. |
 | `granted` (`200`) | The holder's grant to the caller in the area is already in force, for this item or another of the caller's. | Nothing; the edit is granted. |
 | `own` (`200`) | No other member's live claim holds the area, and one of the caller's does. | Nothing. |
 | `free` (`200`) | No live claim holds the area. A stale claim holds nothing an edit check or a claim respects, and its holder can no longer grant. | Nothing; there is nobody to ask. |
@@ -1157,29 +1163,29 @@ The answer is `{ "outcome": "asked", "holder": "alice", "holder_item": item ref,
 "area": "api:billing", "grant_id": null, "decided": null, "left_to_holder": false }`: `item` is the caller's item and
 `area` the area resolved;
 `holder` and `holder_item` (the item of the claim that holds the area) are `null` unless the outcome is `asked` or
-`granted`. `thread_id` is the conversation that asks the holder: set for `asked` and for a grant dibs gave at once,
-`null` otherwise. `grant_id` (the grant dibs gave) and `decided` (why, as a grant's `decided` names it) are set only
-when dibs granted the request at once, and `null` for a grant the holder had given already. A client that predates
+`granted`. `thread_id` is the conversation that asks the holder: set for `asked` and for a grant yw gave at once,
+`null` otherwise. `grant_id` (the grant yw gave) and `decided` (why, as a grant's `decided` names it) are set only
+when yw granted the request at once, and `null` for a grant the holder had given already. A client that predates
 these two fields reads `granted` as the holder's grant in force, which it is. `left_to_holder` is `true` only for
-`asked`, when a revoke of the holder's grant to the caller in the area stands (see below): dibs left the request to the
+`asked`, when a revoke of the holder's grant to the caller in the area stands (see below): yw left the request to the
 holder for good. A client that predates it reads such a request as waiting, which it does, for the holder alone.
 
 The conversation is routed by its item: a message about an item is kept for the session of the recipient's live claim
 on it (see [Delivery to a running session](#delivery-to-a-running-session)), so it is about the holder's item, not the
 caller's, and reaches the session working under the claim that holds the area. Its subject is `A grant on <area> for <the caller's item>` (its reference, else its title).
-dibs decides the request before it writes the first message, which is in the caller's name, asks for no
+yw decides the request before it writes the first message, which is in the caller's name, asks for no
 acknowledgement, is signed with the label of the session of the caller's claim, names the caller, their item and the
 area, and says which claim of the holder holds it. What else it says follows the decision:
 
-- **dibs granted it at once**: the message is `normal` and says that dibs granted it on the holder's behalf; dibs's
+- **yw granted it at once**: the message is `normal` and says that yw granted it on the holder's behalf; yw's
   reply in the same conversation says why and how to undo it. Nothing is left for the holder to do, so the message
   counts toward no limit.
 - **The request waits**: the message is `high`, gives the command that grants it,
-  `dibs grant <the caller's item> --area <area> --to <caller>` (MCP: `dibs_grant`), and says when dibs grants it on the
+  `yw grant <the caller's item> --area <area> --to <caller>` (MCP: `yw_grant`), and says when yw grants it on the
   holder's behalf, naming the project's `grant_after`. Answering in the conversation tells the caller what the holder's
-  work still changes there, or asks a question; it does not stop dibs from granting.
+  work still changes there, or asks a question; it does not stop yw from granting.
 - **Left to the holder** (`left_to_holder`): the message is `high`, gives the same command, and says that a revoke of
-  the holder's grant to the caller in the area stands, so dibs leaves the request to them to grant or answer. It
+  the holder's grant to the caller in the area stands, so yw leaves the request to them to grant or answer. It
   promises no grant after the wait.
 
 A `high` first message counts toward the caller's `raised_per_hour` like any `high` message they write: past it,
@@ -1191,26 +1197,26 @@ or until asking again would no longer ask them — a grant of theirs to the call
 claim on the item or the holder's claim on the area is no longer live, or the area is held by someone else. Deleting
 the conversation removes the request with it.
 
-**dibs decides a request on the holder's behalf**, from what it stores and never from a message's text: at once, in the
+**yw decides a request on the holder's behalf**, from what it stores and never from a message's text: at once, in the
 same transaction as the ask, and then in the server's sweep (every 30 seconds) while the request is not settled. It
-looks at the holder's live claim that holds the area. The first of these that holds names the reason, and dibs grants:
+looks at the holder's live claim that holds the area. The first of these that holds names the reason, and yw grants:
 the claim is in review (`in_review`); the area is idle on the claim as the claim sweep judges idle areas (`idle`); the
 claim has a footprint in the area's repository, none truncated, and no path of it lies in the area (`untouched`). With
 none of these, the request waits until the project's `grant_after` (default `10m`) has passed since it was asked, and
 is granted then (`waited`); the holder's answer in the conversation does not stop that clock, it only takes the request
 out of their inbox. The grant is the holder's (`from` is the holder), given as any grant is: the grantee is told in their
-claim's conversation, and dibs writes in the request's conversation, which both members read, that it granted the
+claim's conversation, and yw writes in the request's conversation, which both members read, that it granted the
 request on the holder's behalf, why, that the order rule decides which change lands first where both meet in a file
 (see [Branches and overlaps](#branches-and-overlaps)), the grant's id, and how the holder or an admin revokes it.
 
-dibs decides a request once. A request is **settled**, and never judged again, when dibs grants it, when the holder
+yw decides a request once. A request is **settled**, and never judged again, when yw grants it, when the holder
 gives the asker a grant in that area for the request's item, when a grant from the holder to the asker in that area is
 revoked (whatever its item), when the claim it was asked under has ended (the asker holds no claim on its item claimed
 at or before it was asked), or when its holder holds the area through no claim, live or stale (they released the claim,
 or narrowed the area away): a request is never granted to a later claim of either member, so an asker whose holder
 holds the area again asks again. While a request has lapsed for now (a claim went stale, a grant is in force, another
-member holds the area), dibs leaves it, and it may wait again. A request a revoke between the same two claims stands
-against is **left to the holder**, at the ask or at the next sweep: dibs never grants it, and the holder's inbox still
+member holds the area), yw leaves it, and it may wait again. A request a revoke between the same two claims stands
+against is **left to the holder**, at the ask or at the next sweep: yw never grants it, and the holder's inbox still
 lists it, with `left_to_holder: true`. It is settled as any other once its claim ends or its holder holds the area
 through no claim, and once no revoke recorded between the two members in the area applies any more (the holder holds
 the area through another claim than the one the revoke names), so a holder no longer sees it on a claim the revoke does
@@ -1242,12 +1248,12 @@ same and waits for their next session. A client reading a server that leaves the
 `invalid_request` for an importance that is none of the three, and `importance_limited` (`429`) for a member's `high`
 or `urgent` message past the project's `raised_per_hour` (ten unless the settings say otherwise) within the last hour:
 its sentence and `frees_at` say when the next one is allowed, and the same message at `normal` goes through. Only what a
-member writes through these routes counts; what dibs sends itself (a wide claim's announcements, a slot's notices)
+member writes through these routes counts; what yw sends itself (a wide claim's announcements, a slot's notices)
 never does.
 
 `POST /v1/escalations`, body `{ "item": 12, "reason": "…" }`, `{ "slot": "deploy:prod", "reason": "…" }` or
 `{ "thread": 31, "reason": "…" }` (exactly one subject; `reason` 1 to 2000 characters), asks the project's arbiters
-(`arbiters` in the settings) to settle what agents do not agree on. dibs writes an `urgent` message that asks to be
+(`arbiters` in the settings) to settle what agents do not agree on. yw writes an `urgent` message that asks to be
 acknowledged, in a conversation the caller starts, to every arbiter who is still a person of the project and to the
 subject's parties, never to the caller:
 
@@ -1261,20 +1267,20 @@ appends `escalated`. The escalation stands, in `GET /v1/status` and on the Arbit
 arbiters it reached acknowledges its message; a holder's acknowledgement settles nothing. While it stands, the same
 subject is not escalated again: `already_escalated` (`409`, `details.thread_id` naming the escalation's conversation) — follow the arbiters'
 answer there. A conversation is named in an escalation by its id alone (`conversation #31`), never by its subject,
-since the arbiters and holders it reaches may not read it; the caller's reason is theirs to word. What dibs writes is
+since the arbiters and holders it reaches may not read it; the caller's reason is theirs to word. What yw writes is
 never counted toward the limit on raised messages. Refusals: `no_arbiters` (`409`) when the project names no arbiter
 but the caller, `not_found` for an unknown item or a conversation the caller may not read,
 `unknown_slot` (`404`), `invalid_request` for no subject, more than one, or no reason.
 
 `GET /v1/threads?item=12` answers `{ "threads": [summary, …] }`, the conversations the caller may read, newest activity
-first. A summary's `unread` counts the messages the caller has not read and did not write; what dibs wrote in a
+first. A summary's `unread` counts the messages the caller has not read and did not write; what yw wrote in a
 conversation started in the caller's name is the caller's own. A message is *from people* when a member wrote it and
-*from dibs* when dibs wrote it (its author is `dibs`), whoever started the conversation and in whose name, so `unread`
+*from yw* when yw wrote it (its author is `dibs`), whoever started the conversation and in whose name, so `unread`
 is always `unread_from_people` and `unread_from_dibs` together; `last_unread_from` is the member who wrote the newest
 unread message from people, or `null`. `GET /v1/inbox` answers the same shape for the conversations waiting for the
 caller; with `unread=true` (or `1`) only those with messages they have not read. Every inbox answer carries
 `"unread_conversations": { "from_people": 2, "from_dibs": 3 }`: how many conversations the caller may read have unread
-messages from people and from dibs, whatever `unread` leaves out of `threads`; a conversation with both is counted in
+messages from people and from yw, whatever `unread` leaves out of `threads`; a conversation with both is counted in
 both. A client reading a server that leaves out these fields counts every unread message as from people. With `unacked=1` (or `true`) the answer also carries
 `"unacked": [{ "thread": thread, "message": message }, …]`, newest first: every message that asks the caller for an
 acknowledgement they have not given. A conversation the caller may not read is reported as missing, the same as one that
@@ -1286,15 +1292,15 @@ acknowledgement grants edits, so a client never asks an agent to acknowledge it 
 by someone else within the last day, reaching the caller (in a conversation addressed to members: its author and the
 members it names), not yet delivered to any of the caller's sessions, and either awaiting the caller's acknowledgement
 or unread and one of these: a message a member wrote in a conversation addressed to members, at any importance; any
-other message — what dibs wrote, or a message to the whole project — when `high` or `urgent`. A client lists what it
+other message — what yw wrote, or a message to the whole project — when `high` or `urgent`. A client lists what it
 claims as the server lists it; clients released before this rule claim only `high` or `urgent` messages and those
 awaiting an acknowledgement, so a member's `normal` message reaches a session only through a client that follows it. A wide claim's announcement whose wide claim has
-ended, or that dibs acknowledged on its holder's behalf, is in neither `unacked` nor `deliverable`, and is not counted as
+ended, or that yw acknowledged on its holder's behalf, is in neither `unacked` nor `deliverable`, and is not counted as
 awaiting an acknowledgement: it asks for nothing any more. Every inbox answer also carries `"grant_asks": [{ "thread_id": 31, "message_id": 41, "asker": "bob", "item":
 item ref, "area": "api:billing", "holder_item": item ref, "asked_at": "…", "left_to_holder": false }, …]`, newest
 first, at most 10: the grants asked of the caller (see [Asking for a grant](#asking-for-a-grant)) that still wait for
 their decision. `item` is the asker's item, the one a grant is for, and `holder_item` the item of the caller's claim
-that holds the area. `left_to_holder` is `true` for a request dibs no longer decides on the caller's behalf, because a
+that holds the area. `left_to_holder` is `true` for a request yw no longer decides on the caller's behalf, because a
 revoke of their grant to the asker in the area stands.
 
 `GET /v1/threads/{id}` answers `{ "thread": thread, "messages": [message, …] }`, oldest first; a message that asks to be
@@ -1306,8 +1312,8 @@ starting a thread, and held to the same hourly limit), answers `201 { "message":
 members — its author and the members it names, but the caller — and empty in a conversation addressed to the whole
 project. `POST /v1/threads/{id}/read` answers `{ "newly_read": 2 }`.
 
-`POST /v1/threads/read` marks many messages read by the caller at once, never their own nor what dibs wrote in a
-conversation started in their name. Its body names exactly one choice: `{ "from": "dibs" }` marks every message dibs
+`POST /v1/threads/read` marks many messages read by the caller at once, never their own nor what yw wrote in a
+conversation started in their name. Its body names exactly one choice: `{ "from": "dibs" }` marks every message yw
 wrote in a conversation the caller may read; `{ "item": 12 }` marks every message of every conversation filed under that
 work item that the caller may read. Who may read a conversation is decided as for every other route. It answers
 `{ "newly_read": 5 }`, how many of those messages were unread, and appends no event. Refusals: `invalid_request`
@@ -1339,7 +1345,7 @@ first), `invalid_request` for a missing `session_id` or an `until` that is no RF
 
 ### Acknowledgements
 
-A message reaches everyone who may read its thread but the member it speaks for — its author, or for what dibs wrote the
+A message reaches everyone who may read its thread but the member it speaks for — its author, or for what yw wrote the
 thread's starter: the thread's author and the members it names, or, for a thread addressed to the project, every person
 who was in the project when the message was written. An integration, and a member who was removed, is never a
 recipient. A message never changes; an acknowledgement is a record of its own, one per recipient.
@@ -1351,12 +1357,12 @@ about that the caller still holds through a live claim: `granted` lists those gr
 `wide_granted_by_ack`. Acknowledging again is harmless, so a client may retry after a lost answer: it answers `200` with
 the first acknowledgement (its original `at`), `"created": false` and `"granted": []`, and records and appends nothing.
 An announcement whose wide claim has ended (released, completed or taken over) grants nothing when acknowledged; the
-answer then carries `"announcement_ended": true`. A holder may still acknowledge an announcement dibs acknowledged for
+answer then carries `"announcement_ended": true`. A holder may still acknowledge an announcement yw acknowledged for
 them: that is their own grant, and it grants again any area of it whose grant was revoked. Refusals: `not_a_recipient` (`403`: the message did not
 reach the caller, or the caller wrote it), `ack_not_required` (`409`: the message asks for none), `not_found` for a
 message in a conversation the caller may not read.
 
-`GET /v1/messages/{id}/status` shows the member a message speaks for (its author, or the starter of the thread dibs
+`GET /v1/messages/{id}/status` shows the member a message speaks for (its author, or the starter of the thread yw
 wrote it in) where each recipient stands:
 
 ```json
@@ -1377,7 +1383,7 @@ and one offer. Every slot route applies what time changed before it answers — 
 without a heartbeat for 2 minutes is stalled, an offer past its deadline lapses and its member leaves the queue, a waiter
 silent for longer than `max_wait` loses their place — and the server does the same every 30 seconds for every project
 with a hold, a waiter or an offer, so a freed slot is offered to the first waiter even when nobody touches it. Whichever
-finds it, dibs tells the holder whose hold expired, and the member whose offer lapsed, once, in a `high` message of
+finds it, yw tells the holder whose hold expired, and the member whose offer lapsed, once, in a `high` message of
 its own. The slot name in a path is percent-encoded like any segment; a name that is no slot name is answered `404 unknown_slot`.
 
 ```text
@@ -1425,7 +1431,7 @@ passes to the next waiter (`slot_left`). Answers `{ "slot": slot }`; `not_waitin
 holds it now) or `run_ended` (`409`). A stalled hold offers nothing and does not end at its expiry.
 
 `POST /v1/slots/{name}/takeover`, body `{ "session_id": 9, "purpose": "finish the deploy", "reason": "the deploy log
-stopped; nothing runs" }`: takes over another member's **stalled** hold, and dibs tells them in a conversation of its
+stopped; nothing runs" }`: takes over another member's **stalled** hold, and yw tells them in a conversation of its
 own, quoting `reason` (`slot_stall_taken_over`). Answers `{ "previous": hold, "thread_id": 31, "slot": slot }`. Refusals:
 `slot_not_held`, `own_hold`, `not_stalled` (`409`, naming the holder and `last_seen`).
 
@@ -1434,7 +1440,7 @@ for an integration watching the forge (the importer or an admin): ends the hold 
 workflow and commit, with `{"conclusion": …}` as its exit, and answers `{ "matched": true }`. Any report that matches no
 hold — a repeat, a slot released since — changes nothing and answers `{ "matched": false }`, so it may be sent again.
 
-`POST /v1/admin/slots/{name}/force-release`, body `{ "session_id": 9, "reason": "…" }`, ends any member's hold, has dibs
+`POST /v1/admin/slots/{name}/force-release`, body `{ "session_id": 9, "reason": "…" }`, ends any member's hold, has yw
 tell the holder, quoting `reason`, and offers the slot on (`slot_force_released`, cause `admin`). Answers
 `{ "released": hold, "holder": "bob", "thread_id": 31 | null, "slot": slot }`; `slot_not_held` (`409`) when nobody
 holds it.
@@ -1449,7 +1455,7 @@ A member's machine may keep a pool of long-lived checkouts beside a checkout (`w
 to the member's sessions and to the agents those sessions start. The server keeps the holds only: which worktree is held,
 by whom, why and since when. Which worktrees a pool has, and whether they are prepared, is the machine's to know; the
 server never lists a free worktree. A pool is the member's, on one machine, for one checkout: a request names it by
-`machine` (the id the member's dibs gave the machine, 32 lowercase hexadecimal digits) and `pool` (1 to 64 lowercase
+`machine` (the id the member's yw gave the machine, 32 lowercase hexadecimal digits) and `pool` (1 to 64 lowercase
 letters and digits, a digest of the pool's directory the machine computes). Both are the caller's: the server answers
 them to the caller alone, never to another member, never on the log or in a board hold. A request always reaches the
 caller's own pool, whatever it names; two members naming the same machine and pool reach two pools.
@@ -1532,7 +1538,7 @@ missing or invalid field, named by its place (`beats[0].seen_at`, `beats[0].bran
 
 `POST /v1/admin/worktrees/force-release`, body `{ "session_id": 9, "member": "bob", "host": "desktop", "worktree":
 "worktree1", "reason": "…" }`, ends a member's hold, named as a board hold names it, in each of the member's pools on that
-host that holds the worktree, and has dibs tell the member, quoting `reason` (`worktree_released`, cause `released`, `by`
+host that holds the worktree, and has yw tell the member, quoting `reason` (`worktree_released`, cause `released`, `by`
 the admin). Answers `{ "released": [board hold, …], "thread_id": 31 | null }` (`null` when the admin's own hold ended).
 Refusals: `worktree_not_held` (`409`) when the member holds that worktree on that host in no pool; `not_found` for a member
 the project does not have.
@@ -1574,17 +1580,17 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `areas_returned` | `item`, `member`, `areas` (what the live claim holds no more; the server's sweep gave them back after the project's `idle_area_after` with no sign of the claim's work in them) |
 | `areas_handed_on` | `item`, `member`, `areas` (what the claim held or waited for and gave up), `state` (the tracker state, one of the project's `free_areas_at`, an import moved the claim's item into; the claim keeps the item) |
 | `reserved` | `item`, `member`, `areas`, `paths` |
-| `granted` | `grant`, `item`, `area`, `from` (the holder whose grant it is), `to`, `decided` (`holder`, or why dibs gave it on the holder's behalf: `untouched`, `in_review`, `idle`, `waited`; absent from an event stored before, which was the holder's), `asked_at` (RFC 3339: when the request the grant answers was asked; for a grant that settles several requests, whoever decided it, the oldest. Absent for a grant no request asked for, and from an event stored before) |
+| `granted` | `grant`, `item`, `area`, `from` (the holder whose grant it is), `to`, `decided` (`holder`, or why yw gave it on the holder's behalf: `untouched`, `in_review`, `idle`, `waited`; absent from an event stored before, which was the holder's), `asked_at` (RFC 3339: when the request the grant answers was asked; for a grant that settles several requests, whoever decided it, the oldest. Absent for a grant no request asked for, and from an event stored before) |
 | `grant_revoked` | `grant`, `item`, `area`, `from`, `to`, `cause` (`revoked`, `grantor_left`, `grantee_left`), `by` (the member who revoked it, the grantor or an admin; `null` unless the cause is `revoked`, and for a revoke stored before 0.1.11) |
-| `thread_started` | `thread`, `author` (`null` for dibs), `item` |
-| `message_posted` | `thread`, `message`, `author` (`null` for dibs) |
+| `thread_started` | `thread`, `author` (`null` for yw), `item` |
+| `message_posted` | `thread`, `message`, `author` (`null` for yw) |
 | `settings_changed` | `by` |
 | `item_updated` | `item`, `by` |
 | `dependency_added`, `dependency_removed` | `item`, `blocked_by`, `by` |
 | `acked` | `thread`, `message`, `by` |
 | `wide_claimed` | `item`, `member`, `areas` (every area the wide scope names now) |
-| `wide_granted_by_ack` | `grant`, `item`, `area`, `by` (the holder who acknowledged, or on whose behalf dibs did), `to` (the wide claim's member), `decided` (`holder`, or why dibs acknowledged on the holder's behalf: `untouched`, `in_review`, `idle`, `waited`; absent from an event stored before, which was the holder's) |
-| `escalated` | `subject` (`{"item": id}`, `{"slot": name}` or `{"thread": id}`), `by` (the member who escalated; for one dibs raised on its own, the member it is recorded for), `by_dibs` (`true` when dibs raised it on its own, nobody having asked; absent from an event stored before, which was asked for) |
+| `wide_granted_by_ack` | `grant`, `item`, `area`, `by` (the holder who acknowledged, or on whose behalf yw did), `to` (the wide claim's member), `decided` (`holder`, or why yw acknowledged on the holder's behalf: `untouched`, `in_review`, `idle`, `waited`; absent from an event stored before, which was the holder's) |
+| `escalated` | `subject` (`{"item": id}`, `{"slot": name}` or `{"thread": id}`), `by` (the member who escalated; for one yw raised on its own, the member it is recorded for), `by_dibs` (`true` when yw raised it on its own, nobody having asked; absent from an event stored before, which was asked for) |
 | `member_removed` | `member`, `by` (the admin; `null` for the operator) |
 | `pruned` | `counts`: `{ threads, messages, events }` |
 | `thread_deleted` | `thread`, `by` (the admin; `null` for the operator) |
@@ -1646,7 +1652,7 @@ data: {"id":5,"at":"…","kind":"message_posted","payload":{…},"members":{…}
 
 ### Settings
 
-`PUT /v1/admin/settings` takes the settings document as JSON (`dibs admin settings apply <file>` reads the same
+`PUT /v1/admin/settings` takes the settings document as JSON (`yw admin settings apply <file>` reads the same
 document as TOML), makes it the project's settings and answers `{ "settings": document, "changed": true, "warnings":
 [] }` with the document in its normal form. Applying the settings in force again answers `"changed": false`.
 `warnings` holds a sentence for each repository that protects branches but neither `main` nor `master`: a merge
@@ -1659,12 +1665,12 @@ rule is `422 invalid_settings`, naming the setting at fault; a body that is no s
 | `stale_after` | How long a claim stays live after the last sign of its own work (an edit made under it, a push of its branch, claiming it again): `24h`; 1 hour to 30 days; default 24 hours. |
 | `release_after` | How long a working claim may go without a sign of its own work before the server releases it and its item is open again: `7d`; 1 to 90 days, and longer than `stale_after`; default 7 days, or one day more than `stale_after` when that is 7 days or longer. |
 | `idle_area_after` | How long an area of a live claim may go with no sign of the claim's work in it (no edit made there under the claim, no declaration of it, no path of the claim's branch in it) before the server gives the area back: `7d`; 1 to 90 days; default 7 days. |
-| `grant_after` | How long a request for a grant, or a wide claim's announcement, waits for its holder before dibs grants or acknowledges it on the holder's behalf when nothing lets it at once (see [Asking for a grant](#asking-for-a-grant)): `10m`; 1 minute to 1 day; default 10 minutes. |
+| `grant_after` | How long a request for a grant, or a wide claim's announcement, waits for its holder before yw grants or acknowledges it on the holder's behalf when nothing lets it at once (see [Asking for a grant](#asking-for-a-grant)): `10m`; 1 minute to 1 day; default 10 minutes. |
 | `free_areas_at` | The tracker states, exactly as the import sends an item's `source_status`, at which a claim hands its work on: when an import moves a claimed item into one of them from a state not listed, the claim gives every area up and keeps the item (see [Items](#items)): `["Ready for QA"]`; each 1 to 40 characters with no control characters, trimmed, and named once; default none. |
 | `heartbeat_every` | How often a session sends a heartbeat: `1m`; 1 to 15 minutes; default 1 minute. |
 | `yield_escalates_after` | How long a request to hand an area over from debt work to a feature claim waits before it is escalated to the arbiters: `30m`; 5 minutes to 24 hours; default 30 minutes. A top-level setting in either layout. |
 | `edit_policy` | `require-claim` (default): a governed path needs a live claim. `advise`: it does not. |
-| `raised_per_hour` | How many `high` or `urgent` messages one member may write within an hour: 1 to 1000; default 10. What dibs writes itself is not counted. |
+| `raised_per_hour` | How many `high` or `urgent` messages one member may write within an hour: 1 to 1000; default 10. What yw writes itself is not counted. |
 | `areas` | For a project with one repository: `[{ "name": "billing", "paths": ["packages/billing/**"] }]`. |
 | `hot` | For a project with one repository: hot-file rules, first match wins. |
 | `protected_refs` | For a project with one repository: the branches and tags only some members may push to; see below. |
@@ -1680,7 +1686,7 @@ segment crosses any number of them, `[…]` and `{a,b}` work as in shells, and m
 in declaration order that contains a path governs it. A hot-file rule has `paths`, a `kind`, optionally a `note` (1 to
 500 characters) and, for a `regenerate` rule only, optionally a `recipe`: the command that regenerates its files
 (`cargo generate-lockfile`), one line of 1 to 200 characters, trimmed, with no control character, backtick, line separator or
-default-ignorable code point (a bidirectional control, a zero-width character, a variation selector). dibs never runs a
+default-ignorable code point (a bidirectional control, a zero-width character, a variation selector). yw never runs a
 recipe; it shows it with the note in the edit check's verdict. A rule of another kind that names a recipe is refused
 (`invalid_settings`).
 
@@ -1699,7 +1705,7 @@ A slot has a `name` (1 to 64 characters: lowercase letters, digits and `:._-`) a
 | `offer_for` | How long an offer to the first waiter stands: 1 minute to 1 hour; default 5 minutes. |
 | `max_wait` | How long a waiter keeps their place without a sign of life: 1 minute to 24 hours; default 2 hours. |
 | `commands` | Up to 20 `{ "matches": "<regex>", "unless": "<regex>" }`, each 1 to 500 characters, matched against one simple command of a command line (below). |
-| `run_only` | Its commands run only inside `dibs slot run`: a hold from a plain take does not let them through. |
+| `run_only` | Its commands run only inside `yw slot run`: a hold from a plain take does not let them through. |
 | `group` | Slots of one group exclude each other. |
 | `freezes` | Branches nobody but the holder may push to while it is held: `api:refs/heads/main`, or `api:refs/heads/<prefix>*` for every branch whose name starts with the prefix (`api:refs/heads/release/*`); `refs/heads/…` alone in a project with one repository. A pattern follows the rules of a protected branch pattern (below). A tag is refused (`invalid_settings`): a slot freezes branches only. |
 | `note` | Shown with the slot, 1 to 500 characters. |
@@ -1708,7 +1714,7 @@ The patterns are regular expressions of the Rust `regex` crate, which match in t
 look-around (`unless` is the exclusion). A command line is split into simple commands before a pattern sees it — on
 `;`, `&&`, `||`, `|`, `&`, parentheses and line breaks outside quotes, without `VAR=value`, `env`, `sudo`, `nohup`,
 `time`, `command`, `exec` and a leading `./`, and with the script of `sh -c` split too — so `^deploy\.sh prod` matches
-`cd ops && ./deploy.sh prod` and not `echo "./deploy.sh prod"`. `dibs slot test <settings.toml> -- <command line>`
+`cd ops && ./deploy.sh prod` and not `echo "./deploy.sh prod"`. `yw slot test <settings.toml> -- <command line>`
 shows what a line needs without a server.
 
 The command line itself never leaves the member's machine: the guard splits and judges it there, against the settings
@@ -1717,7 +1723,7 @@ matches, and those that freeze a ref a `git push` in the line names, exactly or 
 no slot governs asks the server nothing. A line that no slot's pattern matches, in question only for the refs it pushes
 to, is judged against the slots of the status the machine fetched within the last 30 seconds when it has one, since a
 freeze is judged on a best-effort reading; a hold taken since then is seen once the status is fetched again.
-`dibs check --push`, run from git's `pre-push` hook, judges the refs git says a push goes to by the same rule, asking
+`yw check --push`, run from git's `pre-push` hook, judges the refs git says a push goes to by the same rule, asking
 the server for the state of the slots that freeze them.
 
 **Protected branches and tags.** `protected_refs: [{ "ref": "refs/heads/main", "pushers": ["alice"] }]` names, per
@@ -1740,7 +1746,7 @@ A `ref` is one of:
 
 Each `ref` is declared once per repository; two patterns that overlap are two entries. A branch or a tag that several
 entries cover is pushed only by a member every one of them lists. A pusher of a branch is no pusher of a tag unless the
-tag's entry lists them too. A `dibs` client older than 0.1.1 is served the settings without the tag entries (see
+tag's entry lists them too. A client older than 0.1.1 is served the settings without the tag entries (see
 *Client versions* above) and judges no tag; one older than 0.1.2 is served them without the branch patterns and judges
 only the branches named exactly. A push is judged against the repository of the remote it goes to: the listed
 repository whose `remote` is the URL of that remote (its fetch URL, after `url.<base>.insteadOf`); a remote no listed
@@ -1777,7 +1783,7 @@ repository. Protection is judged before any freeze and **fails closed**:
   push that may push any tag (`--tags`, `--follow-tags`, `push.followTags`, `--mirror`, `--prune`, a
   `remote.<name>.push` setting) and a push whose refs cannot be read are refused for anyone who is not a pusher of a
   protected tag, saying it may update those tags. A tag's refusal never names a way past the check.
-- `dibs check --push`, run from git's `pre-push` hook as `dibs check --push --remote "$1" --url "$2"`, judges the exact
+- `yw check --push`, run from git's `pre-push` hook as `yw check --push --remote "$1" --url "$2"`, judges the exact
   refs git hands it — branches and tags, a deleted ref counting as a push of it — against the repository of that remote,
   from the settings and the member this machine remembers, so a server that cannot be reached does not let such a push
   through (exit 1). A push that names no remote is judged against the repository the checkout governs; with none, it is
@@ -1805,15 +1811,15 @@ at fault.
 ### Admin routes
 
 `POST /v1/admin/members`, body `{ "handle": "bob", "display_name": "Bob Example", "external_login": "bob-gh", "role": "member" }`
-(`external_login` and `role` optional; `role` is `admin`, `member` (the default) or `importer`). Answers `201 { "member": member, "token": "dibs_…" }`.
+(`external_login` and `role` optional; `role` is `admin`, `member` (the default) or `importer`). Answers `201 { "member": member, "token": "yw_…" }`.
 The token is in this answer only. `handle_taken` (`409`) refuses a handle in use.
 
-The handle `dibs` is taken (`handle_taken`): it is the name what dibs writes goes by.
+The handle `dibs` is taken (`handle_taken`): it is the name what yw writes goes by.
 
 `DELETE /v1/admin/members/{handle}` removes a member, in one transaction: every token of theirs is revoked and every
 browser session ended; each claim of theirs is released, its item open again; each slot hold of theirs ends, their
 places in slot queues and the offers to them go, and a freed slot is offered on; every hold of their worktree pools
-ends; dibs tells the project what was released, in one message to everyone. Their messages and every record that names them stay, and so does their handle.
+ends; yw tells the project what was released, in one message to everyone. Their messages and every record that names them stay, and so does their handle.
 Answers
 
 ```json
@@ -1826,24 +1832,24 @@ Answers
 one removed before; `self_removal` (`409`) for the caller's own handle. A removed member is left out of `GET /v1/members`.
 
 `POST /v1/admin/members/{handle}/tokens` revokes every token of the member and ends the browser sessions those tokens
-opened, then answers `201 { "member": member, "token": "dibs_…" }`.
+opened, then answers `201 { "member": member, "token": "yw_…" }`.
 
 `DELETE /v1/admin/threads/{id}` deletes a conversation of the project with every message in it, whether or not the
 admin may read it, and answers `{ "thread_id": 31, "messages": 2 }`; the log keeps `thread_deleted` and nothing of the
 text.
 
-`DELETE /v1/admin/tokens/{prefix}` revokes the project's token whose prefix is the 8 characters after `dibs_` (with or
+`DELETE /v1/admin/tokens/{prefix}` revokes the project's token whose prefix is the 8 characters after `yw_` (with or
 without the marker), and answers `{ "token": { "prefix", "member", "created_at", "revoked_at" } }`; revoking a revoked
 token changes nothing.
 
 `POST /v1/admin/items/{id}/force-release` ends any member's claim on the item and answers
 `{ "claim": claim, "item": item ref }` (`no_claim`, `409`, when nobody holds it). The item is open again, and its holder
-is told in the claim's conversation, in a `high` message from dibs, who ended it and to claim the item again if they
+is told in the claim's conversation, in a `high` message from yw, who ended it and to claim the item again if they
 still work on it.
 
 ### Pilot figures
 
-What a team needs to judge a trial of dibs comes from three places: the event log, what members' machines count and
+What a team needs to judge a trial of yw comes from three places: the event log, what members' machines count and
 report, and what agents and integrations say.
 
 **What a machine counts.** The guard keeps, per project and per day (UTC), counts of these kinds on the member's
@@ -1857,8 +1863,8 @@ machine, and the heartbeats of the background sync carry them (see [Sessions](#s
 | `frozen` | a shell command was refused because a slot another member holds freezes what it pushes to |
 | `needs_permission` | a shell command was refused because it pushes to a protected branch |
 | `unreachable` | a hook answered without a decision because the server could not be reached |
-| `push_needs_permission`, `push_frozen` | `dibs check --push` refused a push, for the same reasons; `push_needs_permission` counts a protected tag too |
-| `switched_off` | a session ran with `DIBS_OFF` set: each session once, on the day it was first seen switched off |
+| `push_needs_permission`, `push_frozen` | `yw check --push` refused a push, for the same reasons; `push_needs_permission` counts a protected tag too |
+| `switched_off` | a session ran with `YW_OFF` set: each session once, on the day it was first seen switched off |
 
 A refusal of several paths counts once per kind. `durations` gives how long the machine's hooks took, per hook adapter
 that ran them (`agent`: the adapter's id, such as `neutral`) and hook event, as runs that took at most 10, 30, 100, 300,
@@ -1942,7 +1948,7 @@ most 92; `to` is today (UTC) when absent, `from` six days before `to`. Answers
 | `claims`, `takeovers` | `claimed` and `taken_over` events of the range |
 | `stalls` | `slot_stalled` events: holds whose run stopped sending heartbeats |
 | `escalations` | `escalated` events |
-| `escalations_by_dibs` | those of them dibs raised on its own, nobody having asked (`by_dibs`) |
+| `escalations_by_dibs` | those of them yw raised on its own, nobody having asked (`by_dibs`) |
 | `slot_waits` | from a member joining a slot's queue (`slot_queued`) to their taking it (`slot_taken`, or a takeover of a stalled hold), for waits that end in the range and began in it; a wait given up counts nothing; seconds, `null` with no wait |
 | `reported` | every kind of the table above, the reports of every member and machine of the range's days added up, `0` for a kind that did not happen |
 | `reported_days` | the same per member and day, every machine of theirs added up; only the kinds that happened |
@@ -1954,7 +1960,7 @@ most 92; `to` is today (UTC) when absent, `from` six days before `to`. Answers
 | `grants.by` | `granted` events by `decided`, every decision named, `0` for one that did not happen |
 | `grants.acknowledged` | wide claims' announcements acknowledged (`wide_granted_by_ack`), by `decided` likewise |
 | `grants.revoked` | `grant_revoked` events whose `cause` is `revoked`: by the grantor or an admin, not a grant that ended with a claim |
-| `grants.waits` | per decision, from the oldest request a grant answered (its `asked_at`) to the grant; a grant dibs gives at the ask waits 0 seconds unless it also settles an earlier request. Only grants whose oldest answered request was asked inside the range count, as for `slot_waits`, and only those recorded from 0.1.11 on, which record when they were asked; seconds, `null` with no wait |
+| `grants.waits` | per decision, from the oldest request a grant answered (its `asked_at`) to the grant; a grant yw gives at the ask waits 0 seconds unless it also settles an earlier request. Only grants whose oldest answered request was asked inside the range count, as for `slot_waits`, and only those recorded from 0.1.11 on, which record when they were asked; seconds, `null` with no wait |
 | `orders.by` | `overlap_ordered` events by the rule that decided which colliding claim lands first (`in_review`, `priority`, `older`), or `tied`, every one named; only orders stored from 0.1.11 on |
 | `orders.changed` | those of them that replaced an order stored before for the same collision |
 | `truncated` | `true` when the range held more than 100 000 of the events read, of which the first were |
@@ -1989,12 +1995,12 @@ holding the screen's list and, on four screens, an inspector for the object the 
 | `GET /ui` | `308` to `/ui/`. |
 | `GET /ui/` | Now: what waits for a person's look, every claim by how long it has been held, and what happened today. |
 | `GET /ui/claims` | Claims: the live and silent claims by holder. |
-| `GET /ui/claims/{item}` | Claims, with the claim on that work item in the inspector: among what it shows, the conversations about the item that hold a member's message, and how many messages dibs wrote about it and how many of those are unread. |
+| `GET /ui/claims/{item}` | Claims, with the claim on that work item in the inspector: among what it shows, the conversations about the item that hold a member's message, and how many messages yw wrote about it and how many of those are unread. |
 | `GET /ui/queue` | Queue: the tickets that wait to be claimed. |
 | `GET /ui/queue/{item}` | Queue, with that ticket in the inspector. |
 | `GET /ui/areas` | Areas: the project's areas by repository. |
-| `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as dibs writes it (`api:billing`), in the inspector. |
-| `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From dibs, every other one, one row per item with how many messages dibs wrote and how many are unread. People's count and the rail's are the conversations with unread messages from people. |
+| `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as yw writes it (`api:billing`), in the inspector. |
+| `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From yw, every other one, one row per item with how many messages yw wrote and how many are unread. People's count and the rail's are the conversations with unread messages from people. |
 | `GET /ui/inbox/{thread}` | Inbox, with that conversation and its reply form in the inspector; reading it marks it read. |
 | `GET /ui/search` | Search: claims, pull requests, tickets in the queue, branches, areas, people, conversations and slots. |
 | `POST /ui/login` | Opens a session for a pasted token and answers `303` to `/ui/`; a refused token shows the form again. |
@@ -2021,8 +2027,8 @@ and a value that does not read means the default:
 | `q` | Claims, Queue, Areas, Inbox, Search | Words, each of which must occur in a row's text, whatever the case and the order; a leading `#` on a word is dropped. On Search, one number (`42` or `#42`) also brings the entries of that number first. |
 | `all` | Queue, Areas | `1` lists every row. By default Queue lists the first 25 rows of each group, and Areas leaves out the free areas of a repository that declares more than 80; a `q` lists every match. |
 | `kept_by` | Queue | A work item's local id: only the tickets that wait for an area the claim on that item holds. A narrowed list shows every row. |
-| `area` | Queue | An area as dibs writes it (`api:billing`): only the tickets whose area hints name it. With `kept_by`, a ticket must match both. |
-| `tab` | Inbox | `people` (the default), `grants` (grant requests waiting for the viewer's decision) or `dibs` (what dibs reported, one row per ticket). With a conversation selected and no `tab`, the list opens on the tab the conversation belongs to. |
+| `area` | Queue | An area as yw writes it (`api:billing`): only the tickets whose area hints name it. With `kept_by`, a ticket must match both. |
+| `tab` | Inbox | `people` (the default), `grants` (grant requests waiting for the viewer's decision) or `dibs` (what yw reported, one row per ticket). With a conversation selected and no `tab`, the list opens on the tab the conversation belongs to. |
 | `slot` | any page | A slot's name: that slot is open in the rail. |
 | `palette` | Search | `1`: the answer is the results alone, without the frame, with at most 5 hits per kind instead of 50. |
 
@@ -2038,7 +2044,7 @@ session's, is answered `403` with a page that says the form expired. The sign-in
 
 | Form | Fields besides `csrf` | Answers |
 |---|---|---|
-| Take over (Claims, on another member's silent claim) | `reason` (optional: empty, dibs writes the standing reason), `back` | `303` to `back`, a path of this service, and to `/ui/claims` for anything else. |
+| Take over (Claims, on another member's silent claim) | `reason` (optional: empty, yw writes the standing reason), `back` | `303` to `back`, a path of this service, and to `/ui/claims` for anything else. |
 | Reply (Inbox) | `body`, `require_ack` (`1` asks every recipient to acknowledge) | `303` to the message in its conversation (`/ui/inbox/{thread}#m-{message}`). A text the rules refuse, an empty one, one over 16 KiB or one holding a NUL, answers `422` with the conversation and the reply kept in its form. |
 | Acknowledge (Inbox, on a message that asks for it) | none | `303` to the message in its conversation; one given already changes nothing. |
 | Sign out (the rail) | none | `303` to `/ui/login`. |

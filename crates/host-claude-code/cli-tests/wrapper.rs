@@ -55,6 +55,7 @@ fn run_wrapper(path: &OsString, cwd: &Path, event: &str, stdin: &str) -> Command
         .current_dir(cwd)
         .env("PATH", path)
         .env_remove("YW_OFF")
+        .env_remove("DIBS_OFF")
         .write_stdin(stdin.to_owned())
         .timeout(std::time::Duration::from_secs(60));
     command

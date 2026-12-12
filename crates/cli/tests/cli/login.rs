@@ -136,3 +136,31 @@ fn a_project_with_no_stored_token_says_how_to_sign_in() {
     assert_eq!(status(&out), 2);
     assert!(text(&out.stderr).contains("yw login"));
 }
+
+#[test]
+fn the_older_name_of_the_configuration_directory_is_read_and_named_once() {
+    let setup = Setup::new();
+    let empty_home = setup.root.path().join("empty-home");
+    std::fs::create_dir_all(&empty_home).unwrap();
+    let out = setup
+        .yw(&setup.bob, &setup.elsewhere())
+        .env_remove("YW_CONFIG_DIR")
+        .env("DIBS_CONFIG_DIR", setup.home(&setup.bob).join("config"))
+        .env("HOME", &empty_home)
+        .env("XDG_CONFIG_HOME", &empty_home)
+        .args(["whoami", "--json"])
+        .output()
+        .unwrap();
+    let stderr = text(&out.stderr);
+    assert_eq!(status(&out), 0, "{stderr}");
+    assert_eq!(json(&out)["member"]["handle"], "bob");
+    assert_eq!(
+        stderr.matches("DIBS_CONFIG_DIR").count(),
+        1,
+        "the older name is said once: {stderr}"
+    );
+    assert!(
+        stderr.contains("DIBS_CONFIG_DIR is read as YW_CONFIG_DIR"),
+        "{stderr}"
+    );
+}

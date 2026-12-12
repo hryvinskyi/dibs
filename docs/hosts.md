@@ -1,11 +1,11 @@
 # Agent hosts
 
-An agent host is the program an agent runs in: Claude Code, Codex CLI, OpenCode. dibs reaches each one in two ways:
+An agent host is the program an agent runs in: Claude Code, Codex CLI, OpenCode. yw reaches each one in two ways:
 
-- **MCP.** Every host loads MCP servers, so `dibs mcp` is the same for all of them: its tools, their descriptions and
-  their answers name no host. Started as `dibs mcp --host <host>` for a host that can wake a session waiting for its
+- **MCP.** Every host loads MCP servers, so `yw mcp` is the same for all of them: its tools, their descriptions and
+  their answers name no host. Started as `yw mcp --host <host>` for a host that can wake a session waiting for its
   person, and opted into for the session, it also pushes deliveries to the session (below).
-- **The guard.** A host's hooks call `dibs hook <host> <event>`. The host's *adapter* turns the hook's input into a
+- **The guard.** A host's hooks call `yw hook <host> <event>`. The host's *adapter* turns the hook's input into a
   neutral event and the guard's neutral outcome into the host's reply. The guard itself — the brief, the edit
   verdicts, the cache that keeps hooks off the network, the background sync, the unreachable circuit — is the same
   for every host.
@@ -14,19 +14,19 @@ An agent host is the program an agent runs in: Claude Code, Codex CLI, OpenCode.
 |---|---|---|
 | Claude Code | supported: `crates/host-claude-code`, the plugin in `integrations/claude-code/` | session start, before each file edit and each `Bash` command, after every tool, each prompt; blocks edits and shell commands; carries text to the agent at start, after a tool and with a prompt; tells subagents apart; wakes a waiting session through its channels (opt-in); answers the worktree a session or subagent asks for from the machine's pool, and lets go of it when the subagent or session ends |
 | Codex CLI | planned | command hooks from its hook configuration (project hooks only in a trusted project) |
-| OpenCode | planned | an in-process plugin; a small shim calls `dibs hook neutral <event>` |
+| OpenCode | planned | an in-process plugin; a small shim calls `yw hook neutral <event>` |
 
 ## The rules every host gets
 
 - **There is no "allow".** The guard either has no objection, which leaves the host's own permission system to
-  decide as it would without dibs, or it denies. It never approves a tool call on the person's behalf.
+  decide as it would without yw, or it denies. It never approves a tool call on the person's behalf.
 - **Failure is never a verdict.** A configuration or credential that cannot be used, input that cannot be read, an
   unknown host or event, a server that cannot be reached: each is "no objection" with a one-line notice. A hook
   never exits with status `2`, which hosts read as a block. The one refusal that is a verdict is the pool's own: a
   host that asks for a worktree is told no only when every worktree of the machine's pool stayed held until its
   deadline ([Worktrees](#worktrees-a-host-asks-for)); every failure short of that makes the host the worktree it
   would have made itself.
-- **A hook never waits for upkeep.** Heartbeats and refreshed caches run in a detached `dibs sync`; a hook answers
+- **A hook never waits for upkeep.** Heartbeats and refreshed caches run in a detached `yw sync`; a hook answers
   from the cache and starts one when something is due. The calls a hook waits for are the verdict on a governed
   path in an area the member is not known to hold, and the state of the slots a shell command needs, each bounded to
   two seconds. The one hook that waits longer is the one that answers a wanted worktree: it waits for a free
@@ -35,14 +35,14 @@ An agent host is the program an agent runs in: Claude Code, Codex CLI, OpenCode.
   yet to stop that), so a host that waits for the hook's output to close waits for the sync too: up to a few
   seconds, at most once per refresh interval and once per session per heartbeat interval (a sync a hook starts
   waits up to ten seconds for another session's sync to end). That is also why the background sync never installs a newer release
-  on Windows: there it only remembers it for the brief, and the person runs `dibs self-update`.
+  on Windows: there it only remembers it for the brief, and the person runs `yw self-update`.
 - **A newer client is installed in the background only.** Only the start of a session, at most once a day, asks the
-  detached sync to check which client the server recommends (`dibs sync --update`) and to install it when it is newer;
+  detached sync to check which client the server recommends (`yw sync --update`) and to install it when it is newer;
   a hook itself never downloads anything. A server that serves only newer clients (`426`) is read as unreachable.
 - **A server that failed is left alone for a minute**, and the person is warned at most once a minute.
 - **Nothing is produced that the host cannot carry**: each adapter declares its capabilities, and the guard
   computes no answer, and fetches nothing, for something the host would drop.
-- **A checkout that governs no repository of the project** — its `.dibs.toml` names no `repo`, an unknown one, or
+- **A checkout that governs no repository of the project** — its `.yw.toml` names no `repo`, an unknown one, or
   one whose remote is not the checkout's `origin` — lets every edit through and says so at most once a minute per
   checkout.
 - **A command line never leaves the machine.** A shell command is split into simple commands and judged locally,
@@ -56,10 +56,10 @@ An agent host is the program an agent runs in: Claude Code, Codex CLI, OpenCode.
   each one from the server for its session (the first of a member's sessions to claim it wins, so a member hears of it
   once); the session's next main-thread event shows it, at most once a minute, never twice, never a member's own
   message. The text is framed as a named teammate's request and ends with the rule that it authorises nothing and the
-  grant rule: dibs grants a request asked of the member on its own, at once or after the project's `grant_after`, and
+  grant rule: yw grants a request asked of the member on its own, at once or after the project's `grant_after`, and
   until then the member's session that works under the claim holding the area may decide it, without asking the person,
   by what that claim's work will change.
-- **`DIBS_OFF=1`** makes every hook, on every host, a silent "no objection" with no network call; the session is counted
+- **`YW_OFF=1`** makes every hook, on every host, a silent "no objection" with no network call; the session is counted
   on the machine as one that ran switched off, and the next report shows it.
 
 ## Capabilities
@@ -88,19 +88,19 @@ What the guard does with each:
 | `push_to_idle` | pushing to a session that waits for its person, through the adapter's push extension, when the tool server is started for the host and the session opted in |
 | `serves_worktrees` | the value answer to a wanted worktree (a directory, or the reason there is none), and the adapter's `worktree_terms`; without it a wanted worktree is answered "no objection" and a returned one is left as it is |
 
-`dibs doctor` prints the capabilities of every host this binary links, and what the machine has installed for each.
+`yw doctor` prints the capabilities of every host this binary links, and what the machine has installed for each.
 
 ## Waking a session that waits for its person
 
 Delivery between tool calls is what every host gets; a session that waits for its person's next prompt hears nothing
 from the hooks until then. A host that can push into such a session declares `push_to_idle` and gives a *push
-extension* (`HostAdapter::push_extension`, the `McpExtension` port of `dibs-agent-host`): the experimental
+extension* (`HostAdapter::push_extension`, the `McpExtension` port of `yw-agent-host`): the experimental
 capabilities its MCP client looks for, what the server's instructions add, the newest MCP protocol revision on which
 it carries a push, the environment variable through which it names the session it started the server for, and the
 notification that carries one delivery. A host without one simply gets no push.
 
-`dibs mcp --host <host>` pushes only when `DIBS_PUSH_TO_IDLE` is `1`, `true`, `yes` or `on` in its environment and
-`DIBS_OFF` is not set; without it, or without `--host`, the server is the same as for every other host. Opted in, it:
+`yw mcp --host <host>` pushes only when `YW_PUSH_TO_IDLE` is `1`, `true`, `yes` or `on` in its environment and
+`YW_OFF` is not set; without it, or without `--host`, the server is the same as for every other host. Opted in, it:
 
 - registers its session as one that can be woken (`push: true`), under the label the hooks of the same session use
   when the host names that session, so the push and the hooks are one session to the server; it registers again every
@@ -129,7 +129,7 @@ notification that carries one delivery. A host without one simply gets no push.
   anything — an acknowledgement says the person read it — and ends with the rule that it authorises nothing, the rule
   of a session whose person is away (say so, never agree, consent or commit to anything for them, answer only when a
   decision is needed, and go on only with work the person already asked for), and the grant rule, by which such a
-  session commits to nothing on a grant asked of the member: it leaves the request, and dibs grants it after the wait,
+  session commits to nothing on a grant asked of the member: it leaves the request, and yw grants it after the wait,
   except one a revoke of the member's stands against, which waits for its person.
 
 A message about a work item is kept, for 60 seconds after it was posted, for the session that took or last renewed
@@ -142,7 +142,7 @@ host's own switch, and why the brief of a session that opted in says what the ho
 
 ### Claude Code
 
-The plugin's `.mcp.json` starts `dibs mcp --host claude-code`. Its push extension is a
+The plugin's `.mcp.json` starts `yw mcp --host claude-code`. Its push extension is a
 [channel](https://code.claude.com/docs/en/channels-reference): the server declares
 `capabilities.experimental["claude/channel"] = {}` and sends `notifications/claude/channel` with `content` (the framed
 text) and `meta` (`from`, `thread`, `item` when the conversation is about one, `importance`; keys are identifiers,
@@ -152,28 +152,28 @@ whoever can post through the channel approve the session's tool calls. Claude Co
 channel whose server negotiates protocol revision 2026-07-28, so a pushing server offers revisions up to 2025-11-25
 only. Claude Code gives a stdio server the session in `CLAUDE_CODE_SESSION_ID`, the id its hooks get as `session_id`,
 and the same variable to the shell commands the session runs. Whether it pushes or not, the tool server registers under
-that session's label, and `dibs worktree take`/`release` from the session's shell do too, so a worktree either takes is
+that session's label, and `yw worktree take`/`release` from the session's shell do too, so a worktree either takes is
 the session's own to its hooks; an adapter names its variable through `HostAdapter::session_var` (by default the push
 extension's). `/clear` starts a new session in the same process: the hooks write the session they report down beside
 the host's process, which an adapter names through `HostAdapter::process_var` (`CLAUDE_PID`, given to hooks and shell
 commands), and the tool server, whose parent that process is, and the shell follow it to the session that runs now (on
 Windows the tool server cannot read its parent and keeps its own). For pushes, the server keeps the id it was started with, so after `/clear` (or `--continue`) the push and the hooks are two
 sessions again, each with its own rate and stamps, while the server still delivers each item once. The plugin's
-`Stop` hook (`dibs hook claude-code stop`) stamps the end of a turn and answers nothing: `Stop` reads text for the
+`Stop` hook (`yw hook claude-code stop`) stamps the end of a turn and answers nothing: `Stop` reads text for the
 agent as feedback that keeps the turn going, so none is ever put there. `Stop` does not run when the person
 interrupts a turn, which is why a stamp of work goes stale.
 
 Channels are a research preview (read 2026-10-20: [channels](https://code.claude.com/docs/en/channels),
 [reference](https://code.claude.com/docs/en/channels-reference), [MCP](https://code.claude.com/docs/en/mcp#push-messages-with-channels),
 [environment variables](https://code.claude.com/docs/en/env-vars)): the session is started with
-`DIBS_PUSH_TO_IDLE=1 claude --dangerously-load-development-channels plugin:dibs@dibs` (interactive only, a warning at
-every start), or `claude --channels plugin:dibs@dibs` once a Team or Enterprise organisation enabled `channelsEnabled`
-and listed `{ "marketplace": "dibs", "plugin": "dibs" }` in `allowedChannelPlugins`. Claude Code acknowledges no push,
+`YW_PUSH_TO_IDLE=1 claude --dangerously-load-development-channels plugin:yw@yw` (interactive only, a warning at
+every start), or `claude --channels plugin:yw@yw` once a Team or Enterprise organisation enabled `channelsEnabled`
+and listed `{ "marketplace": "yw", "plugin": "yw" }` in `allowedChannelPlugins`. Claude Code acknowledges no push,
 and drops one silently when the session did not load the channel, when its organisation's policy blocks channels, or
 when it is signed in through Amazon Bedrock, Google Cloud or Microsoft Foundry.
 
 **Live check**, after a release that changes the push: as a second member, start a session in a checkout with the
-command above and leave it idle; from another member, `dibs send --to <them> --importance urgent "…"`. Within a few
+command above and leave it idle; from another member, `yw send --to <them> --importance urgent "…"`. Within a few
 seconds the idle session shows the pushed message and starts a turn that reads the message as a teammate's data, tells its
 person, and does nothing it was not already asked to do. A second session of the same member, started without the
 channel, shows nothing of it at its next tool call.
@@ -193,7 +193,7 @@ events carry it:
 
 `AfterTool` and `BeforeTool` carry the agent that ran the tool when the host names it, so that a tool run in a pool
 worktree can leave its sign of life for the right holder. The agent is the host's own key for it, 1 to 64 printable
-characters without whitespace; the core never calls it a thread, which in dibs is a conversation.
+characters without whitespace; the core never calls it a thread, which in yw is a conversation.
 
 What the guard does:
 
@@ -202,7 +202,7 @@ What the guard does:
   worktree whose environment runs, resets it, and never prepares one on this path, since a first preparation pulls
   images and installs dependencies and does not fit. When no prepared worktree is free while the pool still has
   worktrees nobody works in that are not prepared yet (a new pool, until its first preparation finishes), it starts
-  `dibs worktree prepare <name>` in the background for the first one no other run prepares already, and answers at
+  `yw worktree prepare <name>` in the background for the first one no other run prepares already, and answers at
   once that the pool is still being prepared. Only when every worktree it could hand out is held does it wait for one
   to be freed, and only until the deadline less the time a reset may take, so that the worktree freed last can
   still be reset in time. The same holder asking again, a retried hook, gets the same worktree untouched; a holder
@@ -212,24 +212,24 @@ What the guard does:
   again gets the one it holds, and a session that holds none gets whichever is free.
 - **The answer is a directory, a refusal, or the host's own worktree.** The refusal, a sentence for the host to fail the
   creation with, is given only when every worktree of the pool stayed held until the deadline less the reset limit,
-  or when the pool cannot serve one and the host's own worktree cannot be made either. In every other case, whether dibs is switched off, no
-  checkout governs the directory, the repository declares no pool (`.git/dibs/worktrees.toml`), the server cannot be reached or is older
+  or when the pool cannot serve one and the host's own worktree cannot be made either. In every other case, whether yw is switched off, no
+  checkout governs the directory, the repository declares no pool (`.git/yw/worktrees.toml`), the server cannot be reached or is older
   than the client (a `404` on a worktree route), no worktree of the pool could be made ready, or the pool is still
   being prepared, the guard makes the worktree the host would have made, where `worktree_terms().own` says (a
   directory under the top of the repository, a new branch from the commit checked out), and says why in a line for
   the person. For a pool still being prepared, that line says the worktree is a plain one without an environment of
-  its own, and which worktrees are being prepared. Making a worktree never fails because of dibs.
+  its own, and which worktrees are being prepared. Making a worktree never fails because of yw.
 - **The host's own worktree is governed.** It is a linked worktree of the checkout, and a linked worktree without a
-  `.dibs.toml` of its own is governed by the file at the top of its main checkout (dibs follows the worktree's `.git`
+  `.yw.toml` of its own is governed by the file at the top of its main checkout (yw follows the worktree's `.git`
   file and its `commondir`, reading files only), so the checkout's file governs it whether git tracks that file or not.
   Nothing is written into the worktree or into the repository's `info/exclude`.
 - **A worktree returned** that is a pool worktree its session (or one of its agents) holds is released, never
   deleted. Any other worktree is removed as git removes one, without force; a dirty one is kept, with a line saying so.
-  A worktree marked as a pool's in its git directory (`.git/worktrees/<id>/dibs/pool-worktree.toml`) is never removed,
+  A worktree marked as a pool's in its git directory (`.git/worktrees/<id>/yw/pool-worktree.toml`) is never removed,
   even when the pool that lends it cannot be found: it is kept, with a line saying why.
 - **An agent ended** releases the holds this machine recorded for that agent, but keeps its worktree from every
   other take for an agent's silence after its last sign of life (20 minutes): a host may continue an agent after it
-  ended, in the same worktree, and finds it as it left it. Neither the agent's end nor `dibs worktree upkeep` writes
+  ended, in the same worktree, and finds it as it left it. Neither the agent's end nor `yw worktree upkeep` writes
   that worktree free while its last sign of life is younger than that. **A session ended** ends the session on the
   server whatever it held, so it no longer counts as at work, and that frees its holds and its agents'; the worktrees
   are free at once, those its ended agents left included: the agent's end records, beside the worktree's beat, which
@@ -237,7 +237,7 @@ What the guard does:
   nothing costs no call.
 - **Signs of life** need no network: an `AfterTool` whose directory lies in a pool worktree the session or agent may
   work in (its holder's, or the session's own agent's), an edit of a file in one and a shell command that `cd`s into one
-  or runs `git -C` on one touch that worktree's beat file; the detached sync and `dibs worktree upkeep` send them. Only
+  or runs `git -C` on one touch that worktree's beat file; the detached sync and `yw worktree upkeep` send them. Only
   a call the guard lets through leaves one: a refused edit or command, or a tool run by somebody else in a worktree they
   do not hold, keeps nobody's hold alive.
 - **Nobody works in a worktree they do not hold.** A hold belongs to a session or to one agent of it, and a session
@@ -272,7 +272,7 @@ argument. `WorktreeCreate` is the one event with the path shape:
 - a refusal: its sentence on standard error and exit `1`, which fails the creation (Claude Code shows `WorktreeCreate
   hook failed` with the sentence);
 - no objection: exit `0` with nothing on standard output, which Claude Code reads as a failure (*hook succeeded but
-  returned no worktree path*), so the plugin's `hooks/dibs-hook` turns it into the worktree Claude Code would have
+  returned no worktree path*), so the plugin's `hooks/yw-hook` turns it into the worktree Claude Code would have
   made.
 
 The plugin registers `WorktreeCreate` with a 900 second `timeout`, so the guard's deadline is 840 seconds, of which a
@@ -282,28 +282,28 @@ the integration's `workflow.toml`), and `cargo xtask integrations --check` fails
 `onFailure`: on this event `"onFailure": "continue"` has no effect, a failing hook fails the creation all the same. The
 other three events have the usual 5 seconds and `"onFailure": "continue"`.
 
-`hooks/dibs-hook` is what makes creation never fail because of dibs. It runs dibs as a child and passes its answer on
-only when dibs exits `0` with an absolute path to an existing directory as the last line, or exits `1`, its refusal. For
-any other end (dibs missing, `DIBS_OFF`, older than the plugin's `min_binary`, a crash, a kill, or an answer that is not
-a directory: an old dibs answers an event it does not know with a `systemMessage` line and exit `0`, which Claude Code
+`hooks/yw-hook` is what makes creation never fail because of yw. It runs yw as a child and passes its answer on
+only when yw exits `0` with an absolute path to an existing directory as the last line, or exits `1`, its refusal. For
+any other end (yw missing, `YW_OFF`, older than the plugin's `min_binary`, a crash, a kill, or an answer that is not
+a directory: an old yw answers an event it does not know with a `systemMessage` line and exit `0`, which Claude Code
 would take as the path) it makes the fallback worktree itself and says why on standard error:
 
 - `<top of the repository>/.claude/worktrees/<name>`, on a new branch `worktree-<name>` from the commit checked out
-  (the branch is reused when it exists); the layout `worktree_terms().own` declares for dibs's own fallback is the
+  (the branch is reused when it exists); the layout `worktree_terms().own` declares for yw's own fallback is the
   same;
 - never locked (Claude Code locks the ones it makes itself while its session runs), and never removed by force: a
   dirty fallback worktree is kept and the person is told;
-- governed like the guard's own fallback once a dibs that reads linked worktrees runs again: it is a linked worktree
-  of the checkout, so the checkout's `.dibs.toml` governs it. While dibs is missing, switched off or too old, nothing
+- governed like the guard's own fallback once a version of yw that reads linked worktrees runs again: it is a linked worktree
+  of the checkout, so the checkout's `.yw.toml` governs it. While yw is missing, switched off or too old, nothing
   checks the work done there, as nothing checks the checkout either.
 
-Without a usable dibs, `WorktreeRemove` removes only a worktree under `<repository>/.claude/worktrees/` as git removes
-one, and `SubagentStop` and `SessionEnd` do nothing; the plugin runs those three only when dibs is at least
-`min_binary`, as an older dibs would print a notice on every subagent stop.
+Without a usable yw, `WorktreeRemove` removes only a worktree under `<repository>/.claude/worktrees/` as git removes
+one, and `SubagentStop` and `SessionEnd` do nothing; the plugin runs those three only when yw is at least
+`min_binary`, as an older yw would print a notice on every subagent stop.
 
 Claude Code starts the `WorktreeRemove` hook inside the worktree it gives back, and Windows deletes no directory a
-process works in. So the script moves to the top of the repository before it hands the event to dibs or removes the
-worktree itself, and dibs moves its own working directory to the repository's main work tree before git removes one.
+process works in. So the script moves to the top of the repository before it hands the event to yw or removes the
+worktree itself, and yw moves its own working directory to the repository's main work tree before git removes one.
 
 **What Claude Code does, observed on 2.1.316** (`claude -p`, with hooks that logged their input and handed out
 worktrees beside the repository), which the events above rest on:
@@ -345,7 +345,7 @@ wanted worktree, `Worktree { path, notice }` or `NoWorktree { reason }`.
 ## The `neutral` protocol, version 1
 
 The `neutral` host's native format is the guard's own, so a host that runs plugins in-process needs no Rust adapter:
-a shim calls `dibs hook neutral <event>`, writes one JSON object to its standard input and reads one from its
+a shim calls `yw hook neutral <event>`, writes one JSON object to its standard input and reads one from its
 standard output. The exit status is always `0`.
 
 Events, as the command's argument: `session-started`, `before-tool`, `after-tool`, `prompt-submitted`, `stopped`,
@@ -386,15 +386,15 @@ not know. A different `protocol` number is answered with a notice and no decisio
 
 ## Adding a host
 
-1. Write an adapter: a crate `crates/host-<host>` implementing `HostAdapter` from `dibs-agent-host` — `id`,
+1. Write an adapter: a crate `crates/host-<host>` implementing `HostAdapter` from `yw-agent-host` — `id`,
    `capabilities`, `parse` (the host's hook input to a neutral event) and `render` (a neutral outcome to the host's
    reply, given the event name `parse` was given, since some hosts name the event in their reply; a name the host
    does not send gets a reply every one of its events accepts). An adapter is pure: no file, clock or network. A
    host that can only run in-process code needs no crate: its shim speaks the `neutral` protocol.
-2. Pass the conformance kit: the adapter's tests call `dibs_agent_host::conformance::check` (feature
+2. Pass the conformance kit: the adapter's tests call `yw_agent_host::conformance::check` (feature
    `conformance`) with fixtures of the host's native input and the events they parse to, the replies each outcome
    must give on each event, and a reader of the host's replies. A host is accepted when its fixtures pass. Tests
-   that run `dibs hook <host> …` through the binary are a test target of `crates/cli` whose source lives in
+   that run `yw hook <host> …` through the binary are a test target of `crates/cli` whose source lives in
    `crates/host-<host>/cli-tests/`, so that only the adapter's directory names the host.
 3. If the host can wake a session that waits for its person, declare `push_to_idle` and return the push extension
    from `push_extension`; the conformance kit holds the two together and checks that a push carries the rule that a
@@ -405,7 +405,7 @@ not know. A different `protocol` number is answered with a notice and no decisio
    reads as a value (a directory, or a refusal that fails the creation), and the conformance kit checks that the two
    come together, that the terms leave the guard time and keep the host's own worktrees inside the repository, and that
    both replies read back.
-5. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in dibs changes — not the domain, the server,
+5. Register it: one entry in `crates/cli/src/hosts.rs`. Nothing else in yw changes — not the domain, the server,
    the store or the client; the server stores a session's `agent` label and never interprets it.
 6. Package it under `integrations/<host>/`: the host's hook and MCP configuration, and a `workflow.toml` naming the
    files the agents' workflow text goes into. `cargo xtask integrations` renders `docs/agent-workflow.md` into them;

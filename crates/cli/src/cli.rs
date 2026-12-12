@@ -150,6 +150,12 @@ impl Command {
         }
     }
 
+    /// Whether an agent host reads the command's standard streams: the tool server speaks its
+    /// protocol on them, so nothing else may be written there.
+    pub fn speaks_to_an_agent_host(&self) -> bool {
+        matches!(self, Self::Mcp(_))
+    }
+
     /// The time limits of the command's requests. A person who runs a command and watches it
     /// waits longer, and a repeatable request of theirs is sent once more when its connection is
     /// lost; the background sync, the tool server an agent calls, and the checks git's hooks run

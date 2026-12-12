@@ -48,13 +48,17 @@ impl Gated {
             .current_dir(&self.api)
             .env("YW_CONFIG_DIR", home.join("config"))
             .env("YW_STATE_DIR", home.join("state"))
+            .env_remove("DIBS_CONFIG_DIR")
+            .env_remove("DIBS_STATE_DIR")
             .env("YW_TOKEN", &self.alice.token)
             .env(
                 "YW_RELEASE_URL",
                 url::Url::from_directory_path(&releases).unwrap().as_str(),
             )
             .env_remove("YW_LOG")
+            .env_remove("DIBS_LOG")
             .env_remove("YW_OFF")
+            .env_remove("DIBS_OFF")
             .args(args)
             .write_stdin(stdin.to_owned())
             .timeout(std::time::Duration::from_secs(60))

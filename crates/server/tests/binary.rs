@@ -24,6 +24,11 @@ mod binary {
 
     /// The address the server logged that it listens on.
     fn listening_address(child: &mut Child) -> SocketAddr {
+        started(child).0
+    }
+
+    /// The address the server logged that it listens on, and the log entries written before it.
+    fn started(child: &mut Child) -> (SocketAddr, Vec<serde_json::Value>) {
         let stdout = child.stdout.take().unwrap();
         let (sender, receiver) = mpsc::channel();
         std::thread::spawn(move || {
@@ -32,17 +37,49 @@ mod binary {
                 let Ok(entry) = serde_json::from_str::<serde_json::Value>(&line) else {
                     continue;
                 };
-                if entry["fields"]["message"] == "listening" {
-                    let address = entry["fields"]["address"].as_str().unwrap().to_owned();
-                    let _ = sender.send(address);
+                if sender.send(entry).is_err() {
+                    break;
                 }
             }
         });
-        receiver
-            .recv_timeout(Duration::from_secs(30))
+        let mut before = Vec::new();
+        loop {
+            let entry = receiver.recv_timeout(Duration::from_secs(30)).unwrap();
+            if entry["fields"]["message"] == "listening" {
+                let address = entry["fields"]["address"]
+                    .as_str()
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                return (address, before);
+            }
+            before.push(entry);
+        }
+    }
+
+    /// The exit status of a server that must stop on its own within ten seconds, and what it
+    /// wrote on standard error.
+    fn stopped(mut server: Running) -> (Option<i32>, String) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = server.0.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the server still runs after 10 seconds"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        };
+        let mut stderr = String::new();
+        server
+            .0
+            .stderr
+            .take()
             .unwrap()
-            .parse()
-            .unwrap()
+            .read_to_string(&mut stderr)
+            .unwrap();
+        (status.code(), stderr)
     }
 
     fn get(address: SocketAddr, path: &str) -> String {
@@ -108,7 +145,7 @@ mod binary {
     fn a_channel_it_cannot_set_up_exits_2_before_the_database_is_opened() {
         let dir = tempfile::tempdir().unwrap();
         let database = dir.path().join("yw.db");
-        let mut server = Running(
+        let server = Running(
             Command::new(BINARY)
                 .env_clear()
                 .env("YW_DATABASE", &database)
@@ -123,29 +160,65 @@ mod binary {
                 .spawn()
                 .unwrap(),
         );
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        let status = loop {
-            if let Some(status) = server.0.try_wait().unwrap() {
-                break status;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the server still runs after 10 seconds"
-            );
-            std::thread::sleep(Duration::from_millis(50));
-        };
-        let mut stderr = String::new();
-        server
-            .0
-            .stderr
-            .take()
-            .unwrap()
-            .read_to_string(&mut stderr)
-            .unwrap();
-        assert_eq!(status.code(), Some(2), "{stderr}");
+        let (status, stderr) = stopped(server);
+        assert_eq!(status, Some(2), "{stderr}");
         assert!(stderr.contains("the email channel"), "{stderr}");
         assert!(!stderr.contains("nobody-at-example"), "{stderr}");
         assert!(!stderr.contains("made-up-smtp-password"), "{stderr}");
         assert!(!database.exists());
+    }
+
+    #[test]
+    fn the_older_name_of_the_database_is_read_and_named_in_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("x.db");
+        let child = Command::new(BINARY)
+            .env_clear()
+            .env("DIBS_DATABASE", &database)
+            .env("YW_LISTEN", "127.0.0.1:0")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut running = Running(child);
+        let (address, log) = started(&mut running.0);
+        let health = get(address, "/health");
+        assert!(health.starts_with("HTTP/1.1 200"), "{health}");
+        assert!(database.exists());
+        let named: Vec<&serde_json::Value> = log
+            .iter()
+            .filter(|entry| {
+                entry["fields"]["message"]
+                    .as_str()
+                    .is_some_and(|message| message.contains("DIBS_DATABASE"))
+            })
+            .collect();
+        assert_eq!(named.len(), 1, "{log:?}");
+        assert_eq!(named[0]["level"], "WARN", "{log:?}");
+    }
+
+    #[test]
+    fn two_names_of_the_database_set_to_different_files_exit_2_before_either_is_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let new = dir.path().join("a.db");
+        let old = dir.path().join("b.db");
+        let server = Running(
+            Command::new(BINARY)
+                .env_clear()
+                .env("YW_DATABASE", &new)
+                .env("DIBS_DATABASE", &old)
+                .env("YW_LISTEN", "127.0.0.1:0")
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let (status, stderr) = stopped(server);
+        assert_eq!(status, Some(2), "{stderr}");
+        assert!(
+            stderr.contains("YW_DATABASE") && stderr.contains("DIBS_DATABASE"),
+            "{stderr}"
+        );
+        assert!(!new.exists() && !old.exists());
     }
 }

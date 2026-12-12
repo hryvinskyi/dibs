@@ -28,7 +28,7 @@ cargo xtask integrations --check
 npm --prefix web ci
 npm --prefix web run typecheck
 npm --prefix web test
-cargo build -p dibs -p dibs-server && cargo test -p dibs-e2e
+cargo build -p yw -p yw-server && cargo test -p yw-e2e
 npm --prefix web exec playwright install chromium   # once
 npm --prefix web run e2e
 ```
@@ -40,16 +40,16 @@ npm --prefix web run e2e
   not in the repository, so a contributor cannot run it; CI runs it with the list as a secret.
 - `cargo xtask integrations --check` verifies that the agents' workflow text, rendered from `docs/agent-workflow.md`
   into every integration, matches its source. Change the source and run `cargo xtask integrations`.
-- `tests/e2e/` runs the built `dibs-server` and `dibs` as separate processes on an ephemeral port with a temporary database
+- `tests/e2e/` runs the built `yw-server` and `yw` as separate processes on an ephemeral port with a temporary database
   and a home of their own for each member (races between two claimants, the guard's hooks, a project over two
-  repositories). `web/e2e/` drives the pages in Chromium with Playwright against the same binary (`DIBS_SERVER_BIN`
+  repositories). `web/e2e/` drives the pages in Chromium with Playwright against the same binary (`YW_SERVER_BIN`
   names another build) and fails a test when the page reports a content security policy violation. Both run in CI in
   the `e2e` job; `cargo test --workspace` also runs the first.
 - The scripts have tests of their own under `scripts/tests/`, run in CI. The install script's test signs its
   releases with a key it makes, so it needs [minisign](https://jedisct1.github.io/minisign/) installed.
 - `deploy/` is validated in CI: every Caddyfile with `caddy validate` in the `caddy:2` image, the compose file with
   `docker compose config`, and the image by building it and starting it. `actionlint` checks the workflows.
-- `cargo bench -p dibs` measures a hook on a warm cache, process start included. CI reports it and does not gate on it.
+- `cargo bench -p yw` measures a hook on a warm cache, process start included. CI reports it and does not gate on it.
 
 ## Rules the code follows
 
@@ -85,7 +85,7 @@ Add a dependency with `cargo add <crate>`, which takes the latest stable version
 
 A release is published by pushing a tag `v<version>` that matches the workspace's version and the `version` of every
 plugin manifest under `integrations/` (a plugin with auto-update on sees a new release only by that string). The release workflow signs the release's `SHA256SUMS` with the project's minisign key and publishes
-the signature as `SHA256SUMS.minisig`; `dibs self-update` installs nothing that signature does not cover. The workflow
+the signature as `SHA256SUMS.minisig`; `yw self-update` installs nothing that signature does not cover. The workflow
 refuses to publish when the secret is missing or its signature does not verify against `keys/release.pub`, which is
 compiled into every binary and written into the released `install.sh` (`scripts/stamp-release-key.sh`), so that
 script checks the same signature when minisign is installed.
@@ -95,11 +95,11 @@ published. To make the key, once, on a trusted machine with [minisign](https://j
 installed (`brew install minisign`, `apt install minisign`):
 
 ```sh
-minisign -G -W -p keys/release.pub -s dibs-release.key   # -W: no password, as the workflow signs unattended
-gh secret set DIBS_RELEASE_SIGNING_KEY < dibs-release.key  # the repository secret the workflow reads
+minisign -G -W -p keys/release.pub -s yw-release.key   # -W: no password, as the workflow signs unattended
+gh secret set DIBS_RELEASE_SIGNING_KEY < yw-release.key  # the repository secret the workflow reads
 ```
 
-Commit the new `keys/release.pub`. Store `dibs-release.key` in the maintainers' password manager, then delete the file
+Commit the new `keys/release.pub`. Store `yw-release.key` in the maintainers' password manager, then delete the file
 from the machine; nothing else needs it. Binaries built before the commit trust no key and update only through the
 install scripts.
 

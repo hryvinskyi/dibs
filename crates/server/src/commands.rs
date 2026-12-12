@@ -24,6 +24,7 @@ use tracing_subscriber::util::SubscriberInitExt;
 use yw_app::token::SecretToken;
 use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
 use yw_app::{AppError, Operator};
+use yw_domain::config_names::{Ignored, ReadInPlace};
 use yw_domain::ids::ThreadId;
 use yw_domain::member::Role;
 use yw_domain::project::ProjectSlug;
@@ -31,7 +32,7 @@ use yw_store_sqlite::SqliteStore;
 
 use crate::adapters::{BroadcastNotifier, SystemClock};
 use crate::cli::{AdminCommand, Cli, Command, MemberCommand, ThreadCommand, TokenCommand};
-use crate::config::Config;
+use crate::config::{Config, ignored_names};
 use crate::hold::{DatabaseHold, HoldError};
 use crate::restore::restore;
 use crate::serve::{ServeError, serve, shutdown_signal, use_cases};
@@ -50,24 +51,45 @@ enum Failed {
 }
 
 /// Runs the command `cli` names, reading the configuration through `lookup`.
-pub async fn run(cli: Cli, lookup: impl Fn(&str) -> Option<String>) -> ExitCode {
-    let configured =
-        || Config::from_lookup(&lookup).map_err(|error| Failed::Config(error.to_string()));
+///
+/// `read_in_place` are the older variable names the environment was read under, and `ignored`
+/// the older names set beside new ones to other values: every command that reads the
+/// configuration refuses an ignored name of where the data lives, and logs a warning for each
+/// other one once its log is set up.
+pub async fn run(
+    cli: Cli,
+    lookup: impl Fn(&str) -> Option<String>,
+    read_in_place: &[ReadInPlace],
+    ignored: &[Ignored],
+) -> ExitCode {
+    let configured = || {
+        let warned = ignored_names(ignored).map_err(|error| Failed::Config(error.to_string()))?;
+        let config =
+            Config::from_lookup(&lookup).map_err(|error| Failed::Config(error.to_string()))?;
+        let notices: Vec<String> = read_in_place
+            .iter()
+            .map(ToString::to_string)
+            .chain(warned.iter().map(ToString::to_string))
+            .collect();
+        Ok::<_, Failed>((config, notices))
+    };
     let outcome = match cli.command.unwrap_or(Command::Serve) {
         Command::Serve => match configured() {
-            Ok(config) => serve_until_stopped(config).await,
+            Ok((config, notices)) => serve_until_stopped(config, &notices).await,
             Err(failed) => Err(failed),
         },
         Command::Migrate => match configured() {
-            Ok(config) => {
+            Ok((config, notices)) => {
                 log_to_stderr(config.log);
+                warn_of(&notices);
                 migrate(&config.database).await
             }
             Err(failed) => Err(failed),
         },
         Command::Admin(command) => match configured() {
-            Ok(config) => {
+            Ok((config, notices)) => {
                 log_to_stderr(config.log);
+                warn_of(&notices);
                 admin(command, &config).await
             }
             Err(failed) => Err(failed),
@@ -90,8 +112,16 @@ pub async fn run(cli: Cli, lookup: impl Fn(&str) -> Option<String>) -> ExitCode 
     }
 }
 
-async fn serve_until_stopped(config: Config) -> Result<(), Failed> {
+/// Logs each sentence about the environment's variable names as a warning.
+fn warn_of(notices: &[String]) {
+    for notice in notices {
+        tracing::warn!("{notice}");
+    }
+}
+
+async fn serve_until_stopped(config: Config, notices: &[String]) -> Result<(), Failed> {
     logger(config.log, std::io::stdout).init();
+    warn_of(notices);
     serve(config, shutdown_signal())
         .await
         .map_err(|error| match error {

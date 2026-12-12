@@ -6,6 +6,7 @@
 
 pub mod area;
 pub mod claim;
+pub mod config_names;
 pub mod delivery;
 pub mod dependency;
 pub mod edit;

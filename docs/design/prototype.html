@@ -1,10 +1,10 @@
 <!--
-  dibs: a static design reference of the web pages, over made-up data.
+  yw: a static design reference of the web pages, over made-up data.
 
   Open it from a checkout of this repository (it reads the fonts under web/fonts by relative path);
   it needs no server and makes no request. The pages themselves are rendered by the server from
-  crates/server/templates and styled by web/src/dibs.css, and they are the source of truth: where
-  this file and they differ, they are right. The stylesheet below is a copy of web/src/dibs.css with
+  crates/server/templates and styled by web/src/yw.css, and they are the source of truth: where
+  this file and they differ, they are right. The stylesheet below is a copy of web/src/yw.css with
   its font addresses pointed at web/fonts. Every project, person, ticket, branch and sentence in the
   data is invented.
 -->
@@ -14,9 +14,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>Now · widgets · dibs</title>
+<title>Now · widgets · yw</title>
 <style>
-/* dibs.css — the only stylesheet. Fonts, tokens, base, the shell, the shared components, then one
+/* yw.css — the only stylesheet. Fonts, tokens, base, the shell, the shared components, then one
    section per screen between its markers. A page without scripts keeps every section visible. */
 
 /* ── Fonts: IBM Plex, Latin-1 subsets, served beside this file ───── */
@@ -846,7 +846,7 @@ const unreadFromPeople = () => D.threads.filter((t) => fromPeople(t) && t.unread
 const TABS = Object.freeze([
   { code: 'people', label: 'People', owns: (t) => fromPeople(t), count: () => unreadFromPeople().length },
   { code: 'grants', label: 'Grants', owns: (t) => WAITING.has(t.id), count: () => D.grants.length },
-  { code: 'dibs', label: 'From dibs', owns: (t) => t.author === null, count: () => D.threads.filter((t) => t.author === null && t.unread > 0).length },
+  { code: 'dibs', label: 'From yw', owns: (t) => t.author === null, count: () => D.threads.filter((t) => t.author === null && t.unread > 0).length },
 ]);
 const tabOf = (t) => TABS.find((tab) => tab.owns(t)) ?? TABS[0];
 function summaryOf(t) {
@@ -862,7 +862,7 @@ function summaryOf(t) {
     awaitingAck: t.messages.filter((m) => (m.ack ?? []).some((e) => e.handle === D.viewer && e.at === null)).length,
     importance: t.importance,
     last: lastAt(t),
-    text: [t.subject, t.author ?? 'dibs', ...(t.to ?? ['everyone']), item ? item.ref : ''].join(' '),
+    text: [t.subject, t.author ?? 'yw', ...(t.to ?? ['everyone']), item ? item.ref : ''].join(' '),
   };
 }
 const newestFirst = (a, b) => Date.parse(lastAt(b)) - Date.parse(lastAt(a)) || b.id - a.id;
@@ -916,7 +916,7 @@ function maxHold(span) {
 function rail() {
   const openSlot = R.params.get('slot');
   return [
-    h('div', { class: 'brand' }, h('span', {}, h('a', { href: '#/' }, h('b', {}, 'dibs')), ' ', h('span', {}, D.project)),
+    h('div', { class: 'brand' }, h('span', {}, h('a', { href: '#/' }, h('b', {}, 'yw')), ' ', h('span', {}, D.project)),
       h('button', { class: 'btn btn--small', type: 'button', 'data-rail-toggle': true, 'aria-controls': 'rail', 'aria-expanded': 'false', hidden: true }, 'Menu')),
     h('form', { 'data-search': true, method: 'get', role: 'search' },
       h('input', { class: 'searchbtn', name: 'q', type: 'search', 'aria-label': 'Search everything', placeholder: 'Search everything' }),
@@ -970,14 +970,14 @@ const NEEDS = Object.freeze([
     return need('Answer', 'k-accent', all.length === 0 ? acksHeading(acks.length) : all.length === 1 ? '1 conversation from a person is unread' : `${all.length} conversations from people are unread`, [
     all.length > 0 && h('ul', { class: 'lines' }, l.shown.map((s) => h('li', {}, s.author && L.person(s.author, true), L.conversation(s.subject), h('span', { class: 'e' }, s.awaitingAck > 0 && [toAcknowledge(s.awaitingAck), ' '], since(s.last)))), more(l.more)),
     acks.length > 0 && [all.length > 0 && h('p', { class: 'sub' }, `${acksHeading(acks.length)}:`),
-      h('ul', { class: 'lines' }, la.shown.map((s) => h('li', {}, s.author ? L.person(s.author, true) : h('span', { class: 'tag' }, 'dibs'), L.conversation(s.subject), h('span', { class: 'e' }, toAcknowledge(s.awaitingAck)))), more(la.more))],
-    h('p', { class: 'sub' }, 'Notices from dibs fold onto their claims and are not counted here.'),
+      h('ul', { class: 'lines' }, la.shown.map((s) => h('li', {}, s.author ? L.person(s.author, true) : h('span', { class: 'tag' }, 'yw'), L.conversation(s.subject), h('span', { class: 'e' }, toAcknowledge(s.awaitingAck)))), more(la.more))],
+    h('p', { class: 'sub' }, 'Notices from yw fold onto their claims and are not counted here.'),
     h('p', { class: 'rule' }, 'A message to a member reaches the session working on its ticket, and its agent answers when a decision is needed.', acknowledging && ' A message asking to be acknowledged waits until it is acknowledged in its conversation; reading it is not enough.'),
     foot('#/inbox', 'Open the inbox')]); } },
   { shown: () => decisions().length > 0, card: () => { const all = decisions(), l = lines(all, (g) => g); return need('Decide', 'k-warn', all.length === 1 ? '1 grant request has waited for your agent for more than ten minutes' : `${all.length} grant requests have waited for your agent for more than ten minutes`, [
     h('ul', { class: 'lines' }, l.shown.map((g) => h('li', {}, L.person(personView(g.asker), true), h('span', { class: 't' }, h('a', { class: 'lnk', href: `${conversationHref(g.thread)}?tab=grants` }, 'asks for'), ' ', L.area(areaView(g.area), true), ' for ', L.ticket(ticketView(g.item))), h('span', { class: 'e' }, since(g.askedAt)))), more(l.more)),
     h('p', { class: 'sub' }, 'No session of yours has decided it yet.'),
-    h('p', { class: 'rule' }, "A grant asked of you is your agent's to decide: a session of yours working on the claim's ticket decides it when it next hears from dibs."),
+    h('p', { class: 'rule' }, "A grant asked of you is your agent's to decide: a session of yours working on the claim's ticket decides it when it next hears from yw."),
     foot('#/inbox?tab=grants', 'See them')]); } },
   { shown: () => D.escalations.length > 0, card: () => { const all = D.escalations, l = lines(all, (e) => e); const arbiters = [...new Set(all.flatMap((e) => e.arbiters))]; return need('Arbitrate', 'k-accent', all.length === 1 ? '1 disagreement waits for an arbiter' : `${all.length} disagreements wait for an arbiter`, [
     h('ul', { class: 'lines' }, l.shown.map((e) => h('li', {}, L.person(personView(e.by), true), L.conversation(summaryOf(THREADS.get(e.thread)).subject), h('span', { class: 'e' }, since(e.at)))), more(l.more)),
@@ -1004,7 +1004,7 @@ const NEEDS = Object.freeze([
   { shown: () => D.claims.some((c) => otherTicket(c) !== null), card: () => { const all = D.claims.filter((c) => otherTicket(c) !== null), l = lines(all, (c) => c); return need('Check', 'k-warn', all.length === 1 ? '1 claim records a branch named after another ticket' : `${all.length} claims record branches named after another ticket`, [
     h('ul', { class: 'lines' }, l.shown.map((c) => { const other = otherTicket(c); return h('li', {}, L.ticket(ticketView(c.item)), h('span', { class: 't' }, L.branch(branchView(other.branch.repo, other.branch.name))), h('span', { class: 'e' }, 'names ', h('a', { class: 'lnk', href: other.link.href, ...outsideAttrs(other.link) }, `#${other.number}`))); }), more(l.more)),
     h('p', { class: 'sub' }, 'Overlap notices on such a claim describe that branch.'),
-    h('p', { class: 'rule' }, 'dibs records the branch of the checkout a session works in; a session in a worktree of its own records its own.'),
+    h('p', { class: 'rule' }, 'yw records the branch of the checkout a session works in; a session in a worktree of its own records its own.'),
     foot('#/claims?filter=branch', 'See them')]); } },
 ]);
 const cardsOf = () => NEEDS.filter((n) => n.shown());
@@ -1115,7 +1115,7 @@ function claimInspector(state) {
     silent(c) && h('div', { class: 'callout' }, h('p', {}, h('b', {}, `No sign of life for ${ago(c.seenAt)}.`), !you && ` A silent claim can be taken over with a reason, which ${c.holder} is sent.`),
       !you && h('form', { class: 'reply', method: 'post', 'data-not-sent': true }, h('div', { class: 'field' }, h('label', { for: 'takeover-reason' }, 'Reason'), h('textarea', { class: 'textarea', id: 'takeover-reason', name: 'reason', required: true })), h('div', { class: 'acts' }, h('button', { class: 'btn btn--warn', type: 'submit' }, 'Take over the claim')))),
     heldOverAWeek(c) && h('div', { class: 'callout' }, h('p', {}, h('b', {}, `Held for ${heldDays(c.claimedAt)} days.`), ' ', n === 0 ? 'It holds no area, only the ticket.' : n === 1 ? 'Its 1 area stays taken while it waits.' : `Its ${n} areas stay taken while it waits.`)),
-    other && h('div', { class: 'callout callout--info' }, h('p', {}, h('b', {}, 'This branch is named after ticket ', h('a', { class: 'lnk', href: other.link.href, ...outsideAttrs(other.link) }, `#${other.number}`), '.'), ' dibs records the branch of the checkout a session works in, and several sessions can share one. Overlap notices on this claim describe that branch.')),
+    other && h('div', { class: 'callout callout--info' }, h('p', {}, h('b', {}, 'This branch is named after ticket ', h('a', { class: 'lnk', href: other.link.href, ...outsideAttrs(other.link) }, `#${other.number}`), '.'), ' yw records the branch of the checkout a session works in, and several sessions can share one. Overlap notices on this claim describe that branch.')),
     h('dl', { class: 'kv' },
       h('dt', {}, 'Holder'), h('dd', {}, L.person(personView(c.holder), false), you && h('span', { class: 'faint' }, 'you'), h('span', { class: 'faint mono' }, c.host)),
       h('dt', {}, 'Ticket'), h('dd', {}, L.ticket(t), item.status ? h('span', { class: 'tag' }, item.status) : h('span', { class: 'faint' }, 'no tracker status'), h('span', { class: 'faint' }, `priority ${item.priority}`)),
@@ -1139,7 +1139,7 @@ function claimInspector(state) {
       h('ul', { class: 'moved' }, moved.map((m) => h('li', {}, L.pullRequest(pullRequestView(m.pr)), h('span', { class: 'files' }, filesOf(m.files, 'HEAD'))))), h('p', {}, 'Rebase onto the base branch.'))),
     h('section', { class: 'blk' }, h('h3', { class: 'label' }, 'Conversations'), h('ul', { class: 'rowlist' },
       talk.map((x) => { const s = summaryOf(x); return h('li', {}, L.person(s.author, true), L.conversation(s.subject), h('a', { class: 'r', href: s.subject.href }, timeEl(s.last))); }),
-      notices.length > 0 && h('li', {}, h('span', { class: 'tag' }, 'dibs'), h('a', { class: 't lnk', href: conversationHref(notices[0].id) }, `${plural(notices.length, 'notice')} from dibs, ${notices.filter((x) => x.unread > 0).length} unread`)),
+      notices.length > 0 && h('li', {}, h('span', { class: 'tag' }, 'yw'), h('a', { class: 't lnk', href: conversationHref(notices[0].id) }, `${plural(notices.length, 'notice')} from yw, ${notices.filter((x) => x.unread > 0).length} unread`)),
       talk.length === 0 && notices.length === 0 && h('li', { class: 'faint' }, 'Nothing was written about it.')))));
 }
 
@@ -1191,7 +1191,7 @@ function queueInspector(state) {
   const q = QUEUED.get(Number(R.key));
   if (!q) return gone('Ticket', state.close, 'That ticket is not in the queue.', CLAIMS.has(Number(R.key)) ? { after: h('p', {}, h('a', { class: 'lnk', href: `#/claims/${R.key}` }, 'See its claim')) } : null);
   const item = ITEMS.get(q.item), t = ticketView(q.item), r = readinessOf(q);
-  const command = `dibs claim ${item.ref}${item.areas.map((a) => ` --area ${a}`).join('')}`;
+  const command = `yw claim ${item.ref}${item.areas.map((a) => ` --area ${a}`).join('')}`;
   return h('aside', { class: 'insp', 'data-region': 'inspector', 'data-selected': 'true', 'aria-label': `Ticket ${t.title}` }, h('div', { class: 'insp__in' },
     h('div', { class: 'insp__top' }, L.ticket(t), h('span', { class: `pri pri--${item.priority}` }, `P${item.priority}`), r.ready ? h('span', { class: 'tag' }, 'Ready') : h('span', { class: 'tag tag--warn' }, 'Not ready'), h('span', { class: 'r' }, copyLink(), closeLink(state.close))),
     h('h2', { 'data-inspector-heading': true, tabindex: '-1' }, L.linked(linkedText(item.title, homeOf(item)))),
@@ -1203,7 +1203,7 @@ function queueInspector(state) {
         const holding = holdersOf(a);
         return h('li', {}, L.area(areaView(a), true), h('span', { class: 'r', title: holding.length ? `held by ${heldBy(holding)}` : null }, holding.length ? holding.map((c, i) => [i === 0 ? 'held by ' : ', ', L.person(personView(c.holder), true), ' for ', L.ticket(ticketView(c.item))]) : 'free'));
       }))),
-    h('section', { class: 'blk' }, h('h3', { class: 'label' }, 'To pick it up'), h('div', { class: 'cmd' }, h('span', {}, 'dibs claim ', L.ticket(t), item.areas.map((a) => [' --area ', L.area(areaView(a), true)])), h('button', { type: 'button', hidden: true, 'data-copy': command }, 'Copy')))));
+    h('section', { class: 'blk' }, h('h3', { class: 'label' }, 'To pick it up'), h('div', { class: 'cmd' }, h('span', {}, 'yw claim ', L.ticket(t), item.areas.map((a) => [' --area ', L.area(areaView(a), true)])), h('button', { type: 'button', hidden: true, 'data-copy': command }, 'Copy')))));
 }
 
 /* ── Areas ───── */
@@ -1272,7 +1272,7 @@ function talkRow(t, state) {
   const s = summaryOf(t);
   return h('div', { class: 'row', 'data-row': true, 'aria-current': R.key === String(t.id) ? 'true' : null }, h('span', { class: s.unread > 0 ? 's s--review' : null, 'aria-hidden': 'true' }),
     h('div', {}, h('a', { class: 'row__t', 'data-inspect': true, href: state.at(t.id) }, plainText(s.subject.subject)),
-      h('div', { class: 'row__m' }, s.author ? L.person(s.author, true) : h('span', { class: 'tag' }, 'dibs'), h('span', {}, 'to ', s.recipients === null ? 'everyone' : s.recipients.map((p, i) => [i > 0 && ', ', h('a', { class: 'lnk', href: p.href }, p.handle)])), s.ticket && L.ticket(s.ticket), h('span', {}, plural(s.messages, 'message')))),
+      h('div', { class: 'row__m' }, s.author ? L.person(s.author, true) : h('span', { class: 'tag' }, 'yw'), h('span', {}, 'to ', s.recipients === null ? 'everyone' : s.recipients.map((p, i) => [i > 0 && ', ', h('a', { class: 'lnk', href: p.href }, p.handle)])), s.ticket && L.ticket(s.ticket), h('span', {}, plural(s.messages, 'message')))),
     h('div', { class: 'row__e' }, toAcknowledge(s.awaitingAck), raised(s.importance), h('span', { class: 'age', title: `Last message ${clock(s.last)} UTC` }, ago(s.last))));
 }
 const TAB_BODIES = Object.freeze({
@@ -1302,7 +1302,7 @@ const TAB_BODIES = Object.freeze({
       }),
       mine.filter((x) => x.item === null).map((t) => talkRow(t, state)),
     ].flat();
-    return rows.length ? [rows, h('p', { class: 'note' }, 'A notice from dibs also shows on its claim.')] : [];
+    return rows.length ? [rows, h('p', { class: 'note' }, 'A notice from yw also shows on its claim.')] : [];
   },
 });
 function inboxList(state) {
@@ -1321,7 +1321,7 @@ function message(t, m) {
   return h('li', { class: `msg${m.author === null ? ' msg--system' : ''}${mine ? ' msg--mine' : ''}${t.importance === 'urgent' ? ' msg--urgent' : t.importance === 'high' ? ' msg--high' : ''}`, id: `m-${m.id}` },
     person ? h('span', { class: `av pc-${person.colour}`, 'aria-hidden': 'true' }, person.initials) : h('span', { class: 'av', 'aria-hidden': 'true' }),
     h('div', { class: 'msg__in' },
-      h('div', { class: 'msg__head' }, person ? [h('a', { class: 'who', href: person.href }, h('b', {}, person.handle)), ' ', h('span', { class: 'faint mono' }, m.label)] : h('b', {}, 'from dibs'), raised(t.importance), timeEl(m.at)),
+      h('div', { class: 'msg__head' }, person ? [h('a', { class: 'who', href: person.href }, h('b', {}, person.handle)), ' ', h('span', { class: 'faint mono' }, m.label)] : h('b', {}, 'from yw'), raised(t.importance), timeEl(m.at)),
       h('p', { class: 'msg__body' }, L.linked(linkedText(m.text, homeOf(t.item === null ? null : ITEMS.get(t.item))))),
       m.ack && h('div', { class: 'talk__ack' }, h('span', { class: 'label' }, 'Acknowledgement requested'),
         h('ul', { class: 'acks', 'aria-label': 'Acknowledgements', 'data-ack-list': true }, m.ack.map((e) => {
@@ -1332,14 +1332,14 @@ function message(t, m) {
         m.ack.some((e) => e.handle === D.viewer && e.at === null) && h('form', { class: 'ack-form', method: 'post', 'data-not-sent': true }, h('button', { class: 'btn btn--pri btn--small', type: 'submit' }, 'Acknowledge')))));
 }
 function inboxInspector(state) {
-  if (R.key === null) return hint('Conversation', 'Pick a conversation. Messages from people come first; what dibs reports is folded onto each claim.');
+  if (R.key === null) return hint('Conversation', 'Pick a conversation. Messages from people come first; what yw reports is folded onto each claim.');
   const t = state.selected;
   if (!t) return gone('Conversation', state.close, 'That conversation is not one you can read.');
   const s = summaryOf(t);
   return h('aside', { class: 'insp', 'data-region': 'inspector', 'data-selected': 'true', 'data-live': 'own', 'aria-label': 'Conversation' }, h('div', { class: 'insp__in' },
     h('div', { class: 'insp__top' }, s.ticket ? L.ticket(s.ticket) : h('span', { class: 'faint' }, 'no ticket'), raised(s.importance), h('span', { class: 'r' }, copyLink(), closeLink(state.close))),
     h('h2', { 'data-inspector-heading': true, tabindex: '-1' }, L.linked(linkedText(t.subject, homeOf(t.item === null ? null : ITEMS.get(t.item))))),
-    h('dl', { class: 'kv' }, h('dt', {}, 'From'), h('dd', {}, s.author ? L.person(s.author, false) : 'dibs'),
+    h('dl', { class: 'kv' }, h('dt', {}, 'From'), h('dd', {}, s.author ? L.person(s.author, false) : 'yw'),
       h('dt', {}, 'To'), h('dd', {}, s.recipients === null ? 'everyone' : s.recipients.map((p) => L.person(p, false))),
       h('dt', {}, 'Last message'), h('dd', {}, since(s.last)),
       s.awaitingAck > 0 && [h('dt', {}, 'Acknowledge'), h('dd', {}, h('span', { class: 'tag tag--warn' }, s.awaitingAck === 1 ? '1 message waits for yours' : `${s.awaitingAck} messages wait for yours`))]),
@@ -1373,7 +1373,7 @@ const INDEXERS = Object.freeze({
   },
   areas: () => [...AREAS.keys()].map((full) => { const holding = holdersOf(full); return { title: full, sub: holding.length ? `held by ${heldBy(holding)}` : 'free', text: [`area ${full}`, ...AREAS.get(full).paths].join(' '), number: null, here: areaView(full).href, out: null }; }),
   people: () => D.members.map((m) => ({ title: m, sub: plural(D.claims.filter((c) => c.holder === m).length, 'claim'), text: `person ${m}`, number: null, here: personView(m).href, out: null })),
-  conversations: () => [...D.threads].sort(newestFirst).map((t) => { const s = summaryOf(t); return { title: plainText(s.subject.subject), sub: `${t.author ?? 'dibs'} to ${t.to === null ? 'everyone' : t.to.join(', ')} · ${clock(s.last)}`, text: s.text, number: null, here: s.subject.href, out: null }; }),
+  conversations: () => [...D.threads].sort(newestFirst).map((t) => { const s = summaryOf(t); return { title: plainText(s.subject.subject), sub: `${t.author ?? 'yw'} to ${t.to === null ? 'everyone' : t.to.join(', ')} · ${clock(s.last)}`, text: s.text, number: null, here: s.subject.href, out: null }; }),
   slots: () => D.slots.map((slot) => ({ title: slot.name, sub: slot.holder ? `held by ${slot.holder}` : 'free', text: `slot ${slot.name} ${slot.note ?? ''}`, number: null, here: `#/?slot=${encodeURIComponent(slot.name)}`, out: null })),
 });
 function rank(query, cap) {
@@ -1458,7 +1458,7 @@ function render() {
   add(mainEl, [h('div', { class: 'pane', 'data-region': 'list' }, screen.list(state)), screen.inspector && screen.inspector(state)]);
   mainEl.querySelector('.pane').scrollTop = listScroll;
   mainEl.querySelectorAll('[data-copy-link], [data-copy]').forEach((b) => { b.hidden = false; });
-  document.title = `${screen.title} · ${D.project} · dibs`;
+  document.title = `${screen.title} · ${D.project} · yw`;
   const opened = R.key !== null && R.key !== previous.key && previous.screen === R.screen;
   const closed = R.key === null && previous.key !== null && previous.screen === R.screen;
   if (opened) mainEl.querySelector('[data-inspector-heading]')?.focus({ preventScroll: true });
