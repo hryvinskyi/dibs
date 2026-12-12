@@ -96,12 +96,12 @@ installed (`brew install minisign`, `apt install minisign`):
 
 ```sh
 minisign -G -W -p keys/release.pub -s yw-release.key   # -W: no password, as the workflow signs unattended
-gh secret set DIBS_RELEASE_SIGNING_KEY < yw-release.key  # the repository secret the workflow reads
+gh secret set YW_RELEASE_SIGNING_KEY < yw-release.key    # the repository secret the workflow reads
 ```
 
-Commit the new `keys/release.pub`. Store `yw-release.key` in the maintainers' password manager, then delete the file
-from the machine; nothing else needs it. Binaries built before the commit trust no key and update only through the
-install scripts.
+The workflow reads `DIBS_RELEASE_SIGNING_KEY` when `YW_RELEASE_SIGNING_KEY` is not set. Commit the new
+`keys/release.pub`. Store `yw-release.key` in the maintainers' password manager, then delete the file from the machine;
+nothing else needs it. Binaries built before the commit trust no key and update only through the install scripts.
 
 Replacing the key (it leaked, or its holder left) is the same two commands and a commit. Binaries built with the old
 key refuse every release signed with the new one, so announce that each member reinstalls with the install script once.

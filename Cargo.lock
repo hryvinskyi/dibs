@@ -3834,7 +3834,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3869,7 +3869,7 @@ dependencies = [
 
 [[package]]
 name = "yw"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -3901,7 +3901,7 @@ dependencies = [
 
 [[package]]
 name = "yw-agent-host"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3914,7 +3914,7 @@ dependencies = [
 
 [[package]]
 name = "yw-app"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "async-lock",
  "async-trait",
@@ -3930,7 +3930,7 @@ dependencies = [
 
 [[package]]
 name = "yw-client"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "apple-native-keyring-store",
  "dbus-secret-service-keyring-store",
@@ -3964,7 +3964,7 @@ dependencies = [
 
 [[package]]
 name = "yw-domain"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "globset",
  "regex",
@@ -3976,7 +3976,7 @@ dependencies = [
 
 [[package]]
 name = "yw-e2e"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -3984,11 +3984,11 @@ dependencies = [
 
 [[package]]
 name = "yw-fake-endpoints"
-version = "0.1.12"
+version = "0.2.0"
 
 [[package]]
 name = "yw-host-claude-code"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3999,7 +3999,7 @@ dependencies = [
 
 [[package]]
 name = "yw-notify"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "lettre",
@@ -4017,7 +4017,7 @@ dependencies = [
 
 [[package]]
 name = "yw-server"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "askama",
  "axum",
@@ -4047,7 +4047,7 @@ dependencies = [
 
 [[package]]
 name = "yw-store-sqlite"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "serde",
@@ -4063,7 +4063,7 @@ dependencies = [
 
 [[package]]
 name = "yw-test-server"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "axum",
  "semver",

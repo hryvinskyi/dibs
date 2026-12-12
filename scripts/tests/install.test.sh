@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the real scripts/install.sh, under every POSIX shell found among sh, dash and bash, against a
-# release directory laid out the way GitHub lays out downloads, with the platform faked by shims of
+# release directory laid out the way GitHub lays out downloads, its archives and SHA256SUMS written by
+# the real scripts/package-release.sh, with the platform faked by shims of
 # `uname` and `ldd` placed first on the PATH. The releases' SHA256SUMS are signed with a minisign key
 # made for the run, and the script is also run with that key written in by
 # scripts/stamp-release-key.sh, as the release workflow writes in the project's key. minisign must be
@@ -10,8 +11,12 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 script="$here/../install.sh"
 stamp="$here/../stamp-release-key.sh"
+package="$here/../package-release.sh"
 # shellcheck source=harness.sh
 . "$here/harness.sh"
+
+# Each install chooses its directory and release URL itself, through the variables it names.
+unset YW_INSTALL_DIR DIBS_INSTALL_DIR YW_RELEASE_URL DIBS_RELEASE_URL
 
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then
@@ -45,21 +50,18 @@ targets=(
   aarch64-unknown-linux-gnu
 )
 
-# make_release <release dir> <version> <download dir>: one archive per target, whose `yw` prints
-# the version and the target it was built for, and the SHA256SUMS that lists them.
+# make_release <release dir> <version> <download dir>: the archives of every target, whose `yw`
+# prints the version and the target it was built for, packaged with the SHA256SUMS that lists them.
 make_release() {
-  local root="$1" version="$2" dir="$3" target name pack
-  mkdir -p "$dir"
-  : >"$dir/SHA256SUMS"
+  local root="$1" version="$2" dir="$3" target built
+  local pairs=()
   for target in "${targets[@]}"; do
-    name="yw-$version-$target"
-    pack="$root/pack/$name"
-    mkdir -p "$pack"
-    printf '#!/bin/sh\necho "yw %s (%s)"\n' "$version" "$target" >"$pack/yw"
-    chmod 755 "$pack/yw"
-    tar -czf "$dir/$name.tar.gz" -C "$root/pack" "$name"
-    printf '%s  %s\n' "$(sha256 "$dir/$name.tar.gz")" "$name.tar.gz" >>"$dir/SHA256SUMS"
+    built="$root/built/$target"
+    mkdir -p "$built"
+    printf '#!/bin/sh\necho "yw %s (%s)"\n' "$version" "$target" >"$built/yw"
+    pairs+=("$target" "$built/yw")
   done
+  "$package" "$version" "$dir" "${pairs[@]}"
   sign "$dir/SHA256SUMS" "$keys/good.key"
 }
 
@@ -106,20 +108,25 @@ as_released="$scratch/install-as-released.sh"
 # A PATH holding every tool the script runs but minisign.
 toolbox="$scratch/toolbox"
 mkdir -p "$toolbox"
-for tool in sh dash bash curl wget sha256sum shasum openssl cut tr sed mktemp rm mkdir tar gzip cp chmod mv cat grep head perl env; do
+for tool in sh dash bash curl wget sha256sum shasum openssl cut tr sed mktemp rm mkdir tar gzip cp chmod mv ln cat grep head perl env; do
   found="$(command -v "$tool" 2>/dev/null || true)"
   case "$found" in
     /*) ln -s "$found" "$toolbox/$tool" ;;
   esac
 done
 
+# Which variables the next install names its directory and release URL with, and any other it gets.
+dir_var=YW_INSTALL_DIR
+url_var=YW_RELEASE_URL
+extra=()
+
 # install <shell> <os> <machine> [script arguments...]: runs the installer into $dest as that
 # shell, on that platform, downloading from $root.
 install() {
   local shell="$1" os="$2" machine="$3"
   shift 3
-  FAKE_OS="$os" FAKE_MACHINE="$machine" FAKE_LIBC="$libc" \
-    PATH="$shims:$path_tail" YW_RELEASE_URL="file://$root" YW_INSTALL_DIR="$dest" \
+  env FAKE_OS="$os" FAKE_MACHINE="$machine" FAKE_LIBC="$libc" \
+    PATH="$shims:$path_tail" "$url_var=file://$root" "$dir_var=$dest" ${extra[@]+"${extra[@]}"} \
     "$shell" "${installer:-$script}" "$@"
 }
 
@@ -148,6 +155,37 @@ for shell in "${shells[@]}"; do
   expect_output "a script with no key written in says it cannot verify signatures" "carries no release signing key"
   check "the installed binary runs" 0 "$dest/yw"
   expect_output "it is the requested version for this target" "yw 0.1.0 (x86_64-unknown-linux-gnu)"
+  check "dibs beside it runs" 0 "$dest/dibs"
+  expect_output "the same yw" "yw 0.1.0 (x86_64-unknown-linux-gnu)"
+  check "dibs is a link to yw, so that updating yw updates both" 0 test "$(readlink "$dest/dibs")" = yw
+
+  # A 0.1.x installation: a regular file dibs, and no yw.
+  dest="$scratch/$shell-over-dibs"
+  mkdir -p "$dest"
+  printf '#!/bin/sh\necho "dibs 0.1.12"\n' >"$dest/dibs"
+  chmod 755 "$dest/dibs"
+  check "an install over a 0.1.x dibs succeeds" 0 install "$shell" Linux x86_64 --version 0.1.0
+  check "the old dibs becomes the link to yw" 0 test "$(readlink "$dest/dibs")" = yw
+  check "the directory holds dibs and yw, and no file left over" 0 test "$(ls -A "$dest" | tr '\n' ' ')" = "dibs yw "
+
+  dest="$scratch/$shell-dibs-dir"
+  dir_var=DIBS_INSTALL_DIR
+  check "with YW_INSTALL_DIR unset, DIBS_INSTALL_DIR chooses the directory" 0 install "$shell" Linux x86_64 --version 0.1.0
+  dir_var=YW_INSTALL_DIR
+  check "yw is installed there" 0 "$dest/yw"
+
+  dest="$scratch/$shell-both-dirs"
+  extra=("DIBS_INSTALL_DIR=$scratch/$shell-not-chosen")
+  check "with both set" 0 install "$shell" Linux x86_64 --version 0.1.0
+  extra=()
+  check "YW_INSTALL_DIR chooses the directory" 0 "$dest/yw"
+  check "and nothing goes where DIBS_INSTALL_DIR points" 1 test -e "$scratch/$shell-not-chosen"
+
+  dest="$scratch/$shell-dibs-url"
+  url_var=DIBS_RELEASE_URL
+  check "with YW_RELEASE_URL unset, DIBS_RELEASE_URL names where releases come from" 0 install "$shell" Linux x86_64 --version 0.1.0
+  url_var=YW_RELEASE_URL
+  check "and the release installed is the one there" 0 "$dest/yw"
 
   dest="$scratch/$shell-v"
   check "a version written with a leading v installs the same release" 0 install "$shell" Linux x86_64 --version=v0.1.0

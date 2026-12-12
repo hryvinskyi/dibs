@@ -1,7 +1,8 @@
 #!/bin/sh
 # Installs the yw command line from a release: picks the archive for this machine, checks it
-# against the release's SHA256SUMS, and puts `yw` in ~/.local/bin. When minisign is installed, it
-# first checks that SHA256SUMS carries the release key's signature (SHA256SUMS.minisig).
+# against the release's SHA256SUMS, and puts `yw` in ~/.local/bin, with `dibs` beside it as a link
+# to `yw`. When minisign is installed, it first checks that SHA256SUMS carries the release key's
+# signature (SHA256SUMS.minisig).
 #
 #   curl -fsSL https://github.com/hryvinskyi/yardwright/releases/latest/download/install.sh | sh
 #   curl -fsSL https://github.com/hryvinskyi/yardwright/releases/latest/download/install.sh | sh -s -- --version 1.2.3
@@ -10,10 +11,10 @@
 #   --version <v>   the release to install (1.2.3 or v1.2.3); the latest when absent
 #   -h, --help      this text
 #
-# Environment:
-#   YW_INSTALL_DIR   where `yw` goes (default: $HOME/.local/bin)
+# Environment (each DIBS_ variable is read when its YW_ twin is unset or empty):
+#   YW_INSTALL_DIR   where `yw` and `dibs` go (default: $HOME/.local/bin); or DIBS_INSTALL_DIR
 #   YW_RELEASE_URL   where releases are downloaded from, laid out as GitHub lays them out
-#                    (default: https://github.com/hryvinskyi/yardwright/releases)
+#                    (default: https://github.com/hryvinskyi/yardwright/releases); or DIBS_RELEASE_URL
 #
 # Nothing is installed unless the archive's checksum matches the release's SHA256SUMS, and, with
 # minisign on the PATH, unless that file's signature verifies against the release key below.
@@ -23,7 +24,9 @@ set -eu
 # Anything but a minisign public key here means the script cannot verify signatures.
 release_key='@YW_RELEASE_KEY@'
 
-release_url="${YW_RELEASE_URL:-https://github.com/hryvinskyi/yardwright/releases}"
+# Every variable this script reads, each YW_ one before its DIBS_ twin.
+release_url="${YW_RELEASE_URL:-${DIBS_RELEASE_URL:-https://github.com/hryvinskyi/yardwright/releases}}"
+install_dir_setting="${YW_INSTALL_DIR:-${DIBS_INSTALL_DIR:-}}"
 version=""
 
 say() { printf '%s\n' "$*"; }
@@ -36,8 +39,9 @@ usage() {
   cat <<'TEXT'
 Usage: install.sh [--version <v>]
 
-Installs the yw command line from a release into $YW_INSTALL_DIR, or ~/.local/bin.
-The archive is checked against the release's SHA256SUMS first.
+Installs the yw command line from a release into $YW_INSTALL_DIR, or ~/.local/bin,
+with dibs beside it as a link to yw. The archive is checked against the release's
+SHA256SUMS first.
 
   --version <v>   the release to install (1.2.3 or v1.2.3); the latest when absent
   -h, --help      this text
@@ -186,7 +190,7 @@ latest_version() {
 
 detect_target
 
-install_dir="${YW_INSTALL_DIR:-${HOME:?HOME is not set; set YW_INSTALL_DIR to where yw should go}/.local/bin}"
+install_dir="${install_dir_setting:-${HOME:?HOME is not set; set YW_INSTALL_DIR to where yw should go}/.local/bin}"
 work="$(mktemp -d "${TMPDIR:-/tmp}/yw-install.XXXXXX")" || die "could not make a temporary directory."
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -221,7 +225,18 @@ cp "$binary" "$install_dir/.yw.new.$$" || die "could not write into $install_dir
 chmod 755 "$install_dir/.yw.new.$$"
 mv -f "$install_dir/.yw.new.$$" "$install_dir/yw"
 
-say "Installed $install_dir/yw."
+# `dibs` runs `yw`: a link made under a temporary name and renamed over the old `dibs`, so that one
+# of the two is always there.
+if [ -d "$install_dir/dibs" ]; then
+  die "installed $install_dir/yw, but $install_dir/dibs is a directory, so dibs does not run yw."
+fi
+ln -s yw "$install_dir/.dibs.new.$$" || die "installed $install_dir/yw, but could not link dibs to it."
+mv -f "$install_dir/.dibs.new.$$" "$install_dir/dibs" || {
+  rm -f "$install_dir/.dibs.new.$$"
+  die "installed $install_dir/yw, but could not replace $install_dir/dibs with a link to it."
+}
+
+say "Installed $install_dir/yw, and $install_dir/dibs runs it."
 case ":${PATH:-}:" in
   *":$install_dir:"*) ;;
   *) say "$install_dir is not on your PATH; add it to your shell's profile." ;;

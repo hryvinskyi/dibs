@@ -1,6 +1,6 @@
 # Installs the yw command line from a release: picks the archive for this machine, checks it
 # against the release's SHA256SUMS, and puts yw.exe in %LOCALAPPDATA%\Programs\yw, which it adds
-# to your user PATH.
+# to your user PATH. A copy of it, dibs.exe, goes beside it.
 #
 #   irm https://github.com/hryvinskyi/yardwright/releases/latest/download/install.ps1 | iex
 #
@@ -12,17 +12,18 @@
 #
 #   .\install.ps1 -Version 1.2.3 -InstallDir C:\Tools\yw
 #
-# Environment:
-#   YW_VERSION       the release to install (1.2.3 or v1.2.3); the latest when absent
-#   YW_INSTALL_DIR   where yw.exe goes (default: %LOCALAPPDATA%\Programs\yw)
+# Environment (each DIBS_ variable is read when its YW_ twin is unset or empty):
+#   YW_VERSION       the release to install (1.2.3 or v1.2.3); the latest when absent; or DIBS_VERSION
+#   YW_INSTALL_DIR   where yw.exe and dibs.exe go (default: %LOCALAPPDATA%\Programs\yw);
+#                    or DIBS_INSTALL_DIR
 #   YW_RELEASE_URL   where releases are downloaded from, laid out as GitHub lays them out
-#                    (default: https://github.com/hryvinskyi/yardwright/releases)
+#                    (default: https://github.com/hryvinskyi/yardwright/releases); or DIBS_RELEASE_URL
 #
 # Nothing is installed unless the archive's checksum matches the release's SHA256SUMS. This script
 # does not check the release's signature of that file; `yw self-update` does.
 param(
-    [string]$Version = $env:YW_VERSION,
-    [string]$InstallDir = $env:YW_INSTALL_DIR
+    [string]$Version = '',
+    [string]$InstallDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,9 +34,27 @@ function Stop-Install([string]$Message) {
     throw "yw install: $Message"
 }
 
+# The value of the environment variable YW_<Name>, or of DIBS_<Name> when that one is unset or
+# empty; every variable this script reads is read through it.
+function Get-Setting([string]$Name) {
+    foreach ($prefix in 'YW_', 'DIBS_') {
+        $value = [Environment]::GetEnvironmentVariable($prefix + $Name)
+        if (-not [string]::IsNullOrWhiteSpace($value)) {
+            return $value
+        }
+    }
+    return ''
+}
+
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$releaseUrl = $env:YW_RELEASE_URL
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $Version = Get-Setting 'VERSION'
+}
+if ([string]::IsNullOrWhiteSpace($InstallDir)) {
+    $InstallDir = Get-Setting 'INSTALL_DIR'
+}
+$releaseUrl = Get-Setting 'RELEASE_URL'
 if ([string]::IsNullOrWhiteSpace($releaseUrl)) {
     $releaseUrl = 'https://github.com/hryvinskyi/yardwright/releases'
 }
@@ -146,7 +165,30 @@ try {
     }
     Copy-Item -LiteralPath $binary -Destination $installed
     Unblock-File -LiteralPath $installed
-    Write-Host "Installed $installed."
+
+    # dibs.exe is a copy of yw.exe. The copy is made under a temporary name and renamed over the
+    # old dibs.exe, so that one of the two is always there; a running dibs.exe is renamed out of
+    # the way first.
+    $dibs = Join-Path $InstallDir 'dibs.exe'
+    $dibsNew = Join-Path $InstallDir 'dibs.new.exe'
+    $dibsOld = Join-Path $InstallDir 'dibs.old.exe'
+    Copy-Item -LiteralPath $installed -Destination $dibsNew -Force
+    Unblock-File -LiteralPath $dibsNew
+    try {
+        Move-Item -LiteralPath $dibsNew -Destination $dibs -Force
+    } catch {
+        try {
+            if (Test-Path -LiteralPath $dibsOld) {
+                Remove-Item -LiteralPath $dibsOld -Force
+            }
+            Move-Item -LiteralPath $dibs -Destination $dibsOld -Force
+            Move-Item -LiteralPath $dibsNew -Destination $dibs -Force
+        } catch {
+            Remove-Item -LiteralPath $dibsNew -Force -ErrorAction SilentlyContinue
+            Stop-Install "installed $installed, but could not replace $dibs; close the programs that run it and try again."
+        }
+    }
+    Write-Host "Installed $installed, and $dibs, a copy of it."
 
     $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
     if ($null -eq $userPath) {

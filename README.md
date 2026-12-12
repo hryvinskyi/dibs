@@ -25,7 +25,10 @@ macOS and Linux, into `~/.local/bin`:
 curl -fsSL https://github.com/hryvinskyi/yardwright/releases/latest/download/install.sh | sh
 ```
 
-A particular release: `… | sh -s -- --version 1.2.3`. Set `YW_INSTALL_DIR` to install somewhere else.
+A particular release: `… | sh -s -- --version 1.2.3`. Set `YW_INSTALL_DIR` to install somewhere else
+(`DIBS_INSTALL_DIR` is read when it is not set). The scripts also put `dibs`, the program's older name, beside `yw`: a
+link to it on macOS and Linux, a copy `dibs.exe` on Windows. Coming from `dibs` 0.1.x: run `dibs self-update`, then
+switch the Claude Code plugin, as [Upgrading from dibs](docs/operations.md#upgrading-from-dibs) describes.
 
 Windows, in PowerShell, into `%LOCALAPPDATA%\Programs\yw` (which the script adds to your user `PATH`):
 
@@ -596,6 +599,9 @@ so and let everything through.
    [When auto-update runs](https://code.claude.com/docs/en/plugins/loading#when-auto-update-runs),
    [`extraKnownMarketplaces`](https://code.claude.com/docs/en/settings-reference#extraknownmarketplaces).)
 4. Start a new session in the checkout. `yw doctor` shows whether the plugin is installed.
+
+A machine that installed the plugin under its older name, `dibs@dibs`, keeps the marketplace under the name it was
+added with, `dibs`, so it switches with `claude plugin install yw@dibs`, then `claude plugin uninstall dibs@dibs`.
 
 A plugin that auto-updated can be newer than the `yw` binary on the machine. Its hooks never block anything because
 of that: at the start of a session it compares the version it needs with `yw --version` and, when the binary is

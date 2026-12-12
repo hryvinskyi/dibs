@@ -3,7 +3,7 @@
 The server is one process on one SQLite file. It speaks plain HTTP on port 8080 and expects a proxy in front of it to
 terminate TLS. This page covers the image, the compose example behind Caddy in both TLS modes, running behind a CDN,
 configuration, notifications through Slack, Telegram and email, members joining and leaving, how long records are kept,
-snapshots and restore, upgrades, the lock file and the GHCR package.
+snapshots and restore, upgrades, upgrading from dibs, the lock file and the GHCR package.
 
 ## The image
 
@@ -250,7 +250,8 @@ plugin that updates ahead of its binary says so once per session; until then the
 The client binaries are not code-signed, so `yw self-update` takes their origin from a signature instead: each
 release carries `SHA256SUMS.minisig`, a [minisign](https://jedisct1.github.io/minisign/) signature of its `SHA256SUMS`
 made with the project's ed25519 release key. The public half is `keys/release.pub`, compiled into every binary; the
-secret half is the repository secret `DIBS_RELEASE_SIGNING_KEY`, which the release workflow signs with. The release
+secret half is the repository secret `YW_RELEASE_SIGNING_KEY`, or `DIBS_RELEASE_SIGNING_KEY` when that one is not
+set, which the release workflow signs with. The release
 workflow also writes the public key into the released `install.sh`, which checks the same signature when minisign is
 installed on the machine and says it checked the checksum only when it is not. A build whose
 `keys/release.pub` holds the placeholder instead of a key refuses every update and points to the install script, and
@@ -1034,6 +1035,98 @@ Upgrade the server before the clients, then move the clients with `YW_LATEST_CLI
 [Client versions](#client-versions)). A stop is graceful on `SIGTERM`: the server stops accepting connections, ends the
 event streams, gives requests in flight 10 seconds, finishes a snapshot it is writing, checkpoints the write-ahead log
 and closes the database. The compose file allows 20 seconds.
+
+## Upgrading from dibs
+
+0.2.0 is the first release under the name `yw`; up to 0.1.12 the program was called `dibs`. Every published name
+changes:
+
+| What | Up to 0.1.12 | From 0.2.0 |
+|---|---|---|
+| Command line, server | `dibs`, `dibs-server` | `yw`, `yw-server` |
+| Server image | `ghcr.io/hryvinskyi/dibs` | `ghcr.io/hryvinskyi/yw` |
+| Database in the image | `/data/dibs.db` | `/data/yw.db` (an existing `dibs.db` is served, see below) |
+| Environment variables | `DIBS_<X>` | `YW_<X>` |
+| Checkout file, git directory | `.dibs.toml`, `.git/dibs/` | `.yw.toml`, `.git/yw/` |
+| Config and state directories, keychain service | `dibs` | `yw` |
+| Member tokens | `dibs_…` | `yw_…` |
+| Snapshots | `dibs-<time>.db` | `yw-<time>.db` |
+| Agent host plugin and its tools | `dibs`, `dibs_<name>` | `yw`, `yw_<name>` |
+| Release archives | `dibs-<version>-<target>` | `yw-<version>-<target>` |
+
+**What keeps working.** Every old name keeps working in 0.2.0, and stays until a later release removes it. A 0.2.0
+release also carries each archive under the old name, so `dibs self-update` of 0.1.x finds it; 0.1.x downloads from
+the repository's old address, `https://github.com/hryvinskyi/dibs/releases`, which GitHub redirects to this one. The `dibs`
+command runs `yw`. `DIBS_<X>` is read when `YW_<X>` is unset or empty. A `.dibs.toml`, `.git/dibs/`, a `dibs` config
+or state directory and a login stored under `dibs` are used where no `yw` one exists, and are never moved or renamed.
+The server accepts `dibs_` tokens and clients that name themselves `dibs/<version>`, and keeps `dibs-<time>.db`
+snapshots in the same series as `yw-<time>.db` ones (see [Snapshots](#snapshots)). The names in the HTTP API, the event
+log, the database schema and the web UI's cookies do not change. For the rename itself, server and clients may be
+upgraded in either order.
+
+**Pull request statuses keep the context `dibs`.** A project that names no `context` under `[pr_status]` still posts its
+status as `dibs`, so a repository whose branch protection requires the check `dibs` goes on merging. A later release
+renames that default together with the other published names, and its notes will say so.
+
+### The server
+
+1. Take a snapshot: `docker compose exec dibs /dibs-server admin snapshot` (the service name of your compose file).
+2. If your environment sets `DIBS_DATABASE` at all, even to `/data/dibs.db`, or sets `DIBS_SNAPSHOT_DIR` to anything
+   but `/snapshots`, rename it to `YW_DATABASE` or `YW_SNAPSHOT_DIR`, with the same value, first. The new image sets
+   `YW_DATABASE=/data/yw.db` and `YW_SNAPSHOT_DIR=/snapshots` itself, and a server that finds a `DIBS_` one set to
+   another value refuses to start with status 2 and says *YW_DATABASE and DIBS_DATABASE are set to different values,
+   and only YW_DATABASE would be read*. Every other `DIBS_` variable may stay; the server logs a warning that names its
+   new name, once.
+3. Change the image to `ghcr.io/hryvinskyi/yw:0.2.0` and keep the volumes, then pull and start it.
+4. Read the start-up log. When the volume holds `dibs.db` and no `yw.db`, the server serves `dibs.db` and logs *the
+   configured database does not exist; the one beside it under the older name is served*, with the file's path. The
+   file is never renamed. Without that line, it serves the file `YW_DATABASE` names.
+
+**Restoring a snapshot** writes the file `--to` names, and the server serves the file the start-up log names. While it
+serves `dibs.db`, restore into a new file. `--to /data/yw.db` is one: a `yw.db` that exists is served, so the server
+serves the restored file with no change to `YW_DATABASE`, and `dibs.db` stays where it is. Any other path needs
+`YW_DATABASE` pointed at it, as [Restoring](#restoring) describes. A `yw.db` changes the way back to 0.1.x (below).
+
+**Secrets of the repository**, for whoever publishes releases from a copy of it: the workflows read
+`YW_RELEASE_SIGNING_KEY` and `YW_DENYLIST`, or `DIBS_RELEASE_SIGNING_KEY` and `DIBS_DENYLIST` when the new ones are not
+set. Adding the new names is optional.
+
+### Members
+
+1. Run `dibs self-update`. It installs 0.2.0, and the first command run as `dibs` afterwards adds `yw` beside it; on
+   macOS and Linux `dibs` then becomes a link to `yw`.
+2. In the agent host, install the `yw` plugin from the marketplace the `dibs` plugin came from, then uninstall the
+   `dibs` plugin. The README's [agent hosts](../README.md#agent-hosts) section has the commands. Until the switch, the
+   start of each session says to make it.
+3. Start a new session. `yw doctor` shows whether the plugin is installed.
+
+When `dibs self-update` could not write `yw` beside `dibs`, the session's brief says to install `yw` with the install
+script; `DIBS_INSTALL_DIR` chooses its directory when `YW_INSTALL_DIR` is not set.
+
+### Going back to 0.1.x
+
+**The server.** 0.2.0 adds no migration, so 0.1.12 opens a database 0.2.0 served. Start the old image with
+`DIBS_DATABASE` set to the file 0.2.0 served: `dibs.db`, unless a `yw.db` was created (a new volume, or a restore into
+`yw.db`). The old image opens `/data/dibs.db` and nothing else, and creates an empty one when it finds none. Then:
+
+- members who signed in under 0.2.0 hold a `yw_` token, which 0.1.12 refuses; they sign in again;
+- 0.1.12 neither lists nor prunes the snapshots named `yw-…`, until 0.2.0 runs again.
+
+**A member's machine.** `yw` cannot self-update to 0.1.x, since 0.1.x published no `yw-` archives. Run the install script
+of the 0.1.x release, and name that release: without `--version` it installs the latest, which also carries a `dibs-`
+archive.
+
+```sh
+curl -fsSL https://github.com/hryvinskyi/yardwright/releases/download/v0.1.12/install.sh | sh -s -- --version 0.1.12
+```
+
+On Windows, set `$env:DIBS_VERSION = '0.1.12'` before running that release's `install.ps1`. Then install the `dibs`
+plugin again.
+
+0.1.x reads only the old names: `.dibs.toml`, `.git/dibs/`, and the `dibs` config and state directories. `yw` uses a
+`yw` one wherever it exists, so where only the `yw` one exists, rename it to the old name; where both exist, the `yw`
+one is the one in use: move the `dibs` one aside first, then rename. A login stored under `yw` is not read by 0.1.x:
+sign in again with `dibs login`.
 
 ## The lock file
 

@@ -30,6 +30,8 @@ jobs:
             exit 1
           fi
           # A plugin installed with auto-update on sees a new release only by its version string.
+          # The plugin under integrations/legacy/ keeps the version it was published with, and this
+          # pattern does not reach it.
           for manifest in integrations/*/.*-plugin/plugin.json; do
             plugin="$(jq -r '.version' "$manifest")"
             if [ "$version" != "$plugin" ]; then
@@ -61,7 +63,7 @@ jobs:
       - id: meta
         uses: docker/metadata-action@v6
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ghcr.io/${{ github.repository_owner }}/yw
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}},enable=${{ needs.plan.outputs.prerelease == 'false' }}
@@ -108,30 +110,21 @@ jobs:
         if: matrix.runs_here
         shell: bash
         run: |
-          reported="$(./target/$TARGET/release/yw --version)"
+          reported="$("./target/$TARGET/release/yw" --version)"
           echo "$reported"
           [ "$reported" = "yw $VERSION" ]
-      - name: Package a tarball
-        if: runner.os != 'Windows'
+      - name: The binary, packaged with the others in the release job
+        shell: bash
         run: |
-          name="yw-$VERSION-$TARGET"
-          mkdir -p "dist/$name"
-          cp "target/$TARGET/release/yw" LICENSE README.md "dist/$name/"
-          tar -czf "dist/$name.tar.gz" -C dist "$name"
-      - name: Package a zip
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $name = "yw-$env:VERSION-$env:TARGET"
-          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
-          Copy-Item "target/$env:TARGET/release/yw.exe", LICENSE, README.md -Destination "dist/$name"
-          Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
+          mkdir dist
+          case "$TARGET" in
+            *-windows-*) cp "target/$TARGET/release/yw.exe" dist/ ;;
+            *) cp "target/$TARGET/release/yw" dist/ ;;
+          esac
       - uses: actions/upload-artifact@v7
         with:
           name: yw-${{ matrix.target }}
-          path: |
-            dist/*.tar.gz
-            dist/*.zip
+          path: dist/
           if-no-files-found: error
 
   publish:
@@ -147,24 +140,31 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           pattern: yw-*
-          path: release
-          merge-multiple: true
+          path: built
+      - name: The archives under both names, and the SHA256SUMS that lists them
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          # One directory per target, yw-<target>, holding that target's one binary.
+          set --
+          for dir in built/yw-*; do
+            set -- "$@" "${dir#built/yw-}" "$dir"/yw*
+          done
+          scripts/package-release.sh "$VERSION" release "$@"
+          cat release/SHA256SUMS
       - name: The install scripts, the POSIX one with the release key written in
         run: |
           scripts/stamp-release-key.sh keys/release.pub scripts/install.sh release/install.sh
           cp scripts/install.ps1 release/
-      - name: Checksums of the archives
-        working-directory: release
-        run: sha256sum yw-*.tar.gz yw-*.zip > SHA256SUMS
       - name: Sign the checksums with the release key
         working-directory: release
         env:
-          SIGNING_KEY: ${{ secrets.DIBS_RELEASE_SIGNING_KEY }}
+          SIGNING_KEY: ${{ secrets.YW_RELEASE_SIGNING_KEY || secrets.DIBS_RELEASE_SIGNING_KEY }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
           # yw self-update installs nothing whose SHA256SUMS this signature does not cover.
           if [ -z "$SIGNING_KEY" ]; then
-            echo "::error::The repository secret DIBS_RELEASE_SIGNING_KEY is not set; a release is never published unsigned."
+            echo "::error::Neither repository secret YW_RELEASE_SIGNING_KEY nor DIBS_RELEASE_SIGNING_KEY is set; a release is never published unsigned."
             exit 1
           fi
           sudo apt-get update -qq
