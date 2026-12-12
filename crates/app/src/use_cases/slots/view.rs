@@ -1,9 +1,9 @@
 //! The slots as an answer shows them: each declared slot with its group's hold, queue and offer,
 //! every member named by handle.
 
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::MemberId;
-use dibs_domain::slot::{
+use yw_domain::handle::Handle;
+use yw_domain::ids::MemberId;
+use yw_domain::slot::{
     SlotBoard, SlotCatalog, SlotHold, SlotName, SlotOffer, SlotSpec, SlotWaiter,
 };
 

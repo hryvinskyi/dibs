@@ -11,8 +11,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use dibs_app::use_cases::DeliveryAsk;
-use dibs_domain::ids::MessageId;
+use yw_app::use_cases::DeliveryAsk;
+use yw_domain::ids::MessageId;
 
 use crate::auth::Authed;
 use crate::error::ApiError;

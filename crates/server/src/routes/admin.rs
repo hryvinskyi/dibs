@@ -11,20 +11,20 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use dibs_app::token::{SecretToken, TokenPrefix};
-use dibs_app::use_cases::{CreateMemberInput, NewMember};
-use dibs_domain::handle::Handle;
-use dibs_domain::member::{DisplayName, ExternalLogin, Role};
-use dibs_domain::settings::{ProjectSettings, SettingsDocument};
+use yw_app::token::{SecretToken, TokenPrefix};
+use yw_app::use_cases::{CreateMemberInput, NewMember};
+use yw_domain::handle::Handle;
+use yw_domain::member::{DisplayName, ExternalLogin, Role};
+use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
 use crate::fields::{item_in_path, parse, parse_required, thread_in_path};
 use crate::http::AppState;
 use crate::views::{ClaimView, ItemNameView, MemberView, TokenView, reply};
-use dibs_domain::ids::ThreadId;
-use dibs_domain::slot::SlotName;
 use time::OffsetDateTime;
+use yw_domain::ids::ThreadId;
+use yw_domain::slot::SlotName;
 
 /// The body of `POST /v1/admin/members`.
 #[derive(Deserialize)]
@@ -146,7 +146,7 @@ struct RemovedAnswer {
 
 /// Removes the member with this handle from the project, in one transaction: their tokens are
 /// revoked and their browser sessions end, their claims are released, their holds, places in
-/// queues and offers among the slots end, the holds of their worktree pools end, and dibs tells the
+/// queues and offers among the slots end, the holds of their worktree pools end, and yw tells the
 /// project what was released. Their
 /// messages stay. Answers what went with them.
 ///
@@ -222,7 +222,7 @@ struct TokenAnswer {
     token: TokenView,
 }
 
-/// Revokes the project's token whose prefix is `prefix` (the 8 characters after `dibs_`, with or
+/// Revokes the project's token whose prefix is `prefix` (the 8 characters after `yw_`, with or
 /// without the marker). Revoking a revoked token changes nothing.
 ///
 /// # Errors

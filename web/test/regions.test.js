@@ -54,7 +54,7 @@ function fetchAnswering(response) {
   return { fetchImpl, calls };
 }
 
-const PAGE = 'http://dibs.example.com/ui/claims/7?who=alice';
+const PAGE = 'http://yw.example.com/ui/claims/7?who=alice';
 const WANTED = ['rail', 'list', 'inspector'];
 const LOGIN = { loginPath: '/ui/login' };
 
@@ -104,13 +104,13 @@ test('a 401 means the session ended', async () => {
 });
 
 test('a redirect that lands on the sign-in page means the session ended, whatever that page holds', async () => {
-  const { fetchImpl } = fetchAnswering(answer(200, { redirectedTo: 'http://dibs.example.com/ui/login?next=x' }));
+  const { fetchImpl } = fetchAnswering(answer(200, { redirectedTo: 'http://yw.example.com/ui/login?next=x' }));
   const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), { fetchImpl, ...LOGIN });
   assert.deepEqual(result, { kind: 'signed-out' });
 });
 
 test('a redirect to another page of the service is read like any page', async () => {
-  const { fetchImpl } = fetchAnswering(answer(200, { redirectedTo: 'http://dibs.example.com/ui/claims' }));
+  const { fetchImpl } = fetchAnswering(answer(200, { redirectedTo: 'http://yw.example.com/ui/claims' }));
   const result = await requestRegions(PAGE, WANTED, pageWith(WANTED), { fetchImpl, ...LOGIN });
   assert.equal(result.kind, 'ok');
 });

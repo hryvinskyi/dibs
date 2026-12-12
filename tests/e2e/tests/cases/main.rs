@@ -1,4 +1,4 @@
-//! The built `dibs-server` and `dibs` binaries run as separate processes: concurrent claims, the
+//! The built `yw-server` and `yw` binaries run as separate processes: concurrent claims, the
 //! guard's hooks, the checkouts of a project over several repositories, an integration's import
 //! feeding the ready list, a message acknowledged by its recipient, a wide claim whose edits wait
 //! for the acknowledgement of the area's holder, slots taken by racing members and handed to the

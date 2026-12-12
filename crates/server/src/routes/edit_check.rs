@@ -8,13 +8,13 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use dibs_app::use_cases::{EditCheckInput, FromCheckout, OnBranch};
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::radar::{BranchName, WorktreeRef};
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::MachineId;
-use dibs_domain::session::CheckoutToken;
-use dibs_domain::worktree::{PoolId, WorktreeName};
+use yw_app::use_cases::{EditCheckInput, FromCheckout, OnBranch};
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::radar::{BranchName, WorktreeRef};
+use yw_domain::repo::RepoId;
+use yw_domain::report::MachineId;
+use yw_domain::session::CheckoutToken;
+use yw_domain::worktree::{PoolId, WorktreeName};
 
 use crate::auth::Authed;
 use crate::error::ApiError;

@@ -56,14 +56,14 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, MessageId, SessionId, ThreadId};
-use dibs_domain::message::{Importance, SessionLabel, Subject};
-use dibs_domain::repo::RepoId;
-use dibs_domain::settings::SettingsDocument;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{AgentKey, PoolId, WorktreeName};
+use yw_domain::area::QualifiedArea;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::message::{Importance, SessionLabel, Subject};
+use yw_domain::repo::RepoId;
+use yw_domain::settings::SettingsDocument;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{AgentKey, PoolId, WorktreeName};
 
 use crate::api::{Inbox, PendingOffer, Session, Status, Versions};
 use crate::credentials::CredentialKey;
@@ -177,13 +177,13 @@ pub struct CachedSettings {
     pub fetched_at: OffsetDateTime,
     /// The settings in their normal form.
     pub settings: SettingsDocument,
-    /// The version of the `dibs` that fetched them: a server serves a client the settings as far
+    /// The version of the `yw` that fetched them: a server serves a client the settings as far
     /// as its version can read them, so another version's copy may lack what this one reads.
     #[serde(default)]
     pub client: Option<String>,
 }
 
-/// The version of this `dibs`, which names the settings it fetched.
+/// The version of this `yw`, which names the settings it fetched.
 const CLIENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The status as last fetched.
@@ -255,7 +255,7 @@ pub struct RememberedMessage {
     pub item: Option<ItemId>,
     /// Who wrote it.
     pub author: Handle,
-    /// Whether dibs wrote it, in the project's name.
+    /// Whether yw wrote it, in the project's name.
     #[serde(default)]
     pub system: bool,
     /// Its thread's subject.
@@ -414,7 +414,7 @@ impl StateDir {
         )
     }
 
-    /// The settings as last fetched by this version of `dibs`; none when another version fetched
+    /// The settings as last fetched by this version of `yw`; none when another version fetched
     /// them, so that they are fetched again as this version reads them.
     pub fn settings(&self) -> Option<CachedSettings> {
         read_json::<CachedSettings>(&self.cache.join("settings.json"))
@@ -1063,7 +1063,7 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> io::Result<()> {
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
     fs::create_dir_all(dir)?;
     let text = serde_json::to_vec(value).map_err(io::Error::other)?;
-    let mut temp = tempfile::Builder::new().prefix(".dibs-").tempfile_in(dir)?;
+    let mut temp = tempfile::Builder::new().prefix(".yw-").tempfile_in(dir)?;
     temp.write_all(&text)?;
     temp.persist(path).map_err(|error| error.error)?;
     Ok(())
@@ -1082,7 +1082,7 @@ pub fn write_json_durably<T: Serialize>(path: &Path, value: &T) -> io::Result<()
         .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
     fs::create_dir_all(dir)?;
     let text = serde_json::to_vec(value).map_err(io::Error::other)?;
-    let mut temp = tempfile::Builder::new().prefix(".dibs-").tempfile_in(dir)?;
+    let mut temp = tempfile::Builder::new().prefix(".yw-").tempfile_in(dir)?;
     temp.write_all(&text)?;
     temp.as_file().sync_all()?;
     temp.persist(path).map_err(|error| error.error)?;
@@ -1105,15 +1105,15 @@ fn sync_dir(_dir: &Path) {}
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::project::ProjectSlug;
     use time::Duration;
+    use yw_domain::project::ProjectSlug;
 
     use super::*;
     use crate::server_url::ServerUrl;
 
     fn key(project: &str) -> CredentialKey {
         CredentialKey {
-            server: ServerUrl::parse("https://dibs.example.com").unwrap(),
+            server: ServerUrl::parse("https://yw.example.com").unwrap(),
             project: ProjectSlug::parse(project).unwrap(),
         }
     }
@@ -1183,8 +1183,8 @@ mod tests {
             }
         );
         for (older, written) in [
-            ("an older dibs", r#""client":"0.1.1","#),
-            ("a dibs that named no version", ""),
+            ("an older yw", r#""client":"0.1.1","#),
+            ("a yw that named no version", ""),
         ] {
             std::fs::write(
                 dir.path()

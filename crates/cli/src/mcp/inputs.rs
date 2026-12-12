@@ -7,20 +7,20 @@ use std::path::PathBuf;
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
-use dibs_client::api::{
+use yw_client::api::{
     ClaimKind, GrantAskRequest, GrantRequest, ItemFilter, NewItem, Recipients, WideRequest,
 };
-use dibs_domain::escalation::EscalationReason;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{GrantId, ItemId, MessageId, ThreadId};
-use dibs_domain::item::{ExternalRef, ItemKey, ItemStatus, Title};
-use dibs_domain::message::{Body, Importance, Subject};
-use dibs_domain::radar::BranchName;
-use dibs_domain::report::{FeedbackReason, RefusalId};
-use dibs_domain::review::PrRef;
-use dibs_domain::slot::{Purpose, SlotName};
-use dibs_domain::wide::WideReason;
-use dibs_domain::worktree::{AgentKey, WorktreeName};
+use yw_domain::escalation::EscalationReason;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{GrantId, ItemId, MessageId, ThreadId};
+use yw_domain::item::{ExternalRef, ItemKey, ItemStatus, Title};
+use yw_domain::message::{Body, Importance, Subject};
+use yw_domain::radar::BranchName;
+use yw_domain::report::{FeedbackReason, RefusalId};
+use yw_domain::review::PrRef;
+use yw_domain::slot::{Purpose, SlotName};
+use yw_domain::wide::WideReason;
+use yw_domain::worktree::{AgentKey, WorktreeName};
 
 use crate::commands::feedback::FeedbackOn;
 use crate::commands::work::branch::NamedBranch;
@@ -86,7 +86,7 @@ impl From<StatusInput> for ItemStatus {
     }
 }
 
-/// `dibs_items`.
+/// `yw_items`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ItemsInput {
@@ -107,7 +107,7 @@ impl ItemsInput {
     }
 }
 
-/// `dibs_new`.
+/// `yw_new`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewInput {
@@ -139,7 +139,7 @@ impl NewInput {
     }
 }
 
-/// `dibs_claim`.
+/// `yw_claim`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ClaimInput {
@@ -164,17 +164,17 @@ pub struct ClaimInput {
     pub branch: Option<String>,
 }
 
-/// `dibs_narrow`.
+/// `yw_narrow`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NarrowInput {
     /// The item of your claim: its local id or its reference.
     pub key: ItemKeyInput,
-    /// The areas to give up, named like `dibs_claim`'s areas.
+    /// The areas to give up, named like `yw_claim`'s areas.
     pub areas: Vec<String>,
 }
 
-/// The `wide` part of `dibs_claim`.
+/// The `wide` part of `yw_claim`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WideClaimInput {
@@ -221,17 +221,17 @@ impl ClaimInput {
     }
 }
 
-/// `dibs_takeover`.
+/// `yw_takeover`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TakeoverInput {
     /// The item whose stale claim you take over: its local id or its reference.
     pub key: ItemKeyInput,
-    /// Why you take it over; the member who held it is sent this. Leave it out, with a dibs server
-    /// from 0.1.11 on, and dibs tells them how long their claim showed no sign of work.
+    /// Why you take it over; the member who held it is sent this. Leave it out, with a yw server
+    /// from 0.1.11 on, and yw tells them how long their claim showed no sign of work.
     #[serde(default)]
     pub reason: Option<String>,
-    /// The areas you will change, as for `dibs_claim`.
+    /// The areas you will change, as for `yw_claim`.
     #[serde(default)]
     pub areas: Vec<String>,
     /// The kind of the new claim: `feature` or `debt`. Leave it out to keep the kind the stale
@@ -273,7 +273,7 @@ impl TakeoverInput {
     }
 }
 
-/// `dibs_review`.
+/// `yw_review`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReviewInput {
@@ -326,7 +326,7 @@ impl ReviewInput {
     }
 }
 
-/// `dibs_release` and `dibs_done`.
+/// `yw_release` and `yw_done`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KeyInput {
@@ -334,7 +334,7 @@ pub struct KeyInput {
     pub key: ItemKeyInput,
 }
 
-/// `dibs_check`.
+/// `yw_check`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckInput {
@@ -358,7 +358,7 @@ impl CheckInput {
     }
 }
 
-/// `dibs_grant`.
+/// `yw_grant`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GrantInput {
@@ -384,7 +384,7 @@ impl GrantInput {
     }
 }
 
-/// `dibs_revoke_grant`.
+/// `yw_revoke_grant`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct RevokeGrantInput {
@@ -408,7 +408,7 @@ impl RevokeGrantInput {
     }
 }
 
-/// `dibs_ask_grant`.
+/// `yw_ask_grant`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AskGrantInput {
@@ -450,7 +450,7 @@ impl From<ImportanceInput> for Importance {
     }
 }
 
-/// `dibs_send`.
+/// `yw_send`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SendInput {
@@ -474,7 +474,7 @@ pub struct SendInput {
     pub ack_required: Option<bool>,
 }
 
-/// What a `dibs_send` does.
+/// What a `yw_send` does.
 #[derive(Debug)]
 pub enum Sending {
     /// A reply in an existing conversation.
@@ -574,7 +574,7 @@ impl SendInput {
     }
 }
 
-/// `dibs_inbox`.
+/// `yw_inbox`.
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InboxInput {
@@ -584,7 +584,7 @@ pub struct InboxInput {
     pub unacked: Option<bool>,
 }
 
-/// `dibs_ack`.
+/// `yw_ack`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AckInput {
@@ -608,11 +608,11 @@ impl AckInput {
     }
 }
 
-/// `dibs_feedback`.
+/// `yw_feedback`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct FeedbackInput {
-    /// `false_refusal` for a refusal of dibs that was wrong, `conflict` for a rebase conflict you
+    /// `false_refusal` for a refusal of yw that was wrong, `conflict` for a rebase conflict you
     /// resolved by hand.
     pub kind: String,
     /// For `false_refusal`: the refusal's id, as its reason ends with it (`r-7f3a`).
@@ -663,7 +663,7 @@ impl FeedbackInput {
     }
 }
 
-/// `dibs_escalate`.
+/// `yw_escalate`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct EscalateInput {
@@ -679,7 +679,7 @@ pub struct EscalateInput {
     pub reason: String,
 }
 
-/// What `dibs_escalate` is about, once read.
+/// What `yw_escalate` is about, once read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EscalationTarget {
     /// A work item, still to resolve.
@@ -722,25 +722,25 @@ impl EscalateInput {
     }
 }
 
-/// `dibs_read`: exactly one of a conversation, everything dibs wrote, or everything about a work
+/// `yw_read`: exactly one of a conversation, everything yw wrote, or everything about a work
 /// item.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ReadInput {
     /// The id of the one conversation to mark read.
     pub thread: Option<u64>,
-    /// true to mark read every message dibs wrote to you, in every conversation, instead.
-    pub dibs: Option<bool>,
+    /// true to mark read every message yw wrote to you, in every conversation, instead.
+    pub yw: Option<bool>,
     /// The work item whose conversations to mark read, instead: its local id or its reference.
     pub item: Option<ItemKeyInput>,
 }
 
-/// What a `dibs_read` marks read, once read.
+/// What a `yw_read` marks read, once read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reading {
     /// One conversation.
     Thread(ThreadId),
-    /// Every message dibs wrote.
+    /// Every message yw wrote.
     FromDibs,
     /// Every conversation about a work item, still to resolve.
     Item(ItemKey),
@@ -758,20 +758,20 @@ impl ReadInput {
     /// # Errors
     /// A [`Failure`] when it names none or more than one, or one that is not valid.
     pub fn reading(&self) -> Result<Reading, Failure> {
-        let dibs = self.dibs.unwrap_or(false);
-        match (self.thread, dibs, &self.item) {
+        let yw = self.yw.unwrap_or(false);
+        match (self.thread, yw, &self.item) {
             (Some(thread), false, None) => thread_id("thread", thread).map(Reading::Thread),
             (None, true, None) => Ok(Reading::FromDibs),
             (None, false, Some(item)) => item.key("item").map(Reading::Item),
             _ => Err(invalid(
                 "thread",
-                "name exactly one of thread (one conversation), dibs: true (every message dibs wrote) and item (every conversation about a work item)",
+                "name exactly one of thread (one conversation), yw: true (every message yw wrote) and item (every conversation about a work item)",
             )),
         }
     }
 }
 
-/// `dibs_thread`.
+/// `yw_thread`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ThreadInput {
@@ -799,7 +799,7 @@ fn thread_id(field: &str, number: u64) -> Result<ThreadId, Failure> {
     Ok(ThreadId(number))
 }
 
-/// `dibs_slot_take`.
+/// `yw_slot_take`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SlotTakeInput {
@@ -850,7 +850,7 @@ impl SlotTakeInput {
     }
 }
 
-/// `dibs_slot_release` and `dibs_slot_leave`.
+/// `yw_slot_release` and `yw_slot_leave`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SlotInput {
@@ -868,7 +868,7 @@ impl SlotInput {
     }
 }
 
-/// `dibs_worktree_take`.
+/// `yw_worktree_take`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorktreeTakeInput {
@@ -910,7 +910,7 @@ impl WorktreeTakeInput {
     }
 }
 
-/// `dibs_worktree_release`.
+/// `yw_worktree_release`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct WorktreeReleaseInput {
@@ -1343,13 +1343,13 @@ mod tests {
     }
 
     #[test]
-    fn a_read_names_exactly_one_conversation_dibs_or_an_item() {
+    fn a_read_names_exactly_one_conversation_yw_or_an_item() {
         let reading = |value| parse::<ReadInput>(value).reading();
         assert_eq!(
             reading(json!({"thread": 9})).unwrap(),
             Reading::Thread(ThreadId(9))
         );
-        assert_eq!(reading(json!({"dibs": true})).unwrap(), Reading::FromDibs);
+        assert_eq!(reading(json!({"yw": true})).unwrap(), Reading::FromDibs);
         assert_eq!(
             reading(json!({"item": "gh:acme/widgets#42"})).unwrap(),
             Reading::Item(ItemKey::parse("gh:acme/widgets#42").unwrap())
@@ -1360,10 +1360,10 @@ mod tests {
         );
         for refused in [
             json!({}),
-            json!({"dibs": false}),
-            json!({"thread": 9, "dibs": true}),
+            json!({"yw": false}),
+            json!({"thread": 9, "yw": true}),
             json!({"thread": 9, "item": 12}),
-            json!({"dibs": true, "item": 12}),
+            json!({"yw": true, "item": 12}),
         ] {
             let failure = reading(refused.clone()).unwrap_err();
             assert_eq!(failure.code, "invalid_input", "{refused}");
@@ -1376,7 +1376,7 @@ mod tests {
             parse::<ReadInput>(json!({"thread": 9})).thread_id(),
             Some(ThreadId(9))
         );
-        assert_eq!(parse::<ReadInput>(json!({"dibs": true})).thread_id(), None);
+        assert_eq!(parse::<ReadInput>(json!({"yw": true})).thread_id(), None);
     }
 
     #[test]

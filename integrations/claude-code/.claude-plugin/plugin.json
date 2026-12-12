@@ -1,14 +1,14 @@
 {
-  "name": "dibs",
-  "displayName": "dibs",
+  "name": "yw",
+  "displayName": "yw",
   "version": "0.1.12",
-  "description": "Coordinates your edits with your team through dibs: a brief when a session starts, a check before each file edit, heartbeats while you work, and the dibs tools for claims and messages.",
+  "description": "Coordinates your edits with your team through yw: a brief when a session starts, a check before each file edit, heartbeats while you work, and the yw tools for claims and messages.",
   "author": {
-    "name": "The dibs authors",
-    "url": "https://github.com/hryvinskyi/dibs"
+    "name": "The Yardwright authors",
+    "url": "https://github.com/hryvinskyi/yardwright"
   },
-  "homepage": "https://github.com/hryvinskyi/dibs",
-  "repository": "https://github.com/hryvinskyi/dibs",
+  "homepage": "https://github.com/hryvinskyi/yardwright",
+  "repository": "https://github.com/hryvinskyi/yardwright",
   "license": "MIT",
   "keywords": ["coordination", "claims", "team", "mcp"],
   "metadata": {

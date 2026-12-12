@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use dibs_app::use_cases::UseCases;
+use yw_app::use_cases::UseCases;
 
 use crate::stream::StopSignal;
 

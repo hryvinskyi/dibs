@@ -9,10 +9,10 @@
 	admin off
 }
 
-{$DIBS_HOST}:{$DIBS_PORT} {
+{$YW_HOST}:{$YW_PORT} {
 	tls /certs/cert.pem /certs/key.pem
 
-	reverse_proxy dibs:8080 {
+	reverse_proxy yw:8080 {
 		# Send each chunk of the event stream as it is written.
 		flush_interval -1
 	}

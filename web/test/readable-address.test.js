@@ -3,7 +3,7 @@ import { test } from 'node:test';
 
 import { readableAddress, reloadTarget } from '../src/readable-address.js';
 
-const origin = 'http://dibs.example.com';
+const origin = 'http://yw.example.com';
 const postedTo = `${origin}/ui/threads/7/messages`;
 const screen = `${origin}/ui/inbox/7`;
 

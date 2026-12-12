@@ -6,15 +6,15 @@ use std::io::Write as _;
 
 use serde::Serialize;
 
-use dibs_agent_host::wording::regenerate_with;
-use dibs_client::api::{
+use yw_agent_host::wording::regenerate_with;
+use yw_client::api::{
     Claim, ClaimKind, HeldReason, Item, ItemName, Message, OpenEscalation, OverlapInfo,
     PathVerdict, ThreadSummary, Unacked, UnreadConversations, Verdict,
 };
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ItemId;
-use dibs_domain::radar::OverlapKind;
-use dibs_domain::review::PrRef;
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
+use yw_domain::radar::OverlapKind;
+use yw_domain::review::PrRef;
 
 use crate::failure::Failure;
 
@@ -107,7 +107,7 @@ impl Printer {
     /// already printed its answer, its code, its sentence and what the refusal names on standard
     /// output.
     pub fn failure(self, failure: &Failure) {
-        eprintln!("dibs: {}", failure.message);
+        eprintln!("yw: {}", failure.message);
         if self.json && !failure.answered {
             println!("{}", failure_json(failure));
         }
@@ -118,9 +118,9 @@ impl Printer {
         eprintln!("warning: {text}");
     }
 
-    /// Prints what dibs is doing on standard error, out of the way of a command's own output.
+    /// Prints what yw is doing on standard error, out of the way of a command's own output.
     pub fn note(self, text: &str) {
-        eprintln!("dibs: {text}");
+        eprintln!("yw: {text}");
     }
 }
 
@@ -234,7 +234,7 @@ pub fn verdict_line(verdict: &PathVerdict) -> String {
             }
             text
         }
-        Verdict::NeedsClaim => "needs a claim first; claim an item with dibs claim".to_owned(),
+        Verdict::NeedsClaim => "needs a claim first; claim an item with yw claim".to_owned(),
         Verdict::HeldBy {
             holder,
             item,
@@ -269,10 +269,10 @@ pub fn verdict_line(verdict: &PathVerdict) -> String {
                 },
                 HeldReason::AskHandover => match claim {
                     Some(claim) => format!(
-                        "debt work; dibs claim {claim} --area {area} asks {who} to hand it over"
+                        "debt work; yw claim {claim} --area {area} asks {who} to hand it over"
                     ),
                     None => format!(
-                        "ask them for a grant with dibs ask-grant <your item> --area {area}, or message them"
+                        "ask them for a grant with yw ask-grant <your item> --area {area}, or message them"
                     ),
                 },
                 HeldReason::AskHolder => match waiting {
@@ -282,11 +282,11 @@ pub fn verdict_line(verdict: &PathVerdict) -> String {
                         waiting.item_label()
                     ),
                     None => format!(
-                        "ask them for a grant with dibs ask-grant <your item> --area {area}, or message them"
+                        "ask them for a grant with yw ask-grant <your item> --area {area}, or message them"
                     ),
                 },
                 HeldReason::Other => format!(
-                    "ask them for a grant with dibs ask-grant <your item> --area {area}, or message them"
+                    "ask them for a grant with yw ask-grant <your item> --area {area}, or message them"
                 ),
             };
             format!("held by {who} (item {item}, area {area}); {way}")
@@ -302,20 +302,25 @@ pub fn verdict_line(verdict: &PathVerdict) -> String {
 }
 
 /// One line for a conversation:
-/// `#4 Billing rates (from alice, urgent, 2 unread from people, 5 from dibs, 1 to ack)`. A server
-/// that does not tell people's unread messages from dibs's gives only `2 unread`.
+/// `#4 Billing rates (from alice, urgent, 2 unread from people, 5 from yw, 1 to ack)`. A server
+/// that does not tell people's unread messages from yw's gives only `2 unread`.
 pub fn thread_line(summary: &ThreadSummary) -> String {
     let thread = &summary.thread;
-    let mut line = format!("#{} {} (from {}", thread.id, thread.subject, thread.author);
+    let starter = if thread.system {
+        "yw"
+    } else {
+        thread.author.as_str()
+    };
+    let mut line = format!("#{} {} (from {starter}", thread.id, thread.subject);
     if summary.importance.is_raised() {
         let _ = write!(line, ", {}", summary.importance);
     }
     let unread = match (summary.unread_from_people, summary.unread_from_dibs) {
-        (Some(people), Some(dibs)) => match (people, dibs) {
+        (Some(people), Some(yw)) => match (people, yw) {
             (0, 0) => None,
             (people, 0) => Some(format!("{people} unread from people")),
-            (0, dibs) => Some(format!("{dibs} unread from dibs")),
-            (people, dibs) => Some(format!("{people} unread from people, {dibs} from dibs")),
+            (0, yw) => Some(format!("{yw} unread from yw")),
+            (people, yw) => Some(format!("{people} unread from people, {yw} from yw")),
         },
         _ => (summary.unread > 0).then(|| format!("{} unread", summary.unread)),
     };
@@ -330,10 +335,10 @@ pub fn thread_line(summary: &ThreadSummary) -> String {
 }
 
 /// The first line of the inbox: how many conversations have unread messages from people and how
-/// many from dibs, with the way to mark dibs's read.
+/// many from yw, with the way to mark yw's read.
 pub fn unread_line(unread: UnreadConversations) -> String {
     format!(
-        "Unread from people: {}. Unread from dibs: {} (dibs read --dibs marks them read).",
+        "Unread from people: {}. Unread from yw: {} (yw read --yw marks them read).",
         conversations(unread.from_people),
         conversations(unread.from_dibs)
     )
@@ -349,25 +354,38 @@ fn conversations(n: u64) -> String {
 }
 
 /// One line for a message awaiting the caller's acknowledgement:
-/// `- message 12 from alice in #4 Staging is down [urgent]; dibs ack 12`.
+/// `- message 12 from alice in #4 Staging is down [urgent]; yw ack 12`.
 pub fn unacked_line(unacked: &Unacked) -> String {
     let message = &unacked.message;
     let mut line = format!(
         "- message {} from {} in #{} {}",
-        message.id, message.author, unacked.thread.id, unacked.thread.subject
+        message.id,
+        sender_name(message),
+        unacked.thread.id,
+        unacked.thread.subject
     );
     if message.importance.is_raised() {
         let _ = write!(line, " [{}]", message.importance);
     }
-    let _ = write!(line, "; dibs ack {}", message.id);
+    let _ = write!(line, "; yw ack {}", message.id);
     line
 }
 
-/// Who a message is from, as a conversation shows it: `alice (laptop/cli)`, or `dibs` for what
-/// dibs wrote in the project's name, which comes from no session.
+/// Who wrote a message, by name: its author's handle, or `yw` for what yw wrote in the project's
+/// name.
+fn sender_name(message: &Message) -> &str {
+    if message.system {
+        "yw"
+    } else {
+        message.author.as_str()
+    }
+}
+
+/// Who a message is from, as a conversation shows it: `alice (laptop/cli)`, or `yw` for what
+/// yw wrote in the project's name, which comes from no session.
 pub fn author_text(message: &Message) -> String {
     if message.system {
-        "dibs".to_owned()
+        "yw".to_owned()
     } else {
         format!("{} ({})", message.author, message.label)
     }
@@ -375,11 +393,11 @@ pub fn author_text(message: &Message) -> String {
 
 /// One line for an escalation waiting for an arbiter:
 /// `Escalated by bob: work item gh:acme/api#7 "Invoices" — waiting for carol (conversation #31)`,
-/// or `Escalated by dibs: …` for one dibs raised on its own.
+/// or `Escalated by yw: …` for one yw raised on its own.
 pub fn escalation_line(escalation: &OpenEscalation) -> String {
     let arbiters: Vec<&str> = escalation.arbiters.iter().map(Handle::as_str).collect();
     let by = if escalation.raised_by_dibs {
-        "dibs"
+        "yw"
     } else {
         escalation.by.as_str()
     };
@@ -466,8 +484,8 @@ mod tests {
 
     #[test]
     fn at_a_terminal_the_secret_follows_its_sentence_on_standard_output() {
-        let shown = secret_shown(true, "Added bob; hand it over", "dibs_secret");
-        assert_eq!(shown.out, "Added bob; hand it over:\ndibs_secret");
+        let shown = secret_shown(true, "Added bob; hand it over", "yw_secret");
+        assert_eq!(shown.out, "Added bob; hand it over:\nyw_secret");
         assert_eq!(shown.err, None);
     }
 
@@ -520,7 +538,7 @@ mod tests {
     }
 
     #[test]
-    fn an_escalation_line_names_who_asked_and_dibs_for_one_it_raised_on_its_own() {
+    fn an_escalation_line_names_who_asked_and_yw_for_one_it_raised_on_its_own() {
         let asked = "Escalated by bob: work item gh:acme/api#7 \"Invoices\" — waiting for carol, dave (conversation #31)";
         assert_eq!(
             escalation_line(&escalation(serde_json::json!({"raised_by_dibs": false}))),
@@ -533,7 +551,7 @@ mod tests {
         );
         assert_eq!(
             escalation_line(&escalation(serde_json::json!({"raised_by_dibs": true}))),
-            "Escalated by dibs: work item gh:acme/api#7 \"Invoices\" — waiting for carol, dave (conversation #31)"
+            "Escalated by yw: work item gh:acme/api#7 \"Invoices\" — waiting for carol, dave (conversation #31)"
         );
     }
 
@@ -557,11 +575,11 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_line_splits_its_unread_messages_into_peoples_and_dibss() {
-        let split = |people: u64, dibs: u64| serde_json::json!({"unread_from_people": people, "unread_from_dibs": dibs});
+    fn a_conversation_line_splits_its_unread_messages_into_peoples_and_yws() {
+        let split = |people: u64, yw: u64| serde_json::json!({"unread_from_people": people, "unread_from_dibs": yw});
         assert_eq!(
             thread_line(&summary(7, split(2, 5))),
-            "#4 Billing rates (from alice, urgent, 2 unread from people, 5 from dibs, 1 to ack)"
+            "#4 Billing rates (from alice, urgent, 2 unread from people, 5 from yw, 1 to ack)"
         );
         assert_eq!(
             thread_line(&summary(2, split(2, 0))),
@@ -569,7 +587,7 @@ mod tests {
         );
         assert_eq!(
             thread_line(&summary(5, split(0, 5))),
-            "#4 Billing rates (from alice, urgent, 5 unread from dibs, 1 to ack)"
+            "#4 Billing rates (from alice, urgent, 5 unread from yw, 1 to ack)"
         );
         assert_eq!(
             thread_line(&summary(0, split(0, 0))),
@@ -583,20 +601,31 @@ mod tests {
     }
 
     #[test]
-    fn the_inbox_opens_with_the_conversations_unread_from_people_and_from_dibs() {
+    fn a_conversation_yw_started_names_yw_and_not_the_author_it_is_stored_under() {
+        let mut started = summary(0, serde_json::json!({}));
+        started.thread.author = Handle::parse("dibs").unwrap();
+        started.thread.system = true;
+        assert_eq!(
+            thread_line(&started),
+            "#4 Billing rates (from yw, urgent, 1 to ack)"
+        );
+    }
+
+    #[test]
+    fn the_inbox_opens_with_the_conversations_unread_from_people_and_from_yw() {
         assert_eq!(
             unread_line(UnreadConversations {
                 from_people: 1,
                 from_dibs: 3,
             }),
-            "Unread from people: 1 conversation. Unread from dibs: 3 conversations (dibs read --dibs marks them read)."
+            "Unread from people: 1 conversation. Unread from yw: 3 conversations (yw read --yw marks them read)."
         );
     }
 
     #[test]
     fn into_a_pipe_the_secret_goes_alone_and_its_sentence_to_standard_error() {
-        let shown = secret_shown(false, "Added bob; hand it over", "dibs_secret");
-        assert_eq!(shown.out, "dibs_secret");
+        let shown = secret_shown(false, "Added bob; hand it over", "yw_secret");
+        assert_eq!(shown.out, "yw_secret");
         assert_eq!(shown.err.as_deref(), Some("Added bob; hand it over."));
     }
 }

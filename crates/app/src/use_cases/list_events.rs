@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use dibs_domain::event::{Event, EventKind};
-use dibs_domain::ids::{EventId, ThreadId};
+use yw_domain::event::{Event, EventKind};
+use yw_domain::ids::{EventId, ThreadId};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -165,11 +165,11 @@ mod tests {
 
     use time::OffsetDateTime;
 
-    use dibs_domain::event::{Completed, MessagePosted, ThreadStarted};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::{ItemId, MemberId, MessageId, ProjectId};
-    use dibs_domain::member::Role;
-    use dibs_domain::message::{Author, Body, Recipients, SessionLabel, Subject};
+    use yw_domain::event::{Completed, MessagePosted, ThreadStarted};
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::{ItemId, MemberId, MessageId, ProjectId};
+    use yw_domain::member::Role;
+    use yw_domain::message::{Author, Body, Recipients, SessionLabel, Subject};
 
     use super::*;
     use crate::token::TokenHash;
@@ -226,13 +226,13 @@ mod tests {
             item: ItemId(4),
             member: MemberId(1),
         });
-        let feedback = EventKind::FeedbackGiven(dibs_domain::event::FeedbackGiven {
+        let feedback = EventKind::FeedbackGiven(yw_domain::event::FeedbackGiven {
             member: MemberId(3),
-            about: dibs_domain::report::Feedback::Conflict {
-                repo: dibs_domain::repo::RepoId::implicit(),
+            about: yw_domain::report::Feedback::Conflict {
+                repo: yw_domain::repo::RepoId::implicit(),
                 area: None,
             },
-            reason: dibs_domain::report::FeedbackReason::parse("both edited it").unwrap(),
+            reason: yw_domain::report::FeedbackReason::parse("both edited it").unwrap(),
         });
         let cases = [
             (actor(1, Role::Admin), &started, true),
@@ -274,7 +274,7 @@ mod tests {
                     item: Some(item),
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("just me").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )

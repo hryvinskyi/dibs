@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use time::{Date, Duration};
 
-pub use dibs_domain::report::BUCKET_BOUNDS_MS;
-use dibs_domain::report::DurationBuckets;
+pub use yw_domain::report::BUCKET_BOUNDS_MS;
+use yw_domain::report::DurationBuckets;
 
 use crate::event::EventKind;
 

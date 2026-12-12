@@ -44,13 +44,13 @@ use std::path::{Path, PathBuf};
 
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::push::{GitFacts, PushProtection, git_pushes};
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::{ReportDay, Tally};
-use dibs_domain::settings::{EditPolicy, ProjectSettings};
-use dibs_domain::slot::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::push::{GitFacts, PushProtection, git_pushes};
+use yw_domain::repo::RepoId;
+use yw_domain::report::{ReportDay, Tally};
+use yw_domain::settings::{EditPolicy, ProjectSettings};
+use yw_domain::slot::{
     CommandVerdict, SimpleCommand, SlotCatalog, SlotHold, SlotName, command_verdict, slot_needed,
     slots_in_question, split_commands,
 };
@@ -73,7 +73,7 @@ use crate::upkeep::{
 };
 use crate::wording;
 
-/// One run of `dibs hook <host> <event>`.
+/// One run of `yw hook <host> <event>`.
 #[derive(Debug, Clone, Copy)]
 pub struct HookRequest<'a> {
     /// The host's id as given.
@@ -516,7 +516,7 @@ impl Run<'_> {
     /// settings and the fresh state of the few slots its verdict reads. The line itself never
     /// leaves the machine. A line that needs no slot by its pattern, and is in question only for
     /// the refs it pushes to, is judged against the slots of the cached status while it is fresh,
-    /// as freezes are best effort; `dibs check --push` asks the server. A push is judged against the protected branches from the settings and
+    /// as freezes are best effort; `yw check --push` asks the server. A push is judged against the protected branches from the settings and
     /// the checkout's git settings alone, failing closed; git is asked only about a line that
     /// pushes, in a project that protects a branch, and a line that touches no slot is answered
     /// without the server. A line that neither pushes nor touches a slot needs nothing from the

@@ -51,7 +51,7 @@ const at = (month, day, hours, minutes) => new Date(2026, month, day, hours, min
 const viewer = {
   me: 'bob',
   sender: 'alice',
-  systemAuthor: 'from dibs',
+  systemAuthor: 'from yw',
   ackAction: '/ui/threads/7/messages/{message}/ack',
 };
 
@@ -113,9 +113,9 @@ test('a raised message asking for an acknowledgement shows its badge and posts t
   assert.equal(view.ackAction, '/ui/threads/7/messages/42/ack');
 });
 
-test('what dibs wrote is named as the page says and names no session', () => {
+test('what yw wrote is named as the page says and names no session', () => {
   const view = messageView({ ...message, author: 'dibs', system: true, label: 'ignored' }, viewer, NOW);
-  assert.equal(view.author, 'from dibs');
+  assert.equal(view.author, 'from yw');
   assert.equal(view.session, null);
   assert.equal(view.mine, false);
   assert.equal(view.system, true);

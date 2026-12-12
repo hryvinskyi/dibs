@@ -31,7 +31,7 @@ pub struct ConfirmCode(String);
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ConfirmCodeError {
     /// Not ten characters of the code's alphabet.
-    #[error("a confirmation code is the 10 letters and digits dibs sent you")]
+    #[error("a confirmation code is the 10 letters and digits yw sent you")]
     Malformed,
 }
 

@@ -1,6 +1,6 @@
 //! `POST /ui/items/{id}/takeover`: a person takes over another member's silent claim from its
 //! inspector, with the reason the previous holder is told. The reason is optional: an empty field
-//! has dibs write the standing one, which says how long the claim showed no sign of work. A refusal
+//! has yw write the standing one, which says how long the claim showed no sign of work. A refusal
 //! is shown in the frame of Claims.
 //!
 //! The browser is one of the person's sessions: the take-over is made from their session labelled
@@ -18,9 +18,9 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Deserialize;
 
-use dibs_app::use_cases::{RegisterSessionInput, TakeOverInput};
-use dibs_domain::message::{Body, SessionLabel};
-use dibs_domain::session::{AgentLabel, HostName};
+use yw_app::use_cases::{RegisterSessionInput, TakeOverInput};
+use yw_domain::message::{Body, SessionLabel};
+use yw_domain::session::{AgentLabel, HostName};
 
 use crate::error::ApiError;
 use crate::fields::{item_in_path, parse_unless_blank};
@@ -103,7 +103,7 @@ pub async fn take_over(
 async fn take(
     state: &AppState,
     session: &UiSession,
-    item: dibs_domain::ids::ItemId,
+    item: yw_domain::ids::ItemId,
     reason: Option<Body>,
 ) -> Result<(), ApiError> {
     let actor = session.actor();

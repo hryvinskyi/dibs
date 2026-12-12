@@ -5,16 +5,16 @@ use std::time::Duration;
 
 use time::macros::datetime;
 
-use dibs_app::fakes::FixedClock;
-use dibs_app::ports::{Clock, Store};
-use dibs_app::records::ProjectRecord;
-use dibs_domain::ids::ProjectId;
-use dibs_domain::project::ProjectSlug;
-use dibs_server::adapters::SystemClock;
-use dibs_server::config::SnapshotConfig;
-use dibs_server::snapshot::{SnapshotError, SnapshotName, Snapshots, run_schedule};
-use dibs_server::stream::Shutdown;
-use dibs_store_sqlite::SqliteStore;
+use yw_app::fakes::FixedClock;
+use yw_app::ports::{Clock, Store};
+use yw_app::records::ProjectRecord;
+use yw_domain::ids::ProjectId;
+use yw_domain::project::ProjectSlug;
+use yw_server::adapters::SystemClock;
+use yw_server::config::SnapshotConfig;
+use yw_server::snapshot::{SnapshotError, SnapshotName, Snapshots, run_schedule};
+use yw_server::stream::Shutdown;
+use yw_store_sqlite::SqliteStore;
 
 use crate::support::{Place, Server, init, run};
 
@@ -52,12 +52,12 @@ async fn a_snapshot_is_a_database_that_opens_and_holds_the_data() {
     insert(&store, &project(2, "gadgets")).await;
     assert_eq!(
         taken.path,
-        place.snapshots().join("dibs-20260302T090000.250Z.db")
+        place.snapshots().join("yw-20260302T090000.250Z.db")
     );
     assert_eq!(taken.bytes, std::fs::metadata(&taken.path).unwrap().len());
     assert!(taken.bytes > 0);
     assert_eq!(taken.removed, 0);
-    assert_eq!(place.snapshot_files(), ["dibs-20260302T090000.250Z.db"]);
+    assert_eq!(place.snapshot_files(), ["yw-20260302T090000.250Z.db"]);
 
     let copy = SqliteStore::open(&taken.path).await.unwrap();
     let mut tx = copy.begin().await.unwrap();
@@ -76,7 +76,7 @@ async fn retention_deletes_the_oldest_and_leaves_other_files_alone() {
     let place = Place::new();
     let store = Arc::new(SqliteStore::open(&place.database()).await.unwrap());
     std::fs::write(place.snapshots().join("notes.txt"), b"kept").unwrap();
-    std::fs::write(place.snapshots().join("dibs.db"), b"kept").unwrap();
+    std::fs::write(place.snapshots().join("yw.db"), b"kept").unwrap();
     let clock = Arc::new(FixedClock::new(datetime!(2026-03-02 00:00 UTC)));
     let snapshots = Snapshots::new(
         store.clone(),
@@ -92,10 +92,10 @@ async fn retention_deletes_the_oldest_and_leaves_other_files_alone() {
     assert_eq!(
         place.snapshot_files(),
         [
-            "dibs-20260302T120000.000Z.db",
-            "dibs-20260302T180000.000Z.db",
-            "dibs.db",
             "notes.txt",
+            "yw-20260302T120000.000Z.db",
+            "yw-20260302T180000.000Z.db",
+            "yw.db",
         ]
     );
     store.close().await;
@@ -130,9 +130,9 @@ async fn snapshots_older_than_thirty_days_go_on_top_of_the_count_and_the_newest_
     assert_eq!(
         place.snapshot_files(),
         [
-            "dibs-20260311T000000.000Z.db",
-            "dibs-20260321T000000.000Z.db",
-            "dibs-20260405T000000.000Z.db",
+            "yw-20260311T000000.000Z.db",
+            "yw-20260321T000000.000Z.db",
+            "yw-20260405T000000.000Z.db",
         ]
     );
 
@@ -142,7 +142,7 @@ async fn snapshots_older_than_thirty_days_go_on_top_of_the_count_and_the_newest_
         taken.removed, 3,
         "every one past 30 days but the one just taken"
     );
-    assert_eq!(place.snapshot_files(), ["dibs-20270714T000000.000Z.db"]);
+    assert_eq!(place.snapshot_files(), ["yw-20270714T000000.000Z.db"]);
     store.close().await;
 }
 
@@ -159,10 +159,10 @@ async fn an_unfinished_snapshot_a_crash_left_goes_after_an_hour_and_not_before()
     );
     let crashed = place
         .snapshots()
-        .join(".dibs-20260302T073000.000Z.db.partial");
+        .join(".yw-20260302T073000.000Z.db.partial");
     let recent = place
         .snapshots()
-        .join(".dibs-20260302T083000.000Z.db.partial");
+        .join(".yw-20260302T083000.000Z.db.partial");
     let other = place.snapshots().join(".notes.partial");
     for path in [&crashed, &recent, &other] {
         std::fs::write(path, b"half a copy").unwrap();
@@ -283,7 +283,7 @@ async fn the_first_scheduled_snapshot_waits_for_one_interval_after_the_newest() 
     );
     assert_eq!(
         SnapshotName::taken(clock.now()).file_name(),
-        "dibs-20260301T090000.000Z.db"
+        "yw-20260301T090000.000Z.db"
     );
     store.close().await;
 }
@@ -296,7 +296,7 @@ fn the_admin_command_writes_a_snapshot_while_the_server_runs() {
     let ran = run(
         &place.database(),
         &["admin", "snapshot"],
-        &[("DIBS_SNAPSHOT_DIR", &place.snapshots())],
+        &[("YW_SNAPSHOT_DIR", &place.snapshots())],
     );
     assert_eq!(ran.code, Some(0), "{ran:?}");
     assert!(ran.stdout.starts_with("Wrote "), "{ran:?}");
@@ -313,7 +313,7 @@ fn a_server_with_a_snapshot_directory_takes_one_at_once_when_it_holds_none() {
     init(&place.database());
     let mut server = Server::spawn(
         &place.database(),
-        &[("DIBS_SNAPSHOT_DIR", &place.snapshots())],
+        &[("YW_SNAPSHOT_DIR", &place.snapshots())],
     );
     let written = server.log("snapshot written", Duration::from_secs(30));
     assert!(

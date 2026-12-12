@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{RunId, SessionId, ThreadId, WaiterId};
-use dibs_domain::message::Body;
-use dibs_domain::slot::{
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{RunId, SessionId, ThreadId, WaiterId};
+use yw_domain::message::Body;
+use yw_domain::slot::{
     Liveness, Purpose, SlotName, TakeRequest, decide_run_beat, decide_stall_takeover,
 };
 
@@ -23,7 +23,7 @@ use crate::use_cases::slots::take::line_of;
 use crate::use_cases::slots::view::{NamedHold, SlotLine};
 use crate::work::Work;
 
-/// A run of `dibs slot run` says it is alive: its hold is seen now, and a stalled hold is live
+/// A run of `yw slot run` says it is alive: its hold is seen now, and a stalled hold is live
 /// again. A hold the run no longer has is answered with who holds the slot now, if anyone, and
 /// nothing changes.
 pub struct SlotRunBeat {

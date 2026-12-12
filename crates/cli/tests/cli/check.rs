@@ -1,4 +1,4 @@
-//! `dibs check` on paths and on a range of commits, in nested checkouts and in a clone the
+//! `yw check` on paths and on a range of commits, in nested checkouts and in a clone the
 //! configuration does not belong to.
 
 use std::collections::BTreeSet;
@@ -11,7 +11,7 @@ use crate::support::{
 
 /// Alice claims an item holding `api:billing`.
 fn alice_holds_billing(setup: &Setup, api: &std::path::Path) {
-    let run = |args: &[&str]| setup.dibs(&setup.alice, api).args(args).output().unwrap();
+    let run = |args: &[&str]| setup.yw(&setup.alice, api).args(args).output().unwrap();
     assert_eq!(
         status(&run(&["new", "gh:acme/api#1", "--title", "Billing"])),
         0
@@ -40,7 +40,7 @@ fn paths_are_checked_relative_to_the_checkout_and_a_held_one_is_refused() {
     std::fs::create_dir_all(&src).unwrap();
 
     let out = setup
-        .dibs(&setup.bob, &src)
+        .yw(&setup.bob, &src)
         .args(["check", "billing/a.rs", "../README.md", "--json"])
         .output()
         .unwrap();
@@ -54,7 +54,7 @@ fn paths_are_checked_relative_to_the_checkout_and_a_held_one_is_refused() {
     assert_eq!(verdicts[1]["verdict"], "allowed");
 
     let free = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["check", "README.md", "docs/guide.md"])
         .output()
         .unwrap();
@@ -62,7 +62,7 @@ fn paths_are_checked_relative_to_the_checkout_and_a_held_one_is_refused() {
     assert!(text(&free.stdout).contains("README.md: allowed"));
 
     let outside = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["check", "../elsewhere.rs"])
         .output()
         .unwrap();
@@ -111,7 +111,7 @@ fn a_range_warns_about_both_sides_of_a_rename_and_skips_merge_commits() {
     let range = format!("{base}..HEAD");
 
     let out = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["check", "--git-range", &range])
         .output()
         .unwrap();
@@ -125,7 +125,7 @@ fn a_range_warns_about_both_sides_of_a_rename_and_skips_merge_commits() {
     assert!(!warnings.contains("src/core/new.rs"), "{warnings}");
 
     let out = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["check", "--git-range", &range, "--json"])
         .output()
         .unwrap();
@@ -140,7 +140,7 @@ fn a_range_warns_about_both_sides_of_a_rename_and_skips_merge_commits() {
     );
 
     let mine = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["check", "--git-range", &range, "--author", "me", "--json"])
         .output()
         .unwrap();
@@ -154,7 +154,7 @@ fn a_range_warns_about_both_sides_of_a_rename_and_skips_merge_commits() {
     );
 
     let bad = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["check", "--git-range", "no-such-ref..HEAD"])
         .output()
         .unwrap();
@@ -173,7 +173,7 @@ fn a_nested_checkout_answers_for_its_own_repository() {
     std::fs::create_dir_all(&deep).unwrap();
 
     let out = setup
-        .dibs(&setup.bob, &deep)
+        .yw(&setup.bob, &deep)
         .args(["check", "cart.ts", "--json"])
         .output()
         .unwrap();
@@ -184,7 +184,7 @@ fn a_nested_checkout_answers_for_its_own_repository() {
     assert_eq!(verdict["verdict"], "needs_claim");
 
     let outer = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["check", "src/search/x.rs", "--json"])
         .output()
         .unwrap();
@@ -202,27 +202,27 @@ fn a_nested_clone_without_its_own_file_is_governed_by_none() {
     std::fs::create_dir_all(vendored.join("src/billing")).unwrap();
 
     let out = setup
-        .dibs(&setup.bob, &vendored.join("src"))
+        .yw(&setup.bob, &vendored.join("src"))
         .args(["check", "billing/a.rs"])
         .output()
         .unwrap();
     assert_eq!(status(&out), 2);
     let stderr = text(&out.stderr);
-    assert!(stderr.contains("No .dibs.toml"), "{stderr}");
+    assert!(stderr.contains("No .yw.toml"), "{stderr}");
     assert!(!stderr.contains("alice"), "{stderr}");
 
     let range = setup
-        .dibs(&setup.bob, &vendored)
+        .yw(&setup.bob, &vendored)
         .args(["check", "--git-range", "HEAD~0..HEAD"])
         .output()
         .unwrap();
     assert_eq!(status(&range), 0);
-    assert!(text(&range.stderr).contains("No .dibs.toml"));
+    assert!(text(&range.stderr).contains("No .yw.toml"));
 
     let plain = api.join("src").join("billing");
     std::fs::create_dir_all(&plain).unwrap();
     let held = setup
-        .dibs(&setup.bob, &plain)
+        .yw(&setup.bob, &plain)
         .args(["check", "a.rs"])
         .output()
         .unwrap();
@@ -235,7 +235,7 @@ fn a_configuration_copied_into_another_clone_is_refused() {
     let setup = Setup::new();
     let copied = setup.checkout("web-clone", Some("api"), WEB_REMOTE);
     let out = setup
-        .dibs(&setup.bob, &copied)
+        .yw(&setup.bob, &copied)
         .args(["check", "src/billing/a.rs"])
         .output()
         .unwrap();
@@ -245,7 +245,7 @@ fn a_configuration_copied_into_another_clone_is_refused() {
     assert!(stderr.contains("github.com/acme/web"), "{stderr}");
 
     let range = setup
-        .dibs(&setup.bob, &copied)
+        .yw(&setup.bob, &copied)
         .args(["check", "--git-range", "HEAD~0..HEAD"])
         .output()
         .unwrap();
@@ -254,7 +254,7 @@ fn a_configuration_copied_into_another_clone_is_refused() {
 
     let unknown = setup.checkout("search", Some("search"), API_REMOTE);
     let out = setup
-        .dibs(&setup.bob, &unknown)
+        .yw(&setup.bob, &unknown)
         .args(["check", "a.rs"])
         .output()
         .unwrap();
@@ -263,7 +263,7 @@ fn a_configuration_copied_into_another_clone_is_refused() {
 
     let no_repo = setup.checkout("bare", None, API_REMOTE);
     let out = setup
-        .dibs(&setup.bob, &no_repo)
+        .yw(&setup.bob, &no_repo)
         .args(["check", "a.rs"])
         .output()
         .unwrap();
@@ -274,7 +274,7 @@ fn a_configuration_copied_into_another_clone_is_refused() {
 #[test]
 fn a_regenerated_file_is_allowed_with_the_command_that_regenerates_it() {
     let setup = Setup::new();
-    let mut settings = dibs_test_server::two_repositories();
+    let mut settings = yw_test_server::two_repositories();
     settings["repos"][0]["hot"] = serde_json::json!([
         {"paths": ["**/*.lock"], "kind": "regenerate", "note": "never merge it",
          "recipe": "cargo generate-lockfile"}
@@ -284,7 +284,7 @@ fn a_regenerated_file_is_allowed_with_the_command_that_regenerates_it() {
     alice_holds_billing(&setup, &api);
 
     let out = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["check", "Cargo.lock", "--json"])
         .output()
         .unwrap();
@@ -294,7 +294,7 @@ fn a_regenerated_file_is_allowed_with_the_command_that_regenerates_it() {
     assert_eq!(verdict["recipe"], "cargo generate-lockfile");
 
     let said = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["check", "Cargo.lock"])
         .output()
         .unwrap();

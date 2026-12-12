@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use dibs_domain::claim::FootprintPaths;
-use dibs_domain::ids::ItemId;
-use dibs_domain::paths::RelPath;
-use dibs_domain::radar::Footprint;
+use yw_domain::claim::FootprintPaths;
+use yw_domain::ids::ItemId;
+use yw_domain::paths::RelPath;
+use yw_domain::radar::Footprint;
 
 use crate::error::AppError;
 use crate::work::Work;

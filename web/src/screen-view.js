@@ -78,7 +78,7 @@ export function mountScreen(app, deps) {
   try {
     config = parseScreenConfig(app.dataset);
   } catch (error) {
-    console.error('dibs: the screen is missing its live configuration', error);
+    console.error('yw: the screen is missing its live configuration', error);
     return inert();
   }
   mounted.add(app);
@@ -91,7 +91,7 @@ export function mountScreen(app, deps) {
   const stream = new AbortController();
   const notices = pageNotices(doc);
   const listeners = streamListeners((error) => {
-    console.error('dibs: a listener of the stream failed', error);
+    console.error('yw: a listener of the stream failed', error);
   });
   let ended = false;
   /** @type {AbortController | null} */
@@ -108,7 +108,7 @@ export function mountScreen(app, deps) {
     state: () => ({ ended, hidden: doc.hidden }),
     run: () => refresh(),
     onError: (error) => {
-      console.error('dibs: the screen could not be refreshed', error);
+      console.error('yw: the screen could not be refreshed', error);
     },
   });
 
@@ -155,7 +155,7 @@ export function mountScreen(app, deps) {
       if (mine.signal.aborted || signal.aborted) {
         return;
       }
-      console.error('dibs: the screen could not be refreshed', error);
+      console.error('yw: the screen could not be refreshed', error);
       showChanged();
       return;
     } finally {

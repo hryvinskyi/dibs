@@ -1,10 +1,10 @@
 use std::path::Path;
 
-use dibs_app::ports::Store;
-use dibs_domain::project::ProjectSlug;
-use dibs_server::hold::{DatabaseHold, HoldError};
-use dibs_server::restore::{RestoreError, restore};
-use dibs_store_sqlite::SqliteStore;
+use yw_app::ports::Store;
+use yw_domain::project::ProjectSlug;
+use yw_server::hold::{DatabaseHold, HoldError};
+use yw_server::restore::{RestoreError, restore};
+use yw_store_sqlite::SqliteStore;
 
 use crate::support::{Place, Server, body_of, init, request, run};
 
@@ -13,7 +13,7 @@ fn snapshot(place: &Place) -> std::path::PathBuf {
     let ran = run(
         &place.database(),
         &["admin", "snapshot"],
-        &[("DIBS_SNAPSHOT_DIR", &place.snapshots())],
+        &[("YW_SNAPSHOT_DIR", &place.snapshots())],
     );
     assert_eq!(ran.code, Some(0), "{ran:?}");
     let files = place.snapshot_files();
@@ -95,8 +95,8 @@ async fn a_snapshot_of_an_older_schema_is_brought_up_to_date_by_the_restore() {
     restore(&empty, &target).await.unwrap();
     let store = SqliteStore::open(&target).await.unwrap();
     let mut tx = store.begin().await.unwrap();
-    let record = dibs_app::records::ProjectRecord {
-        id: dibs_domain::ids::ProjectId(1),
+    let record = yw_app::records::ProjectRecord {
+        id: yw_domain::ids::ProjectId(1),
         slug: ProjectSlug::parse("widgets").unwrap(),
         created_at: time::OffsetDateTime::UNIX_EPOCH,
     };
@@ -243,7 +243,7 @@ fn one_hold_at_a_time_and_a_released_hold_can_be_taken_again() {
     let again = DatabaseHold::take(&database).unwrap();
     assert!(again.lock().exists());
     assert!(!database.exists(), "taking the hold creates no database");
-    let elsewhere = place.path("absent").join("dibs.db");
+    let elsewhere = place.path("absent").join("yw.db");
     assert!(matches!(
         DatabaseHold::take(&elsewhere),
         Err(HoldError::Io { .. })

@@ -33,16 +33,16 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use dibs_agent_host::ports::Clock;
-use dibs_client::api::{
+use yw_agent_host::ports::Clock;
+use yw_client::api::{
     OwnWorktreeHold, ReleaseWorktreeRequest, TakeWorktreeRequest, WorktreeOutcome, WorktreeRelease,
 };
-use dibs_client::state::{BrokenWorktree, WorktreeHoldRecord};
-use dibs_client::{Client, ClientError};
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::report::MachineId;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{AgentKey, WorktreeName};
+use yw_client::state::{BrokenWorktree, WorktreeHoldRecord};
+use yw_client::{Client, ClientError};
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::report::MachineId;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{AgentKey, WorktreeName};
 
 use crate::commands::worktree::BACKGROUND_PREPARE;
 use crate::commands::worktree::beats;
@@ -337,7 +337,7 @@ impl<P: ProjectCommands> Taker<'_, P> {
         })?;
         let Some(_lock) = lock else {
             return Err(NotReady::failed(
-                "another dibs is still preparing, resetting or stopping it".to_owned(),
+                "another yw is still preparing, resetting or stopping it".to_owned(),
                 false,
             ));
         };
@@ -396,7 +396,7 @@ impl<P: ProjectCommands> Taker<'_, P> {
         let broken = |reason: String| NotReady::failed(reason, true);
         if let Some(operation) = git.in_progress().map_err(|error| broken(error.reason()))? {
             return Err(broken(format!(
-                "{operation} is in progress in it; finish or abort it, then run dibs worktree prepare {name}"
+                "{operation} is in progress in it; finish or abort it, then run yw worktree prepare {name}"
             )));
         }
         if !git.needs_rescue().map_err(|error| broken(error.reason()))? {
@@ -472,7 +472,7 @@ impl<P: ProjectCommands> Taker<'_, P> {
             tracing::debug!(error = %error, "a worktree's release could not be recorded");
         }
         let aside = if not_ready.broken {
-            format!(" It is set aside until dibs worktree prepare {name} succeeds.")
+            format!(" It is set aside until yw worktree prepare {name} succeeds.")
         } else {
             String::new()
         };
@@ -502,14 +502,14 @@ impl<P: ProjectCommands> Taker<'_, P> {
         unservable(&broken, &in_use)
     }
 
-    /// Starts `dibs worktree prepare` in the background for the first worktree that needs it,
+    /// Starts `yw worktree prepare` in the background for the first worktree that needs it,
     /// unless a worktree of the pool is locked; answers it when one was started.
     fn prepare_in_background(&self, facts: &[Facts]) -> Option<WorktreeName> {
         let name = select::to_prepare(facts)?;
         match spawn_prepare(self.pool.checkout().root(), &name) {
             Ok(()) => {
                 (self.notes)(&format!(
-                    "{name} is not prepared yet; dibs started preparing it in the background."
+                    "{name} is not prepared yet; yw started preparing it in the background."
                 ));
                 Some(name)
             }
@@ -521,7 +521,7 @@ impl<P: ProjectCommands> Taker<'_, P> {
     }
 }
 
-/// Starts `dibs worktree prepare <name>` in the checkout, in a process of its own that outlives
+/// Starts `yw worktree prepare <name>` in the checkout, in a process of its own that outlives
 /// this one, with nothing of this one's open.
 fn spawn_prepare(checkout: &std::path::Path, name: &WorktreeName) -> std::io::Result<()> {
     let exe = std::env::current_exe()?;
@@ -547,7 +547,7 @@ fn unservable(broken: &[(&WorktreeName, Option<String>)], in_use: &[&WorktreeNam
             .map(|reason| format!(" ({})", clause(reason)))
             .unwrap_or_default();
         parts.push(format!(
-            "{name} is set aside as broken{why}, and dibs worktree prepare {name} takes it back"
+            "{name} is set aside as broken{why}, and yw worktree prepare {name} takes it back"
         ));
     }
     if !in_use.is_empty() {
@@ -604,7 +604,7 @@ fn busy_sentence(held: &[OwnWorktreeHold], facts: &[Facts]) -> String {
         .collect();
     if !broken.is_empty() {
         parts.push(format!(
-            "Set aside as broken: {}; dibs worktree prepare <name> takes one back.",
+            "Set aside as broken: {}; yw worktree prepare <name> takes one back.",
             broken.join(", ")
         ));
     }
@@ -625,7 +625,7 @@ fn preparing_sentence(unprepared: &[&Facts], preparing: Option<&WorktreeName>) -
     };
     let said = if being.is_empty() {
         let (names, verb) = listed(&waiting);
-        format!("{names} {verb} not prepared yet; dibs worktree prepare <name> prepares one.")
+        format!("{names} {verb} not prepared yet; yw worktree prepare <name> prepares one.")
     } else {
         let (names, verb) = listed(&being);
         format!("{names} {verb} being prepared and can be taken once ready.")
@@ -661,11 +661,11 @@ mod tests {
                 )],
                 &[]
             ),
-            "No worktree of this pool can be handed out now: worktree1 is set aside as broken (its prepare command failed with status 5), and dibs worktree prepare worktree1 takes it back."
+            "No worktree of this pool can be handed out now: worktree1 is set aside as broken (its prepare command failed with status 5), and yw worktree prepare worktree1 takes it back."
         );
         assert_eq!(
             unservable(&[(&second, None)], &[&first]),
-            "No worktree of this pool can be handed out now: worktree2 is set aside as broken, and dibs worktree prepare worktree2 takes it back; worktree1 is still worked in on this machine."
+            "No worktree of this pool can be handed out now: worktree2 is set aside as broken, and yw worktree prepare worktree2 takes it back; worktree1 is still worked in on this machine."
         );
     }
 
@@ -685,7 +685,7 @@ mod tests {
         );
         assert_eq!(
             preparing_sentence(&[&started, &idle], None),
-            "No prepared worktree of this pool is free yet. worktree1, worktree3 are not prepared yet; dibs worktree prepare <name> prepares one.",
+            "No prepared worktree of this pool is free yet. worktree1, worktree3 are not prepared yet; yw worktree prepare <name> prepares one.",
             "a preparation that could not start is not said to run"
         );
     }

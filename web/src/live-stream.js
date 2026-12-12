@@ -64,7 +64,7 @@ export function follow({ config, signal, onEvent, onState, onResync }) {
       event = parseEvent(message.data);
     } catch (error) {
       if (error instanceof ContractError) {
-        console.error('dibs: an event did not have the expected shape', error.path);
+        console.error('yw: an event did not have the expected shape', error.path);
         return;
       }
       throw error;
@@ -92,7 +92,7 @@ export function follow({ config, signal, onEvent, onState, onResync }) {
     opened.addEventListener('error', () => {
       if (opened.readyState === EventSource.CLOSED) {
         checkSession().catch((error) => {
-          console.error('dibs: the session could not be checked', error);
+          console.error('yw: the session could not be checked', error);
         });
       } else {
         onState('reconnecting');
@@ -122,7 +122,7 @@ export function follow({ config, signal, onEvent, onState, onResync }) {
       if (signal.aborted) {
         return;
       }
-      console.error('dibs: the session check failed', error);
+      console.error('yw: the session check failed', error);
     }
     const verdict = sessionVerdict(status, body);
     if (verdict.kind === 'ended') {

@@ -16,7 +16,7 @@ use crate::testing::{ALICE, BOB, CAROL, at, settings};
 const DAVE: MemberId = MemberId(4);
 
 /// Slots of every shape: `deploy:prod` alone, freezing `main`; `db:staging` and `deploy:staging`
-/// in the group `staging`; `migrate` that runs only inside `dibs slot run`.
+/// in the group `staging`; `migrate` that runs only inside `yw slot run`.
 fn project() -> ProjectSettings {
     settings(
         r#"{"slots":[
@@ -749,9 +749,9 @@ fn patterns_match_first_slot_first_and_unless_excludes() {
     assert_eq!(needs("echo './deploy.sh prod'"), None);
     assert_eq!(needs("ls && git status"), None);
     assert_eq!(
-        needs("dibs slot run deploy:prod --purpose x -- ./deploy.sh prod"),
+        needs("yw slot run deploy:prod --purpose x -- ./deploy.sh prod"),
         None,
-        "dibs slot run takes the slot itself"
+        "yw slot run takes the slot itself"
     );
 }
 
@@ -933,7 +933,7 @@ fn the_slots_in_question_are_the_ones_a_verdict_reads() {
             .collect::<Vec<_>>()
     };
     assert!(asked("cargo test && git push origin feature").is_empty());
-    assert!(asked("dibs slot run deploy:prod -- ./deploy.sh prod").is_empty());
+    assert!(asked("yw slot run deploy:prod -- ./deploy.sh prod").is_empty());
     assert_eq!(asked("git push origin main"), ["deploy:prod"]);
     assert_eq!(asked("./deploy.sh prod"), ["deploy:prod"]);
     assert_eq!(

@@ -145,19 +145,19 @@ impl Recipients {
     }
 }
 
-/// Who wrote a message or started a thread: a member, or dibs itself, writing in the project's
-/// name when something happens. dibs is no member: it holds nothing, reads nothing and is never a
+/// Who wrote a message or started a thread: a member, or yw itself, writing in the project's
+/// name when something happens. yw is no member: it holds nothing, reads nothing and is never a
 /// recipient.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Author {
     /// A member, through what they or their agent did.
     Member(MemberId),
-    /// dibs itself.
+    /// yw itself.
     System,
 }
 
 impl Author {
-    /// The member, for a member's text; `None` for what dibs wrote.
+    /// The member, for a member's text; `None` for what yw wrote.
     pub const fn member(self) -> Option<MemberId> {
         match self {
             Self::Member(member) => Some(member),
@@ -170,14 +170,14 @@ impl Author {
         self.member() == Some(member)
     }
 
-    /// Whether dibs wrote it.
+    /// Whether yw wrote it.
     pub const fn is_system(self) -> bool {
         matches!(self, Self::System)
     }
 }
 
-/// The member a message speaks for: its author, or, for a message dibs wrote, the member who
-/// started its thread, on whose behalf dibs wrote it. `None` for what dibs wrote in a thread of its
+/// The member a message speaks for: its author, or, for a message yw wrote, the member who
+/// started its thread, on whose behalf yw wrote it. `None` for what yw wrote in a thread of its
 /// own. A message never reaches, and never awaits an acknowledgement from, the member it speaks for.
 pub const fn speaks_for(thread_author: Author, message_author: Author) -> Option<MemberId> {
     match message_author {
@@ -263,7 +263,7 @@ impl fmt::Display for Importance {
 
 /// Whether an unread message is handed to a session of each member it reaches while they work,
 /// rather than left for them to look: one a member wrote in a thread addressed to members, at any
-/// importance; any other — what dibs wrote, or a message in a thread addressed to the project —
+/// importance; any other — what yw wrote, or a message in a thread addressed to the project —
 /// only at a raised importance. A message that awaits a member's acknowledgement is handed to them
 /// whatever this says.
 pub const fn handed_to_sessions(
@@ -280,7 +280,7 @@ pub const fn handed_to_sessions(
 pub const RAISED_WINDOW: Duration = Duration::hours(1);
 
 /// Whether a message counts toward its writer's limit on raised messages: one a member wrote at a
-/// raised importance. A message dibs writes never counts, so the announcements a wide claim over
+/// raised importance. A message yw writes never counts, so the announcements a wide claim over
 /// many held areas sends, or an escalation, never refuse what caused them. This is the one place
 /// that says so.
 pub const fn counts_toward_limit(author: Author, importance: Importance) -> bool {
@@ -799,7 +799,7 @@ mod tests {
     }
 
     #[test]
-    fn what_dibs_writes_never_counts_or_is_refused() {
+    fn what_yw_writes_never_counts_or_is_refused() {
         let now = OffsetDateTime::UNIX_EPOCH + Duration::days(1);
         let written = vec![now; 50];
         assert!(!counts_toward_limit(Author::System, Importance::Urgent));
@@ -810,7 +810,7 @@ mod tests {
     }
 
     #[test]
-    fn what_dibs_writes_in_a_members_thread_reaches_its_readers_but_that_member() {
+    fn what_yw_writes_in_a_members_thread_reaches_its_readers_but_that_member() {
         let to_bob = Recipients::members(BTreeSet::from([BOB])).unwrap();
         let on_behalf = message_recipients(
             Author::Member(ALICE),
@@ -822,7 +822,7 @@ mod tests {
         assert_eq!(
             on_behalf,
             BTreeSet::from([BOB]),
-            "dibs writes for the thread's author, who is not asked"
+            "yw writes for the thread's author, who is not asked"
         );
         assert_eq!(
             speaks_for(Author::Member(ALICE), Author::System),
@@ -835,7 +835,7 @@ mod tests {
     }
 
     #[test]
-    fn what_dibs_writes_in_a_thread_of_its_own_reaches_every_reader() {
+    fn what_yw_writes_in_a_thread_of_its_own_reaches_every_reader() {
         let to_bob_and_carol = Recipients::members(BTreeSet::from([BOB, CAROL])).unwrap();
         assert_eq!(
             message_recipients(
@@ -861,7 +861,7 @@ mod tests {
         assert_eq!(speaks_for(Author::System, Author::System), None);
         assert!(
             !may_read(Author::System, &to_bob_and_carol, ALICE, Role::Admin),
-            "dibs's thread is read by its recipients only"
+            "yw's thread is read by its recipients only"
         );
         assert!(may_read(
             Author::System,

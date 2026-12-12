@@ -18,7 +18,7 @@ pub mod worktrees;
 
 use time::OffsetDateTime;
 
-use dibs_agent_host::ports::Clock;
+use yw_agent_host::ports::Clock;
 
 /// The machine's clock.
 pub struct SystemClock;
@@ -30,7 +30,7 @@ impl Clock for SystemClock {
 }
 
 /// The variable that switches the guard off on this machine.
-pub const OFF_VAR: &str = "DIBS_OFF";
+pub const OFF_VAR: &str = "YW_OFF";
 
 /// Whether the variable's value switches the guard off: `1`, `true`, `yes` or `on`.
 pub fn switched_off(value: Option<&str>) -> bool {

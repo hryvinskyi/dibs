@@ -1,5 +1,5 @@
-use dibs_domain::notify::ChannelKind;
 use serde_json::json;
+use yw_domain::notify::ChannelKind;
 
 use super::{NotifyInput, NotifyRequest};
 

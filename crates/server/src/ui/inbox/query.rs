@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use dibs_domain::ids::ThreadId;
+use yw_domain::ids::ThreadId;
 
 use crate::ui::inbox::list::{TABS, Tab};
 use crate::ui::links::query_value;

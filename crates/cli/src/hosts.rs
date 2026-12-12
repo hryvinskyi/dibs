@@ -1,11 +1,11 @@
 //! The agent hosts this binary supports, built from the adapter crates it links. Adding a host is
 //! one more entry here and the adapter crate it comes from; nothing else in the binary changes.
 
-use dibs_agent_host::neutral::Neutral;
-use dibs_agent_host::{HostId, HostRegistry, SessionKey};
-use dibs_client::host_process::HostProcesses;
-use dibs_host_claude_code::ClaudeCode;
 use time::OffsetDateTime;
+use yw_agent_host::neutral::Neutral;
+use yw_agent_host::{HostId, HostRegistry, SessionKey};
+use yw_client::host_process::HostProcesses;
+use yw_host_claude_code::ClaudeCode;
 
 use crate::guard::remote::short_name;
 
@@ -136,7 +136,7 @@ pub fn session_named(
     registry: &HostRegistry,
     var: impl Fn(&str) -> Option<String>,
 ) -> Option<HostSession> {
-    let named = |adapter: &dyn dibs_agent_host::HostAdapter| {
+    let named = |adapter: &dyn yw_agent_host::HostAdapter| {
         let key = adapter
             .session_var()
             .and_then(&var)
@@ -154,7 +154,7 @@ pub fn session_named(
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::session::AgentLabel;
+    use yw_domain::session::AgentLabel;
 
     use super::*;
 
@@ -207,7 +207,7 @@ mod tests {
         let registry = registry();
         let started = OffsetDateTime::UNIX_EPOCH + time::Duration::days(20_000);
         let named = HostSession {
-            host: dibs_agent_host::HostId::new("claude-code"),
+            host: yw_agent_host::HostId::new("claude-code"),
             key: SessionKey::parse("first-session").unwrap(),
         };
         let pid = host_process(

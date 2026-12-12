@@ -39,7 +39,7 @@ test('a posted message parses with its text as written', () => {
   });
 });
 
-test('what dibs wrote parses as written by the system', () => {
+test('what yw wrote parses as written by the system', () => {
   const fromDibs = {
     ...posted,
     payload: { thread: 4, message: 9, author: null },

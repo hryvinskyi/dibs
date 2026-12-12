@@ -5,22 +5,22 @@
 //!
 //! A conversation is from people when it holds a message a member wrote, the viewer included, or a
 //! message waiting for the viewer's acknowledgement, unless it is a grant request still waiting:
-//! dibs or the viewer's agent decides that one, and one dibs leaves to the viewer shows on the Now
+//! yw or the viewer's agent decides that one, and one yw leaves to the viewer shows on the Now
 //! page's Decide card, so it never raises the count of what a person has to read. Who started the conversation, and in whose name, does not matter: what
-//! dibs wrote in a member's name is a notice all the same.
+//! yw wrote in a member's name is a notice all the same.
 //!
 //! A conversation from people waits on the viewer while it holds any message they have not read,
-//! whoever wrote it: what dibs adds to it is read there, among people's, as no notice list shows
+//! whoever wrote it: what yw adds to it is read there, among people's, as no notice list shows
 //! it.
 
 use std::collections::BTreeSet;
 
 use time::OffsetDateTime;
 
-use dibs_app::named::{AuthorName, NamedSummary};
-use dibs_app::use_cases::InboxView;
-use dibs_domain::ids::ThreadId;
-use dibs_domain::message::{Importance, Recipients};
+use yw_app::named::{AuthorName, NamedSummary};
+use yw_app::use_cases::InboxView;
+use yw_domain::ids::ThreadId;
+use yw_domain::message::{Importance, Recipients};
 
 use crate::ui::links::{ConversationView, LinkContext, PersonView, TicketView};
 
@@ -31,7 +31,7 @@ pub(crate) struct ConversationSummary {
     pub(crate) id: ThreadId,
     /// Its subject and address.
     pub(crate) subject: ConversationView,
-    /// The member who started it; `None` when dibs did.
+    /// The member who started it; `None` when yw did.
     pub(crate) author: Option<PersonView>,
     /// The members it is addressed to; `None` when it is addressed to everyone.
     pub(crate) recipients: Option<Vec<PersonView>>,
@@ -116,7 +116,7 @@ pub(crate) fn from_people(summary: &NamedSummary, waiting_grants: &BTreeSet<Thre
         && !waiting_grants.contains(&summary.thread.record.id)
 }
 
-/// Whether the conversation is one of dibs's notices: neither from people nor one of
+/// Whether the conversation is one of yw's notices: neither from people nor one of
 /// `waiting_grants`.
 pub(crate) fn notice(summary: &NamedSummary, waiting_grants: &BTreeSet<ThreadId>) -> bool {
     !from_people(summary, waiting_grants) && !waiting_grants.contains(&summary.thread.record.id)
@@ -129,7 +129,7 @@ pub(crate) fn unread_people(summary: &NamedSummary, waiting_grants: &BTreeSet<Th
 }
 
 /// Whether the conversation is from people and holds a message the viewer has not read, a
-/// member's or dibs's.
+/// member's or yw's.
 pub(crate) fn unread_among_people(
     summary: &NamedSummary,
     waiting_grants: &BTreeSet<ThreadId>,
@@ -138,7 +138,7 @@ pub(crate) fn unread_among_people(
 }
 
 /// How many of the conversations from people hold a message the viewer has not read, a member's
-/// or dibs's, leaving out `waiting_grants`.
+/// or yw's, leaving out `waiting_grants`.
 pub(crate) fn count_unread_among_people<'a>(
     summaries: impl IntoIterator<Item = &'a NamedSummary>,
     waiting_grants: &BTreeSet<ThreadId>,
@@ -153,11 +153,11 @@ pub(crate) fn count_unread_among_people<'a>(
 mod tests {
     use time::macros::datetime;
 
-    use dibs_app::named::NamedThread;
-    use dibs_app::records::ThreadRecord;
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::MemberId;
-    use dibs_domain::message::{Author, Subject};
+    use yw_app::named::NamedThread;
+    use yw_app::records::ThreadRecord;
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::MemberId;
+    use yw_domain::message::{Author, Subject};
 
     use super::*;
 
@@ -165,9 +165,9 @@ mod tests {
         Handle::parse(text).unwrap()
     }
 
-    /// Conversation `id`, started by `author` (`None`: dibs), with `unread` messages unread, each
-    /// written by its author: a member's conversation holds a member's messages, dibs's only
-    /// dibs's.
+    /// Conversation `id`, started by `author` (`None`: yw), with `unread` messages unread, each
+    /// written by its author: a member's conversation holds a member's messages, yw's only
+    /// yw's.
     fn summary(id: u64, author: Option<(u64, &str)>, unread: u64) -> NamedSummary {
         let (record_author, named_author) = match author {
             Some((member, name)) => (
@@ -177,7 +177,7 @@ mod tests {
             None => (Author::System, AuthorName::Dibs),
         };
         let by_member = author.is_some();
-        let (people, dibs) = if by_member { (2, 0) } else { (0, 2) };
+        let (people, yw) = if by_member { (2, 0) } else { (0, 2) };
         NamedSummary {
             thread: NamedThread {
                 record: ThreadRecord {
@@ -196,7 +196,7 @@ mod tests {
             unread_from_people: if by_member { unread } else { 0 },
             unread_from_dibs: if by_member { 0 } else { unread },
             from_people: people,
-            from_dibs: dibs,
+            from_dibs: yw,
             last_from: author.map(|(_, name)| handle(name)),
             last_unread_from: author.filter(|_| unread > 0).map(|(_, name)| handle(name)),
             last_message_at: None,
@@ -205,7 +205,7 @@ mod tests {
         }
     }
 
-    /// `summary` with `members` of its messages written by bob, the rest by dibs.
+    /// `summary` with `members` of its messages written by bob, the rest by yw.
     fn written(mut summary: NamedSummary, members: u64, unread_from_people: u64) -> NamedSummary {
         summary.from_people = members;
         summary.from_dibs = summary.messages - members;
@@ -218,7 +218,7 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_holding_a_members_message_is_from_people_and_one_of_dibss_only_is_not() {
+    fn a_conversation_holding_a_members_message_is_from_people_and_one_of_yws_only_is_not() {
         let none = BTreeSet::new();
         assert!(from_people(&summary(1, Some((2, "bob")), 1), &none));
         assert!(
@@ -228,11 +228,11 @@ mod tests {
         assert!(!from_people(&summary(3, None, 1), &none));
         assert!(
             !from_people(&written(summary(4, Some((1, "alice")), 2), 0, 0), &none),
-            "dibs writing in the viewer's name makes no message from people"
+            "yw writing in the viewer's name makes no message from people"
         );
         assert!(
             from_people(&written(summary(5, None, 2), 1, 1), &none),
-            "a member's reply in a conversation dibs started"
+            "a member's reply in a conversation yw started"
         );
     }
 
@@ -271,14 +271,13 @@ mod tests {
         assert_eq!(
             count_unread_among_people(&all, &waiting),
             4,
-            "a member's message read and dibs's unread still waits among people's"
+            "a member's message read and yw's unread still waits among people's"
         );
         assert_eq!(count_unread_among_people(&all, &BTreeSet::new()), 5);
     }
 
     #[test]
-    fn dibss_unread_message_beside_a_read_members_message_is_unread_among_people_but_not_from_them()
-    {
+    fn yws_unread_message_beside_a_read_members_message_is_unread_among_people_but_not_from_them() {
         let none = BTreeSet::new();
         let read_reply = written(summary(8, None, 1), 1, 0);
         assert!(unread_among_people(&read_reply, &none));

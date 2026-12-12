@@ -11,10 +11,10 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use dibs_app::ports::{
+use yw_app::ports::{
     ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, PublicUrl, SendFailure,
 };
-use dibs_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
+use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
 
 use crate::http::{api_base, client, no_answer};
 use crate::{NotifyError, Secret, address_gone, permanent, transient};
@@ -22,7 +22,7 @@ use crate::{NotifyError, Secret, address_gone, permanent, transient};
 /// Telegram's Bot API.
 pub const TELEGRAM_API: &str = "https://api.telegram.org";
 
-/// The most characters a Telegram text of dibs holds, below the 4096 Telegram refuses for good
+/// The most characters a Telegram text of yw holds, below the 4096 Telegram refuses for good
 /// above.
 const TELEGRAM_MAX_CHARS: usize = 4000;
 

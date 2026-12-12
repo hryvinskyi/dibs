@@ -4,15 +4,15 @@ use std::sync::Arc;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::Claim;
-use dibs_domain::grant::{Grant, GrantDecision};
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, MemberId};
-use dibs_domain::integration::{IntegrationSign, review_in_use, silent_since};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::wide::standing;
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::Claim;
+use yw_domain::grant::{Grant, GrantDecision};
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::integration::{IntegrationSign, review_in_use, silent_since};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::wide::standing;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -62,7 +62,7 @@ pub struct WideAreaStanding {
     /// Whether that holder granted the edits there, by acknowledging the announcement or by a
     /// grant.
     pub granted: bool,
-    /// Who decided that grant, the holder or dibs on the holder's behalf and why: `Some` exactly
+    /// Who decided that grant, the holder or yw on the holder's behalf and why: `Some` exactly
     /// when `granted`.
     pub decided: Option<GrantDecision>,
 }
@@ -257,7 +257,7 @@ impl Status {
 }
 
 /// Who decided the grant in force from `from` to `to` in `area`: the holder when any grant there
-/// is the holder's own, and otherwise dibs, for the reason the grant records.
+/// is the holder's own, and otherwise yw, for the reason the grant records.
 fn decision_of(
     records: &[GrantRecord],
     (from, to, area): (MemberId, MemberId, &QualifiedArea),

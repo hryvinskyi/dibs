@@ -1,28 +1,28 @@
 //! Sending, inside the caller's transaction, the announcements wide claims owe the holders of their
-//! areas, and turning an acknowledgement of one — the holder's, or dibs's on the holder's behalf —
+//! areas, and turning an acknowledgement of one — the holder's, or yw's on the holder's behalf —
 //! into the holder's grants.
 //!
 //! An announcement is a thread about the wide claim's item, addressed to the one holder it asks,
-//! whose single message is `high` and asks to be acknowledged. dibs writes it, under the session
+//! whose single message is `high` and asks to be acknowledged. yw writes it, under the session
 //! label `dibs`, in a thread the wide claim's member starts: the member did not type it, its text
-//! says dibs sent it for them, and the holder's answer is to them.
+//! says yw sent it for them, and the holder's answer is to them.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::{Claim, FootprintPaths};
-use dibs_domain::event::{EventKind, WideGrantedByAck};
-use dibs_domain::grant::{Grant, GrantBlock, GrantDecision};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{GrantId, ItemId, MessageId, ThreadId};
-use dibs_domain::message::{Author, Body, Importance, Recipients};
-use dibs_domain::radar::Footprint;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::ProjectSettings;
-use dibs_domain::wide::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::{Claim, FootprintPaths};
+use yw_domain::event::{EventKind, WideGrantedByAck};
+use yw_domain::grant::{Grant, GrantBlock, GrantDecision};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{GrantId, ItemId, MessageId, ThreadId};
+use yw_domain::message::{Author, Body, Importance, Recipients};
+use yw_domain::radar::Footprint;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::ProjectSettings;
+use yw_domain::wide::{
     AckOnBehalf, AskDue, WideAckFacts, WideAsk, asks_due, decide_ack_on_holders_behalf,
     grants_by_ack, judged_areas,
 };
@@ -42,7 +42,7 @@ const LISTED_AREAS: usize = 20;
 /// An announcement sent, with the handle of the holder it asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Announced {
-    /// The announcement. Its `acked_by_dibs` says why dibs acknowledged it on the holder's behalf
+    /// The announcement. Its `acked_by_dibs` says why yw acknowledged it on the holder's behalf
     /// as it was sent, and is `None` while it waits for the holder.
     pub ask: WideAsk,
     /// The thread that carries it.
@@ -62,10 +62,10 @@ pub(crate) struct Announcer<'a> {
 impl Announcer<'_> {
     /// Sends every announcement the project's claims, as they stand in the transaction now, owe:
     /// one per holder of an area a live wide claim names that no announcement still waiting for
-    /// dibs or the holder asked them about (see [`asks_due`]). One dibs settled because it closed
+    /// yw or the holder asked them about (see [`asks_due`]). One yw settled because it closed
     /// asks for nothing any more, so a holder who gave its areas up and holds them again is asked
     /// anew. Each one sent is judged at once, in the same transaction, and acknowledged by
-    /// dibs on its holder's behalf when the test of [`decide_ack_on_holders_behalf`] says so. Run it
+    /// yw on its holder's behalf when the test of [`decide_ack_on_holders_behalf`] says so. Run it
     /// after any change that can make a member hold an area or widen a wide claim.
     pub(crate) async fn announce_due(&self, work: &mut Work) -> Result<Vec<Announced>, AppError> {
         let project = work.project_id();
@@ -163,7 +163,7 @@ impl Announcer<'_> {
     }
 }
 
-/// What dibs reads, inside one transaction of one project, to judge announcements on their
+/// What yw reads, inside one transaction of one project, to judge announcements on their
 /// holders' behalf.
 pub(crate) struct AckFacts<'a> {
     /// The project's claims.
@@ -174,7 +174,7 @@ pub(crate) struct AckFacts<'a> {
     pub(crate) listed: &'a [Footprint],
 }
 
-/// dibs acknowledging announcements on their holders' behalf, inside the caller's transaction, by
+/// yw acknowledging announcements on their holders' behalf, inside the caller's transaction, by
 /// the test it grants requests by.
 pub(crate) struct DibsAcks<'a> {
     /// Where new ids come from.
@@ -195,13 +195,13 @@ impl DibsAcks<'_> {
     /// needs none.
     ///
     /// Acknowledging it grants the wide claim's member what the holder's acknowledgement would,
-    /// each grant recording dibs's reason, and marks it acknowledged by dibs, so that it is
+    /// each grant recording yw's reason, and marks it acknowledged by yw, so that it is
     /// answered everywhere and never judged again. No acknowledgement of the holder's is written:
-    /// the holder did not read it. dibs says so, why, and how to undo the grants in its
+    /// the holder did not read it. yw says so, why, and how to undo the grants in its
     /// conversation, which the wide claim's member started and the holder was sent.
     ///
-    /// One a revoke leaves to the holder is marked so, and dibs says so once in its conversation:
-    /// dibs never acknowledges it, and only settles it once it closes
+    /// One a revoke leaves to the holder is marked so, and yw says so once in its conversation:
+    /// yw never acknowledges it, and only settles it once it closes
     /// ([`DibsAcks::settle_if_closed`]) or the revoke stops applying. One that closed is settled and never
     /// judged again. The holder may still acknowledge either. One that waits or has lapsed is left
     /// as it is.
@@ -259,7 +259,7 @@ impl DibsAcks<'_> {
     /// Settles `ask`, sent at `sent_at`, when it has closed (see [`decide_ack_on_holders_behalf`]):
     /// its wide claim ended, or its holder holds none of its areas through any claim. Closing is
     /// decided before anything else, a revoke that sticks included, so no footprint is read for it,
-    /// and nothing is acknowledged. It is all dibs judges of an announcement left to its holder.
+    /// and nothing is acknowledged. It is all yw judges of an announcement left to its holder.
     /// Answers whether it closed.
     pub(crate) async fn settle_if_closed(
         &self,
@@ -319,7 +319,7 @@ impl DibsAcks<'_> {
         Ok(())
     }
 
-    /// Says in `ask`'s conversation, which both members read, that dibs leaves it to the holder
+    /// Says in `ask`'s conversation, which both members read, that yw leaves it to the holder
     /// because a revoke of theirs to the wide claim's member stands in `revoked`.
     async fn say_left(
         &self,
@@ -424,7 +424,7 @@ async fn store_grants_by_ack(
     Ok(named)
 }
 
-/// What dibs writes in an announcement's conversation when it acknowledges the announcement on
+/// What yw writes in an announcement's conversation when it acknowledges the announcement on
 /// the holder's behalf.
 struct AckedText<'a> {
     /// The wide claim's member, who may now edit.
@@ -433,19 +433,19 @@ struct AckedText<'a> {
     holder: &'a Handle,
     /// The wide claim's item.
     item: &'a ItemName,
-    /// Why dibs acknowledged it, as [`GrantDecision::why`] says it.
+    /// Why yw acknowledged it, as [`GrantDecision::why`] says it.
     why: &'a str,
     /// The grants the acknowledgement made.
     granted: &'a [NamedGrant],
 }
 
 impl AckedText<'_> {
-    /// That dibs acknowledged it on the holder's behalf and why; the grants it made, by id and
+    /// That yw acknowledged it on the holder's behalf and why; the grants it made, by id and
     /// area; that the order rule still decides which change lands first where both meet; and who
     /// may undo a grant, and how.
     fn lead(&self) -> String {
         let mut text = format!(
-            "Acknowledged by dibs on {holder}'s behalf, because {why}.",
+            "Acknowledged by yw on {holder}'s behalf, because {why}.",
             holder = self.holder,
             why = self.why,
         );
@@ -466,7 +466,7 @@ impl AckedText<'_> {
             .collect();
         let _ = write!(
             text,
-            " {from} may edit there for work item {label} \"{title}\": grant {grants}. Where both changes meet in a file, the order rule decides which lands first. To undo a grant, {holder} or an admin revokes it (dibs revoke-grant {id}, or DELETE /v1/grants/{id}).",
+            " {from} may edit there for work item {label} \"{title}\": grant {grants}. Where both changes meet in a file, the order rule decides which lands first. To undo a grant, {holder} or an admin revokes it (yw revoke-grant {id}, or DELETE /v1/grants/{id}).",
             from = self.from,
             label = self.item.label(),
             title = self.item.title,
@@ -478,7 +478,7 @@ impl AckedText<'_> {
     }
 }
 
-/// What dibs writes in an announcement's conversation when a revoke leaves it to the holder.
+/// What yw writes in an announcement's conversation when a revoke leaves it to the holder.
 struct LeftText<'a> {
     /// The wide claim's member.
     from: &'a Handle,
@@ -489,11 +489,11 @@ struct LeftText<'a> {
 }
 
 impl LeftText<'_> {
-    /// That a revoke of the holder's stands for the wide claim's member in those areas, so dibs
+    /// That a revoke of the holder's stands for the wide claim's member in those areas, so yw
     /// leaves the announcement to the holder to acknowledge or answer.
     fn lead(&self) -> String {
         format!(
-            "Left to {holder} by dibs: a revoke of {holder}'s grant to {from} in {areas} stands while both claims last, so dibs leaves this announcement to {holder} to acknowledge or answer.",
+            "Left to {holder} by yw: a revoke of {holder}'s grant to {from} in {areas} stands while both claims last, so yw leaves this announcement to {holder} to acknowledge or answer.",
             holder = self.holder,
             from = self.from,
             areas = area_list(self.revoked),
@@ -510,8 +510,8 @@ fn subject(from: &Handle, areas: &BTreeSet<QualifiedArea>, item: &ItemName) -> S
     )
 }
 
-/// The message: that dibs sends it for the wide claim's member, why, which of the holder's areas
-/// it is about, what acknowledging it does, and when dibs acknowledges it on the holder's behalf.
+/// The message: that yw sends it for the wide claim's member, why, which of the holder's areas
+/// it is about, what acknowledging it does, and when yw acknowledges it on the holder's behalf.
 fn body(
     from: &Handle,
     areas: &BTreeSet<QualifiedArea>,
@@ -521,7 +521,7 @@ fn body(
 ) -> Result<Body, AppError> {
     let listed = area_list(areas);
     let mut text = format!(
-        "dibs sent this for {from}, who took a wide claim on work item {} \"{}\" for a change across several areas.",
+        "yw sent this for {from}, who took a wide claim on work item {} \"{}\" for a change across several areas.",
         item.label(),
         item.title
     );
@@ -531,8 +531,8 @@ fn body(
     let _ = write!(
         text,
         "\nYou hold {listed}. A wide claim holds none of the areas it names, so {from}'s edits there wait for your answer.\
-         \nAcknowledge this message (dibs_ack, or dibs ack {message}) to grant {from} edits in {listed} for that work item; the grant ends when either claim ends.\
-         \ndibs acknowledges it on your behalf at once when your claim's branch changes nothing in those areas, the areas lie idle on your claim, or your claim is in review, and otherwise once the project's grant_after has passed. Until then you may acknowledge it, or reply in this thread with what your work still changes there.\
+         \nAcknowledge this message (yw_ack, or yw ack {message}) to grant {from} edits in {listed} for that work item; the grant ends when either claim ends.\
+         \nyw acknowledges it on your behalf at once when your claim's branch changes nothing in those areas, the areas lie idle on your claim, or your claim is in review, and otherwise once the project's grant_after has passed. Until then you may acknowledge it, or reply in this thread with what your work still changes there.\
          \n{TITLE_NOTE}"
     );
     Body::parse(&text).map_err(|_| unwritable("the text of an announcement"))
@@ -564,12 +564,12 @@ fn unwritable(what: &str) -> AppError {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::claim::ClaimRefused;
-    use dibs_domain::edit::{HeldReason, Verdict};
-    use dibs_domain::event::{GrantEnd, GrantRevoked, WideClaimed};
-    use dibs_domain::ids::ItemId;
-    use dibs_domain::member::Role;
-    use dibs_domain::paths::RepoPath;
+    use yw_domain::claim::ClaimRefused;
+    use yw_domain::edit::{HeldReason, Verdict};
+    use yw_domain::event::{GrantEnd, GrantRevoked, WideClaimed};
+    use yw_domain::ids::ItemId;
+    use yw_domain::member::Role;
+    use yw_domain::paths::RepoPath;
 
     use super::*;
     use crate::actor::Actor;
@@ -630,7 +630,7 @@ mod tests {
             areas: Vec::new(),
             wide: Some(WideInput {
                 areas: named.iter().map(|a| (*a).to_owned()).collect(),
-                reason: dibs_domain::wide::WideReason::parse("Upgrade the HTTP client").unwrap(),
+                reason: yw_domain::wide::WideReason::parse("Upgrade the HTTP client").unwrap(),
             }),
             kind: None,
         }
@@ -717,13 +717,9 @@ mod tests {
             let messages = [message.clone()];
             assert_eq!(messages[0].importance, Importance::High);
             assert!(messages[0].ack_required);
-            assert_eq!(
-                messages[0].author,
-                Author::System,
-                "dibs writes it, for bob"
-            );
+            assert_eq!(messages[0].author, Author::System, "yw writes it, for bob");
             assert_eq!(messages[0].label.as_str(), "dibs");
-            assert!(messages[0].body.as_str().contains("dibs sent this for bob"));
+            assert!(messages[0].body.as_str().contains("yw sent this for bob"));
         }
         assert!(unacked(&env, &env.bob.actor).await.is_empty());
         let kinds = env.kinds_after(before).await;

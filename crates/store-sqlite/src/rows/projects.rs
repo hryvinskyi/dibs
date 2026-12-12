@@ -3,10 +3,10 @@
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
-use dibs_app::ports::{ProjectRows, StoreResult};
-use dibs_app::records::ProjectRecord;
-use dibs_domain::ids::ProjectId;
-use dibs_domain::project::ProjectSlug;
+use yw_app::ports::{ProjectRows, StoreResult};
+use yw_app::records::ProjectRecord;
+use yw_domain::ids::ProjectId;
+use yw_domain::project::ProjectSlug;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, nanos};

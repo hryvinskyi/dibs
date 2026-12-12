@@ -17,14 +17,14 @@ use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::commands::{Data, Mail, Rcpt};
 use lettre::transport::smtp::extension::ClientId;
 
-use dibs_app::ports::{ChannelSender, FailureReason, Outgoing, PublicUrl, SendFailure};
-use dibs_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
+use yw_app::ports::{ChannelSender, FailureReason, Outgoing, PublicUrl, SendFailure};
+use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
 
 use crate::http::{CONNECT_TIMEOUT, TOTAL_TIMEOUT};
 use crate::{NotifyError, Secret, address_gone, install_crypto_provider, permanent, transient};
 
-/// The subject of a mail that carries a text of dibs other than a notice.
-const PLAIN_SUBJECT: &str = "A message from dibs";
+/// The subject of a mail that carries a text of yw other than a notice.
+const PLAIN_SUBJECT: &str = "A message from yw";
 
 /// How the connection to the mail server is protected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,7 +67,7 @@ pub struct SmtpSettings {
     pub security: SmtpSecurity,
     /// The account to log in with; `None` sends without logging in.
     pub login: Option<SmtpLogin>,
-    /// The sender of every mail, such as `dibs <dibs@example.com>`.
+    /// The sender of every mail, such as `yw <yw@example.com>`.
     pub from: String,
 }
 

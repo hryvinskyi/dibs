@@ -12,20 +12,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
 
-use dibs_app::use_cases::{FeedbackAbout, FeedbackInput, PrStateReport, StatsView};
-use dibs_domain::grant::GrantDecision;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::MemberId;
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::radar::{BranchName, OrderRule, OverlapOrder};
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::stats::{DurationFigure, StatsRange, Waits};
-use dibs_domain::report::{
+use yw_app::use_cases::{FeedbackAbout, FeedbackInput, PrStateReport, StatsView};
+use yw_domain::grant::GrantDecision;
+use yw_domain::handle::Handle;
+use yw_domain::ids::MemberId;
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::radar::{BranchName, OrderRule, OverlapOrder};
+use yw_domain::repo::RepoId;
+use yw_domain::report::stats::{DurationFigure, StatsRange, Waits};
+use yw_domain::report::{
     BUCKETS, DayCounts, DayReport, DurationBuckets, Feedback, FeedbackReason, HeartbeatReports,
     HookDurations, HookEventName, MachineId, RefusalId, ReportDay, Tally,
 };
-use dibs_domain::review::PrRef;
-use dibs_domain::session::AgentLabel;
+use yw_domain::review::PrRef;
+use yw_domain::session::AgentLabel;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -518,7 +518,7 @@ impl<'a> StatsAnswer<'a> {
 mod tests {
     use serde_json::json;
 
-    use dibs_domain::report::stats::PilotStats;
+    use yw_domain::report::stats::PilotStats;
 
     use super::*;
 

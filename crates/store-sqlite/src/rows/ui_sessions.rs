@@ -3,10 +3,10 @@
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{StoreResult, UiSessionRows};
-use dibs_app::records::{InProject, UiSessionRecord};
-use dibs_app::token::TokenHash;
-use dibs_domain::ids::{MemberId, ProjectId};
+use yw_app::ports::{StoreResult, UiSessionRows};
+use yw_app::records::{InProject, UiSessionRecord};
+use yw_app::token::TokenHash;
+use yw_domain::ids::{MemberId, ProjectId};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, nanos};

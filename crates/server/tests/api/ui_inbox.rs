@@ -1,12 +1,12 @@
 //! Inbox (`/ui/inbox`) through the real router: the tabs and their counts, the messages from
-//! people, the grant requests waiting for the viewer, dibs's notices folded onto their item, the text
-//! filter, a conversation in the inspector with what its live view needs, a message dibs wrote,
+//! people, the grant requests waiting for the viewer, yw's notices folded onto their item, the text
+//! filter, a conversation in the inspector with what its live view needs, a message yw wrote,
 //! where a reply and an acknowledgement land, and a conversation the viewer cannot read.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Person, World, checkout_of};
 use crate::ui_support::{Browser, Page, claim, sign_in, team};
@@ -162,7 +162,7 @@ impl Seeded {
         self.browser.get(&self.world, path).await
     }
 
-    /// The conversations dibs started that alice may read.
+    /// The conversations yw started that alice may read.
     async fn notices(&self) -> Vec<u64> {
         let listed = self.world.get(&self.alice, "/v1/threads").await;
         listed.body["threads"]
@@ -201,7 +201,7 @@ fn lists(page: &Page, href: &str) -> bool {
 }
 
 #[tokio::test]
-async fn people_lists_a_members_conversation_marked_unread_and_no_notice_from_dibs() {
+async fn people_lists_a_members_conversation_marked_unread_and_no_notice_from_yw() {
     let seeded = Seeded::new().await;
     let page = seeded.page("/ui/inbox").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
@@ -243,7 +243,7 @@ async fn people_lists_a_members_conversation_marked_unread_and_no_notice_from_di
         page.text
     );
     assert!(page.text.contains(
-        "Pick a conversation. Messages from people come first; what dibs reports is folded onto each claim."
+        "Pick a conversation. Messages from people come first; what yw reports is folded onto each claim."
     ));
 }
 
@@ -259,7 +259,7 @@ async fn the_tabs_count_unread_people_waiting_grants_and_unread_notices() {
     for tab in [
         r#"<a href="/ui/inbox" aria-current="true">People<span class="k">2</span></a>"#,
         r#"<a href="/ui/inbox?tab=grants">Grants<span class="k">1</span></a>"#,
-        r#"<a href="/ui/inbox?tab=dibs">From dibs<span class="k">1</span></a>"#,
+        r#"<a href="/ui/inbox?tab=dibs">From yw<span class="k">1</span></a>"#,
         r#"<a href="/ui/inbox" aria-current="page">Inbox<span class="k k--hot">2</span>"#,
     ] {
         assert!(page.text.contains(tab), "{tab} in {}", page.text);
@@ -267,7 +267,7 @@ async fn the_tabs_count_unread_people_waiting_grants_and_unread_notices() {
 }
 
 #[tokio::test]
-async fn what_dibs_writes_in_a_members_name_is_from_dibs_until_a_member_answers_it() {
+async fn what_yw_writes_in_a_members_name_is_from_yw_until_a_member_answers_it() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let bob = world.member(&alice, "bob", Role::Member).await;
@@ -285,12 +285,12 @@ async fn what_dibs_writes_in_a_members_name_is_from_dibs_until_a_member_answers_
     assert_eq!(left["thread"]["author"], "alice", "started in alice's name");
     let left = left["thread"]["id"].as_u64().unwrap();
     let browser = sign_in(&world, &bob).await;
-    let tabs = |people: u64, dibs: u64, rail: &str| {
+    let tabs = |people: u64, yw: u64, rail: &str| {
         [
             format!(
                 r#"<a href="/ui/inbox" aria-current="true">People<span class="k">{people}</span></a>"#
             ),
-            format!(r#"<a href="/ui/inbox?tab=dibs">From dibs<span class="k">{dibs}</span></a>"#),
+            format!(r#"<a href="/ui/inbox?tab=dibs">From yw<span class="k">{yw}</span></a>"#),
             format!(r#"<a href="/ui/inbox" aria-current="page">Inbox{rail}"#),
         ]
     };
@@ -330,7 +330,7 @@ async fn what_dibs_writes_in_a_members_name_is_from_dibs_until_a_member_answers_
     assert_eq!(
         inbox.body["unread_conversations"],
         json!({"from_people": 1, "from_dibs": 1}),
-        "dibs's message in it is still unread"
+        "yw's message in it is still unread"
     );
     assert_eq!(inbox.body["threads"][0]["last_unread_from"], "alice");
 }
@@ -370,7 +370,7 @@ async fn opening_a_conversation_takes_it_off_the_rails_count_on_that_very_answer
 }
 
 #[tokio::test]
-async fn a_request_dibs_granted_leaves_the_grants_tab_while_one_it_has_not_stays() {
+async fn a_request_yw_granted_leaves_the_grants_tab_while_one_it_has_not_stays() {
     let seeded = Seeded::new().await;
     let waiting = seeded.page("/ui/inbox?tab=grants").await;
     assert!(
@@ -469,7 +469,7 @@ async fn grants_lists_a_waiting_request_with_both_tickets_and_opens_its_conversa
 }
 
 #[tokio::test]
-async fn from_dibs_folds_the_notices_about_one_claimed_item_into_one_row() {
+async fn from_yw_folds_the_notices_about_one_claimed_item_into_one_row() {
     let seeded = Seeded::new().await;
     let page = seeded.page("/ui/inbox?tab=dibs").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
@@ -485,7 +485,7 @@ async fn from_dibs_folds_the_notices_about_one_claimed_item_into_one_row() {
     );
     assert!(
         shown.contains("<span>2 notices · 2 unread</span>"),
-        "the row counts the messages dibs wrote, both overlaps in one conversation: {shown}"
+        "the row counts the messages yw wrote, both overlaps in one conversation: {shown}"
     );
     let notices = seeded.notices().await;
     assert_eq!(
@@ -497,7 +497,7 @@ async fn from_dibs_folds_the_notices_about_one_claimed_item_into_one_row() {
         "the newest notice opens from the row: {shown}"
     );
     assert!(
-        shown.contains(r#"<p class="note">A notice from dibs also shows on its claim.</p>"#),
+        shown.contains(r#"<p class="note">A notice from yw also shows on its claim.</p>"#),
         "{shown}"
     );
     assert!(!lists(
@@ -571,7 +571,7 @@ async fn the_inspector_links_a_message_carries_what_its_live_view_needs_and_mark
         r#"data-new-messages-label="{count} new messages""#.to_owned(),
         format!(r#"data-ack-action="/ui/threads/{thread}/messages/{{message}}/ack""#),
         r#"data-sender="bob""#.to_owned(),
-        r#"data-system-author="from dibs""#.to_owned(),
+        r#"data-system-author="from yw""#.to_owned(),
     ] {
         assert!(shown.contains(&attribute), "{attribute} in {shown}");
     }
@@ -784,7 +784,7 @@ async fn an_inbox_page_holds_one_session_ended_notice_with_a_conversation_open_o
 }
 
 #[tokio::test]
-async fn a_message_from_dibs_reads_from_dibs_and_an_ended_announcement_offers_no_ack() {
+async fn a_message_from_yw_reads_from_yw_and_an_ended_announcement_offers_no_ack() {
     let (world, alice, bob) = team().await;
     let alice_session = world.session(&alice, "laptop").await;
     let bob_session = world.session(&bob, "desk").await;
@@ -814,12 +814,12 @@ async fn a_message_from_dibs_reads_from_dibs_and_an_ended_announcement_offers_no
     assert!(
         shown.contains(&format!(
             r#"<li class="msg msg--system msg--high" id="m-{message}"><span class="av" aria-hidden="true"></span><div class="msg__in">
-  <div class="msg__head"><b>from dibs</b><span class="tag tag--warn">high</span><time"#
+  <div class="msg__head"><b>from yw</b><span class="tag tag--warn">high</span><time"#
         )),
-        "from dibs, with no session: {shown}"
+        "from yw, with no session: {shown}"
     );
     assert!(shown.contains(r#"data-sender="bob""#), "{shown}");
-    assert!(shown.contains(r#"data-system-author="from dibs""#));
+    assert!(shown.contains(r#"data-system-author="from yw""#));
     assert!(shown.contains(&action), "the holder may acknowledge it");
 
     let released = world
@@ -839,11 +839,11 @@ async fn a_message_from_dibs_reads_from_dibs_and_an_ended_announcement_offers_no
     let shown = inspector(&his);
     assert!(
         !shown.contains(&action),
-        "dibs wrote it for bob, who is not asked"
+        "yw wrote it for bob, who is not asked"
     );
     assert!(
         !shown.contains("msg--mine"),
-        "what dibs wrote is no member's own"
+        "what yw wrote is no member's own"
     );
 }
 
@@ -997,8 +997,7 @@ async fn a_message_waiting_for_the_viewers_acknowledgement_keeps_its_mark_once_r
 }
 
 #[tokio::test]
-async fn an_unread_message_from_dibs_in_a_conversation_among_people_counts_on_people_and_the_rail()
-{
+async fn an_unread_message_from_yw_in_a_conversation_among_people_counts_on_people_and_the_rail() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let bob = world.member(&alice, "bob", Role::Member).await;
@@ -1058,14 +1057,14 @@ async fn an_unread_message_from_dibs_in_a_conversation_among_people_counts_on_pe
     assert_eq!(
         inbox.body["unread_conversations"],
         json!({"from_people": 0, "from_dibs": 1}),
-        "only dibs's word that the request no longer stands is unread: {}",
+        "only yw's word that the request no longer stands is unread: {}",
         inbox.body
     );
 
     let page = browser.get(&world, "/ui/inbox").await;
     for count in [
         r#"<a href="/ui/inbox" aria-current="true">People<span class="k">1</span></a>"#,
-        r#"<a href="/ui/inbox?tab=dibs">From dibs<span class="k">0</span></a>"#,
+        r#"<a href="/ui/inbox?tab=dibs">From yw<span class="k">0</span></a>"#,
         r#"<a href="/ui/inbox" aria-current="page">Inbox<span class="k k--hot">1</span>"#,
     ] {
         assert!(page.text.contains(count), "{count} in {}", page.text);

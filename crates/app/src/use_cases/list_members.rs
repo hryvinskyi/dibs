@@ -43,7 +43,7 @@ mod tests {
     use super::*;
     use crate::use_cases::testing::Env;
     use crate::use_cases::{InitProject, InitProjectInput};
-    use dibs_domain::project::ProjectSlug;
+    use yw_domain::project::ProjectSlug;
 
     #[tokio::test]
     async fn members_of_another_project_are_not_listed() {

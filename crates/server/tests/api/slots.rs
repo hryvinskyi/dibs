@@ -9,9 +9,9 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
-use dibs_server::stream::Shutdown;
-use dibs_server::sweep::run_sweeper;
+use yw_domain::member::Role;
+use yw_server::stream::Shutdown;
+use yw_server::sweep::run_sweeper;
 
 use crate::support::{Person, World, assert_error};
 
@@ -402,10 +402,7 @@ async fn a_run_beats_releases_with_its_exit_and_a_stalled_hold_is_taken_over_wit
         .await;
     assert_eq!(told.body["messages"][0]["author"], "dibs");
     assert_eq!(told.body["messages"][0]["system"], true);
-    assert_eq!(
-        told.body["thread"]["author"], "bob",
-        "dibs writes it for bob"
-    );
+    assert_eq!(told.body["thread"]["author"], "bob", "yw writes it for bob");
     assert!(
         told.body["messages"][0]["body"]
             .as_str()
@@ -548,7 +545,7 @@ async fn the_sweep_offers_a_freed_slot_with_nobody_touching_it_and_stops_on_its_
     ));
     let mut kinds = Vec::new();
     for _ in 0..200 {
-        let mut tx = dibs_app::ports::Store::begin(&*team.world.store)
+        let mut tx = yw_app::ports::Store::begin(&*team.world.store)
             .await
             .unwrap();
         kinds = tx

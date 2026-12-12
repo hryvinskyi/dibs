@@ -4,8 +4,8 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::handle::Handle;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -93,7 +93,7 @@ mod tests {
     use crate::use_cases::testing::{Env, Person, START};
     use crate::use_cases::{ClaimItem, ClaimItemInput, Complete};
 
-    async fn complete(env: &Env, who: &Person, reference: &str) -> dibs_domain::ids::ItemId {
+    async fn complete(env: &Env, who: &Person, reference: &str) -> yw_domain::ids::ItemId {
         let item = env.item(reference).await;
         ClaimItem::new(&env.deps)
             .execute(

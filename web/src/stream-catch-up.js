@@ -113,7 +113,7 @@ function guarded(call) {
   try {
     call();
   } catch (error) {
-    console.error('dibs: a listener of the stream failed', error);
+    console.error('yw: a listener of the stream failed', error);
   }
 }
 

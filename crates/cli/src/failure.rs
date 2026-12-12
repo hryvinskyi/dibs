@@ -5,7 +5,7 @@
 
 use std::process::ExitCode;
 
-use dibs_client::{ClientError, ErrorDetails};
+use yw_client::{ClientError, ErrorDetails};
 
 /// The class of a failure, which decides the exit status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,7 +17,7 @@ pub enum Kind {
     /// The server could not be reached, was too slow, or answered something this client does not
     /// understand.
     Unreachable,
-    /// A command dibs ran ended with this status, which dibs exits with.
+    /// A command yw ran ended with this status, which yw exits with.
     Passed(u8),
 }
 
@@ -60,7 +60,7 @@ impl Failure {
         }
     }
 
-    /// A command dibs ran ended with a status other than success; `message` says what dibs did
+    /// A command yw ran ended with a status other than success; `message` says what yw did
     /// about it.
     pub fn passed(status: u8, message: impl Into<String>) -> Self {
         Self {
@@ -127,11 +127,11 @@ impl From<ClientError> for Failure {
             && let (Some(holder), Some(area)) = (&details.holder, &details.area)
         {
             message.push_str(&format!(
-                " Leave {area} out of your claim and ask {holder} for a grant there: dibs ask-grant <your item> --area {area} (MCP: dibs_ask_grant)."
+                " Leave {area} out of your claim and ask {holder} for a grant there: yw ask-grant <your item> --area {area} (MCP: yw_ask_grant)."
             ));
         }
         if kind == Kind::Config {
-            message.push_str(" Sign in again with dibs login.");
+            message.push_str(" Sign in again with yw login.");
         }
         Self {
             kind,
@@ -160,7 +160,7 @@ pub fn sentence(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dibs_client::ErrorDetails;
+    use yw_client::ErrorDetails;
 
     use super::*;
 
@@ -175,7 +175,7 @@ mod tests {
 
     #[test]
     fn every_client_failure_has_its_exit_status() {
-        let server = "https://dibs.example.com".to_owned();
+        let server = "https://yw.example.com".to_owned();
         let cases = [
             (
                 ClientError::Network {
@@ -228,7 +228,7 @@ mod tests {
             message: "Another member holds this item.".to_owned(),
             details: Box::new(ErrorDetails {
                 holder: Some("alice".parse().unwrap()),
-                item: Some(dibs_domain::ids::ItemId(4)),
+                item: Some(yw_domain::ids::ItemId(4)),
                 ..ErrorDetails::default()
             }),
         });
@@ -253,7 +253,7 @@ mod tests {
             message: "The area api:billing is already in another member's wide claim.".to_owned(),
             details: Box::new(ErrorDetails {
                 holder: Some("bob".parse().unwrap()),
-                item: Some(dibs_domain::ids::ItemId(9)),
+                item: Some(yw_domain::ids::ItemId(9)),
                 ..ErrorDetails::default()
             }),
         });
@@ -270,8 +270,8 @@ mod tests {
             message: "The area api:billing is held by another member.".to_owned(),
             details: Box::new(ErrorDetails {
                 holder: Some("alice".parse().unwrap()),
-                item: Some(dibs_domain::ids::ItemId(1_739_000_000_012)),
-                item_ref: Some(dibs_domain::item::ExternalRef::parse("gh:acme/web#12").unwrap()),
+                item: Some(yw_domain::ids::ItemId(1_739_000_000_012)),
+                item_ref: Some(yw_domain::item::ExternalRef::parse("gh:acme/web#12").unwrap()),
                 ..ErrorDetails::default()
             }),
         });
@@ -289,14 +289,14 @@ mod tests {
             message: "The area api:billing is held by another member.".to_owned(),
             details: Box::new(ErrorDetails {
                 holder: Some("alice".parse().unwrap()),
-                item: Some(dibs_domain::ids::ItemId(12)),
-                area: Some(dibs_domain::area::QualifiedArea::parse("api:billing").unwrap()),
+                item: Some(yw_domain::ids::ItemId(12)),
+                area: Some(yw_domain::area::QualifiedArea::parse("api:billing").unwrap()),
                 ..ErrorDetails::default()
             }),
         });
         assert_eq!(
             failure.message,
-            "The area api:billing is held by another member. It is held by alice on item 12. Leave api:billing out of your claim and ask alice for a grant there: dibs ask-grant <your item> --area api:billing (MCP: dibs_ask_grant)."
+            "The area api:billing is held by another member. It is held by alice on item 12. Leave api:billing out of your claim and ask alice for a grant there: yw ask-grant <your item> --area api:billing (MCP: yw_ask_grant)."
         );
     }
 
@@ -307,7 +307,7 @@ mod tests {
             message: "The area api:billing is waited for by another member's claim #12.".to_owned(),
             details: Box::new(ErrorDetails {
                 holder: Some("carol".parse().unwrap()),
-                item: Some(dibs_domain::ids::ItemId(12)),
+                item: Some(yw_domain::ids::ItemId(12)),
                 waiting: true,
                 ..ErrorDetails::default()
             }),
@@ -320,7 +320,7 @@ mod tests {
             code: "area_held".to_owned(),
             message: "Your claim #12 already waits for api:billing to be handed over.".to_owned(),
             details: Box::new(ErrorDetails {
-                item: Some(dibs_domain::ids::ItemId(12)),
+                item: Some(yw_domain::ids::ItemId(12)),
                 waiting: true,
                 own: true,
                 ..ErrorDetails::default()
@@ -337,7 +337,7 @@ mod tests {
         let failure = Failure::from(ClientError::Unauthorized {
             message: "The token is not valid.".to_owned(),
         });
-        assert!(failure.message.ends_with("Sign in again with dibs login."));
+        assert!(failure.message.ends_with("Sign in again with yw login."));
     }
 
     #[test]

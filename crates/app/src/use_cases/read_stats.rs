@@ -3,9 +3,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::MemberId;
-use dibs_domain::report::stats::{PilotStats, StatsRange, StatsReading};
+use yw_domain::handle::Handle;
+use yw_domain::ids::MemberId;
+use yw_domain::report::stats::{PilotStats, StatsRange, StatsReading};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -129,8 +129,8 @@ impl ReadStats {
 mod tests {
     use std::collections::BTreeMap;
 
-    use dibs_domain::report::{DayCounts, DayReport, HeartbeatReports, ReportDay, Tally};
     use time::Duration;
+    use yw_domain::report::{DayCounts, DayReport, HeartbeatReports, ReportDay, Tally};
 
     use super::*;
     use crate::use_cases::testing::Env;
@@ -141,7 +141,7 @@ mod tests {
 
     fn report(day: ReportDay, pairs: &[(Tally, u64)]) -> HeartbeatReports {
         HeartbeatReports::new(
-            dibs_domain::report::MachineId::from_bits(1),
+            yw_domain::report::MachineId::from_bits(1),
             vec![DayReport {
                 day,
                 counts: DayCounts::new(pairs.iter().copied().collect(), Vec::new()).unwrap(),
@@ -188,10 +188,10 @@ mod tests {
                 &env.bob.actor,
                 FeedbackInput {
                     about: FeedbackAbout::FalseRefusal {
-                        refusal: dibs_domain::report::RefusalId::parse("r-00ff").unwrap(),
+                        refusal: yw_domain::report::RefusalId::parse("r-00ff").unwrap(),
                         tally: None,
                     },
-                    reason: dibs_domain::report::FeedbackReason::parse("it was free").unwrap(),
+                    reason: yw_domain::report::FeedbackReason::parse("it was free").unwrap(),
                 },
             )
             .await
@@ -200,7 +200,7 @@ mod tests {
             .execute(
                 &env.importer,
                 crate::use_cases::PrStateReport {
-                    pr: dibs_domain::review::PrRef::parse("acme/widgets#4").unwrap(),
+                    pr: yw_domain::review::PrRef::parse("acme/widgets#4").unwrap(),
                     mergeable: false,
                     head: None,
                 },
@@ -240,7 +240,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_range_of_more_events_than_one_reading_goes_through_says_so() {
-        use dibs_domain::event::{Claimed, EventKind};
+        use yw_domain::event::{Claimed, EventKind};
 
         let env = Env::new().await;
         env.advance(Duration::days(10));
@@ -251,10 +251,10 @@ mod tests {
                 env.project,
                 now,
                 &EventKind::Claimed(Claimed {
-                    item: dibs_domain::ids::ItemId(n + 1),
+                    item: yw_domain::ids::ItemId(n + 1),
                     member: env.bob.actor.member,
                     session: env.bob.session,
-                    host: dibs_domain::session::HostName::parse("desktop").unwrap(),
+                    host: yw_domain::session::HostName::parse("desktop").unwrap(),
                     areas: std::collections::BTreeSet::new(),
                 }),
             )

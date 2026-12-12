@@ -8,7 +8,7 @@ use std::path::Path;
 
 use ring::hmac;
 
-use dibs_domain::session::{CheckoutToken, CheckoutTokenError};
+use yw_domain::session::{CheckoutToken, CheckoutTokenError};
 
 /// The secret a machine keys its checkouts' tokens with: random bytes made on the machine and
 /// kept there, sent nowhere. Its bytes are never printed.

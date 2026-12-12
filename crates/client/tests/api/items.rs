@@ -4,18 +4,18 @@ use std::collections::BTreeMap;
 
 use time::Duration;
 
-use dibs_client::ClientError;
-use dibs_client::api::{
+use yw_client::ClientError;
+use yw_client::api::{
     AskOutcome, ClaimOutcome, ClaimRequest, EditCheckRequest, GrantAskRequest, GrantRequest,
     ItemFilter, NewItem, ReviewRequest, TakeOverRequest, Verdict,
 };
-use dibs_client::verdicts::edit_verdicts;
-use dibs_domain::edit::ReportedEdits;
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::{ExternalRef, ItemKey, ItemStatus};
-use dibs_domain::member::Role;
-use dibs_domain::paths::RelPath;
-use dibs_domain::repo::RepoId;
+use yw_client::verdicts::edit_verdicts;
+use yw_domain::edit::ReportedEdits;
+use yw_domain::ids::ItemId;
+use yw_domain::item::{ExternalRef, ItemKey, ItemStatus};
+use yw_domain::member::Role;
+use yw_domain::paths::RelPath;
+use yw_domain::repo::RepoId;
 
 use crate::support::{World, client, run, session};
 
@@ -82,7 +82,7 @@ fn an_item_is_created_once_found_by_its_reference_and_claimed() {
             .await
             .unwrap_err();
         assert_eq!(missing.code(), "not_found");
-        assert!(missing.to_string().contains("dibs new gh:acme/api#99"));
+        assert!(missing.to_string().contains("yw new gh:acme/api#99"));
 
         let laptop = session(&alice, "laptop/cli").await;
         let claimed = alice
@@ -275,7 +275,7 @@ fn edit_checks_answer_per_path_and_ungoverned_paths_need_no_server() {
         let merged = edit_verdicts(&bob, &settings, &request).await.unwrap();
         assert_eq!(merged, verdicts);
 
-        let offline = client(&dibs_test_server::unreachable().unwrap(), &world.bob.token);
+        let offline = client(&yw_test_server::unreachable().unwrap(), &world.bob.token);
         let ungoverned = EditCheckRequest {
             paths: paths(&["README.md", "docs/guide.md"]),
             ..request.clone()
@@ -370,8 +370,8 @@ fn a_holder_grants_another_member_edits_for_their_item() {
 }
 
 #[test]
-fn dibs_grants_a_request_to_a_claim_in_review_and_an_older_client_reads_the_answer() {
-    use dibs_domain::grant::GrantDecision;
+fn yw_grants_a_request_to_a_claim_in_review_and_an_older_client_reads_the_answer() {
+    use yw_domain::grant::GrantDecision;
 
     let world = World::new();
     let alice = world.client(&world.alice);
@@ -438,9 +438,9 @@ fn dibs_grants_a_request_to_a_claim_in_review_and_an_older_client_reads_the_answ
         assert!(asked.thread_id.is_some(), "the request's conversation");
         assert_eq!(asked.decided.as_deref(), Some("in_review"));
         assert_eq!(asked.decision(), Some(GrantDecision::InReview));
-        let grant_id = asked.grant_id.expect("dibs gave a grant");
+        let grant_id = asked.grant_id.expect("yw gave a grant");
 
-        /// What asking for a grant came to, as a client from before dibs granted on a holder's
+        /// What asking for a grant came to, as a client from before yw granted on a holder's
         /// behalf reads it: four outcomes, and no grant id or reason.
         #[derive(Debug, serde::Deserialize, PartialEq)]
         #[serde(rename_all = "snake_case")]
@@ -453,7 +453,7 @@ fn dibs_grants_a_request_to_a_claim_in_review_and_an_older_client_reads_the_answ
         #[derive(Debug, serde::Deserialize)]
         struct OldGrantAsked {
             outcome: OldOutcome,
-            holder: Option<dibs_domain::handle::Handle>,
+            holder: Option<yw_domain::handle::Handle>,
         }
         let old: OldGrantAsked =
             serde_json::from_value(serde_json::to_value(&asked).unwrap()).unwrap();
@@ -704,7 +704,7 @@ fn the_ready_list_and_the_dependencies_are_read_and_written() {
 
 #[test]
 fn a_wide_claim_is_announced_held_until_acknowledged_and_shown_in_the_status() {
-    use dibs_client::api::{HeldReason, WideAreaState, WideRequest};
+    use yw_client::api::{HeldReason, WideAreaState, WideRequest};
 
     let world = World::new();
     let alice = world.client(&world.alice);
@@ -797,8 +797,8 @@ fn a_wide_claim_is_announced_held_until_acknowledged_and_shown_in_the_status() {
 
 #[test]
 fn a_claim_moves_to_review_and_another_members_edit_is_told_it_waits_for_the_merge() {
-    use dibs_client::api::{HeldReason, ReviewRequest, WorkState};
-    use dibs_domain::review::PrRef;
+    use yw_client::api::{HeldReason, ReviewRequest, WorkState};
+    use yw_domain::review::PrRef;
 
     let world = World::new();
     let alice = world.client(&world.alice);
@@ -885,9 +885,9 @@ fn a_claim_moves_to_review_and_another_members_edit_is_told_it_waits_for_the_mer
 
 #[test]
 fn a_named_branch_and_a_pull_requests_head_are_recorded_with_where_they_came_from() {
-    use dibs_client::api::{BranchSource, ReviewRequest};
-    use dibs_domain::radar::BranchName;
-    use dibs_domain::review::PrRef;
+    use yw_client::api::{BranchSource, ReviewRequest};
+    use yw_domain::radar::BranchName;
+    use yw_domain::review::PrRef;
 
     let world = World::new();
     let alice = world.client(&world.alice);
@@ -968,7 +968,7 @@ fn a_named_branch_and_a_pull_requests_head_are_recorded_with_where_they_came_fro
 
 #[test]
 fn a_feature_claim_waits_for_a_debt_held_area_and_receives_it_when_it_is_narrowed() {
-    use dibs_client::api::{ClaimKind, HeldReason, NarrowRequest};
+    use yw_client::api::{ClaimKind, HeldReason, NarrowRequest};
 
     let world = World::new();
     let alice = world.client(&world.alice);
@@ -1062,8 +1062,8 @@ fn a_feature_claim_waits_for_a_debt_held_area_and_receives_it_when_it_is_narrowe
 
 #[test]
 fn a_heartbeat_carries_the_days_reports_and_feedback_is_kept_as_the_server_answers_it() {
-    use dibs_client::api::{FeedbackAbout, FeedbackRequest};
-    use dibs_domain::report::{
+    use yw_client::api::{FeedbackAbout, FeedbackRequest};
+    use yw_domain::report::{
         DayCounts, DayReport, Feedback, FeedbackReason, RefusalId, ReportDay, Tally,
     };
 
@@ -1071,8 +1071,8 @@ fn a_heartbeat_carries_the_days_reports_and_feedback_is_kept_as_the_server_answe
     let bob = world.client(&world.bob);
     run(async {
         let bob_session = session(&bob, "desktop/cli").await.session_id;
-        let day = ReportDay::of(dibs_test_server::START);
-        let machine = dibs_domain::report::MachineId::from_bits(42);
+        let day = ReportDay::of(yw_test_server::START);
+        let machine = yw_domain::report::MachineId::from_bits(42);
         let report = DayReport {
             day,
             counts: DayCounts::new(BTreeMap::from([(Tally::NeedsClaim, 2)]), Vec::new()).unwrap(),
@@ -1123,7 +1123,7 @@ fn a_heartbeat_carries_the_days_reports_and_feedback_is_kept_as_the_server_answe
             .feedback(&FeedbackRequest {
                 about: FeedbackAbout::Conflict {
                     repo: "elsewhere".parse().unwrap(),
-                    path: dibs_domain::paths::RelPath::parse("a.rs").unwrap(),
+                    path: yw_domain::paths::RelPath::parse("a.rs").unwrap(),
                 },
                 reason: FeedbackReason::parse("by hand").unwrap(),
             })
@@ -1142,9 +1142,9 @@ fn a_heartbeat_carries_the_days_reports_and_feedback_is_kept_as_the_server_answe
 
 #[test]
 fn a_heartbeat_and_a_reserving_check_that_name_their_checkout_record_its_branch() {
-    use dibs_client::api::OnBranch;
-    use dibs_domain::radar::BranchName;
-    use dibs_domain::session::CheckoutToken;
+    use yw_client::api::OnBranch;
+    use yw_domain::radar::BranchName;
+    use yw_domain::session::CheckoutToken;
 
     let world = World::new();
     let bob = world.client(&world.bob);
@@ -1169,7 +1169,7 @@ fn a_heartbeat_and_a_reserving_check_that_name_their_checkout_record_its_branch(
         .await
         .unwrap();
         let api = RepoId::parse("api").unwrap();
-        let branch_of = |status: &dibs_client::api::Status| {
+        let branch_of = |status: &yw_client::api::Status| {
             status.live[0]
                 .claim
                 .branches

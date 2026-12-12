@@ -17,8 +17,8 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
-use dibs_app::AppError;
-use dibs_app::use_cases::UI_SESSION_LIFETIME;
+use yw_app::AppError;
+use yw_app::use_cases::UI_SESSION_LIFETIME;
 
 use crate::auth::ClientAddress;
 use crate::error::ApiError;

@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::ItemId;
-use dibs_domain::message::{Body, Importance, Recipients, SessionLabel, Subject};
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ItemId;
+use yw_domain::message::{Body, Importance, Recipients, SessionLabel, Subject};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -145,7 +145,7 @@ impl StartThread {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::event::{EventKind, MessagePosted, ThreadStarted};
+    use yw_domain::event::{EventKind, MessagePosted, ThreadStarted};
 
     use super::*;
     use crate::use_cases::testing::Env;
@@ -221,7 +221,7 @@ mod tests {
                 &env.alice.actor,
                 crate::use_cases::CreateMemberInput {
                     member: new_member("carol"),
-                    role: dibs_domain::member::Role::Member,
+                    role: yw_domain::member::Role::Member,
                 },
             )
             .await

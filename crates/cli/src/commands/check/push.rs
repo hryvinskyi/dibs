@@ -1,4 +1,4 @@
-//! `dibs check --push`: the push git describes to its pre-push hook, judged by the rule the agents'
+//! `yw check --push`: the push git describes to its pre-push hook, judged by the rule the agents'
 //! command check uses. It knows the exact refs pushed to whatever the command line said and
 //! whoever typed it, so it covers a push from a terminal and one with no refspec.
 //!
@@ -11,19 +11,19 @@
 //! breaks the team's rule.
 //!
 //! A refusal is counted, by its kind, in what this machine reports to the project, and named by the
-//! id it is counted under. With `DIBS_OFF` set the push is let go without a word and without any
+//! id it is counted under. With `YW_OFF` set the push is let go without a word and without any
 //! call.
 
-use dibs_agent_host::ports::{Workspace, Workspaces};
-use dibs_agent_host::slots::KnownBoard;
-use dibs_agent_host::wording;
-use dibs_domain::handle::Handle;
-use dibs_domain::push::PushProtection;
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::{ReportDay, Tally};
-use dibs_domain::settings::ProjectSettings;
-use dibs_domain::slot::{CommandVerdict, RepoRef, SlotName, push_verdict};
 use time::OffsetDateTime;
+use yw_agent_host::ports::{Workspace, Workspaces};
+use yw_agent_host::slots::KnownBoard;
+use yw_agent_host::wording;
+use yw_domain::handle::Handle;
+use yw_domain::push::PushProtection;
+use yw_domain::repo::RepoId;
+use yw_domain::report::{ReportDay, Tally};
+use yw_domain::settings::ProjectSettings;
+use yw_domain::slot::{CommandVerdict, RepoRef, SlotName, push_verdict};
 
 use crate::commands::check::Governed;
 use crate::context::{Connection, Context};
@@ -245,7 +245,7 @@ fn counted(workspace: &dyn Workspace, tally: Tally, code: &str, refusal: String)
 /// Lets the push go, saying once why it was not checked.
 fn let_through(ctx: &Context, failure: &Failure) -> Result<(), Failure> {
     ctx.printer.warn(&format!(
-        "dibs did not check this push, so it goes ahead: {}",
+        "yw did not check this push, so it goes ahead: {}",
         failure.message
     ));
     Ok(())

@@ -1,5 +1,5 @@
 //! Paths in the spelling git, the project's commands and a person all read the same way: the one
-//! dibs hands to git, writes into a file, prints and compares.
+//! yw hands to git, writes into a file, prints and compares.
 //!
 //! On Windows the file system answers a path it resolves in its verbatim form (`\\?\C:\…`,
 //! `\\?\UNC\server\share\…`), which git takes for a network path and most programs do not read.

@@ -11,8 +11,8 @@ use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
-use dibs_server::ui::{BUNDLE_HASH, CONTENT_SECURITY_POLICY, LOGIN_COOKIE, SESSION_COOKIE};
+use yw_domain::member::Role;
+use yw_server::ui::{BUNDLE_HASH, CONTENT_SECURITY_POLICY, LOGIN_COOKIE, SESSION_COOKIE};
 
 use crate::support::{Person, World};
 use crate::ui_support::{Browser, claim, fetch, form, post_sign_in, sign_in, team};
@@ -33,7 +33,7 @@ async fn a_good_token_opens_a_session_whose_cookie_carries_every_flag() {
         assert!(line.contains(flag), "{line}");
     }
     let secret = signed.set_cookie(SESSION_COOKIE).unwrap();
-    assert!(secret.starts_with("dibs_") && secret != alice.token);
+    assert!(secret.starts_with("yw_") && secret != alice.token);
     assert_eq!(signed.set_cookie(LOGIN_COOKIE).as_deref(), Some(""));
     let page = fetch(
         &world,
@@ -51,7 +51,7 @@ async fn a_good_token_opens_a_session_whose_cookie_carries_every_flag() {
 #[tokio::test]
 async fn a_bad_or_an_integrations_token_shows_the_form_again_with_one_sentence() {
     let (world, alice, _) = team().await;
-    let bad = post_sign_in(&world, "dibs_not-a-token-anyone-was-ever-given-xyz").await;
+    let bad = post_sign_in(&world, "yw_not-a-token-anyone-was-ever-given-xyz").await;
     assert_eq!(bad.status, StatusCode::OK);
     assert!(
         bad.text.contains("That token wasn't recognised"),
@@ -180,7 +180,7 @@ async fn the_stream_follows_a_signed_in_browser_and_refuses_one_without_a_sessio
     assert!(text.starts_with("id: "), "{text}");
     for cookie in [
         None,
-        Some("dibs_ui=dibs_never-issued-never-issued-never-issued"),
+        Some("dibs_ui=yw_never-issued-never-issued-never-issued"),
     ] {
         let refused = fetch(&world, Method::GET, "/ui/events/stream", cookie, None).await;
         assert_eq!(refused.status, StatusCode::UNAUTHORIZED, "{cookie:?}");
@@ -241,7 +241,7 @@ async fn a_browsers_stream_carries_a_members_report_to_them_and_to_no_other_memb
 async fn a_revoked_token_ends_the_browser_sessions_it_opened() {
     let (world, alice, bob) = team().await;
     let browser = sign_in(&world, &bob).await;
-    let prefix = &bob.token["dibs_".len().."dibs_".len() + 8];
+    let prefix = &bob.token["yw_".len().."yw_".len() + 8];
     let revoked = world
         .delete(&alice, &format!("/v1/admin/tokens/{prefix}"))
         .await;
@@ -315,7 +315,7 @@ async fn a_cookie_the_server_did_not_set_signs_nobody_in() {
 async fn the_bundle_is_served_under_its_directory_and_its_imports_resolve_there() {
     let world = World::new().await;
     let login = fetch(&world, Method::GET, "/ui/login", None, None).await;
-    let stylesheet = format!("/ui/static/{BUNDLE_HASH}/dibs.css");
+    let stylesheet = format!("/ui/static/{BUNDLE_HASH}/yw.css");
     assert!(login.text.contains(&format!("href=\"{stylesheet}\"")));
     let css = fetch(&world, Method::GET, &stylesheet, None, None).await;
     assert_eq!(css.status, StatusCode::OK);
@@ -504,7 +504,7 @@ async fn every_page_answer_carries_the_security_headers() {
             &world,
             Method::GET,
             "/ui/",
-            Some("dibs_ui=dibs_gone-gone-gone-gone-gone-gone-gone"),
+            Some("dibs_ui=yw_gone-gone-gone-gone-gone-gone-gone"),
             None,
         )
         .await,

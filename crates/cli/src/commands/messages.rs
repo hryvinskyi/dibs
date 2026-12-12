@@ -5,12 +5,12 @@ use std::io::Read;
 
 use time::format_description::well_known::Rfc3339;
 
-use dibs_client::api::{
+use yw_client::api::{
     EscalationRequest, InboxRequest, Message, NoSessionAtWork, ReadTogether, Recipients,
     StartThread,
 };
-use dibs_domain::escalation::EscalationSubject;
-use dibs_domain::message::Body;
+use yw_domain::escalation::EscalationSubject;
+use yw_domain::message::Body;
 
 use crate::cli::{AckArgs, EscalateArgs, InboxArgs, ReadArgs, SendArgs, ThreadArgs};
 use crate::context::Context;
@@ -82,7 +82,7 @@ pub async fn send(args: SendArgs, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
-/// What `dibs send` says of a recipient none of whose sessions was seen within the last hour: the
+/// What `yw send` says of a recipient none of whose sessions was seen within the last hour: the
 /// message waits for their next session, and, when they hold a live claim, how to ask them for an
 /// area rather than wait.
 fn no_session_text(away: &NoSessionAtWork) -> String {
@@ -91,7 +91,7 @@ fn no_session_text(away: &NoSessionAtWork) -> String {
     if away.holds_live_claim {
         let _ = write!(
             text,
-            " To get an area {member} holds, ask for a grant: dibs ask-grant <your item> --area <area> (MCP: dibs_ask_grant). Their agent may decide it, and otherwise dibs grants it once the project's grant_after has passed."
+            " To get an area {member} holds, ask for a grant: yw ask-grant <your item> --area <area> (MCP: yw_ask_grant). Their agent may decide it, and otherwise yw grants it once the project's grant_after has passed."
         );
     }
     text
@@ -121,7 +121,7 @@ pub async fn escalate(args: EscalateArgs, ctx: &Context) -> Result<(), Failure> 
         .map_err(|error| connection.failed(error))?;
     ctx.printer.show(&sent, || {
         let escalation = &sent.escalation;
-        let names = |handles: &[dibs_domain::handle::Handle]| {
+        let names = |handles: &[yw_domain::handle::Handle]| {
             handles
                 .iter()
                 .map(ToString::to_string)
@@ -129,7 +129,7 @@ pub async fn escalate(args: EscalateArgs, ctx: &Context) -> Result<(), Failure> 
                 .join(", ")
         };
         format!(
-            "Escalated in conversation #{} to {} (arbiters: {}). It stands until an arbiter acknowledges it; meanwhile pick other work, and follow their answer there (dibs thread {}).",
+            "Escalated in conversation #{} to {} (arbiters: {}). It stands until an arbiter acknowledges it; meanwhile pick other work, and follow their answer there (yw thread {}).",
             escalation.thread_id,
             names(&escalation.reached),
             names(&escalation.arbiters),
@@ -221,7 +221,7 @@ pub async fn thread(args: ThreadArgs, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Marks a conversation read, or together every message dibs wrote or every message about a work
+/// Marks a conversation read, or together every message yw wrote or every message about a work
 /// item, that the caller may read.
 ///
 /// # Errors
@@ -242,13 +242,13 @@ pub async fn read(args: ReadArgs, ctx: &Context) -> Result<(), Failure> {
         });
         return Ok(());
     }
-    let together = match (args.dibs, &args.item) {
+    let together = match (args.yw, &args.item) {
         (true, _) => ReadTogether::FromDibs,
         (false, Some(key)) => ReadTogether::Item(connection.resolve(key).await?),
         (false, None) => {
             return Err(Failure::config(
                 "nothing_to_read",
-                "Name what to mark read: a conversation, --dibs or --item.",
+                "Name what to mark read: a conversation, --yw or --item.",
             ));
         }
     };
@@ -327,23 +327,23 @@ pub async fn ack(args: AckArgs, ctx: &Context) -> Result<(), Failure> {
 
 #[cfg(test)]
 mod tests {
-    use dibs_client::api::NoSessionAtWork;
-    use dibs_domain::handle::Handle;
+    use yw_client::api::NoSessionAtWork;
+    use yw_domain::handle::Handle;
 
     use super::no_session_text;
 
     #[test]
-    fn a_recipient_away_with_a_live_claim_is_asked_for_a_grant_dibs_decides_after_the_wait() {
+    fn a_recipient_away_with_a_live_claim_is_asked_for_a_grant_yw_decides_after_the_wait() {
         let text = no_session_text(&NoSessionAtWork {
             member: Handle::parse("bob").unwrap(),
             holds_live_claim: true,
         });
         assert!(
-            text.contains("dibs ask-grant <your item> --area <area> (MCP: dibs_ask_grant)"),
+            text.contains("yw ask-grant <your item> --area <area> (MCP: yw_ask_grant)"),
             "{text}"
         );
         assert!(
-            text.contains("otherwise dibs grants it once the project's grant_after has passed"),
+            text.contains("otherwise yw grants it once the project's grant_after has passed"),
             "{text}"
         );
         assert!(!text.contains("it waits until they do"), "{text}");

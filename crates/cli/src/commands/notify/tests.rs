@@ -1,5 +1,5 @@
-use dibs_client::api::{NotifyChannel, SetChannelAnswer};
 use time::OffsetDateTime;
+use yw_client::api::{NotifyChannel, SetChannelAnswer};
 
 use super::{channel_line, set_text};
 
@@ -52,10 +52,10 @@ fn a_code_sent_to_an_address_is_asked_for_and_a_telegram_link_names_the_bot_and_
     };
     assert_eq!(
         set_text(Some("alice@example.com"), &answer(None, None)),
-        "A code was sent to alice@example.com. Run `dibs notify confirm <code>` within 15 minutes."
+        "A code was sent to alice@example.com. Run `yw notify confirm <code>` within 15 minutes."
     );
     assert_eq!(
-        set_text(None, &answer(Some("K7M2Q9XW4P"), Some("acme_dibs_bot"))),
-        "Send `/start K7M2Q9XW4P` to @acme_dibs_bot in Telegram within 15 minutes."
+        set_text(None, &answer(Some("K7M2Q9XW4P"), Some("acme_yw_bot"))),
+        "Send `/start K7M2Q9XW4P` to @acme_yw_bot in Telegram within 15 minutes."
     );
 }

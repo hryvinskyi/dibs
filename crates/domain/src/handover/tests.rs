@@ -151,9 +151,7 @@ fn a_withdrawal_reason_has_a_stable_name_and_says_who_ended_the_wait() {
     for by_the_server in [WithdrawReason::HandedOn, WithdrawReason::Returned] {
         let why = by_the_server.why("bob", "gh:acme/widgets#42");
         assert!(
-            why.contains("bob's claim")
-                && why.contains("gh:acme/widgets#42")
-                && why.contains("dibs"),
+            why.contains("bob's claim") && why.contains("gh:acme/widgets#42") && why.contains("yw"),
             "{why}"
         );
         assert!(!why.contains("gave it up"), "bob did nothing: {why}");

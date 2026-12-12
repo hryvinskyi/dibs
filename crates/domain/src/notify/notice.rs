@@ -41,13 +41,13 @@ impl NoticeKind {
         }
     }
 
-    /// The line's headline, naming the member it is from, or dibs when no member is.
+    /// The line's headline, naming the member it is from, or yw when no member is.
     fn headline(self, from: Option<&Handle>) -> String {
         match (self, from) {
             (Self::Escalation, _) => "An escalation waits for you as arbiter".to_owned(),
             (Self::UrgentMessage, Some(from)) => format!("An urgent message from {from}"),
             (Self::HighMessage, Some(from)) => format!("A high message from {from}"),
-            (Self::UrgentMessage | Self::HighMessage, None) => "A message from dibs".to_owned(),
+            (Self::UrgentMessage | Self::HighMessage, None) => "A message from yw".to_owned(),
         }
     }
 }
@@ -172,7 +172,7 @@ pub fn notice(project: &ProjectSlug, lines: Vec<NoticeLine>) -> NoticeText {
     };
     text_lines.truncate(LINES_PER_NOTICE);
     NoticeText {
-        title: format!("dibs · {project}: {summary}"),
+        title: format!("yw · {project}: {summary}"),
         more: total.saturating_sub(text_lines.len()),
         lines: text_lines,
     }
@@ -181,7 +181,7 @@ pub fn notice(project: &ProjectSlug, lines: Vec<NoticeLine>) -> NoticeText {
 /// The text that carries a confirmation code to the channel it confirms.
 pub fn confirm_text(project: &ProjectSlug, code: &ConfirmCode) -> String {
     format!(
-        "Your dibs confirmation code for {project} is {}. It expires in {} minutes.",
+        "Your yw confirmation code for {project} is {}. It expires in {} minutes.",
         code.expose(),
         CONFIRM_FOR.whole_minutes()
     )
@@ -189,11 +189,11 @@ pub fn confirm_text(project: &ProjectSlug, code: &ConfirmCode) -> String {
 
 /// The reply that tells a chat it is now the member's channel.
 pub fn linked_text(project: &ProjectSlug, member: &Handle) -> String {
-    format!("Linked: dibs will tell you here when something waits for {member} in {project}.")
+    format!("Linked: yw will tell you here when something waits for {member} in {project}.")
 }
 
 /// The reply to a code that links no chat.
 pub fn link_refused_text() -> String {
-    "That code is not valid or has expired. Ask dibs for a new one with `dibs notify telegram`."
+    "That code is not valid or has expired. Ask yw for a new one with `yw notify telegram`."
         .to_owned()
 }

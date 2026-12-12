@@ -1,4 +1,4 @@
-//! The `dibs-server` binary: it starts on an ephemeral port against a fresh database file and
+//! The `yw-server` binary: it starts on an ephemeral port against a fresh database file and
 //! answers `/health`, and it refuses a configuration naming the variable at fault, or a channel
 //! it cannot set up before it opens the database.
 
@@ -10,7 +10,7 @@ mod binary {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    const BINARY: &str = env!("CARGO_BIN_EXE_dibs-server");
+    const BINARY: &str = env!("CARGO_BIN_EXE_yw-server");
 
     /// Kills the server when the test ends, however it ends.
     struct Running(Child);
@@ -63,11 +63,11 @@ mod binary {
     #[test]
     fn the_binary_serves_health_on_an_ephemeral_port() {
         let dir = tempfile::tempdir().unwrap();
-        let database = dir.path().join("dibs.db");
+        let database = dir.path().join("yw.db");
         let child = Command::new(BINARY)
             .env_clear()
-            .env("DIBS_DATABASE", &database)
-            .env("DIBS_LISTEN", "127.0.0.1:0")
+            .env("YW_DATABASE", &database)
+            .env("YW_LISTEN", "127.0.0.1:0")
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
@@ -92,32 +92,32 @@ mod binary {
         let missing = Command::new(BINARY).env_clear().output().unwrap();
         assert_eq!(missing.status.code(), Some(2));
         let stderr = String::from_utf8(missing.stderr).unwrap();
-        assert!(stderr.contains("DIBS_DATABASE is not set"), "{stderr}");
+        assert!(stderr.contains("YW_DATABASE is not set"), "{stderr}");
         let invalid = Command::new(BINARY)
             .env_clear()
-            .env("DIBS_DATABASE", "dibs.db")
-            .env("DIBS_LISTEN", "nowhere")
+            .env("YW_DATABASE", "yw.db")
+            .env("YW_LISTEN", "nowhere")
             .output()
             .unwrap();
         assert_eq!(invalid.status.code(), Some(2));
         let stderr = String::from_utf8(invalid.stderr).unwrap();
-        assert!(stderr.contains("DIBS_LISTEN is not valid"), "{stderr}");
+        assert!(stderr.contains("YW_LISTEN is not valid"), "{stderr}");
     }
 
     #[test]
     fn a_channel_it_cannot_set_up_exits_2_before_the_database_is_opened() {
         let dir = tempfile::tempdir().unwrap();
-        let database = dir.path().join("dibs.db");
+        let database = dir.path().join("yw.db");
         let mut server = Running(
             Command::new(BINARY)
                 .env_clear()
-                .env("DIBS_DATABASE", &database)
-                .env("DIBS_LISTEN", "127.0.0.1:0")
-                .env("DIBS_PUBLIC_URL", "https://dibs.example.com")
-                .env("DIBS_SMTP_HOST", "smtp.example.com")
-                .env("DIBS_SMTP_FROM", "nobody-at-example")
-                .env("DIBS_SMTP_USERNAME", "dibs")
-                .env("DIBS_SMTP_PASSWORD", "made-up-smtp-password")
+                .env("YW_DATABASE", &database)
+                .env("YW_LISTEN", "127.0.0.1:0")
+                .env("YW_PUBLIC_URL", "https://yw.example.com")
+                .env("YW_SMTP_HOST", "smtp.example.com")
+                .env("YW_SMTP_FROM", "nobody-at-example")
+                .env("YW_SMTP_USERNAME", "yw")
+                .env("YW_SMTP_PASSWORD", "made-up-smtp-password")
                 .stdout(Stdio::null())
                 .stderr(Stdio::piped())
                 .spawn()

@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Answer, Person, World, assert_error, two_repositories};
 
@@ -386,7 +386,7 @@ async fn a_waiting_edit_says_when_the_request_goes_to_the_arbiters_under_the_pro
     team.bob_claims(json!(["api:billing"])).await;
     let waiting = team.check("src/billing/invoice.rs").await;
     assert_eq!(waiting["reason"], "awaiting_handover");
-    let asked = dibs_app::ports::Clock::now(&*team.world.fakes.clock);
+    let asked = yw_app::ports::Clock::now(&*team.world.fakes.clock);
     assert_eq!(
         waiting["escalates_at"],
         (asked + Duration::minutes(45))

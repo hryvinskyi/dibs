@@ -3,14 +3,14 @@
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use dibs_domain::event::{self, EventKind, MemberRemoved};
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::item::ItemStatus;
-use dibs_domain::message::{Author, Importance, Recipients};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::slot::{RemovedFromSlots, SlotName, decide_member_removed};
-use dibs_domain::worktree::decide_member_removed as worktrees_member_removed;
+use yw_domain::event::{self, EventKind, MemberRemoved};
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::item::ItemStatus;
+use yw_domain::message::{Author, Importance, Recipients};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::slot::{RemovedFromSlots, SlotName, decide_member_removed};
+use yw_domain::worktree::decide_member_removed as worktrees_member_removed;
 
 use crate::authority::AdminAuthority;
 use crate::dependencies::Dependencies;
@@ -50,7 +50,7 @@ pub struct RemovedMember {
 /// still to be sent to them is withdrawn, so nothing more reaches them there; each of their claims is released, its item open again
 /// (`force_released`); their holds on slots end and their places in queues and the offers to them
 /// go, the freed slots offered on (`slot_force_released`); every hold of their worktree pools ends
-/// (`worktree_released`); the removal is recorded (`member_removed`); and dibs tells the project,
+/// (`worktree_released`); the removal is recorded (`member_removed`); and yw tells the project,
 /// in one message, what was released. The areas other claims waited for their claims to hand over
 /// move to those claims, and their own claims' waits end with them. Their messages, and every
 /// record that names them, stay. A removed member is no recipient, takes nothing and signs in
@@ -204,7 +204,7 @@ impl RemoveMember {
 /// rest.
 const LISTED: usize = 20;
 
-/// What dibs tells the project: who was removed, by whom, and what was released — the first
+/// What yw tells the project: who was removed, by whom, and what was released — the first
 /// [`LISTED`] of each kind by name, then how many more, so the message fits however much they held.
 fn announcement(
     member: &MemberRecord,
@@ -262,7 +262,7 @@ fn listed(names: impl ExactSizeIterator<Item = String>) -> String {
     if total > LISTED {
         let _ = write!(
             text,
-            " and {} more (dibs status, or the Claims page, shows what stands now)",
+            " and {} more (yw status, or the Claims page, shows what stands now)",
             total - LISTED
         );
     }
@@ -271,18 +271,18 @@ fn listed(names: impl ExactSizeIterator<Item = String>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::event::{ForceCause, SlotForceReleased};
-    use dibs_domain::ids::ItemId;
-    use dibs_domain::member::Role;
-    use dibs_domain::message::{Body, SessionLabel, Subject};
-    use dibs_domain::project::ProjectSlug;
-    use dibs_domain::slot::Purpose;
+    use yw_domain::event::{ForceCause, SlotForceReleased};
+    use yw_domain::ids::ItemId;
+    use yw_domain::member::Role;
+    use yw_domain::message::{Body, SessionLabel, Subject};
+    use yw_domain::project::ProjectSlug;
+    use yw_domain::slot::Purpose;
 
     use super::*;
     use crate::actor::Actor;
     use crate::token::SecretToken;
     use crate::use_cases::testing::{Env, Person, new_member, session};
-    use dibs_domain::item::{ExternalRef, Title};
+    use yw_domain::item::{ExternalRef, Title};
 
     use crate::use_cases::{
         Addressees, Authenticate, ClaimItem, ClaimItemInput, CreateItem, CreateItemInput,
@@ -380,7 +380,7 @@ mod tests {
                     item: None,
                     label: SessionLabel::parse("laptop/e1").unwrap(),
                     body: Body::parse("Handing over billing.").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -701,8 +701,8 @@ mod tests {
 
     #[tokio::test]
     async fn every_request_signed_in_before_a_removal_is_refused_after_it() {
-        use dibs_domain::ids::{MessageId, ThreadId};
-        use dibs_domain::session::{AgentLabel, HostName};
+        use yw_domain::ids::{MessageId, ThreadId};
+        use yw_domain::session::{AgentLabel, HostName};
 
         use crate::use_cases::{
             AckMessage, DeleteThread, MarkRead, PostMessage, PostMessageInput, RegisterSession,
@@ -736,7 +736,7 @@ mod tests {
                     item: None,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("Where is the table?").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: true,
                 },
             )
@@ -760,7 +760,7 @@ mod tests {
                         thread: thread_id,
                         label: SessionLabel::parse("web").unwrap(),
                         body: Body::parse("still here").unwrap(),
-                        importance: dibs_domain::message::Importance::Normal,
+                        importance: yw_domain::message::Importance::Normal,
                         ack_required: false,
                     },
                 )
@@ -775,7 +775,7 @@ mod tests {
                         item: None,
                         label: SessionLabel::parse("web").unwrap(),
                         body: Body::parse("hi").unwrap(),
-                        importance: dibs_domain::message::Importance::Normal,
+                        importance: yw_domain::message::Importance::Normal,
                         ack_required: false,
                     },
                 )

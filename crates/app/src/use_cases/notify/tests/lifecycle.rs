@@ -2,9 +2,9 @@
 
 use time::Duration;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::message::Importance;
-use dibs_domain::notify::{CONFIRM_FOR, ChannelKind, NOTIFY_LOOKBACK, NotifySubject};
+use yw_domain::handle::Handle;
+use yw_domain::message::Importance;
+use yw_domain::notify::{CONFIRM_FOR, ChannelKind, NOTIFY_LOOKBACK, NotifySubject};
 
 use super::*;
 use crate::use_cases::{Prune, RemoveMember};

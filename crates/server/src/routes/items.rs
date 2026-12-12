@@ -11,13 +11,13 @@ use serde::de::IntoDeserializer;
 use serde::de::value::StrDeserializer;
 use serde::{Deserialize, Serialize};
 
-use dibs_app::use_cases::{CreateItemInput, ItemQuery, UpsertReport};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ItemId;
-use dibs_domain::import::{
+use yw_app::use_cases::{CreateItemInput, ItemQuery, UpsertReport};
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
+use yw_domain::import::{
     EdgeRefused, ImportBatch, ItemChange, Listing, PlannedItem, RefusedEdge, ReportedItem,
 };
-use dibs_domain::item::{
+use yw_domain::item::{
     ExternalRef, HintDropped, ItemStatus, Priority, SourceId, SourceStatus, Title,
 };
 
@@ -275,7 +275,7 @@ impl UpsertedView {
             ItemChange::Unchanged { .. } => ("unchanged", None),
             ItemChange::SkippedClosed => ("skipped_closed", None),
             ItemChange::Refused(refused) => {
-                let error = ApiError::from(dibs_app::AppError::Create(refused));
+                let error = ApiError::from(yw_app::AppError::Create(refused));
                 (
                     "refused",
                     Some(RefusalView {
@@ -349,7 +349,7 @@ pub async fn upsert(
         .map(|(n, item)| item.reported(n))
         .collect::<Result<Vec<_>, _>>()?;
     let batch = ImportBatch::new(source, body.complete.unwrap_or(false), items)
-        .map_err(dibs_app::AppError::from)?;
+        .map_err(yw_app::AppError::from)?;
     let report = state.app.upsert_items.execute(&actor, batch).await?;
     Ok(reply(StatusCode::OK, &UpsertAnswer::of(report)))
 }

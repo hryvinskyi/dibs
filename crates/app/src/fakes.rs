@@ -17,10 +17,10 @@ use async_trait::async_trait;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{EventId, ProjectId};
-use dibs_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{EventId, ProjectId};
+use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode};
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::dependencies::Dependencies;
 use crate::ports::{

@@ -1,23 +1,23 @@
-//! The command line of `dibs-server`: serving, which is what it does with no command, and the
+//! The command line of `yw-server`: serving, which is what it does with no command, and the
 //! operator's commands on its database file.
 
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-use dibs_domain::handle::Handle;
-use dibs_domain::member::{DisplayName, ExternalLogin, Role};
-use dibs_domain::project::ProjectSlug;
+use yw_domain::handle::Handle;
+use yw_domain::member::{DisplayName, ExternalLogin, Role};
+use yw_domain::project::ProjectSlug;
 
-/// `dibs-server`.
+/// `yw-server`.
 #[derive(Debug, Parser)]
 #[command(
-    name = "dibs-server",
+    name = "yw-server",
     version,
-    about = "The dibs server, and the operator's commands on its database",
-    long_about = "The dibs server, and the operator's commands on its database.\n\nEvery command \
-                  but restore reads the database and the snapshot settings from DIBS_DATABASE, \
-                  DIBS_SNAPSHOT_DIR, DIBS_SNAPSHOT_EVERY and DIBS_SNAPSHOT_KEEP, as the server \
+    about = "The yw server, and the operator's commands on its database",
+    long_about = "The yw server, and the operator's commands on its database.\n\nEvery command \
+                  but restore reads the database and the snapshot settings from YW_DATABASE, \
+                  YW_SNAPSHOT_DIR, YW_SNAPSHOT_EVERY and YW_SNAPSHOT_KEEP, as the server \
                   does."
 )]
 pub struct Cli {
@@ -40,7 +40,7 @@ pub enum Command {
     Migrate,
 }
 
-/// `dibs-server admin`.
+/// `yw-server admin`.
 #[derive(Debug, Subcommand)]
 pub enum AdminCommand {
     /// Create a project with its first admin and print the admin's token, once.
@@ -54,11 +54,11 @@ pub enum AdminCommand {
     /// Delete a conversation at once.
     #[command(subcommand)]
     Thread(ThreadCommand),
-    /// Write one snapshot into DIBS_SNAPSHOT_DIR now and delete those past DIBS_SNAPSHOT_KEEP.
+    /// Write one snapshot into YW_SNAPSHOT_DIR now and delete those past YW_SNAPSHOT_KEEP.
     Snapshot,
 }
 
-/// `dibs-server admin init`.
+/// `yw-server admin init`.
 #[derive(Debug, Args)]
 pub struct InitArgs {
     /// The project's slug.
@@ -75,7 +75,7 @@ pub struct InitArgs {
     pub login: Option<ExternalLogin>,
 }
 
-/// `dibs-server admin member`.
+/// `yw-server admin member`.
 #[derive(Debug, Subcommand)]
 pub enum MemberCommand {
     /// Add a member to a project and print their first token, once.
@@ -85,7 +85,7 @@ pub enum MemberCommand {
     Remove(MemberRemoveArgs),
 }
 
-/// `dibs-server admin member remove`.
+/// `yw-server admin member remove`.
 #[derive(Debug, Args)]
 pub struct MemberRemoveArgs {
     /// The project's slug.
@@ -96,14 +96,14 @@ pub struct MemberRemoveArgs {
     pub handle: Handle,
 }
 
-/// `dibs-server admin thread`.
+/// `yw-server admin thread`.
 #[derive(Debug, Subcommand)]
 pub enum ThreadCommand {
     /// Delete a conversation and every message in it; the log keeps only that it was deleted.
     Delete(ThreadDeleteArgs),
 }
 
-/// `dibs-server admin thread delete`.
+/// `yw-server admin thread delete`.
 #[derive(Debug, Args)]
 pub struct ThreadDeleteArgs {
     /// The project's slug.
@@ -114,7 +114,7 @@ pub struct ThreadDeleteArgs {
     pub thread: u64,
 }
 
-/// `dibs-server admin member add`.
+/// `yw-server admin member add`.
 #[derive(Debug, Args)]
 pub struct MemberAddArgs {
     /// The project's slug.
@@ -156,14 +156,14 @@ impl From<RoleArg> for Role {
     }
 }
 
-/// `dibs-server admin token`.
+/// `yw-server admin token`.
 #[derive(Debug, Subcommand)]
 pub enum TokenCommand {
     /// Revoke every token of a member and print a new one, once.
     Rotate(RotateArgs),
 }
 
-/// `dibs-server admin token rotate`.
+/// `yw-server admin token rotate`.
 #[derive(Debug, Args)]
 pub struct RotateArgs {
     /// The project's slug.
@@ -174,7 +174,7 @@ pub struct RotateArgs {
     pub handle: Handle,
 }
 
-/// `dibs-server restore`.
+/// `yw-server restore`.
 #[derive(Debug, Args)]
 pub struct RestoreArgs {
     /// The snapshot file.
@@ -197,16 +197,16 @@ mod tests {
 
     #[test]
     fn no_command_means_serving() {
-        let cli = Cli::try_parse_from(["dibs-server"]).unwrap();
+        let cli = Cli::try_parse_from(["yw-server"]).unwrap();
         assert!(cli.command.is_none());
-        let cli = Cli::try_parse_from(["dibs-server", "serve"]).unwrap();
+        let cli = Cli::try_parse_from(["yw-server", "serve"]).unwrap();
         assert!(matches!(cli.command, Some(Command::Serve)));
     }
 
     #[test]
     fn the_admin_commands_take_their_values_in_their_types() {
         let cli = Cli::try_parse_from([
-            "dibs-server",
+            "yw-server",
             "admin",
             "init",
             "--project",
@@ -224,16 +224,15 @@ mod tests {
         assert_eq!(init.admin.as_str(), "alice");
         assert!(init.login.is_none());
 
-        let cli =
-            Cli::try_parse_from(["dibs-server", "admin", "token", "rotate", "widgets", "bob"])
-                .unwrap();
+        let cli = Cli::try_parse_from(["yw-server", "admin", "token", "rotate", "widgets", "bob"])
+            .unwrap();
         assert!(matches!(
             cli.command,
             Some(Command::Admin(AdminCommand::Token(TokenCommand::Rotate(_))))
         ));
         assert!(
             Cli::try_parse_from([
-                "dibs-server",
+                "yw-server",
                 "admin",
                 "init",
                 "--project",
@@ -251,7 +250,7 @@ mod tests {
     fn a_member_is_added_with_a_role_member_by_default() {
         let add = |extra: &[&str]| {
             let mut args = vec![
-                "dibs-server",
+                "yw-server",
                 "admin",
                 "member",
                 "add",
@@ -282,7 +281,7 @@ mod tests {
     #[test]
     fn a_member_is_removed_and_a_thread_deleted_by_name_and_id() {
         let cli = Cli::try_parse_from([
-            "dibs-server",
+            "yw-server",
             "admin",
             "member",
             "remove",
@@ -297,11 +296,11 @@ mod tests {
         };
         assert_eq!(args.handle.as_str(), "bob");
         assert!(
-            Cli::try_parse_from(["dibs-server", "admin", "member", "remove", "bob"]).is_err(),
+            Cli::try_parse_from(["yw-server", "admin", "member", "remove", "bob"]).is_err(),
             "the project is named"
         );
         let cli = Cli::try_parse_from([
-            "dibs-server",
+            "yw-server",
             "admin",
             "thread",
             "delete",
@@ -317,7 +316,7 @@ mod tests {
         assert_eq!(args.thread, 31);
         assert!(
             Cli::try_parse_from([
-                "dibs-server",
+                "yw-server",
                 "admin",
                 "thread",
                 "delete",
@@ -332,7 +331,7 @@ mod tests {
     #[test]
     fn a_members_github_login_is_their_outside_login() {
         let cli = Cli::try_parse_from([
-            "dibs-server",
+            "yw-server",
             "admin",
             "member",
             "add",
@@ -357,12 +356,12 @@ mod tests {
 
     #[test]
     fn a_restore_names_its_target() {
-        assert!(Cli::try_parse_from(["dibs-server", "restore", "snap.db"]).is_err());
+        assert!(Cli::try_parse_from(["yw-server", "restore", "snap.db"]).is_err());
         let cli =
-            Cli::try_parse_from(["dibs-server", "restore", "snap.db", "--to", "dibs.db"]).unwrap();
+            Cli::try_parse_from(["yw-server", "restore", "snap.db", "--to", "yw.db"]).unwrap();
         let Some(Command::Restore(args)) = cli.command else {
             panic!("not a restore");
         };
-        assert_eq!(args.to, PathBuf::from("dibs.db"));
+        assert_eq!(args.to, PathBuf::from("yw.db"));
     }
 }

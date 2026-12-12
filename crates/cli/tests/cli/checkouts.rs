@@ -28,13 +28,13 @@ fn token_of(request: &str) -> Option<String> {
     request.get(start..start + 32).map(str::to_owned)
 }
 
-/// `dibs sync --force` as `handle` in `cwd`, run again until it sends a heartbeat: a sync started
+/// `yw sync --force` as `handle` in `cwd`, run again until it sends a heartbeat: a sync started
 /// in the background may hold the project's sync lock for a moment.
 fn sync_with_heartbeat(setup: &Setup, handle: &str, cwd: &Path, extra: &[&str]) -> Value {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let out = setup
-            .dibs_as(handle, cwd)
+            .yw_as(handle, cwd)
             .args(["sync", "--force", "--json"])
             .args(extra)
             .output()
@@ -49,10 +49,10 @@ fn sync_with_heartbeat(setup: &Setup, handle: &str, cwd: &Path, extra: &[&str]) 
     }
 }
 
-/// The branches of the claim `dibs status` shows first, as `handle` in `cwd`.
+/// The branches of the claim `yw status` shows first, as `handle` in `cwd`.
 fn claim_branches(setup: &Setup, handle: &str, cwd: &Path) -> Value {
     let out = setup
-        .dibs_as(handle, cwd)
+        .yw_as(handle, cwd)
         .args(["status", "--json"])
         .output()
         .unwrap();
@@ -127,7 +127,7 @@ fn the_sync_a_command_starts_to_send_the_hooks_counts_names_no_checkout() {
         &["new", "gh:acme/api#5", "--title", "Rates"][..],
         &["claim", "gh:acme/api#5"][..],
     ] {
-        let out = setup.dibs_as("bob", &api).args(args).output().unwrap();
+        let out = setup.yw_as("bob", &api).args(args).output().unwrap();
         assert_eq!(status(&out), 0, "{args:?}: {}", text(&out.stderr));
     }
     sync_with_heartbeat(&setup, "bob", &api, &[]);
@@ -150,8 +150,8 @@ fn the_sync_a_command_starts_to_send_the_hooks_counts_names_no_checkout() {
         .expect("the host's session names the checkout it works in");
 
     let counted = setup
-        .dibs_as("bob", &other)
-        .env("DIBS_OFF", "1")
+        .yw_as("bob", &other)
+        .env("YW_OFF", "1")
         .args(["hook", "neutral", "session-started"])
         .write_stdin(
             json!({"protocol": 1, "session": "sess-5678-efgh", "cwd": other, "thread": "main"})
@@ -162,7 +162,7 @@ fn the_sync_a_command_starts_to_send_the_hooks_counts_names_no_checkout() {
     assert_eq!(status(&counted), 0);
     let reporting = setup.server.request_log().len();
     let shown = setup
-        .dibs_as("bob", &other)
+        .yw_as("bob", &other)
         .args(["status"])
         .output()
         .unwrap();
@@ -207,13 +207,13 @@ fn the_sync_a_command_starts_to_send_the_hooks_counts_names_no_checkout() {
     );
 }
 
-/// `dibs sync --json` as bob in `cwd`, sending only what is due, run again while another sync
+/// `yw sync --json` as bob in `cwd`, sending only what is due, run again while another sync
 /// holds the project's lock.
 fn sync_due(setup: &Setup, cwd: &Path, extra: &[&str]) -> Value {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let out = setup
-            .dibs_as("bob", cwd)
+            .yw_as("bob", cwd)
             .args(["sync", "--json"])
             .args(extra)
             .output()
@@ -241,10 +241,10 @@ fn session_of(request: &str) -> Option<u64> {
     digits.parse().ok()
 }
 
-/// The branches of the claim on `item` among the live claims `dibs status` shows as bob.
+/// The branches of the claim on `item` among the live claims `yw status` shows as bob.
 fn branches_of(setup: &Setup, cwd: &Path, item: u64) -> Value {
     let out = setup
-        .dibs_as("bob", cwd)
+        .yw_as("bob", cwd)
         .args(["status", "--json"])
         .output()
         .unwrap();
@@ -272,7 +272,7 @@ fn every_session_in_one_checkout_sends_its_own_heartbeat_each_interval() {
         &["new", "gh:acme/api#6", "--title", "Search", "--json"][..],
         &["claim", "gh:acme/api#5"][..],
     ] {
-        let out = setup.dibs_as("bob", &api).args(args).output().unwrap();
+        let out = setup.yw_as("bob", &api).args(args).output().unwrap();
         assert_eq!(status(&out), 0, "{args:?}: {}", text(&out.stderr));
         if args[0] == "new" {
             items.push(json(&out)["item"]["id"].as_u64().unwrap());
@@ -342,7 +342,7 @@ fn a_session_that_ends_leaves_no_heartbeat_moment_behind() {
     assert_eq!(held_back["heartbeat"], false, "{held_back}");
 
     let ended = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args(["hook", "neutral", "session-ended"])
         .write_stdin(
             json!({"protocol": 1, "session": "sess-1234-abcd", "cwd": api, "thread": "main"})

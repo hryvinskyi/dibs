@@ -8,16 +8,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use askama::Template;
 use time::OffsetDateTime;
 
-use dibs_app::named::NamedSummary;
-use dibs_app::records::MemberRecord;
-use dibs_app::use_cases::StatusView;
-use dibs_domain::forge::ForgeRegistry;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ItemId;
-use dibs_domain::radar::{BranchName, OverlapKind};
-use dibs_domain::repo::RepoId;
-use dibs_domain::review::PrRef;
-use dibs_domain::settings::ProjectSettings;
+use yw_app::named::NamedSummary;
+use yw_app::records::MemberRecord;
+use yw_app::use_cases::StatusView;
+use yw_domain::forge::ForgeRegistry;
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
+use yw_domain::radar::{BranchName, OverlapKind};
+use yw_domain::repo::RepoId;
+use yw_domain::review::PrRef;
+use yw_domain::settings::ProjectSettings;
 
 use crate::ui::areas::held_by;
 use crate::ui::claims::view::{Activity, ClaimView, Scene};
@@ -500,7 +500,7 @@ fn conversations(corpus: &Corpus<'_>) -> Vec<Entry> {
             let author = conversation
                 .author
                 .as_ref()
-                .map_or(dibs_app::named::AuthorName::DIBS, |person| {
+                .map_or(yw_app::named::AuthorName::DIBS, |person| {
                     person.handle.as_str()
                 });
             let to = conversation.recipients.as_ref().map_or_else(

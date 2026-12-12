@@ -9,22 +9,22 @@ mod migrations {
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     use tempfile::TempDir;
 
-    use dibs_app::ports::Store;
-    use dibs_app::records::{AskedGrantRecord, ItemFilter};
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::claim::Claim;
-    use dibs_domain::ids::{ItemId, MemberId, MessageId, ProjectId, ThreadId};
-    use dibs_domain::item::{ExternalRef, ItemStatus, Priority};
-    use dibs_domain::message::{Ack, Importance};
-    use dibs_domain::wide::{WideAsk, WideReason, WideScope};
-    use dibs_store_sqlite::{OpenError, SqliteStore};
+    use yw_app::ports::Store;
+    use yw_app::records::{AskedGrantRecord, ItemFilter};
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::claim::Claim;
+    use yw_domain::ids::{ItemId, MemberId, MessageId, ProjectId, ThreadId};
+    use yw_domain::item::{ExternalRef, ItemStatus, Priority};
+    use yw_domain::message::{Ack, Importance};
+    use yw_domain::wide::{WideAsk, WideReason, WideScope};
+    use yw_store_sqlite::{OpenError, SqliteStore};
 
     static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
     /// A database file brought up to `version` only, with `rows` run on it.
     async fn database_at(version: i64, rows: &str) -> (TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("dibs.db");
+        let path = dir.path().join("yw.db");
         let options = SqliteConnectOptions::new()
             .filename(&path)
             .create_if_missing(true)
@@ -72,13 +72,13 @@ mod migrations {
         SqliteStore::open(path).await
     }
 
-    /// The requests put to `holder` that they have not answered, without whether dibs left each to
+    /// The requests put to `holder` that they have not answered, without whether yw left each to
     /// them.
     async fn unanswered(
-        tx: &mut Box<dyn dibs_app::ports::Tx>,
+        tx: &mut Box<dyn yw_app::ports::Tx>,
         project: ProjectId,
         holder: MemberId,
-    ) -> Vec<dibs_domain::grant::AskedGrant> {
+    ) -> Vec<yw_domain::grant::AskedGrant> {
         tx.unanswered_asked_grants(project, holder)
             .await
             .unwrap()
@@ -367,10 +367,10 @@ mod migrations {
 
     #[tokio::test]
     async fn slots_start_empty_and_keep_every_row_of_before() {
-        use dibs_domain::ids::{RunId, SessionId};
-        use dibs_domain::session::HostName;
-        use dibs_domain::slot::{Liveness, Purpose, SlotBoard, SlotHold, SlotName};
         use time::OffsetDateTime;
+        use yw_domain::ids::{RunId, SessionId};
+        use yw_domain::session::HostName;
+        use yw_domain::slot::{Liveness, Purpose, SlotBoard, SlotHold, SlotName};
 
         let (_dir, path) = database_at(4, &rows_at_wide()).await;
         let store = open(&path).await.unwrap();
@@ -461,10 +461,10 @@ mod migrations {
 
     #[tokio::test]
     async fn deliveries_start_empty_and_keep_every_row_of_before() {
-        use dibs_domain::delivery::{Delivery, DeliverySubject};
-        use dibs_domain::ids::SessionId;
-        use dibs_domain::slot::SlotName;
         use time::{Duration, OffsetDateTime};
+        use yw_domain::delivery::{Delivery, DeliverySubject};
+        use yw_domain::ids::SessionId;
+        use yw_domain::slot::SlotName;
 
         let rows = format!(
             "{}\n\
@@ -559,11 +559,11 @@ mod migrations {
     }
 
     #[tokio::test]
-    async fn people_keeps_every_thread_message_and_what_refers_to_them_and_lets_dibs_write() {
-        use dibs_app::records::{MessageRecord, ThreadRecord};
-        use dibs_domain::delivery::DeliverySubject;
-        use dibs_domain::message::{Author, Body, Recipients, SessionLabel, Subject};
+    async fn people_keeps_every_thread_message_and_what_refers_to_them_and_lets_yw_write() {
         use time::OffsetDateTime;
+        use yw_app::records::{MessageRecord, ThreadRecord};
+        use yw_domain::delivery::DeliverySubject;
+        use yw_domain::message::{Author, Body, Recipients, SessionLabel, Subject};
 
         let (_dir, path) = database_at(6, &rows_at_deliveries()).await;
         let store = open(&path).await.unwrap();
@@ -645,7 +645,7 @@ mod migrations {
         assert_eq!(tx.events_pruned_through(project).await.unwrap(), None);
 
         let at = OffsetDateTime::UNIX_EPOCH;
-        let of_dibs = ThreadRecord {
+        let of_yw = ThreadRecord {
             id: ThreadId(83),
             subject: Subject::parse("bob left the project").unwrap(),
             item: None,
@@ -653,7 +653,7 @@ mod migrations {
             recipients: Recipients::Project,
             created_at: at,
         };
-        tx.insert_thread(project, &of_dibs).await.unwrap();
+        tx.insert_thread(project, &of_yw).await.unwrap();
         let notice = MessageRecord {
             id: MessageId(94),
             thread: ThreadId(83),
@@ -667,10 +667,7 @@ mod migrations {
         tx.insert_message(project, &notice).await.unwrap();
         tx.commit().await.unwrap();
         let mut tx = store.begin().await.unwrap();
-        assert_eq!(
-            tx.thread(project, ThreadId(83)).await.unwrap(),
-            Some(of_dibs)
-        );
+        assert_eq!(tx.thread(project, ThreadId(83)).await.unwrap(), Some(of_yw));
         assert_eq!(
             tx.message(project, MessageId(94)).await.unwrap(),
             Some(notice)
@@ -715,7 +712,7 @@ mod migrations {
 
     #[tokio::test]
     async fn review_carries_every_claim_over_as_worked_on_and_records_no_call() {
-        use dibs_domain::review::{ClaimState, PrRef, Review};
+        use yw_domain::review::{ClaimState, PrRef, Review};
 
         let (_dir, path) = database_at(7, &rows_at_deliveries()).await;
         let store = open(&path).await.unwrap();
@@ -782,8 +779,8 @@ mod migrations {
 
     #[tokio::test]
     async fn radar_carries_every_claim_over_with_no_branch_and_starts_with_no_footprint() {
-        use dibs_domain::radar::{BranchName, BranchSource, RecordedBranch};
-        use dibs_domain::repo::RepoId;
+        use yw_domain::radar::{BranchName, BranchSource, RecordedBranch};
+        use yw_domain::repo::RepoId;
 
         let (_dir, path) = database_at(8, &rows_at_deliveries()).await;
         let store = open(&path).await.unwrap();
@@ -835,7 +832,7 @@ mod migrations {
 
     #[tokio::test]
     async fn yield_carries_every_claim_over_as_a_feature_waiting_for_nothing() {
-        use dibs_domain::handover::{ClaimKind, PendingArea};
+        use yw_domain::handover::{ClaimKind, PendingArea};
 
         let (_dir, path) = database_at(9, &rows_at_deliveries()).await;
         let store = open(&path).await.unwrap();
@@ -893,9 +890,9 @@ mod migrations {
     async fn reports_start_empty_on_a_database_of_before_and_refuse_a_malformed_row() {
         use std::collections::BTreeMap;
 
-        use dibs_domain::report::{DayCounts, DayReport, HookReport, ReportDay, Tally};
-        use dibs_domain::review::PrRef;
-        use dibs_domain::session::HostName;
+        use yw_domain::report::{DayCounts, DayReport, HookReport, ReportDay, Tally};
+        use yw_domain::review::PrRef;
+        use yw_domain::session::HostName;
 
         let (_dir, path) = database_at(10, &rows_at_deliveries()).await;
         let store = open(&path).await.unwrap();
@@ -905,7 +902,7 @@ mod migrations {
         assert!(tx.hook_reports(project, day, day).await.unwrap().is_empty());
         let report = HookReport {
             member: MemberId(11),
-            machine: dibs_domain::report::MachineId::from_bits(1),
+            machine: yw_domain::report::MachineId::from_bits(1),
             host: HostName::parse("laptop").unwrap(),
             report: DayReport {
                 day,
@@ -952,7 +949,7 @@ mod migrations {
 
     #[tokio::test]
     async fn grant_asks_start_empty_on_a_database_of_before_and_refuse_a_dangling_row() {
-        use dibs_domain::grant::{AskedGrant, GrantAsk};
+        use yw_domain::grant::{AskedGrant, GrantAsk};
 
         let (_dir, path) = database_at(11, &rows_at_deliveries()).await;
         let store = open(&path).await.unwrap();
@@ -1009,15 +1006,15 @@ mod migrations {
     async fn worktree_holds_start_empty_on_a_database_of_before_and_refuse_a_holder_twice() {
         use std::collections::BTreeMap;
 
-        use dibs_domain::grant::{AskedGrant, GrantAsk};
-        use dibs_domain::ids::SessionId;
-        use dibs_domain::report::{DayCounts, MachineId, ReportDay, Tally};
-        use dibs_domain::session::HostName;
-        use dibs_domain::slot::Purpose;
-        use dibs_domain::worktree::{
+        use time::OffsetDateTime;
+        use yw_domain::grant::{AskedGrant, GrantAsk};
+        use yw_domain::ids::SessionId;
+        use yw_domain::report::{DayCounts, MachineId, ReportDay, Tally};
+        use yw_domain::session::HostName;
+        use yw_domain::slot::Purpose;
+        use yw_domain::worktree::{
             HoldItem, Holder, PoolId, PoolKey, WorktreeHold, WorktreeName, WorktreePool,
         };
-        use time::OffsetDateTime;
 
         let rows = format!(
             "{}\n\
@@ -1191,11 +1188,11 @@ mod migrations {
 
     #[tokio::test]
     async fn branch_sources_forget_every_branch_and_what_the_radar_derived_and_keep_the_rest() {
-        use dibs_domain::event::EventKind;
-        use dibs_domain::radar::{BranchName, BranchSourceKind};
-        use dibs_domain::repo::RepoId;
-        use dibs_domain::session::{CheckoutToken, SessionCheckout};
         use time::OffsetDateTime;
+        use yw_domain::event::EventKind;
+        use yw_domain::radar::{BranchName, BranchSourceKind};
+        use yw_domain::repo::RepoId;
+        use yw_domain::session::{CheckoutToken, SessionCheckout};
 
         let rows = format!(
             "{}\n\
@@ -1239,7 +1236,7 @@ mod migrations {
             "every claim stays with its areas, and no branch recorded before"
         );
         assert!(tx.footprints(project).await.unwrap().is_empty());
-        let paths = [dibs_domain::paths::RelPath::parse("config/app.yaml").unwrap()].into();
+        let paths = [yw_domain::paths::RelPath::parse("config/app.yaml").unwrap()].into();
         assert!(
             tx.footprint_entries(project, &RepoId::implicit(), &paths)
                 .await
@@ -1271,9 +1268,9 @@ mod migrations {
         let branched = Claim {
             branches: [(
                 RepoId::implicit(),
-                dibs_domain::radar::RecordedBranch::new(
+                yw_domain::radar::RecordedBranch::new(
                     BranchName::parse("alice/51-rates").unwrap(),
-                    dibs_domain::radar::BranchSource::Checkout,
+                    yw_domain::radar::BranchSource::Checkout,
                 ),
             )]
             .into(),
@@ -1281,7 +1278,7 @@ mod migrations {
         };
         tx.save_claim(project, &branched).await.unwrap();
         let reported = SessionCheckout {
-            session: dibs_domain::ids::SessionId(31),
+            session: yw_domain::ids::SessionId(31),
             member: alice,
             checkout: CheckoutToken::parse(&format!("{:032x}", 5)).unwrap(),
             reported_at: OffsetDateTime::UNIX_EPOCH,
@@ -1367,15 +1364,15 @@ mod migrations {
 
     #[tokio::test]
     async fn a_holds_item_reads_as_named_from_before_and_keeps_whether_it_was_learned() {
-        use dibs_app::ports::StoreError;
-        use dibs_domain::ids::SessionId;
-        use dibs_domain::report::MachineId;
-        use dibs_domain::session::HostName;
-        use dibs_domain::slot::Purpose;
-        use dibs_domain::worktree::{
+        use time::OffsetDateTime;
+        use yw_app::ports::StoreError;
+        use yw_domain::ids::SessionId;
+        use yw_domain::report::MachineId;
+        use yw_domain::session::HostName;
+        use yw_domain::slot::Purpose;
+        use yw_domain::worktree::{
             HoldItem, Holder, PoolId, PoolKey, WorktreeHold, WorktreeName, WorktreePool,
         };
-        use time::OffsetDateTime;
 
         let rows = format!(
             "{}\n\
@@ -1463,8 +1460,8 @@ mod migrations {
 
     #[tokio::test]
     async fn a_claims_areas_read_as_declared_from_before_and_keep_what_an_edit_gained() {
-        use dibs_app::ports::StoreError;
-        use dibs_domain::claim::AreaOrigin;
+        use yw_app::ports::StoreError;
+        use yw_domain::claim::AreaOrigin;
 
         let (_dir, path) = database_at(13, &rows_at_deliveries()).await;
         let store = open(&path).await.unwrap();
@@ -1527,8 +1524,8 @@ mod migrations {
 
     #[tokio::test]
     async fn every_area_held_before_starts_its_clock_at_the_upgrade_and_a_held_area_needs_one() {
-        use dibs_app::ports::StoreError;
         use time::{Duration, OffsetDateTime};
+        use yw_app::ports::StoreError;
 
         let rows = format!(
             "{}\n\
@@ -1612,8 +1609,8 @@ mod migrations {
 
     #[tokio::test]
     async fn claim_threads_start_empty_keep_every_thread_of_before_and_refuse_a_dangling_row() {
-        use dibs_app::records::ClaimThread;
-        use dibs_domain::claim::ClaimInstance;
+        use yw_app::records::ClaimThread;
+        use yw_domain::claim::ClaimInstance;
 
         let (_dir, path) = database_at(14, &rows_at_deliveries()).await;
         let store = open(&path).await.unwrap();
@@ -1670,8 +1667,8 @@ mod migrations {
 
     #[tokio::test]
     async fn every_session_of_before_is_open_and_an_ending_is_kept() {
-        use dibs_domain::ids::SessionId;
         use time::OffsetDateTime;
+        use yw_domain::ids::SessionId;
 
         let (_dir, path) = database_at(16, &rows_at_deliveries()).await;
         let store = open(&path).await.unwrap();
@@ -1732,9 +1729,9 @@ mod migrations {
     #[tokio::test]
     async fn server_decisions_read_every_row_of_before_as_decided_by_people_and_refuse_half_a_decision()
      {
-        use dibs_app::ports::StoreError;
-        use dibs_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
         use time::{Duration, OffsetDateTime};
+        use yw_app::ports::StoreError;
+        use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 
         let rows = format!(
             "{}\n\
@@ -1779,7 +1776,7 @@ mod migrations {
                 },
                 nanos(25)
             )],
-            "every request of before is unsettled, and dibs decides it"
+            "every request of before is unsettled, and yw decides it"
         );
         assert_eq!(unanswered(&mut tx, project, alice).await, [asked]);
         let ask = tx.wide_ask(project, MessageId(91)).await.unwrap().unwrap();
@@ -1847,15 +1844,15 @@ mod migrations {
                  WHERE kind = 'same_file'",
             ),
             (
-                "an acknowledgement by dibs without its reason",
+                "an acknowledgement by yw without its reason",
                 "UPDATE wide_asks SET dibs_acked_at = 40",
             ),
             (
-                "a reason of dibs without its acknowledgement",
+                "a reason of yw without its acknowledgement",
                 "UPDATE wide_asks SET dibs_acked_because = 'idle'",
             ),
             (
-                "an acknowledgement by dibs for the holder's own reason",
+                "an acknowledgement by yw for the holder's own reason",
                 "UPDATE wide_asks SET dibs_acked_at = 40, dibs_acked_because = 'holder'",
             ),
             (
@@ -1994,7 +1991,7 @@ mod migrations {
         assert_eq!(
             decided,
             [(MessageId(93), nanos(25))],
-            "a request its holder answered is left to them; dibs' own message answers nothing"
+            "a request its holder answered is left to them; yw' own message answers nothing"
         );
         let left: Vec<MessageId> = unsettled
             .iter()
@@ -2035,7 +2032,7 @@ mod migrations {
         assert_eq!(
             judged,
             [(MessageId(96), nanos(35))],
-            "dibs judges only the one its holder did not answer in its own conversation"
+            "yw judges only the one its holder did not answer in its own conversation"
         );
         let left: Vec<MessageId> = unsettled
             .iter()
@@ -2069,7 +2066,7 @@ mod migrations {
                 "UPDATE wide_asks SET left_to_holder = 2",
             ),
             (
-                "an announcement both settled and acknowledged by dibs",
+                "an announcement both settled and acknowledged by yw",
                 "UPDATE wide_asks SET settled_at = 40, dibs_acked_at = 40, \
                  dibs_acked_because = 'idle' WHERE message_id = 96",
             ),
@@ -2113,14 +2110,14 @@ mod migrations {
      {
         use std::collections::BTreeSet;
 
-        use dibs_app::ports::StoreError;
-        use dibs_app::records::{
+        use time::{Duration, OffsetDateTime};
+        use yw_app::ports::StoreError;
+        use yw_app::records::{
             ChannelRecord, ChannelState, NotificationRecord, NotificationState, SendRecord,
             SendState,
         };
-        use dibs_domain::ids::{BatchId, NotificationId};
-        use dibs_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
-        use time::{Duration, OffsetDateTime};
+        use yw_domain::ids::{BatchId, NotificationId};
+        use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
 
         let rows = format!(
             "{}\n\
@@ -2212,11 +2209,11 @@ mod migrations {
             .unwrap();
         for (what, bad) in [
             (
-                "a channel of a kind dibs does not know",
+                "a channel of a kind yw does not know",
                 "UPDATE notify_channels SET kind = 'fax'",
             ),
             (
-                "a channel in a state dibs does not know",
+                "a channel in a state yw does not know",
                 "UPDATE notify_channels SET state = 'lost'",
             ),
             (
@@ -2251,7 +2248,7 @@ mod migrations {
                  (1, 12, 'telegram', 'pending', NULL, 'code-1', 900, 0, NULL, NULL, 0)",
             ),
             (
-                "a code drawn for a kind dibs does not know",
+                "a code drawn for a kind yw does not know",
                 "UPDATE notify_code_clock SET kind = 'fax'",
             ),
             (
@@ -2259,7 +2256,7 @@ mod migrations {
                 "UPDATE notify_code_clock SET drawn_at = 'soon'",
             ),
             (
-                "a notification in a state dibs does not know",
+                "a notification in a state yw does not know",
                 "UPDATE notifications SET state = 'sent'",
             ),
             (
@@ -2281,11 +2278,11 @@ mod migrations {
                  (1, 102, 11, 'message:93', 82, 42, 'pending', NULL)",
             ),
             (
-                "a send on a kind dibs does not know",
+                "a send on a kind yw does not know",
                 "UPDATE notification_sends SET kind = 'fax'",
             ),
             (
-                "a send in a state dibs does not know",
+                "a send in a state yw does not know",
                 "UPDATE notification_sends SET state = 'lost'",
             ),
             (

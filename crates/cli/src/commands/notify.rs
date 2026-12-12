@@ -1,11 +1,11 @@
-//! `dibs notify`: where dibs tells the caller, in Slack, Telegram or email, that something waits
+//! `yw notify`: where yw tells the caller, in Slack, Telegram or email, that something waits
 //! for them none of their sessions showed. The caller lists their channels, sets one, confirms it
 //! with the code that reached it, and removes it.
 
 use serde::Serialize;
 
-use dibs_client::api::{ConfirmChannel, NotifyChannel, SetChannel, SetChannelAnswer};
-use dibs_domain::notify::ChannelKind;
+use yw_client::api::{ConfirmChannel, NotifyChannel, SetChannel, SetChannelAnswer};
+use yw_domain::notify::ChannelKind;
 
 use crate::cli::{NotifyArgs, NotifyCommand};
 use crate::context::Context;
@@ -20,7 +20,7 @@ pub struct ChannelRemoved {
     pub state: &'static str,
 }
 
-/// Runs `dibs notify`.
+/// Runs `yw notify`.
 ///
 /// # Errors
 /// The [`Failure`] of the call.
@@ -137,7 +137,7 @@ pub fn set_text(address: Option<&str>, answer: &SetChannelAnswer) -> String {
             format!("Send `/start {code}` to @{bot} in Telegram within 15 minutes.")
         }
         _ => format!(
-            "A code was sent to {}. Run `dibs notify confirm <code>` within 15 minutes.",
+            "A code was sent to {}. Run `yw notify confirm <code>` within 15 minutes.",
             address.unwrap_or("the channel")
         ),
     }

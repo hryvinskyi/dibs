@@ -1,5 +1,5 @@
-//! A server that serves only newer clients, the daily check for a newer client that `dibs sync
-//! --update` makes, and `dibs self-update` refusing a release its build cannot trust.
+//! A server that serves only newer clients, the daily check for a newer client that `yw sync
+//! --update` makes, and `yw self-update` refusing a release its build cannot trust.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,7 +9,7 @@ use assert_cmd::Command;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use dibs_test_server::{Person, TestServer, two_repositories};
+use yw_test_server::{Person, TestServer, two_repositories};
 
 use crate::support::{API_REMOTE, make_checkout, status, text};
 
@@ -38,7 +38,7 @@ impl Gated {
         }
     }
 
-    /// `dibs` (the binary at `exe`) as alice in the checkout, her token handed over directly and
+    /// `yw` (the binary at `exe`) as alice in the checkout, her token handed over directly and
     /// releases read from an empty directory.
     fn run_binary(&self, exe: &Path, args: &[&str], stdin: &str) -> Output {
         let home = self.root.path().join("home");
@@ -46,15 +46,15 @@ impl Gated {
         fs::create_dir_all(&releases).unwrap();
         Command::new(exe)
             .current_dir(&self.api)
-            .env("DIBS_CONFIG_DIR", home.join("config"))
-            .env("DIBS_STATE_DIR", home.join("state"))
-            .env("DIBS_TOKEN", &self.alice.token)
+            .env("YW_CONFIG_DIR", home.join("config"))
+            .env("YW_STATE_DIR", home.join("state"))
+            .env("YW_TOKEN", &self.alice.token)
             .env(
-                "DIBS_RELEASE_URL",
+                "YW_RELEASE_URL",
                 url::Url::from_directory_path(&releases).unwrap().as_str(),
             )
-            .env_remove("DIBS_LOG")
-            .env_remove("DIBS_OFF")
+            .env_remove("YW_LOG")
+            .env_remove("YW_OFF")
             .args(args)
             .write_stdin(stdin.to_owned())
             .timeout(std::time::Duration::from_secs(60))
@@ -63,7 +63,7 @@ impl Gated {
     }
 
     fn run(&self, args: &[&str], stdin: &str) -> Output {
-        self.run_binary(Path::new(env!("CARGO_BIN_EXE_dibs")), args, stdin)
+        self.run_binary(Path::new(env!("CARGO_BIN_EXE_yw")), args, stdin)
     }
 
     fn input(&self, tool: Option<Value>) -> String {
@@ -98,7 +98,7 @@ fn a_hook_answered_426_gives_no_decision_one_warning_and_then_leaves_the_server_
     assert_eq!(first["decision"], "no_objection", "{first}");
     let notice = first["notice"].as_str().unwrap();
     assert!(notice.contains("9.0.0 or newer"), "{notice}");
-    assert!(notice.contains("dibs self-update"), "{notice}");
+    assert!(notice.contains("yw self-update"), "{notice}");
     let asked = gated.server.requests();
     let second = reply(&gated.run(&["hook", "neutral", "before-tool"], &edit));
     assert_eq!(second, json!({"protocol": 1, "decision": "no_objection"}));
@@ -115,7 +115,7 @@ fn a_command_answered_426_says_how_to_update_and_exits_3() {
     let out = gated.run(&["status"], "");
     assert_eq!(status(&out), 3, "{}", text(&out.stderr));
     assert!(
-        text(&out.stderr).contains("dibs self-update"),
+        text(&out.stderr).contains("yw self-update"),
         "{}",
         text(&out.stderr)
     );
@@ -150,21 +150,21 @@ fn a_newer_client_the_build_cannot_trust_is_not_installed_and_the_brief_names_it
         .root
         .path()
         .join("bin")
-        .join(if cfg!(windows) { "dibs.exe" } else { "dibs" });
+        .join(if cfg!(windows) { "yw.exe" } else { "yw" });
     fs::create_dir_all(exe.parent().unwrap()).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_dibs"), &exe).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_yw"), &exe).unwrap();
     let before = fs::read(&exe).unwrap();
     let out = gated.run_binary(&exe, &["sync", "--update"], "");
     assert_eq!(status(&out), 0, "{}", text(&out.stderr));
     let said = text(&out.stdout);
     if cfg!(windows) {
         assert!(
-            said.contains("dibs 9.0.0 is recommended; run dibs self-update"),
+            said.contains("yw 9.0.0 is recommended; run yw self-update"),
             "on Windows the background only tells: {said}"
         );
     } else {
         assert!(
-            said.contains("dibs 9.0.0 was not installed"),
+            said.contains("yw 9.0.0 was not installed"),
             "elsewhere the background tries to install: {said}"
         );
     }
@@ -177,7 +177,7 @@ fn a_newer_client_the_build_cannot_trust_is_not_installed_and_the_brief_names_it
     let context = brief["context"].as_str().unwrap();
     assert!(
         context.contains(&format!(
-            "[DIBS] update dibs: {} → 9.0.0",
+            "[YW] update yw: {} → 9.0.0",
             env!("CARGO_PKG_VERSION")
         )),
         "{context}"
@@ -189,7 +189,7 @@ fn a_newer_client_the_build_cannot_trust_is_not_installed_and_the_brief_names_it
 fn signed_release(root: &Path, version: &str) -> String {
     let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
     let sums = format!(
-        "{}  dibs-{version}-x86_64-unknown-linux-gnu.tar.gz\n",
+        "{}  yw-{version}-x86_64-unknown-linux-gnu.tar.gz\n",
         "0".repeat(64)
     );
     let signature = minisign::sign(
@@ -217,15 +217,15 @@ fn self_update_refuses_a_release_not_signed_by_the_key_built_in_and_keeps_the_bi
     let releases = signed_release(&root.path().join("releases"), "9.0.0");
     let exe = root
         .path()
-        .join(if cfg!(windows) { "dibs.exe" } else { "dibs" });
-    fs::copy(env!("CARGO_BIN_EXE_dibs"), &exe).unwrap();
+        .join(if cfg!(windows) { "yw.exe" } else { "yw" });
+    fs::copy(env!("CARGO_BIN_EXE_yw"), &exe).unwrap();
     let before = fs::read(&exe).unwrap();
     for args in [&["self-update"][..], &["self-update", "--version", "9.0.0"]] {
         let out = Command::new(&exe)
             .current_dir(root.path())
-            .env("DIBS_STATE_DIR", root.path().join("state"))
-            .env("DIBS_CONFIG_DIR", root.path().join("config"))
-            .env("DIBS_RELEASE_URL", &releases)
+            .env("YW_STATE_DIR", root.path().join("state"))
+            .env("YW_CONFIG_DIR", root.path().join("config"))
+            .env("YW_RELEASE_URL", &releases)
             .args(args)
             .timeout(std::time::Duration::from_secs(60))
             .output()
@@ -243,7 +243,7 @@ fn self_update_refuses_a_release_not_signed_by_the_key_built_in_and_keeps_the_bi
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     assert!(
-        names.iter().all(|name| !name.starts_with(".dibs-update-")),
+        names.iter().all(|name| !name.starts_with(".yw-update-")),
         "{names:?}"
     );
 }

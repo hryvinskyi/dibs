@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use dibs_app::ports::{ChannelRegistry, ChannelSender, LinkInbox, PublicUrl};
-use dibs_domain::notify::ChannelKind;
-use dibs_notify::{EmailSender, NotifyError, SlackSender, TelegramBot};
+use yw_app::ports::{ChannelRegistry, ChannelSender, LinkInbox, PublicUrl};
+use yw_domain::notify::ChannelKind;
+use yw_notify::{EmailSender, NotifyError, SlackSender, TelegramBot};
 
 use crate::config::NotifyConfig;
 
@@ -20,7 +20,7 @@ pub struct NotifyParts {
     pub channels: Arc<ChannelRegistry>,
     /// The Telegram bot's inbox, when there is a bot.
     pub link_inbox: Option<Arc<dyn LinkInbox>>,
-    /// The address members open dibs at, when any channel is configured.
+    /// The address members open yw at, when any channel is configured.
     pub public_url: Option<PublicUrl>,
 }
 

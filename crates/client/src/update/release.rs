@@ -16,7 +16,7 @@ use crate::client::install_crypto_provider;
 use crate::update::UpdateError;
 
 /// The releases of the public repository.
-pub const DEFAULT_RELEASES: &str = "https://github.com/hryvinskyi/dibs/releases";
+pub const DEFAULT_RELEASES: &str = "https://github.com/hryvinskyi/yardwright/releases";
 
 /// How long a download may take to connect.
 const CONNECT_LIMIT: Duration = Duration::from_secs(10);
@@ -137,9 +137,7 @@ impl HttpReleases {
             .build()
             .map_err(|error| {
                 tracing::debug!(error = %error, "the download client could not be built");
-                UpdateError::Source(
-                    "dibs could not set up its downloads on this machine".to_owned(),
-                )
+                UpdateError::Source("yw could not set up its downloads on this machine".to_owned())
             })?;
         Ok(Self { http, base })
     }

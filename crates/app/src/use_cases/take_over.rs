@@ -2,17 +2,17 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
-use dibs_domain::claim::{ClaimRequest, Takeover, decide_takeover};
-use dibs_domain::event::{EventKind, TakenOver};
-use dibs_domain::handle::Handle;
-use dibs_domain::handover::{AreaMove, ClaimKind, WithdrawReason, Withdrawal};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, SessionId, ThreadId};
-use dibs_domain::message::{Body, Importance};
-use dibs_domain::settings::format_duration;
 use time::{Duration, OffsetDateTime};
+use yw_domain::claim::{ClaimRequest, Takeover, decide_takeover};
+use yw_domain::event::{EventKind, TakenOver};
+use yw_domain::handle::Handle;
+use yw_domain::handover::{AreaMove, ClaimKind, WithdrawReason, Withdrawal};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, SessionId, ThreadId};
+use yw_domain::message::{Body, Importance};
+use yw_domain::settings::format_duration;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -37,7 +37,7 @@ pub struct TakeOverInput {
     pub session: SessionId,
     /// The areas to declare, as a person names them.
     pub areas: Vec<String>,
-    /// Why, as told to the previous holder; `None` has dibs write the standing reason, which says
+    /// Why, as told to the previous holder; `None` has yw write the standing reason, which says
     /// how long the claim showed no sign of work.
     pub reason: Option<Body>,
     /// The kind of the new claim; `None` carries on the previous claim's kind.
@@ -52,9 +52,9 @@ pub struct TakenOverClaim {
     /// The conversation of the previous claim, in which its holder was told.
     pub thread: ThreadId,
     /// The handle of the new claim's member, the caller.
-    pub holder: dibs_domain::handle::Handle,
+    pub holder: yw_domain::handle::Handle,
     /// The handle of the previous claim's member.
-    pub previous_holder: dibs_domain::handle::Handle,
+    pub previous_holder: yw_domain::handle::Handle,
     /// The item.
     pub item: ItemName,
     /// The announcements the new claim's wide scope sent to the holders of its areas: a wide scope
@@ -67,7 +67,7 @@ pub struct TakenOverClaim {
 /// told, with the reason, in the previous claim's conversation, as a `high` message that asks for
 /// no acknowledgement, so it reaches them while they work; the message names the new holder and how
 /// to write to them, since that conversation reaches the previous holder alone. Without a reason
-/// from the caller, dibs writes the standing one: how long the claim showed no sign of work, and
+/// from the caller, yw writes the standing one: how long the claim showed no sign of work, and
 /// that the new holder needs the item. A live claim is
 /// never taken over. A wide scope the new claim carries on is announced to the holders of its
 /// areas in the new member's name, since what they acknowledged before granted the previous
@@ -195,7 +195,7 @@ impl TakeOver {
             item: &named,
             body: titled_body(
                 &format!(
-                    "{holder} took over your stale claim on work item {} \"{}\". Your claim has ended; the item is theirs now.{standing} To write to {holder}: dibs send {holder}.",
+                    "{holder} took over your stale claim on work item {} \"{}\". Your claim has ended; the item is theirs now.{standing} To write to {holder}: yw send {holder}.",
                     named.label(),
                     item.title
                 ),
@@ -237,7 +237,7 @@ impl TakeOver {
     }
 }
 
-/// The reason dibs gives the previous holder when the member taking over gave none: how long
+/// The reason yw gives the previous holder when the member taking over gave none: how long
 /// nothing of the claim's work showed, from its last sign of work to `now` in whole minutes, and
 /// that the taker needs the item.
 fn standing_reason(taker: &Handle, last_seen: OffsetDateTime, now: OffsetDateTime) -> String {
@@ -254,11 +254,11 @@ mod tests {
 
     use time::Duration;
 
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::claim::TakeoverRefused;
-    use dibs_domain::event::{GrantEnd, GrantRevoked, ThreadStarted};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::message::{Author, Recipients, may_read};
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::claim::TakeoverRefused;
+    use yw_domain::event::{GrantEnd, GrantRevoked, ThreadStarted};
+    use yw_domain::handle::Handle;
+    use yw_domain::message::{Author, Recipients, may_read};
 
     use super::*;
     use crate::named::Refusal;
@@ -329,7 +329,7 @@ mod tests {
                 author: None,
                 item: Some(item),
             }),
-            "dibs starts the previous claim's conversation in nobody's name"
+            "yw starts the previous claim's conversation in nobody's name"
         );
         assert!(matches!(kinds[2], EventKind::MessagePosted(_)));
         let mut tx = env.deps.store.begin().await.unwrap();
@@ -350,7 +350,7 @@ mod tests {
             env.bob.actor.role
         ));
         let messages = tx.messages(env.project, taken.thread).await.unwrap();
-        assert_eq!(messages[0].author, Author::System, "dibs tells them");
+        assert_eq!(messages[0].author, Author::System, "yw tells them");
         assert_eq!(messages[0].label.as_str(), "dibs");
         let text = messages[0].body.as_str();
         assert!(
@@ -358,7 +358,7 @@ mod tests {
             "{text}"
         );
         assert!(
-            text.contains("To write to alice: dibs send alice."),
+            text.contains("To write to alice: yw send alice."),
             "the taker is named with how to write to them: {text}"
         );
         assert!(
@@ -394,7 +394,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn without_a_reason_dibs_tells_the_previous_holder_how_long_the_claim_was_silent() {
+    async fn without_a_reason_yw_tells_the_previous_holder_how_long_the_claim_was_silent() {
         let env = Env::new().await;
         let item = env.item("gh:acme/widgets#1").await;
         bob_claims(&env, item, &["billing"]).await;
@@ -416,7 +416,7 @@ mod tests {
         let text = messages[0].body.as_str();
         assert!(
             text.contains(
-                "Your claim has ended; the item is theirs now. alice gave no reason. Nothing of your claim's work showed for 1d1h. alice needs the work item. To write to alice: dibs send alice."
+                "Your claim has ended; the item is theirs now. alice gave no reason. Nothing of your claim's work showed for 1d1h. alice needs the work item. To write to alice: yw send alice."
             ),
             "the standing reason names the silent time in whole minutes and the taker: {text}"
         );

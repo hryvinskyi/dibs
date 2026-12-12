@@ -25,8 +25,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Deserialize;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::ids::ItemId;
+use yw_domain::area::QualifiedArea;
+use yw_domain::ids::ItemId;
 
 use crate::error::ApiError;
 use crate::fields::item_in_path;

@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{RunId, SessionId, ThreadId};
-use dibs_domain::message::Body;
-use dibs_domain::slot::{
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{RunId, SessionId, ThreadId};
+use yw_domain::message::Body;
+use yw_domain::slot::{
     CommitSha, EndWord, RunExit, SlotName, SlotRefused, WorkflowName, decide_force_release,
     decide_leave, decide_release, decide_run_finished,
 };
@@ -308,7 +308,7 @@ pub(crate) async fn declared(
 async fn ended(
     work: &mut Work,
     scene: &Scene,
-    hold: dibs_domain::slot::SlotHold,
+    hold: yw_domain::slot::SlotHold,
     slot: &SlotName,
 ) -> Result<EndedHold, AppError> {
     let holder: Handle = Names::load(work).await?.handle(hold.member)?;

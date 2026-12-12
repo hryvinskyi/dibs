@@ -1,4 +1,4 @@
-//! `dibs slot run`: take a slot, run a command while holding it, and release it when the command
+//! `yw slot run`: take a slot, run a command while holding it, and release it when the command
 //! ends.
 //!
 //! The hold is kept by this run's heartbeats; without them for two minutes it is stalled, not
@@ -14,9 +14,9 @@ use std::process::ExitStatus;
 use tokio::process::Command;
 use tokio::time::MissedTickBehavior;
 
-use dibs_client::api::{HoldMode, ReleaseSlotRequest, TakeOutcome};
-use dibs_domain::ids::RunId;
-use dibs_domain::slot::{EndWord, RunExit, SlotName};
+use yw_client::api::{HoldMode, ReleaseSlotRequest, TakeOutcome};
+use yw_domain::ids::RunId;
+use yw_domain::slot::{EndWord, RunExit, SlotName};
 
 use crate::cli::SlotRunArgs;
 use crate::commands::slot::platform::{self, Interrupt, Interrupts};
@@ -77,7 +77,7 @@ pub async fn run_command(args: SlotRunArgs, ctx: &Context) -> Result<(), Failure
     let mut interrupts = Interrupts::listen().map_err(|_| {
         Failure::config(
             "no_signals",
-            "This system does not let dibs listen for interruptions, so the command did not run.",
+            "This system does not let yw listen for interruptions, so the command did not run.",
         )
     })?;
     let mut beats = tokio::time::interval(args.heartbeat_every);
@@ -120,7 +120,7 @@ pub async fn run_command(args: SlotRunArgs, ctx: &Context) -> Result<(), Failure
     let status = status.map_err(|_| {
         Failure::config(
             "command_lost",
-            "dibs lost track of the command it started; release the slot with dibs slot release once it has ended.",
+            "yw lost track of the command it started; release the slot with yw slot release once it has ended.",
         )
     })?;
     let exit = exit_of(&status, interrupted);
@@ -190,7 +190,7 @@ async fn release(
         Err(error) => {
             tracing::debug!(error = %error, "the release did not reach the server");
             ctx.printer.note(&format!(
-                "{slot} could not be released: the server did not answer. Release it with dibs slot release {slot}."
+                "{slot} could not be released: the server did not answer. Release it with yw slot release {slot}."
             ));
         }
     }

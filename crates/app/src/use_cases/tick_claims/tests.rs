@@ -4,14 +4,14 @@
 
 use time::Duration;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::Claim;
-use dibs_domain::handover::ClaimKind;
-use dibs_domain::ids::{ItemId, ThreadId};
-use dibs_domain::item::{ExternalRef, Title};
-use dibs_domain::message::{Author, Recipients};
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::review::PrRef;
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::Claim;
+use yw_domain::handover::ClaimKind;
+use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::item::{ExternalRef, Title};
+use yw_domain::message::{Author, Recipients};
+use yw_domain::project::ProjectSlug;
+use yw_domain::review::PrRef;
 
 use super::*;
 use crate::records::{MessageRecord, ThreadRecord};
@@ -69,7 +69,7 @@ async fn claim_conversation(
         .claim_thread(env.project, &claim.instance())
         .await
         .unwrap()
-        .expect("dibs wrote about the claim")
+        .expect("yw wrote about the claim")
         .thread;
     drop(tx);
     let view = ReadThread::new(&env.deps)
@@ -153,7 +153,7 @@ async fn a_claim_unseen_for_seven_days_is_released_and_its_holder_told_in_its_co
     assert!(!message.ack_required);
     assert!(
         message.body.as_str().starts_with(
-            "Released: dibs released your claim on work item gh:acme/widgets#42 \"Work on gh:acme/widgets#42\" because nothing of its work showed for 7d"
+            "Released: yw released your claim on work item gh:acme/widgets#42 \"Work on gh:acme/widgets#42\" because nothing of its work showed for 7d"
         ),
         "{}",
         message.body.as_str()
@@ -337,7 +337,7 @@ fn the_holder_is_told_why_the_claim_ended_and_how_to_take_it_again() {
     };
     assert_eq!(
         released_stale(&item, Duration::days(7)),
-        "Released: dibs released your claim on work item gh:acme/widgets#42 \"Refund rounding\" because nothing of its work showed for 7d: no edit made under it, no push of its branch, no renewal. The item is open again. If the work goes on, claim it again (dibs claim gh:acme/widgets#42)."
+        "Released: yw released your claim on work item gh:acme/widgets#42 \"Refund rounding\" because nothing of its work showed for 7d: no edit made under it, no push of its branch, no renewal. The item is open again. If the work goes on, claim it again (yw claim gh:acme/widgets#42)."
     );
     let local = ItemName {
         external_ref: None,
@@ -350,13 +350,13 @@ fn the_holder_is_told_why_the_claim_ended_and_how_to_take_it_again() {
         ),
         "{text}"
     );
-    assert!(text.ends_with("(dibs claim 7)."), "{text}");
+    assert!(text.ends_with("(yw claim 7)."), "{text}");
 }
 
 /// A heartbeat of the person's session reporting an edit outside every area: it keeps their
 /// target claim live and moves no area's clock.
 async fn alive(env: &Env, who: &Person) {
-    use dibs_domain::edit::ReportedEdits;
+    use yw_domain::edit::ReportedEdits;
 
     let outside = ReportedEdits::new(Default::default(), true).unwrap();
     crate::use_cases::Heartbeat::new(&env.deps)
@@ -374,7 +374,7 @@ async fn edit(env: &Env, who: &Person, path: &str) {
             &who.actor,
             EditCheckInput {
                 session: who.session,
-                paths: vec![dibs_domain::paths::RepoPath::parse(path).unwrap()],
+                paths: vec![yw_domain::paths::RepoPath::parse(path).unwrap()],
                 reserve: true,
                 checkout: None,
                 worktree: None,
@@ -459,7 +459,7 @@ async fn an_area_nothing_of_the_claims_work_showed_in_for_a_week_is_given_back_a
     assert!(!message.ack_required);
     assert!(
         message.body.as_str().starts_with(
-            "Areas given back: dibs gave back default:billing of your claim on work item gh:acme/widgets#42 \"Work on gh:acme/widgets#42\": no path of its branch is in them and nothing was edited there under the claim for 7d."
+            "Areas given back: yw gave back default:billing of your claim on work item gh:acme/widgets#42 \"Work on gh:acme/widgets#42\": no path of its branch is in them and nothing was edited there under the claim for 7d."
         ),
         "{}",
         message.body.as_str()
@@ -468,7 +468,7 @@ async fn an_area_nothing_of_the_claims_work_showed_in_for_a_week_is_given_back_a
         message
             .body
             .as_str()
-            .contains("(dibs claim gh:acme/widgets#42 --area default:billing)"),
+            .contains("(yw claim gh:acme/widgets#42 --area default:billing)"),
         "{}",
         message.body.as_str()
     );
@@ -585,8 +585,8 @@ async fn a_debt_claims_idle_area_moves_to_the_feature_claim_waiting_for_it() {
 async fn footprint_of(env: &Env, item: ItemId, paths: &[&str]) {
     use crate::use_cases::testing::in_checkout;
     use crate::use_cases::{FootprintInput, FootprintRecorded, Heartbeat, RecordFootprint};
-    use dibs_domain::paths::RelPath;
-    use dibs_domain::radar::{BranchName, CommitSha, FootprintBase};
+    use yw_domain::paths::RelPath;
+    use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
 
     Heartbeat::new(&env.deps)
         .execute(
@@ -698,7 +698,7 @@ async fn a_stale_claim_keeps_its_areas_for_the_release_rule() {
 #[tokio::test]
 async fn a_takeover_of_a_claim_stale_for_ten_days_keeps_its_areas_through_the_next_sweep() {
     use crate::use_cases::{TakeOver, TakeOverInput};
-    use dibs_domain::message::Body;
+    use yw_domain::message::Body;
 
     let env = Env::with_settings(
         r#"{"stale_after": "24h", "release_after": "30d",
@@ -743,7 +743,7 @@ fn the_holder_is_told_which_areas_went_back_why_and_how_to_take_them_back() {
     let areas = [area("api:billing"), area("web:checkout")].into();
     assert_eq!(
         areas_returned(&item, &areas, Duration::days(7)),
-        "Areas given back: dibs gave back api:billing, web:checkout of your claim on work item gh:acme/widgets#42 \"Refund rounding\": no path of its branch is in them and nothing was edited there under the claim for 7d. To take them back while they are free, declare them again (dibs claim gh:acme/widgets#42 --area api:billing --area web:checkout)."
+        "Areas given back: yw gave back api:billing, web:checkout of your claim on work item gh:acme/widgets#42 \"Refund rounding\": no path of its branch is in them and nothing was edited there under the claim for 7d. To take them back while they are free, declare them again (yw claim gh:acme/widgets#42 --area api:billing --area web:checkout)."
     );
     let local = ItemName {
         external_ref: None,
@@ -752,8 +752,5 @@ fn the_holder_is_told_which_areas_went_back_why_and_how_to_take_them_back() {
     let text = areas_returned(&local, &[area("api:billing")].into(), Duration::days(30));
     assert!(text.contains("work item #7 \"Refund rounding\""), "{text}");
     assert!(text.contains("for 30d."), "{text}");
-    assert!(
-        text.ends_with("(dibs claim 7 --area api:billing)."),
-        "{text}"
-    );
+    assert!(text.ends_with("(yw claim 7 --area api:billing)."), "{text}");
 }

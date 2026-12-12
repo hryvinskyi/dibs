@@ -20,10 +20,10 @@ use std::fs::OpenOptions;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use dibs_agent_host::ports::UncheckedEdits;
-use dibs_client::state::StateDir;
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::edit::ReportedEdits;
+use yw_agent_host::ports::UncheckedEdits;
+use yw_client::state::StateDir;
+use yw_domain::area::QualifiedArea;
+use yw_domain::edit::ReportedEdits;
 
 /// The name of the spool in the project's state.
 const NAME: &str = "edits";
@@ -117,7 +117,7 @@ fn file_names(dir: &Path) -> Vec<String> {
 /// What the spool holds, for the next heartbeat: the first [`ReportedEdits::MAX_AREAS`] areas by
 /// name, and whether an edit was made outside every area, from what a heartbeat that failed left
 /// in flight and what was recorded since, each moved in flight as it is read. A file whose name
-/// records nothing this dibs reads is taken with them, so it is removed and never sent; a file that
+/// records nothing this yw reads is taken with them, so it is removed and never sent; a file that
 /// cannot be moved stays in the spool for a later read.
 pub fn recorded(state: &StateDir) -> Recorded {
     let dir = spool_dir(state);
@@ -174,14 +174,14 @@ pub fn sent(recorded: &Recorded) {
 
 #[cfg(test)]
 mod tests {
-    use dibs_client::credentials::CredentialKey;
+    use yw_client::credentials::CredentialKey;
 
     use super::*;
 
     fn state(dir: &tempfile::TempDir) -> StateDir {
         let key = CredentialKey {
-            server: dibs_client::server_url::ServerUrl::parse("https://dibs.example.com").unwrap(),
-            project: dibs_domain::project::ProjectSlug::parse("widgets").unwrap(),
+            server: yw_client::server_url::ServerUrl::parse("https://yw.example.com").unwrap(),
+            project: yw_domain::project::ProjectSlug::parse("widgets").unwrap(),
         };
         StateDir::new(dir.path(), &key)
     }

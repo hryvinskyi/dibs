@@ -173,7 +173,7 @@ export function mountInspector(app, deps) {
       if (mine.signal.aborted || signal.aborted) {
         return;
       }
-      console.error('dibs: the inspector could not be fetched', error);
+      console.error('yw: the inspector could not be fetched', error);
       location.assign(href);
       return;
     } finally {
@@ -198,7 +198,7 @@ export function mountInspector(app, deps) {
   /** @param {string} href @param {boolean} push */
   const go = (href, push) => {
     navigate(href, push).catch((error) => {
-      console.error('dibs: an in-place navigation failed', error);
+      console.error('yw: an in-place navigation failed', error);
     });
   };
 

@@ -2,7 +2,7 @@
 //! guard uses it to make and remove the worktrees a host would make and remove itself.
 //!
 //! A worktree the host would make itself is a linked worktree of the checkout, so the checkout's
-//! `.dibs.toml` governs it without anything written into it. A worktree whose git directory marks it
+//! `.yw.toml` governs it without anything written into it. A worktree whose git directory marks it
 //! as a pool's is never removed. Windows refuses to delete a directory any process works in, and a
 //! host starts the guard inside the worktree it gives back: before git removes one, this process
 //! moves to the repository's main work tree, and git runs from there. Every path handed to git or
@@ -24,25 +24,25 @@ use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use tokio::runtime::Runtime;
 
-use dibs_agent_host::adapter::OwnWorktrees;
-use dibs_agent_host::event::WorktreeLabel;
-use dibs_agent_host::ports::{
+use yw_agent_host::adapter::OwnWorktrees;
+use yw_agent_host::event::WorktreeLabel;
+use yw_agent_host::ports::{
     Afterwards, Clock, Git as HostGit, PortError, Removal, Retaken, SessionRef, WorktreeHolder,
     WorktreePool, WorktreeRecord, WorktreeTake,
 };
-use dibs_client::api::{
+use yw_client::api::{
     ReleaseWorktreeRequest, TakeWorktreeRequest, WorktreeOutcome, WorktreeRelease,
 };
-use dibs_client::checkout::Checkout;
-use dibs_client::git_dirs::GitDirs;
-use dibs_client::paths::{plain, resolved};
-use dibs_client::state::{BeatBy, WorktreeHoldRecord};
-use dibs_client::worktree_pool::read_marker;
-use dibs_client::{Client, ClientError, ClientOptions};
-use dibs_domain::ids::SessionId;
-use dibs_domain::report::MachineId;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{AgentKey, WorktreeName};
+use yw_client::checkout::Checkout;
+use yw_client::git_dirs::GitDirs;
+use yw_client::paths::{plain, resolved};
+use yw_client::state::{BeatBy, WorktreeHoldRecord};
+use yw_client::worktree_pool::read_marker;
+use yw_client::{Client, ClientError, ClientOptions};
+use yw_domain::ids::SessionId;
+use yw_domain::report::MachineId;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{AgentKey, WorktreeName};
 
 use crate::commands::worktree::DEFAULT_PURPOSE;
 use crate::commands::worktree::pool::Pool;
@@ -99,7 +99,7 @@ impl ClientWorktreePool {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|_| PortError::Refused("dibs could not start its runtime.".to_owned()))?;
+            .map_err(|_| PortError::Refused("yw could not start its runtime.".to_owned()))?;
         Ok(self.runtime.get_or_init(|| runtime))
     }
 
@@ -148,7 +148,7 @@ impl ClientWorktreePool {
             .map_err(|error| remote_error(&error).to_string())?;
         let machine = self.machine().map_err(|error| error.to_string())?;
         let purpose = Purpose::parse(DEFAULT_PURPOSE)
-            .map_err(|_| "dibs could not name the take's purpose.".to_owned())?;
+            .map_err(|_| "yw could not name the take's purpose.".to_owned())?;
         runtime.block_on(async {
             let session = self
                 .remote
@@ -245,9 +245,8 @@ impl WorktreePool for ClientWorktreePool {
     fn retake(&self, name: &WorktreeName, holder: &WorktreeHolder) -> Result<Retaken, PortError> {
         let client = self.client()?;
         let machine = self.machine()?;
-        let purpose = Purpose::parse(DEFAULT_PURPOSE).map_err(|_| {
-            PortError::Refused("dibs could not name the take's purpose.".to_owned())
-        })?;
+        let purpose = Purpose::parse(DEFAULT_PURPOSE)
+            .map_err(|_| PortError::Refused("yw could not name the take's purpose.".to_owned()))?;
         let runtime = self.runtime()?;
         let (session, took) = runtime
             .block_on(async {
@@ -500,10 +499,10 @@ impl<D: WorkingDirectory> HostGit for OwnWorktreeGit<D> {
 mod tests {
     use std::fs;
 
-    use dibs_domain::worktree::AgentKey;
+    use yw_domain::worktree::AgentKey;
 
-    use dibs_client::checkout::FILE_NAME;
-    use dibs_client::paths::canonical;
+    use yw_client::checkout::FILE_NAME;
+    use yw_client::paths::canonical;
 
     use super::*;
     use crate::commands::worktree::take::TakenWorktree;
@@ -560,7 +559,7 @@ mod tests {
             WorktreeTake::CannotServe("worktree1: its reset failed".to_owned())
         );
         let unreachable = ClientError::Network {
-            server: "https://dibs.example.com".to_owned(),
+            server: "https://yw.example.com".to_owned(),
         };
         assert!(matches!(
             took(Err(TakeError::Server(unreachable)), Vec::new()),
@@ -684,15 +683,15 @@ mod tests {
         );
     }
 
-    /// A `.dibs.toml` naming the project `acme` and its repository `api`.
+    /// A `.yw.toml` naming the project `acme` and its repository `api`.
     const CONFIG: &str =
-        "server = \"https://dibs.example.com\"\nproject = \"acme\"\nrepo = \"api\"\n";
+        "server = \"https://yw.example.com\"\nproject = \"acme\"\nrepo = \"api\"\n";
 
     #[test]
     fn the_hosts_own_worktree_is_governed_by_the_checkouts_file_and_nothing_is_written() {
         let (_dir, repo) = repository();
         fs::write(repo.join(FILE_NAME), CONFIG).unwrap();
-        fs::write(repo.join(".git/info/exclude"), "/.dibs.toml\n/tool/\n").unwrap();
+        fs::write(repo.join(".git/info/exclude"), "/.yw.toml\n/tool/\n").unwrap();
         let exclude = fs::read_to_string(repo.join(".git/info/exclude")).unwrap();
         let label = WorktreeLabel::parse("agent-a1").unwrap();
         let path = own().make_worktree(&repo, &OWN, &label).unwrap();
@@ -750,9 +749,9 @@ mod tests {
         )
         .unwrap();
         let dirs = GitDirs::at(&pooled).unwrap();
-        dibs_client::worktree_pool::write_marker(
+        yw_client::worktree_pool::write_marker(
             &dirs,
-            &dibs_client::worktree_pool::PoolWorktree {
+            &yw_client::worktree_pool::PoolWorktree {
                 checkout: repo.clone(),
                 name: name("worktree1"),
             },
@@ -814,9 +813,9 @@ mod tests {
             ],
         )
         .unwrap();
-        dibs_client::worktree_pool::write_marker(
+        yw_client::worktree_pool::write_marker(
             &GitDirs::at(&pooled).unwrap(),
-            &dibs_client::worktree_pool::PoolWorktree {
+            &yw_client::worktree_pool::PoolWorktree {
                 checkout: repo.clone(),
                 name: name("worktree1"),
             },

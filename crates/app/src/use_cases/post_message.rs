@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use dibs_domain::event::{EventKind, MessagePosted};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{MessageId, ThreadId};
-use dibs_domain::message::{Author, Body, Importance, SessionLabel};
+use yw_domain::event::{EventKind, MessagePosted};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{MessageId, ThreadId};
+use yw_domain::message::{Author, Body, Importance, SessionLabel};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -120,8 +120,8 @@ impl PostMessage {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::message::Subject;
+    use yw_domain::handle::Handle;
+    use yw_domain::message::Subject;
 
     use super::*;
     use crate::use_cases::testing::Env;
@@ -193,7 +193,7 @@ mod tests {
                 &env.alice.actor,
                 CreateMemberInput {
                     member: crate::use_cases::testing::new_member("carol"),
-                    role: dibs_domain::member::Role::Member,
+                    role: yw_domain::member::Role::Member,
                 },
             )
             .await
@@ -211,7 +211,7 @@ mod tests {
                     item: None,
                     label: label(),
                     body: Body::parse("Can you look?").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -226,7 +226,7 @@ mod tests {
                     thread: started.thread.record.id,
                     label: label(),
                     body: Body::parse("On it.").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -248,7 +248,7 @@ mod tests {
                     thread: started.thread.record.id,
                     label: label(),
                     body: Body::parse("Me too").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -262,7 +262,7 @@ mod tests {
                     thread: ThreadId(9999),
                     label: label(),
                     body: Body::parse("Hello").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -276,7 +276,7 @@ mod tests {
                     thread: started.thread.record.id,
                     label: label(),
                     body: Body::parse("Hello").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -297,7 +297,7 @@ mod tests {
                     item: None,
                     label: label(),
                     body: Body::parse("Hold on.").unwrap(),
-                    importance: dibs_domain::message::Importance::Urgent,
+                    importance: yw_domain::message::Importance::Urgent,
                     ack_required: true,
                 },
             )
@@ -316,7 +316,7 @@ mod tests {
             env.advance(time::Duration::minutes(10));
             post.execute(
                 &env.alice.actor,
-                reply(dibs_domain::message::Importance::High),
+                reply(yw_domain::message::Importance::High),
             )
             .await
             .unwrap();
@@ -325,7 +325,7 @@ mod tests {
         let refused = post
             .execute(
                 &env.alice.actor,
-                reply(dibs_domain::message::Importance::High),
+                reply(yw_domain::message::Importance::High),
             )
             .await
             .unwrap_err();
@@ -336,29 +336,29 @@ mod tests {
         assert_eq!(limited.frees_at, first_at + time::Duration::hours(1));
         post.execute(
             &env.alice.actor,
-            reply(dibs_domain::message::Importance::Normal),
+            reply(yw_domain::message::Importance::Normal),
         )
         .await
         .unwrap();
         post.execute(
             &env.bob.actor,
-            reply(dibs_domain::message::Importance::Urgent),
+            reply(yw_domain::message::Importance::Urgent),
         )
         .await
         .unwrap();
         env.advance(time::Duration::minutes(31));
         post.execute(
             &env.alice.actor,
-            reply(dibs_domain::message::Importance::High),
+            reply(yw_domain::message::Importance::High),
         )
         .await
         .unwrap();
     }
 
     #[tokio::test]
-    async fn the_announcements_dibs_sends_for_a_wide_claim_are_not_counted() {
+    async fn the_announcements_yw_sends_for_a_wide_claim_are_not_counted() {
         use crate::use_cases::{ClaimItem, ClaimItemInput, WideInput};
-        use dibs_domain::wide::WideReason;
+        use yw_domain::wide::WideReason;
 
         let env = crate::use_cases::testing::Env::with_settings(
             r#"{"raised_per_hour": 1, "areas": [{"name": "billing", "paths": ["b/**"]}, {"name": "search", "paths": ["s/**"]}]}"#,
@@ -412,7 +412,7 @@ mod tests {
                     item: None,
                     label: label(),
                     body: Body::parse("Heads up.").unwrap(),
-                    importance: dibs_domain::message::Importance::High,
+                    importance: yw_domain::message::Importance::High,
                     ack_required: false,
                 },
             )

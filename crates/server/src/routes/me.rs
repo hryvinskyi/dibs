@@ -5,9 +5,9 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Serialize;
 
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::repo::{RemoteUrl, RepoId};
-use dibs_domain::settings::SettingsDocument;
+use yw_domain::project::ProjectSlug;
+use yw_domain::repo::{RemoteUrl, RepoId};
+use yw_domain::settings::SettingsDocument;
 
 use crate::auth::Authed;
 use crate::error::ApiError;

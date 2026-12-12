@@ -35,11 +35,11 @@ function references(region) {
 
 test("a claim's inspector links its ticket, pull request, branch and the files it shares", async ({
   page,
-  dibs,
+  yw,
 }) => {
-  const seeded = await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
-  await page.goto(`${dibs.url}/ui/claims/${seeded.review}`);
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/claims/${seeded.review}`);
   const inspector = page.locator('[data-region="inspector"]');
   await expect(inspector).toHaveAttribute('data-selected', 'true');
 
@@ -55,10 +55,10 @@ test("a claim's inspector links its ticket, pull request, branch and the files i
   );
 });
 
-test("a queued ticket's inspector links every ticket it names", async ({ page, dibs }) => {
-  const seeded = await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.memberToken);
-  await page.goto(`${dibs.url}/ui/queue/${seeded.queued}`);
+test("a queued ticket's inspector links every ticket it names", async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/queue/${seeded.queued}`);
   const inspector = page.locator('[data-region="inspector"]');
   await expect(inspector).toHaveAttribute('data-selected', 'true');
 
@@ -71,10 +71,10 @@ test("a queued ticket's inspector links every ticket it names", async ({ page, d
   );
 });
 
-test('a reference in a message is a link', async ({ page, dibs }) => {
-  const seeded = await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.memberToken);
-  await page.goto(`${dibs.url}/ui/inbox/${seeded.thread}`);
+test('a reference in a message is a link', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${seeded.thread}`);
 
   const body = page.locator('.msg__body').filter({ hasText: 'May I change' });
   await expect(body.getByRole('link', { name: 'gh:acme/widgets#7' })).toHaveAttribute(

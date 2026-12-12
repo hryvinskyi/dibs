@@ -10,8 +10,8 @@ use tracing::subscriber::DefaultGuard;
 use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
-use dibs_domain::message::Importance;
-use dibs_domain::notify::{ChannelKind, NotifySubject, RETRY_AFTER, SendFailureKind};
+use yw_domain::message::Importance;
+use yw_domain::notify::{ChannelKind, NotifySubject, RETRY_AFTER, SendFailureKind};
 
 use super::*;
 use crate::records::SendState;
@@ -319,7 +319,7 @@ async fn six_notifications_due_within_an_hour_reach_the_channel_in_at_most_four_
                     Importance::Urgent,
                 )
                 .await;
-            posted.push(dibs_domain::notify::inbox_path(thread, message));
+            posted.push(yw_domain::notify::inbox_path(thread, message));
         }
         let before = world.slack.taken().len();
         world.pass().await;

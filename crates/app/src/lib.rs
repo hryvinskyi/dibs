@@ -1,7 +1,7 @@
 //! Use cases and the ports they need.
 //!
 //! Each use case is a struct built from [`Dependencies`] with one `execute` method. It opens one
-//! unit of work, loads what the domain decides on, decides through `dibs-domain`, writes the
+//! unit of work, loads what the domain decides on, decides through `yw-domain`, writes the
 //! result and appends one event per change in the same transaction, and wakes the project's
 //! followers only after the commit. The ports — the store, the clock, the id and secret generators,
 //! the hasher and the notifier — are traits of this crate; the adapters live elsewhere and are

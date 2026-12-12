@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
+use yw_domain::hot_rule::HotRuleRegistry;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;

@@ -14,19 +14,19 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use dibs_app::use_cases::StatusView;
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::forge::{Forge, ForgeRegistry, Revision};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, ThreadId};
-use dibs_domain::item::ExternalRef;
-use dibs_domain::paths::RepoPath;
-use dibs_domain::radar::BranchName;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::repo::{RemoteUrl, RepoId};
-use dibs_domain::review::PrRef;
-use dibs_domain::settings::ProjectSettings;
-use dibs_domain::text_refs::{RefContext, TextRef, scan};
+use yw_app::use_cases::StatusView;
+use yw_domain::area::QualifiedArea;
+use yw_domain::forge::{Forge, ForgeRegistry, Revision};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::item::ExternalRef;
+use yw_domain::paths::RepoPath;
+use yw_domain::radar::BranchName;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::repo::{RemoteUrl, RepoId};
+use yw_domain::review::PrRef;
+use yw_domain::settings::ProjectSettings;
+use yw_domain::text_refs::{RefContext, TextRef, scan};
 
 use crate::ui::queue::listing::listed;
 
@@ -607,9 +607,9 @@ impl LinkedText {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::hot_rule::HotRuleRegistry;
-    use dibs_domain::ref_scheme::{RefRefused, RefScheme};
-    use dibs_domain::settings::SettingsDocument;
+    use yw_domain::hot_rule::HotRuleRegistry;
+    use yw_domain::ref_scheme::{RefRefused, RefScheme};
+    use yw_domain::settings::SettingsDocument;
 
     use super::*;
 

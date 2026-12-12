@@ -1,16 +1,16 @@
 //! The project's own commands for its worktrees: `prepare` makes a missing one ready to work in,
-//! `reset` brings a reused one back to the base, `idle` stops the environment of one left free. dibs
+//! `reset` brings a reused one back to the base, `idle` stops the environment of one left free. yw
 //! knows git and its server; whatever else a worktree needs is the project's.
 //!
 //! A command is run by the system's shell (`sh -c` on Unix, `cmd /C` on Windows) with the checkout
 //! as its working directory and standard input closed. Its output goes where the caller says: on
-//! dibs's standard error, out of the way of the path dibs prints, for a person at a terminal; or
+//! yw's standard error, out of the way of the path yw prints, for a person at a terminal; or
 //! into a log file private to its user, emptied as the step starts, for a caller that must answer
-//! in time — a host waits for the pipes it handed dibs to close, and a process the command leaves
+//! in time — a host waits for the pipes it handed yw to close, and a process the command leaves
 //! running in the background would hold them open. It learns which worktree from the environment:
-//! `DIBS_WORKTREE_NAME` (`worktree2`), `DIBS_WORKTREE_PATH` (its absolute directory, which may not
-//! exist yet for `prepare`), `DIBS_WORKTREE_BASE` (the ref it is reset to) and `DIBS_CHECKOUT`
-//! (the checkout's absolute directory), beside everything dibs's own environment holds. Exit `0` is
+//! `YW_WORKTREE_NAME` (`worktree2`), `YW_WORKTREE_PATH` (its absolute directory, which may not
+//! exist yet for `prepare`), `YW_WORKTREE_BASE` (the ref it is reset to) and `YW_CHECKOUT`
+//! (the checkout's absolute directory), beside everything yw's own environment holds. Exit `0` is
 //! success; any other status, or no end within the step's time, is a failure, and a command still
 //! running then is killed with whatever it started in its process group.
 
@@ -19,8 +19,8 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
-use dibs_client::private_file::{self, Principal};
-use dibs_domain::worktree::WorktreeName;
+use yw_client::private_file::{self, Principal};
+use yw_domain::worktree::WorktreeName;
 
 use crate::commands::worktree::BACKGROUND_PREPARE;
 
@@ -112,7 +112,7 @@ impl StepFailed {
 /// Where a command's output goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Output<'a> {
-    /// dibs's standard error.
+    /// yw's standard error.
     Stderr,
     /// This file, emptied first.
     Log(&'a Path),
@@ -134,7 +134,7 @@ pub trait ProjectCommands {
         output: Output<'_>,
     ) -> Result<(), StepFailed>;
 
-    /// Runs `command` for the worktree at `site` as `step`, within `limit`, its output on dibs's
+    /// Runs `command` for the worktree at `site` as `step`, within `limit`, its output on yw's
     /// standard error.
     ///
     /// # Errors
@@ -173,10 +173,10 @@ impl ProjectCommands for ShellCommands {
         let mut shell = shell(command);
         shell
             .current_dir(site.checkout)
-            .env("DIBS_WORKTREE_NAME", site.name.as_str())
-            .env("DIBS_WORKTREE_PATH", site.path)
-            .env("DIBS_WORKTREE_BASE", site.base)
-            .env("DIBS_CHECKOUT", site.checkout)
+            .env("YW_WORKTREE_NAME", site.name.as_str())
+            .env("YW_WORKTREE_PATH", site.path)
+            .env("YW_WORKTREE_BASE", site.base)
+            .env("YW_CHECKOUT", site.checkout)
             .env_remove(BACKGROUND_PREPARE)
             .stdin(Stdio::null())
             .stdout(stdout)
@@ -210,7 +210,7 @@ impl ProjectCommands for ShellCommands {
     }
 }
 
-/// The command's standard output and standard error for `output`: dibs's standard error for both,
+/// The command's standard output and standard error for `output`: yw's standard error for both,
 /// or the log file, emptied and private to its user, for both — a project's output may hold what
 /// nobody else on the machine should read.
 fn streams(output: Output<'_>) -> io::Result<(Stdio, Stdio)> {
@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(
             ShellCommands.run(
                 Step::Reset,
-                "test \"$DIBS_WORKTREE_NAME\" = worktree1",
+                "test \"$YW_WORKTREE_NAME\" = worktree1",
                 &site,
                 long
             ),

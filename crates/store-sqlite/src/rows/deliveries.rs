@@ -4,9 +4,9 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{DeliveryRows, RaisedRows, StoreResult};
-use dibs_domain::delivery::{Delivery, DeliverySubject};
-use dibs_domain::ids::{MemberId, MessageId, ProjectId, SessionId};
+use yw_app::ports::{DeliveryRows, RaisedRows, StoreResult};
+use yw_domain::delivery::{Delivery, DeliverySubject};
+use yw_domain::ids::{MemberId, MessageId, ProjectId, SessionId};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, nanos};

@@ -6,8 +6,8 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 
-use dibs_domain::member::Role;
-use dibs_server::ui::{LOGIN_COOKIE, SESSION_COOKIE};
+use yw_domain::member::Role;
+use yw_server::ui::{LOGIN_COOKIE, SESSION_COOKIE};
 
 use crate::support::{Person, World, two_repositories};
 

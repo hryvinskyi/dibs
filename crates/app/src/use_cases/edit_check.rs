@@ -3,17 +3,17 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::Claim;
-use dibs_domain::edit::{self, EditCheckInput as DomainInput, Verdict, edit_verdicts};
-use dibs_domain::event::{EventKind, Reserved};
-use dibs_domain::grant::Grant;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::paths::RepoPath;
-use dibs_domain::radar::{BranchSource, WorktreeRef};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::reservation::ReservationPlan;
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::Claim;
+use yw_domain::edit::{self, EditCheckInput as DomainInput, Verdict, edit_verdicts};
+use yw_domain::event::{EventKind, Reserved};
+use yw_domain::grant::Grant;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::paths::RepoPath;
+use yw_domain::radar::{BranchSource, WorktreeRef};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::reservation::ReservationPlan;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -111,7 +111,7 @@ impl EditVerdicts {
 /// one claim at most: the one live claim the session took or last renewed and works on, when the
 /// edits were attributed to it, the session reported no other checkout and no other session of
 /// the member reported this one, within the last hour
-/// ([`SHARED_FOR`](dibs_domain::radar::SHARED_FOR)). A branch the claim learned from a stronger
+/// ([`SHARED_FOR`](yw_domain::radar::SHARED_FOR)). A branch the claim learned from a stronger
 /// source that still holds is kept. A `BranchRecorded` event marks a change of branch,
 /// and the claim's footprint of the repository, which measured the branch before, goes with what
 /// it made.
@@ -319,8 +319,8 @@ impl EditCheck {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::edit::{HeldReason, Verdict};
-    use dibs_domain::handle::Handle;
+    use yw_domain::edit::{HeldReason, Verdict};
+    use yw_domain::handle::Handle;
 
     use super::*;
     use crate::use_cases::testing::{Env, Person};
@@ -434,7 +434,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_reserving_check_records_its_checkouts_branch_only_on_the_claim_its_edits_touch() {
-        use dibs_domain::radar::{BranchSource, BranchSourceKind};
+        use yw_domain::radar::{BranchSource, BranchSourceKind};
 
         use crate::use_cases::testing::{START, in_checkout};
 
@@ -484,7 +484,7 @@ mod tests {
         );
         let mut tx = env.deps.store.begin().await.unwrap();
         let stored = tx.claim(env.project, item).await.unwrap().unwrap();
-        let repo = dibs_domain::repo::RepoId::implicit();
+        let repo = yw_domain::repo::RepoId::implicit();
         assert_eq!(stored.branch_source(&repo), Some(&BranchSource::Checkout));
         let reported = tx.session_checkouts(env.project, member, START).await;
         assert_eq!(reported.unwrap().len(), 1);
@@ -605,7 +605,7 @@ mod tests {
         assert_eq!(
             second.verdicts[0].touched_refs,
             [Some(
-                dibs_domain::item::ExternalRef::parse("gh:acme/widgets#1").unwrap()
+                yw_domain::item::ExternalRef::parse("gh:acme/widgets#1").unwrap()
             )],
             "each editor's item by its reference, in their order"
         );

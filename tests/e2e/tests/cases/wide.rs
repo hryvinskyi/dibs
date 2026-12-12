@@ -1,6 +1,6 @@
 //! A wide claim across the built binaries: alice holds `billing`, bob takes a wide claim over
 //! `billing` and `search` from the command line, and bob's agent's edit in `billing` is denied by
-//! the hook until alice acknowledges the announcement dibs sent her, then let through.
+//! the hook until alice acknowledges the announcement yw sent her, then let through.
 
 use serde_json::Value;
 

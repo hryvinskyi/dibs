@@ -45,18 +45,18 @@ targets=(
   aarch64-unknown-linux-gnu
 )
 
-# make_release <release dir> <version> <download dir>: one archive per target, whose `dibs` prints
+# make_release <release dir> <version> <download dir>: one archive per target, whose `yw` prints
 # the version and the target it was built for, and the SHA256SUMS that lists them.
 make_release() {
   local root="$1" version="$2" dir="$3" target name pack
   mkdir -p "$dir"
   : >"$dir/SHA256SUMS"
   for target in "${targets[@]}"; do
-    name="dibs-$version-$target"
+    name="yw-$version-$target"
     pack="$root/pack/$name"
     mkdir -p "$pack"
-    printf '#!/bin/sh\necho "dibs %s (%s)"\n' "$version" "$target" >"$pack/dibs"
-    chmod 755 "$pack/dibs"
+    printf '#!/bin/sh\necho "yw %s (%s)"\n' "$version" "$target" >"$pack/yw"
+    chmod 755 "$pack/yw"
     tar -czf "$dir/$name.tar.gz" -C "$root/pack" "$name"
     printf '%s  %s\n' "$(sha256 "$dir/$name.tar.gz")" "$name.tar.gz" >>"$dir/SHA256SUMS"
   done
@@ -119,7 +119,7 @@ install() {
   local shell="$1" os="$2" machine="$3"
   shift 3
   FAKE_OS="$os" FAKE_MACHINE="$machine" FAKE_LIBC="$libc" \
-    PATH="$shims:$path_tail" DIBS_RELEASE_URL="file://$root" DIBS_INSTALL_DIR="$dest" \
+    PATH="$shims:$path_tail" YW_RELEASE_URL="file://$root" YW_INSTALL_DIR="$dest" \
     "$shell" "${installer:-$script}" "$@"
 }
 
@@ -129,7 +129,7 @@ copy_release() {
   printf '%s' "$scratch/$1"
 }
 
-archive_name=dibs-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+archive_name=yw-0.1.0-x86_64-unknown-linux-gnu.tar.gz
 
 # Only the shells this machine has.
 shells=()
@@ -144,20 +144,20 @@ for shell in "${shells[@]}"; do
 
   dest="$scratch/$shell-ok"
   check "a good checksum installs the requested release" 0 install "$shell" Linux x86_64 --version 0.1.0
-  expect_output "the install is announced" "Installed $dest/dibs"
+  expect_output "the install is announced" "Installed $dest/yw"
   expect_output "a script with no key written in says it cannot verify signatures" "carries no release signing key"
-  check "the installed binary runs" 0 "$dest/dibs"
-  expect_output "it is the requested version for this target" "dibs 0.1.0 (x86_64-unknown-linux-gnu)"
+  check "the installed binary runs" 0 "$dest/yw"
+  expect_output "it is the requested version for this target" "yw 0.1.0 (x86_64-unknown-linux-gnu)"
 
   dest="$scratch/$shell-v"
   check "a version written with a leading v installs the same release" 0 install "$shell" Linux x86_64 --version=v0.1.0
-  check "and runs" 0 "$dest/dibs"
-  expect_output "it is that release" "dibs 0.1.0"
+  check "and runs" 0 "$dest/yw"
+  expect_output "it is that release" "yw 0.1.0"
 
   dest="$scratch/$shell-latest"
   check "with no version, the latest release installs" 0 install "$shell" Linux x86_64
-  check "and runs" 0 "$dest/dibs"
-  expect_output "it is the newest release" "dibs 0.2.0 (x86_64-unknown-linux-gnu)"
+  check "and runs" 0 "$dest/yw"
+  expect_output "it is the newest release" "yw 0.2.0 (x86_64-unknown-linux-gnu)"
 
   platforms=(
     "Darwin arm64 aarch64-apple-darwin"
@@ -170,7 +170,7 @@ for shell in "${shells[@]}"; do
     read -r os machine expected <<<"$platform"
     dest="$scratch/$shell-$os-$machine"
     check "$os on $machine installs the $expected archive" 0 install "$shell" "$os" "$machine" --version 0.1.0
-    check "and runs" 0 "$dest/dibs"
+    check "and runs" 0 "$dest/yw"
     expect_output "and is the $expected build" "($expected)"
   done
 
@@ -180,7 +180,7 @@ for shell in "${shells[@]}"; do
   dest="$scratch/$shell-tampered"
   check "an archive that does not match SHA256SUMS is refused" 1 install "$shell" Linux x86_64 --version 0.1.0
   expect_output "the refusal names the checksum" "checksum"
-  check "nothing was installed" 1 test -e "$dest/dibs"
+  check "nothing was installed" 1 test -e "$dest/yw"
 
   # The sums list another digest than the archive has.
   root="$(copy_release "wrong-sum-$shell")"
@@ -188,7 +188,7 @@ for shell in "${shells[@]}"; do
   dest="$scratch/$shell-wrong-sum"
   check "a SHA256SUMS that lists another digest is refused" 1 install "$shell" Linux x86_64 --version 0.1.0
   expect_output "the refusal names the checksum" "checksum"
-  check "nothing was installed" 1 test -e "$dest/dibs"
+  check "nothing was installed" 1 test -e "$dest/yw"
 
   # An earlier installation survives a refused one.
   dest="$scratch/$shell-kept"
@@ -196,8 +196,8 @@ for shell in "${shells[@]}"; do
   install "$shell" Linux x86_64 --version 0.2.0 >/dev/null 2>&1
   root="$scratch/tampered-$shell"
   check "a refused install over an installed one is refused" 1 install "$shell" Linux x86_64 --version 0.1.0
-  check "the installed dibs still runs" 0 "$dest/dibs"
-  expect_output "as the release it was" "dibs 0.2.0"
+  check "the installed yw still runs" 0 "$dest/yw"
+  expect_output "as the release it was" "yw 0.2.0"
 
   # The release does not list the archive.
   root="$(copy_release "unlisted-$shell")"
@@ -210,15 +210,15 @@ for shell in "${shells[@]}"; do
   dest="$scratch/$shell-missing-release"
   check "a release that does not exist is refused" 1 install "$shell" Linux x86_64 --version 9.9.9
   expect_output "the refusal says what could not be downloaded" "could not download"
-  check "nothing was installed" 1 test -e "$dest/dibs"
+  check "nothing was installed" 1 test -e "$dest/yw"
 
   # Platforms there is no release for.
   for platform in "FreeBSD amd64" "Linux riscv64" "Darwin ppc" "SunOS i86pc" "Linux i686"; do
     read -r os machine <<<"$platform"
     dest="$scratch/$shell-$os-$machine"
     check "$os on $machine is refused" 1 install "$shell" "$os" "$machine" --version 0.1.0
-    expect_output "the refusal says there is no release" "no dibs release for $os on $machine"
-    check "nothing was installed" 1 test -e "$dest/dibs"
+    expect_output "the refusal says there is no release" "no yw release for $os on $machine"
+    check "nothing was installed" 1 test -e "$dest/yw"
   done
 
   dest="$scratch/$shell-windows"
@@ -230,7 +230,7 @@ for shell in "${shells[@]}"; do
   check "a Linux system with musl is refused" 1 install "$shell" Linux x86_64 --version 0.1.0
   libc=glibc
   expect_output "the refusal says why" "glibc"
-  check "nothing was installed" 1 test -e "$dest/dibs"
+  check "nothing was installed" 1 test -e "$dest/yw"
 
   dest="$scratch/$shell-badversion"
   for version in '../etc' 'a/b' '1.0 ; touch x'; do
@@ -239,7 +239,7 @@ for shell in "${shells[@]}"; do
   check "an unknown option is refused" 1 install "$shell" Linux x86_64 --verbose
   check "--help prints the usage" 0 install "$shell" Linux x86_64 --help
   expect_output "the usage names the version option" "--version"
-  check "--help installs nothing" 1 test -e "$dest/dibs"
+  check "--help installs nothing" 1 test -e "$dest/yw"
 
   # The script as a release builds it: the run's key written in.
   installer="$signed"
@@ -247,7 +247,7 @@ for shell in "${shells[@]}"; do
   dest="$scratch/$shell-signed"
   check "a release signed by the key written in installs" 0 install "$shell" Linux x86_64 --version 0.1.0
   expect_output "the signature was checked" "signature verifies"
-  check "and runs" 0 "$dest/dibs"
+  check "and runs" 0 "$dest/yw"
   dest="$scratch/$shell-signed-latest"
   check "the latest release is checked the same way" 0 install "$shell" Linux x86_64
   expect_output "its signature too" "signature verifies"
@@ -257,28 +257,28 @@ for shell in "${shells[@]}"; do
   dest="$scratch/$shell-other-key"
   check "a release signed by another key is refused" 1 install "$shell" Linux x86_64 --version 0.1.0
   expect_output "the refusal names the signature" "does not verify"
-  check "nothing was installed" 1 test -e "$dest/dibs"
+  check "nothing was installed" 1 test -e "$dest/yw"
 
   root="$(copy_release "resummed-$shell")"
   printf '%s  %s\n' "$(printf 'x' >"$scratch/x" && sha256 "$scratch/x")" "extra.tar.gz" >>"$root/download/v0.1.0/SHA256SUMS"
   dest="$scratch/$shell-resummed"
   check "a SHA256SUMS changed after it was signed is refused" 1 install "$shell" Linux x86_64 --version 0.1.0
   expect_output "the refusal names the signature" "does not verify"
-  check "nothing was installed" 1 test -e "$dest/dibs"
+  check "nothing was installed" 1 test -e "$dest/yw"
 
   root="$(copy_release "unsigned-$shell")"
   rm "$root/download/v0.1.0/SHA256SUMS.minisig"
   dest="$scratch/$shell-unsigned"
   check "a release without a signature is refused" 1 install "$shell" Linux x86_64 --version 0.1.0
   expect_output "the refusal names the missing file" "SHA256SUMS.minisig"
-  check "nothing was installed" 1 test -e "$dest/dibs"
+  check "nothing was installed" 1 test -e "$dest/yw"
 
   root="$release"
   path_tail="$toolbox"
   dest="$scratch/$shell-no-minisign"
   check "without minisign a good checksum still installs" 0 install "$shell" Linux x86_64 --version 0.1.0
   expect_output "and it says the signature was not checked" "minisign is not installed"
-  check "and runs" 0 "$dest/dibs"
+  check "and runs" 0 "$dest/yw"
   path_tail="$PATH"
 
   installer="$as_released"

@@ -15,12 +15,12 @@ test('the acknowledge button is offered for a message that asks, to anyone but i
   assert.equal(offersAck({ ackRequired: false, author: 'alice', system: false }, 'bob', 'alice'), false);
 });
 
-test('what dibs wrote speaks for the member who started the thread, who is not asked', () => {
+test('what yw wrote speaks for the member who started the thread, who is not asked', () => {
   const fromDibs = { ackRequired: true, author: 'dibs', system: true };
   assert.equal(speaksFor(fromDibs, 'alice'), 'alice');
   assert.equal(offersAck(fromDibs, 'alice', 'alice'), false);
   assert.equal(offersAck(fromDibs, 'bob', 'alice'), true);
-  assert.equal(speaksFor(fromDibs, ''), '', 'in a thread dibs started it speaks for nobody');
+  assert.equal(speaksFor(fromDibs, ''), '', 'in a thread yw started it speaks for nobody');
   assert.equal(offersAck(fromDibs, 'dibs', ''), true, 'a member named dibs is still asked');
   assert.equal(speaksFor({ author: 'carol', system: false }, 'alice'), 'carol');
 });

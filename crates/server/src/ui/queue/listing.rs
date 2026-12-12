@@ -5,11 +5,11 @@
 //! not a ticket that waits, so the queue never lists it. Every page that lists the queue, counts
 //! it, or decides whether an item has a page in it asks [`listed`], so they agree on one rule.
 
-use dibs_app::records::ItemRecord;
-use dibs_app::use_cases::{ExcludedEntry, NamedNotReady, StatusView};
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ItemId;
+use yw_app::records::ItemRecord;
+use yw_app::use_cases::{ExcludedEntry, NamedNotReady, StatusView};
+use yw_domain::area::QualifiedArea;
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
 
 /// An item the queue lists, and whether it can be claimed now.
 #[derive(Debug, Clone, Copy)]
@@ -125,11 +125,11 @@ impl Narrowing {
 
 #[cfg(test)]
 mod tests {
-    use dibs_app::named::{ItemName, NamedItem};
-    use dibs_app::use_cases::{ReadyEntry, ReadyView};
-    use dibs_domain::ids::MemberId;
-    use dibs_domain::item::{ItemRepository, Title};
     use time::OffsetDateTime;
+    use yw_app::named::{ItemName, NamedItem};
+    use yw_app::use_cases::{ReadyEntry, ReadyView};
+    use yw_domain::ids::MemberId;
+    use yw_domain::item::{ItemRepository, Title};
 
     use super::*;
 

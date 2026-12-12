@@ -1,6 +1,6 @@
 [package]
-name = "dibs"
-description = "Command-line client of dibs"
+name = "yw"
+description = "Command-line client of yw"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,17 +9,17 @@ repository.workspace = true
 publish.workspace = true
 
 [[bin]]
-name = "dibs"
+name = "yw"
 path = "src/main.rs"
 
 [lints]
 workspace = true
 
 [dependencies]
-dibs-client = { path = "../client" }
-dibs-agent-host = { path = "../agent-host" }
-dibs-host-claude-code = { path = "../host-claude-code" }
-dibs-domain = { path = "../domain" }
+yw-client = { path = "../client" }
+yw-agent-host = { path = "../agent-host" }
+yw-host-claude-code = { path = "../host-claude-code" }
+yw-domain = { path = "../domain" }
 clap = { version = "4.6.7", features = ["derive"] }
 tokio = { version = "1.54.0", features = ["process", "rt", "signal", "sync", "time"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -38,7 +38,7 @@ rpassword = "7.5.4"
 [dev-dependencies]
 assert_cmd = "2.2.2"
 criterion = "0.8.2"
-dibs-test-server = { path = "../test-server" }
+yw-test-server = { path = "../test-server" }
 minisign = "0.10.0"
 serde_json = "1.0.154"
 sha2 = "0.11.1"

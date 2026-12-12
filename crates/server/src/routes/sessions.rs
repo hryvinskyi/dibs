@@ -11,15 +11,15 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use dibs_app::use_cases::{FromCheckout, OnBranch, RegisterSessionInput};
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::edit::{ReportedEdits, ReportedEditsError};
-use dibs_domain::ids::ItemId;
-use dibs_domain::message::SessionLabel;
-use dibs_domain::radar::BranchName;
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::ReportDay;
-use dibs_domain::session::{AgentLabel, CheckoutToken, HostName};
+use yw_app::use_cases::{FromCheckout, OnBranch, RegisterSessionInput};
+use yw_domain::area::QualifiedArea;
+use yw_domain::edit::{ReportedEdits, ReportedEditsError};
+use yw_domain::ids::ItemId;
+use yw_domain::message::SessionLabel;
+use yw_domain::radar::BranchName;
+use yw_domain::repo::RepoId;
+use yw_domain::report::ReportDay;
+use yw_domain::session::{AgentLabel, CheckoutToken, HostName};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -130,7 +130,7 @@ struct HeartbeatAnswer {
 /// checkout stores that the session works there, and records the branch on the session's one
 /// working claim when no other checkout of the session and no other session in this checkout
 /// stand in the way; one that names none records no branch. `reports` carries what the session's
-/// machine counted, one entry per day, and `machine` the id its dibs gave that machine: each day
+/// machine counted, one entry per day, and `machine` the id its yw gave that machine: each day
 /// is kept for the caller and the machine, replacing what was kept for that day. `reported` names
 /// the days whose report changed it, and `reports_accepted` every day whose report was read and is
 /// kept, so the client sends the others again; a report that cannot be read is left out and never

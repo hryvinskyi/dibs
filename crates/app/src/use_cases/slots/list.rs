@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::ProjectId;
-use dibs_domain::slot::{SlotName, SlotRefused};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ProjectId;
+use yw_domain::slot::{SlotName, SlotRefused};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;

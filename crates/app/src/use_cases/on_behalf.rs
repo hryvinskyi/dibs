@@ -1,20 +1,20 @@
-//! What dibs does with a request for a grant on the holder's behalf, wherever it decides one: it
+//! What yw does with a request for a grant on the holder's behalf, wherever it decides one: it
 //! judges the request from what it stores, and when it grants, it gives the holder's grant,
 //! settles the request and says so in the request's conversation, which both members read.
 
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::Claim;
-use dibs_domain::grant::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::Claim;
+use yw_domain::grant::{
     self, AskedGrant, GrantBlock, GrantDecision, GrantFacts, OnBehalf, decide_on_holders_behalf,
 };
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{GrantId, MessageId, ThreadId};
-use dibs_domain::message::Importance;
-use dibs_domain::radar::Footprint;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{GrantId, MessageId, ThreadId};
+use yw_domain::message::Importance;
+use yw_domain::radar::Footprint;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::ProjectSettings;
 
 use crate::error::AppError;
 use crate::named::{ItemName, NamedGrant};
@@ -26,7 +26,7 @@ use crate::use_cases::grant::{GiveGrant, Giving};
 use crate::use_cases::writing::{SystemReply, titled_body};
 use crate::work::Work;
 
-/// What dibs reads, inside one transaction of one project, to decide requests on their holders'
+/// What yw reads, inside one transaction of one project, to decide requests on their holders'
 /// behalf, and what it writes with.
 pub(crate) struct OnBehalfOf<'a> {
     /// The project's claims.
@@ -46,7 +46,7 @@ pub(crate) struct OnBehalfOf<'a> {
 }
 
 impl OnBehalfOf<'_> {
-    /// What dibs does with `asked`, asked at `asked_at`, among `records`, the project's grants as
+    /// What yw does with `asked`, asked at `asked_at`, among `records`, the project's grants as
     /// the transaction sees them (see [`decide_on_holders_behalf`]). A revoke that sticks against
     /// the request is looked for first: when one stands, no footprint is read. Otherwise the
     /// footprints of the holder's claim are read, with their paths, only while the request waits
@@ -96,7 +96,7 @@ impl OnBehalfOf<'_> {
     /// the transaction sees them (see [`decide_on_holders_behalf`]): the claim it was asked under
     /// has ended, or its holder holds the area through no claim. Closing is decided before
     /// anything else, a revoke that sticks included, so no footprint is read for it. It is all
-    /// dibs judges of a request left to its holder.
+    /// yw judges of a request left to its holder.
     pub(crate) fn closed(
         &self,
         asked: &AskedGrant,
@@ -117,7 +117,7 @@ impl OnBehalfOf<'_> {
     /// Grants `asked`, asked at `asked_at`, on its holder's behalf because of `because`, as the
     /// holder's grant, given as every grant is given (see [`GiveGrant`]) and recorded with when the
     /// oldest request it answers was asked, this one or an earlier one it settles; settles the
-    /// request, granted or not, so that dibs never decides it again; and, when the grant is new,
+    /// request, granted or not, so that yw never decides it again; and, when the grant is new,
     /// says so and why in `thread`, the request's conversation. Answers the grant given, or `None`
     /// when the same grant existed or the rules of a grant refused it.
     pub(crate) async fn grant(
@@ -176,7 +176,7 @@ impl OnBehalfOf<'_> {
     }
 }
 
-/// What dibs writes in a request's conversation when it grants the request on the holder's behalf.
+/// What yw writes in a request's conversation when it grants the request on the holder's behalf.
 struct DecidedText<'a> {
     /// The member who asked, now the grantee.
     asker: &'a Handle,
@@ -186,7 +186,7 @@ struct DecidedText<'a> {
     item: &'a ItemName,
     /// The area.
     area: &'a QualifiedArea,
-    /// Why dibs granted it, as [`GrantDecision::why`] says it.
+    /// Why yw granted it, as [`GrantDecision::why`] says it.
     why: &'a str,
     /// The grant given.
     grant: GrantId,
@@ -197,7 +197,7 @@ impl DecidedText<'_> {
     /// decides which change lands first where both meet; and who may undo it, and how.
     fn lead(&self) -> String {
         format!(
-            "Granted by dibs: {asker} may edit {area} for work item {label} \"{title}\", on {holder}'s behalf, because {why}. Where both changes meet in a file, the order rule decides which lands first. To undo it, {holder} or an admin revokes grant {grant} (dibs revoke-grant {grant}, or DELETE /v1/grants/{grant}).",
+            "Granted by yw: {asker} may edit {area} for work item {label} \"{title}\", on {holder}'s behalf, because {why}. Where both changes meet in a file, the order rule decides which lands first. To undo it, {holder} or an admin revokes grant {grant} (yw revoke-grant {grant}, or DELETE /v1/grants/{grant}).",
             asker = self.asker,
             area = self.area,
             label = self.item.label(),
@@ -211,8 +211,8 @@ impl DecidedText<'_> {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::ids::ItemId;
-    use dibs_domain::item::{ExternalRef, Title};
+    use yw_domain::ids::ItemId;
+    use yw_domain::item::{ExternalRef, Title};
 
     use super::*;
 
@@ -234,7 +234,7 @@ mod tests {
         };
         assert_eq!(
             text.lead(),
-            "Granted by dibs: bob may edit api:billing for work item gh:acme/widgets#2 \"Refund rounding\", on alice's behalf, because the claim holding the area is in review. Where both changes meet in a file, the order rule decides which lands first. To undo it, alice or an admin revokes grant 7 (dibs revoke-grant 7, or DELETE /v1/grants/7)."
+            "Granted by yw: bob may edit api:billing for work item gh:acme/widgets#2 \"Refund rounding\", on alice's behalf, because the claim holding the area is in review. Where both changes meet in a file, the order rule decides which lands first. To undo it, alice or an admin revokes grant 7 (yw revoke-grant 7, or DELETE /v1/grants/7)."
         );
     }
 }

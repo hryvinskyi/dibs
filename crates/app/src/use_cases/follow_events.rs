@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ids::EventId;
+use yw_domain::ids::EventId;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -109,10 +109,10 @@ async fn still_signed_in(work: &mut Work, actor: &Actor) -> Result<(), AppError>
 mod tests {
     use std::collections::BTreeSet;
 
-    use dibs_domain::event::EventKind;
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::ThreadId;
-    use dibs_domain::message::{Body, SessionLabel, Subject};
+    use yw_domain::event::EventKind;
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::ThreadId;
+    use yw_domain::message::{Body, SessionLabel, Subject};
 
     use super::*;
     use crate::use_cases::MAX_PAGE;
@@ -128,7 +128,7 @@ mod tests {
             item: None,
             label: SessionLabel::parse("laptop/mcp").unwrap(),
             body: Body::parse(body).unwrap(),
-            importance: dibs_domain::message::Importance::Normal,
+            importance: yw_domain::message::Importance::Normal,
             ack_required: false,
         }
     }
@@ -158,7 +158,7 @@ mod tests {
                     thread: open.thread.record.id,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("Seen.").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )

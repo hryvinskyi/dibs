@@ -29,9 +29,9 @@ use std::collections::BTreeMap;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::event::EventKind;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::MemberId;
+use yw_domain::event::EventKind;
+use yw_domain::handle::Handle;
+use yw_domain::ids::MemberId;
 
 use crate::capabilities::Capabilities;
 use crate::ports::{
@@ -349,7 +349,7 @@ pub fn next_showing(ledger: &SessionLedger, now: OffsetDateTime) -> Option<Offse
 }
 
 /// Whether an event of the project's log may bring `me` something to deliver: a message somebody
-/// else or dibs posted, or a slot offered to them. `members` names the members the event names.
+/// else or yw posted, or a slot offered to them. `members` names the members the event names.
 /// What it brings is read from the inbox, which says what reaches `me`; the event only says when
 /// to look.
 pub fn may_bring(kind: &EventKind, members: &BTreeMap<MemberId, Handle>, me: &Handle) -> bool {
@@ -364,9 +364,9 @@ pub fn may_bring(kind: &EventKind, members: &BTreeMap<MemberId, Handle>, me: &Ha
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::ids::{MessageId, ThreadId};
-    use dibs_domain::message::Importance;
-    use dibs_domain::slot::SlotName;
+    use yw_domain::ids::{MessageId, ThreadId};
+    use yw_domain::message::Importance;
+    use yw_domain::slot::SlotName;
 
     use super::*;
     use crate::adapter::HostId;
@@ -568,7 +568,7 @@ mod tests {
 
     #[test]
     fn only_a_message_by_someone_else_or_a_slot_offered_to_me_may_bring_a_delivery() {
-        use dibs_domain::event::{MessagePosted, SlotMember};
+        use yw_domain::event::{MessagePosted, SlotMember};
 
         let bob = handle("bob");
         let members = BTreeMap::from([(MemberId(1), handle("alice")), (MemberId(2), bob.clone())]);
@@ -586,7 +586,7 @@ mod tests {
             })
         };
         assert!(may_bring(&posted(Some(1)), &members, &bob));
-        assert!(may_bring(&posted(None), &members, &bob), "dibs wrote it");
+        assert!(may_bring(&posted(None), &members, &bob), "yw wrote it");
         assert!(!may_bring(&posted(Some(2)), &members, &bob), "my own");
         assert!(may_bring(&offered(2), &members, &bob));
         assert!(!may_bring(&offered(1), &members, &bob));

@@ -11,7 +11,7 @@
 //! A preparation in the background builds a whole environment, so one runs at a time: none is
 //! started while any worktree of the pool is being prepared, reset or stopped.
 
-use dibs_domain::worktree::WorktreeName;
+use yw_domain::worktree::WorktreeName;
 
 /// What this machine knows of one worktree when a take chooses.
 #[derive(Debug, Clone, PartialEq, Eq)]

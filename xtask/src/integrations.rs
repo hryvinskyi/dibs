@@ -4,10 +4,10 @@
 //!
 //! ```toml
 //! [[render]]
-//! path = "skills/dibs/SKILL.md"
+//! path = "skills/yw/SKILL.md"
 //! header = """
 //! ---
-//! name: dibs
+//! name: yw
 //! ---
 //! """
 //! ```
@@ -16,7 +16,7 @@
 //! and the source. Checking renders in memory and names every file that differs, so a change to
 //! the source that was not rendered, or a hand edit of a rendered file, fails.
 //!
-//! An integration also declares the values its JSON files must repeat from dibs's code, each by
+//! An integration also declares the values its JSON files must repeat from yw's code, each by
 //! the JSON pointer to a number and the name of the value:
 //!
 //! ```toml
@@ -89,12 +89,12 @@ struct Stamp {
     value: String,
 }
 
-/// The value named `name` that an integration's files repeat from dibs's code, as JSON; `None`
-/// for a name dibs does not know.
+/// The value named `name` that an integration's files repeat from yw's code, as JSON; `None`
+/// for a name yw does not know.
 fn stamped_value(name: &str) -> Option<serde_json::Value> {
     match name {
         "worktree_hook_timeout" => Some(serde_json::Value::from(
-            dibs_agent_host::adapter::WorktreeTerms::HOOK_TIMEOUT.as_secs(),
+            yw_agent_host::adapter::WorktreeTerms::HOOK_TIMEOUT.as_secs(),
         )),
         _ => None,
     }
@@ -173,7 +173,7 @@ pub fn render(root: &Path) -> Result<Vec<Rendered>, RenderError> {
                 ))
             })?;
             let value = stamped_value(&stamp.value)
-                .ok_or_else(|| invalid(format!("dibs has no value named '{}'", stamp.value)))?;
+                .ok_or_else(|| invalid(format!("yw has no value named '{}'", stamp.value)))?;
             let file = dir.join(inside);
             let document = match stamped.entry(file.clone()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -292,7 +292,7 @@ mod tests {
         fs::create_dir_all(dir.path().join("docs")).unwrap();
         fs::write(
             dir.path().join(SOURCE),
-            "# Working with dibs\n\nClaim first.\n",
+            "# Working with yw\n\nClaim first.\n",
         )
         .unwrap();
         dir
@@ -318,22 +318,22 @@ mod tests {
         integration(
             dir.path(),
             "alpha",
-            "[[render]]\npath = \"skills/dibs/GUIDE.md\"\nheader = \"---\\nname: dibs\\n---\"\n",
+            "[[render]]\npath = \"skills/yw/GUIDE.md\"\nheader = \"---\\nname: yw\\n---\"\n",
         );
         integration(dir.path(), "beta", "[[render]]\npath = \"AGENTS.md\"\n");
         let changed = write(dir.path()).unwrap();
         assert_eq!(
             changed,
             [
-                PathBuf::from("integrations/alpha/skills/dibs/GUIDE.md"),
+                PathBuf::from("integrations/alpha/skills/yw/GUIDE.md"),
                 PathBuf::from("integrations/beta/AGENTS.md")
             ]
         );
         let guide =
-            fs::read_to_string(dir.path().join("integrations/alpha/skills/dibs/GUIDE.md")).unwrap();
+            fs::read_to_string(dir.path().join("integrations/alpha/skills/yw/GUIDE.md")).unwrap();
         assert_eq!(
             guide,
-            format!("---\nname: dibs\n---\n{MARKER}\n\n# Working with dibs\n\nClaim first.\n")
+            format!("---\nname: yw\n---\n{MARKER}\n\n# Working with yw\n\nClaim first.\n")
         );
         assert!(stale(dir.path()).unwrap().is_empty());
         assert!(
@@ -349,7 +349,7 @@ mod tests {
         write(dir.path()).unwrap();
         fs::write(
             dir.path().join(SOURCE),
-            "# Working with dibs\n\nClaim before editing.\n",
+            "# Working with yw\n\nClaim before editing.\n",
         )
         .unwrap();
         assert_eq!(
@@ -384,14 +384,14 @@ mod tests {
             "a value that is not the code's is stale"
         );
         write(dir.path()).unwrap();
-        let timeout = dibs_agent_host::adapter::WorktreeTerms::HOOK_TIMEOUT.as_secs();
+        let timeout = yw_agent_host::adapter::WorktreeTerms::HOOK_TIMEOUT.as_secs();
         assert_eq!(fs::read_to_string(&file).unwrap(), hooks(timeout));
         assert!(stale(dir.path()).unwrap().is_empty());
         assert!(write(dir.path()).unwrap().is_empty());
     }
 
     #[test]
-    fn a_stamp_names_a_value_dibs_knows_and_a_number_its_file_has() {
+    fn a_stamp_names_a_value_yw_knows_and_a_number_its_file_has() {
         for (manifest, file) in [
             (STAMPED.replace("worktree_hook_timeout", "nap"), hooks(5)),
             (STAMPED.replace("/Wait/0", "/Sleep/0"), hooks(5)),

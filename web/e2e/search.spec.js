@@ -46,10 +46,10 @@ async function tabTo(page, target) {
   throw new Error('Tab did not reach the element');
 }
 
-test('the command key with K and / open the palette, and Escape gives the focus back', async ({ page, dibs }) => {
-  await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
-  await page.goto(`${dibs.url}/ui/claims`);
+test('the command key with K and / open the palette, and Escape gives the focus back', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/claims`);
   const heading = page.getByRole('heading', { level: 1 });
 
   await heading.focus();
@@ -70,13 +70,13 @@ test('the command key with K and / open the palette, and Escape gives the focus 
 
 test("typing in the rail's search box opens the palette, tabbing onto it does not, and a title's word finds its claim", async ({
   page,
-  dibs,
+  yw,
 }) => {
-  await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
-  await page.goto(`${dibs.url}/ui/claims`);
+  await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/claims`);
 
-  await page.locator('#rail .brand').getByRole('link', { name: 'dibs' }).focus();
+  await page.locator('#rail .brand').getByRole('link', { name: 'Yardwright' }).focus();
   await tabTo(page, railSearch(page));
   await expect(palette(page)).toBeHidden();
 
@@ -93,10 +93,10 @@ test("typing in the rail's search box opens the palette, tabbing onto it does no
   await expect(railSearch(page)).toHaveValue('');
 });
 
-test('a palette opened again before its closing is handled keeps what is typed in it', async ({ page, dibs }) => {
-  await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
-  await page.goto(`${dibs.url}/ui/claims`);
+test('a palette opened again before its closing is handled keeps what is typed in it', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/claims`);
   await page.keyboard.press('ControlOrMeta+k');
   await expect(palette(page)).toBeVisible();
 
@@ -125,10 +125,10 @@ test('a palette opened again before its closing is handled keeps what is typed i
 
 test("a pull request's number finds it first, its outside link is GitHub's, and Enter opens its claim", async ({
   page,
-  dibs,
+  yw,
 }) => {
-  const seeded = await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
 
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('input[data-palette-input]').fill('12');
@@ -141,14 +141,14 @@ test("a pull request's number finds it first, its outside link is GitHub's, and 
   );
 
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(`${dibs.url}/ui/claims/${seeded.review}`);
+  await expect(page).toHaveURL(`${yw.url}/ui/claims/${seeded.review}`);
   await expect(page.locator('[data-region="inspector"] [data-inspector-heading]')).toHaveText(TITLES.review);
 });
 
-test('a search that fails for a new query leaves no hit of the earlier query to open', async ({ page, dibs }) => {
-  await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
-  await page.goto(`${dibs.url}/ui/claims`);
+test('a search that fails for a new query leaves no hit of the earlier query to open', async ({ page, yw }) => {
+  await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/claims`);
   await page.route(/\/ui\/search\?.*palette=1/, async (route) => {
     const query = new URL(route.request().url()).searchParams.get('q');
     if (query === 'refund') {
@@ -179,16 +179,16 @@ test('a search that fails for a new query leaves no hit of the earlier query to 
   // With no hit to open, Enter submits the palette's own form for what is typed: the search page
   // for "refund", never a page of the earlier query's hits.
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(`${dibs.url}/ui/search?q=refund`);
+  await expect(page).toHaveURL(`${yw.url}/ui/search?q=refund`);
 });
 
 test('the line saying a search failed gives way to the hits of the next search that answers', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
-  await page.goto(`${dibs.url}/ui/claims`);
+  await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/claims`);
   await page.route(/\/ui\/search\?.*palette=1/, async (route) => {
     if (new URL(route.request().url()).searchParams.get('q') === 'refund') {
       await route.fulfill({ status: 503, contentType: 'text/plain', body: 'unavailable' });

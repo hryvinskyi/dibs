@@ -4,7 +4,7 @@
 
 use serde::Deserialize;
 
-use dibs_domain::ids::ItemId;
+use yw_domain::ids::ItemId;
 
 use crate::ui::claims::view::{Activity, ClaimView};
 use crate::ui::links::query_value;

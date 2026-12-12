@@ -6,15 +6,15 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::event::{self, EventKind, PrReported};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::ItemStatus;
-use dibs_domain::paths::RelPath;
-use dibs_domain::pr_status::{PrState, pr_status};
-use dibs_domain::radar::{BranchName, BranchSource};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::review::{
+use yw_domain::event::{self, EventKind, PrReported};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ItemId;
+use yw_domain::item::ItemStatus;
+use yw_domain::paths::RelPath;
+use yw_domain::pr_status::{PrState, pr_status};
+use yw_domain::radar::{BranchName, BranchSource};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::review::{
     DropRequest, PrEnd, PrRef, PrSettled, ReviewRequest, decide_drop_pr, decide_pr_end,
     decide_review, merge_counts,
 };
@@ -358,7 +358,7 @@ impl ReportPr {
                     .unwrap_or_default();
                 let text = |item: &str, title: &str| {
                     format!(
-                        "pull request {pr} {how}. Your claim on work item {item} \"{title}\" stays in review on {waiting}, but their merges no longer complete it: record the pull request that brings this work in (dibs claim review {item} --pr <owner>/<repo>#<number>), or mark the item done yourself once it is in."
+                        "pull request {pr} {how}. Your claim on work item {item} \"{title}\" stays in review on {waiting}, but their merges no longer complete it: record the pull request that brings this work in (yw claim review {item} --pr <owner>/<repo>#<number>), or mark the item done yourself once it is in."
                     )
                 };
                 tell_holder(

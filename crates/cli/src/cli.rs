@@ -6,27 +6,27 @@ use std::time::Duration;
 
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 
-use dibs_client::ClientOptions;
-use dibs_domain::escalation::EscalationReason;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{GrantId, MessageId, ThreadId};
-use dibs_domain::item::{ExternalRef, ItemKey, ItemStatus, Title};
-use dibs_domain::member::{DisplayName, ExternalLogin, Role};
-use dibs_domain::message::{Importance, Subject};
-use dibs_domain::notify::ChannelKind;
-use dibs_domain::radar::BranchName;
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::RefusalId;
-use dibs_domain::review::PrRef;
-use dibs_domain::settings::parse_duration;
-use dibs_domain::slot::{Purpose, SlotName};
-use dibs_domain::worktree::{AgentKey, WorktreeName};
+use yw_client::ClientOptions;
+use yw_domain::escalation::EscalationReason;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{GrantId, MessageId, ThreadId};
+use yw_domain::item::{ExternalRef, ItemKey, ItemStatus, Title};
+use yw_domain::member::{DisplayName, ExternalLogin, Role};
+use yw_domain::message::{Importance, Subject};
+use yw_domain::notify::ChannelKind;
+use yw_domain::radar::BranchName;
+use yw_domain::repo::RepoId;
+use yw_domain::report::RefusalId;
+use yw_domain::review::PrRef;
+use yw_domain::settings::parse_duration;
+use yw_domain::slot::{Purpose, SlotName};
+use yw_domain::worktree::{AgentKey, WorktreeName};
 
 use crate::commands::work::branch::NamedBranch;
 
 /// Claim work, check edits and talk to the people and agents working on the same repositories.
 #[derive(Debug, Parser)]
-#[command(name = "dibs", version)]
+#[command(name = "yw", version)]
 pub struct Cli {
     /// Print every answer as JSON on standard output.
     #[arg(long, global = true)]
@@ -42,7 +42,7 @@ pub enum Invocation {
     /// Answer an agent host's hook: read its input on standard input, print its reply. Always
     /// succeeds; a problem is a line in the reply, never a refusal.
     Hook(HookArgs),
-    /// Show the agent hosts this dibs supports, what each can carry, and what this machine has
+    /// Show the agent hosts this yw supports, what each can carry, and what this machine has
     /// for them.
     Doctor,
     /// The commands that talk to the server.
@@ -50,7 +50,7 @@ pub enum Invocation {
     Service(Command),
 }
 
-/// `dibs hook`.
+/// `yw hook`.
 #[derive(Debug, Args)]
 pub struct HookArgs {
     /// The agent host (`neutral`, …).
@@ -77,10 +77,10 @@ pub enum Command {
     Dep(DepCommand),
     /// Create a work item for a reference, or show the one it already names.
     New(NewArgs),
-    /// Claim a work item, or renew your claim, with the areas you will change; `dibs claim review`
-    /// records the pull request of a claim you hold, and `dibs claim narrow` gives areas of it up.
+    /// Claim a work item, or renew your claim, with the areas you will change; `yw claim review`
+    /// records the pull request of a claim you hold, and `yw claim narrow` gives areas of it up.
     Claim(Box<ClaimArgs>),
-    /// Take over another member's stale claim; dibs tells them why, in your words or its own.
+    /// Take over another member's stale claim; yw tells them why, in your words or its own.
     Takeover(TakeoverArgs),
     /// Release your claim; the item is open again.
     Release(KeyArgs),
@@ -92,7 +92,7 @@ pub enum Command {
     Grant(GrantArgs),
     /// Ask whoever holds an area for a grant there, for your claim on a work item.
     AskGrant(AskGrantArgs),
-    /// Revoke a grant: one you gave, one dibs gave on your behalf, or, as an admin, any grant.
+    /// Revoke a grant: one you gave, one yw gave on your behalf, or, as an admin, any grant.
     RevokeGrant(RevokeGrantArgs),
     /// Start a conversation with members or with the whole project.
     Send(SendArgs),
@@ -100,7 +100,7 @@ pub enum Command {
     Inbox(InboxArgs),
     /// Show a conversation and its messages.
     Thread(ThreadArgs),
-    /// Mark a conversation read, every message dibs wrote to you, or every conversation about a
+    /// Mark a conversation read, every message yw wrote to you, or every conversation about a
     /// work item.
     Read(ReadArgs),
     /// Acknowledge a message that asks for it, once you have read it.
@@ -108,11 +108,11 @@ pub enum Command {
     /// Ask the project's arbiters to settle what you and another member's agent do not agree on:
     /// who goes first on a work item, a slot, or a conversation left unanswered.
     Escalate(EscalateArgs),
-    /// List where dibs tells you when something waits for you and none of your sessions showed it
-    /// (Slack, Telegram, email), set one of them, confirm it with the code dibs sends, or remove
+    /// List where yw tells you when something waits for you and none of your sessions showed it
+    /// (Slack, Telegram, email), set one of them, confirm it with the code yw sends, or remove
     /// one.
     Notify(NotifyArgs),
-    /// Tell the project's admins that a refusal of dibs was wrong, or that you resolved a rebase
+    /// Tell the project's admins that a refusal of yw was wrong, or that you resolved a rebase
     /// conflict by hand.
     #[command(subcommand)]
     Feedback(FeedbackCommand),
@@ -121,7 +121,7 @@ pub enum Command {
     #[command(subcommand)]
     Slot(SlotCommand),
     /// Take, release, list and prepare the worktrees this checkout lends its agents: a fixed pool
-    /// beside it, one holder each, declared by the [worktrees] table of .git/dibs/worktrees.toml.
+    /// beside it, one holder each, declared by the [worktrees] table of .git/yw/worktrees.toml.
     #[command(subcommand)]
     Worktree(WorktreeCommand),
     /// Send a heartbeat and refresh what this machine remembers about the project, as far as
@@ -130,7 +130,7 @@ pub enum Command {
     /// Serve the same operations as tools over the Model Context Protocol on standard input and
     /// output, for an agent that can call tools.
     Mcp(McpArgs),
-    /// Replace this dibs with a newer release, checked against the release key built into it.
+    /// Replace this yw with a newer release, checked against the release key built into it.
     SelfUpdate(SelfUpdateArgs),
     /// Manage the project (admins only).
     #[command(subcommand)]
@@ -163,17 +163,17 @@ impl Command {
     }
 }
 
-/// `dibs mcp`.
+/// `yw mcp`.
 #[derive(Debug, Args)]
 pub struct McpArgs {
     /// The agent host that starts the server. A host that can wake a session waiting for its
-    /// person gets what it needs for that when `DIBS_PUSH_TO_IDLE=1` is set for the session;
+    /// person gets what it needs for that when `YW_PUSH_TO_IDLE=1` is set for the session;
     /// otherwise the server is the same for every host.
     #[arg(long)]
     pub host: Option<String>,
 }
 
-/// `dibs sync`.
+/// `yw sync`.
 #[derive(Debug, Args)]
 pub struct SyncArgs {
     /// The agent host whose session the heartbeat is for.
@@ -188,7 +188,7 @@ pub struct SyncArgs {
     /// Print nothing.
     #[arg(long)]
     pub quiet: bool,
-    /// Also ask the server, at most once a day, which dibs it recommends, and install it when it
+    /// Also ask the server, at most once a day, which yw it recommends, and install it when it
     /// is newer than this one.
     #[arg(long)]
     pub update: bool,
@@ -203,7 +203,7 @@ pub struct SyncArgs {
     pub heartbeat_only: bool,
 }
 
-/// `dibs self-update`.
+/// `yw self-update`.
 #[derive(Debug, Args)]
 pub struct SelfUpdateArgs {
     /// The release to install (1.2.3 or v1.2.3); the newest when absent. Never an older one.
@@ -211,10 +211,10 @@ pub struct SelfUpdateArgs {
     pub version: Option<String>,
 }
 
-/// `dibs login`.
+/// `yw login`.
 #[derive(Debug, Args)]
 pub struct LoginArgs {
-    /// The server, when no `.dibs.toml` names it.
+    /// The server, when no `.yw.toml` names it.
     #[arg(long)]
     pub server: Option<String>,
     /// Keep the token in the operating system's credential store instead of the credentials file.
@@ -246,7 +246,7 @@ impl From<StatusArg> for ItemStatus {
     }
 }
 
-/// `dibs items`.
+/// `yw items`.
 #[derive(Debug, Args)]
 pub struct ItemsArgs {
     /// Only the items you hold.
@@ -257,7 +257,7 @@ pub struct ItemsArgs {
     pub status: Option<StatusArg>,
 }
 
-/// `dibs new`.
+/// `yw new`.
 #[derive(Debug, Args)]
 pub struct NewArgs {
     /// The reference in the outside tracker, `scheme:value` (`gh:acme/api#42`).
@@ -276,7 +276,7 @@ pub struct KeyArgs {
     pub key: ItemKey,
 }
 
-/// `dibs claim`.
+/// `yw claim`.
 #[derive(Debug, Args)]
 #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
 pub struct ClaimArgs {
@@ -311,7 +311,7 @@ pub struct ClaimArgs {
     pub branches: Vec<NamedBranch>,
 }
 
-/// What `dibs claim` does with a claim the member holds.
+/// What `yw claim` does with a claim the member holds.
 #[derive(Debug, Subcommand)]
 pub enum ClaimAction {
     /// Record a pull request of your claim: the claim waits in review and never goes stale while
@@ -326,7 +326,7 @@ pub enum ClaimAction {
     Narrow(NarrowArgs),
 }
 
-/// `dibs claim narrow`.
+/// `yw claim narrow`.
 #[derive(Debug, Args)]
 pub struct NarrowArgs {
     /// The item: its local id or its reference.
@@ -337,7 +337,7 @@ pub struct NarrowArgs {
     pub areas: Vec<String>,
 }
 
-/// `dibs claim review`.
+/// `yw claim review`.
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("which").required(true).args(["pr", "drop_pr"])))]
 pub struct ReviewArgs {
@@ -361,7 +361,7 @@ pub struct ReviewArgs {
     pub drop_pr: Option<PrRef>,
 }
 
-/// `dibs dep`.
+/// `yw dep`.
 #[derive(Debug, Subcommand)]
 pub enum DepCommand {
     /// Record that the item is blocked by another; an import never removes this edge.
@@ -370,7 +370,7 @@ pub enum DepCommand {
     Rm(DepArgs),
 }
 
-/// `dibs dep add` and `dibs dep rm`.
+/// `yw dep add` and `yw dep rm`.
 #[derive(Debug, Args)]
 pub struct DepArgs {
     /// The item that waits: its local id or its reference.
@@ -381,14 +381,14 @@ pub struct DepArgs {
     pub blocked_by: ItemKey,
 }
 
-/// `dibs takeover`.
+/// `yw takeover`.
 #[derive(Debug, Args)]
 pub struct TakeoverArgs {
     /// The item: its local id or its reference.
     #[arg(value_parser = ItemKey::parse)]
     pub key: ItemKey,
-    /// Why, sent to the member who held it. Leave it out, with a dibs server from 0.1.11 on, and
-    /// dibs tells them how long their claim showed no sign of work.
+    /// Why, sent to the member who held it. Leave it out, with a yw server from 0.1.11 on, and
+    /// yw tells them how long their claim showed no sign of work.
     #[arg(long)]
     pub reason: Option<String>,
     /// An area you will change. Repeat it for several.
@@ -402,7 +402,7 @@ pub struct TakeoverArgs {
     pub feature: bool,
 }
 
-/// `dibs check`.
+/// `yw check`.
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("what").required(true).args(["paths", "git_range", "push"])))]
 pub struct CheckArgs {
@@ -434,7 +434,7 @@ pub struct CheckArgs {
     pub url: Option<String>,
 }
 
-/// `dibs grant`.
+/// `yw grant`.
 #[derive(Debug, Args)]
 pub struct GrantArgs {
     /// The grantee's work item: its local id or its reference.
@@ -448,7 +448,7 @@ pub struct GrantArgs {
     pub to: Handle,
 }
 
-/// `dibs ask-grant`.
+/// `yw ask-grant`.
 #[derive(Debug, Args)]
 pub struct AskGrantArgs {
     /// Your work item, the one that needs the edit: its local id or its reference.
@@ -459,7 +459,7 @@ pub struct AskGrantArgs {
     pub area: String,
 }
 
-/// `dibs revoke-grant`.
+/// `yw revoke-grant`.
 #[derive(Debug, Args)]
 pub struct RevokeGrantArgs {
     /// The grant's id.
@@ -475,7 +475,7 @@ fn parse_grant(text: &str) -> Result<GrantId, String> {
         .ok_or_else(|| format!("'{text}' is not a grant id; ids are whole numbers"))
 }
 
-/// `dibs send`.
+/// `yw send`.
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("recipients").required(true).args(["to", "project"])))]
 pub struct SendArgs {
@@ -501,7 +501,7 @@ pub struct SendArgs {
     pub body: String,
 }
 
-/// `dibs inbox`.
+/// `yw inbox`.
 #[derive(Debug, Args)]
 pub struct InboxArgs {
     /// Only the conversations with messages you have not read.
@@ -512,10 +512,10 @@ pub struct InboxArgs {
     pub unacked: bool,
 }
 
-/// `dibs ack`.
+/// `yw ack`.
 #[derive(Debug, Args)]
 pub struct AckArgs {
-    /// The message's id, as `dibs thread` and `dibs inbox --unacked` show it.
+    /// The message's id, as `yw thread` and `yw inbox --unacked` show it.
     #[arg(value_parser = parse_message)]
     pub id: MessageId,
 }
@@ -528,7 +528,7 @@ fn parse_message(text: &str) -> Result<MessageId, String> {
         .ok_or_else(|| format!("'{text}' is not a message id; ids are whole numbers"))
 }
 
-/// `dibs feedback`.
+/// `yw feedback`.
 #[derive(Debug, Subcommand)]
 pub enum FeedbackCommand {
     /// A refusal that was wrong, by the id its reason ends with (`r-7f3a`).
@@ -538,7 +538,7 @@ pub enum FeedbackCommand {
     Conflict(ConflictArgs),
 }
 
-/// `dibs feedback false-refusal`.
+/// `yw feedback false-refusal`.
 #[derive(Debug, Args)]
 pub struct FalseRefusalArgs {
     /// The refusal's id, as its reason shows it.
@@ -551,7 +551,7 @@ pub struct FalseRefusalArgs {
     pub reason: String,
 }
 
-/// `dibs feedback conflict`.
+/// `yw feedback conflict`.
 #[derive(Debug, Args)]
 pub struct ConflictArgs {
     /// The file, relative to the current directory or absolute.
@@ -563,7 +563,7 @@ pub struct ConflictArgs {
     pub reason: String,
 }
 
-/// `dibs escalate`.
+/// `yw escalate`.
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("subject").required(true).args(["item", "slot", "thread"])))]
 pub struct EscalateArgs {
@@ -581,7 +581,7 @@ pub struct EscalateArgs {
     pub reason: EscalationReason,
 }
 
-/// `dibs notify`: without a subcommand, lists the channels.
+/// `yw notify`: without a subcommand, lists the channels.
 #[derive(Debug, Args)]
 pub struct NotifyArgs {
     /// What to do with the channels.
@@ -589,45 +589,45 @@ pub struct NotifyArgs {
     pub command: Option<NotifyCommand>,
 }
 
-/// `dibs notify <subcommand>`.
+/// `yw notify <subcommand>`.
 #[derive(Debug, Subcommand)]
 pub enum NotifyCommand {
-    /// Tell you in Slack: dibs sends a code to your Slack member id, which you confirm with
-    /// `dibs notify confirm`.
+    /// Tell you in Slack: yw sends a code to your Slack member id, which you confirm with
+    /// `yw notify confirm`.
     Slack(NotifySlackArgs),
-    /// Tell you in Telegram: dibs gives a code, which you send to its bot as `/start <code>`.
+    /// Tell you in Telegram: yw gives a code, which you send to its bot as `/start <code>`.
     Telegram,
-    /// Tell you by email: dibs sends a code to the address, which you confirm with
-    /// `dibs notify confirm`.
+    /// Tell you by email: yw sends a code to the address, which you confirm with
+    /// `yw notify confirm`.
     Email(NotifyEmailArgs),
-    /// Confirm the channel dibs sent a code to, with that code.
+    /// Confirm the channel yw sent a code to, with that code.
     Confirm(NotifyConfirmArgs),
     /// Remove a channel; nothing more is sent there.
     Off(NotifyOffArgs),
 }
 
-/// `dibs notify slack`.
+/// `yw notify slack`.
 #[derive(Debug, Args)]
 pub struct NotifySlackArgs {
     /// Your Slack member id (`U0ALICE01`), from your Slack profile.
     pub member: String,
 }
 
-/// `dibs notify email`.
+/// `yw notify email`.
 #[derive(Debug, Args)]
 pub struct NotifyEmailArgs {
     /// The address to tell you at.
     pub address: String,
 }
 
-/// `dibs notify confirm`.
+/// `yw notify confirm`.
 #[derive(Debug, Args)]
 pub struct NotifyConfirmArgs {
-    /// The code dibs sent to the channel.
+    /// The code yw sent to the channel.
     pub code: String,
 }
 
-/// `dibs notify off`.
+/// `yw notify off`.
 #[derive(Debug, Args)]
 pub struct NotifyOffArgs {
     /// The channel to remove: `slack`, `telegram` or `email`.
@@ -635,16 +635,16 @@ pub struct NotifyOffArgs {
     pub kind: ChannelKind,
 }
 
-/// `dibs read`: one conversation, everything dibs wrote, or everything about a work item.
+/// `yw read`: one conversation, everything yw wrote, or everything about a work item.
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("which").required(true).args(["id", "dibs", "item"])))]
+#[command(group(ArgGroup::new("which").required(true).args(["id", "yw", "item"])))]
 pub struct ReadArgs {
     /// The conversation's id.
     #[arg(value_parser = parse_thread)]
     pub id: Option<ThreadId>,
-    /// Every message dibs wrote that you may read, in every conversation, instead.
+    /// Every message yw wrote that you may read, in every conversation, instead.
     #[arg(long)]
-    pub dibs: bool,
+    pub yw: bool,
     /// Every message of every conversation about this work item that you may read, instead: its
     /// local id or its reference.
     #[arg(long, value_parser = ItemKey::parse)]
@@ -667,7 +667,7 @@ fn parse_thread(text: &str) -> Result<ThreadId, String> {
         .ok_or_else(|| format!("'{text}' is not a conversation id; ids are whole numbers"))
 }
 
-/// `dibs admin`.
+/// `yw admin`.
 #[derive(Debug, Subcommand)]
 pub enum AdminCommand {
     /// Manage members.
@@ -689,7 +689,7 @@ pub enum AdminCommand {
     Thread(AdminThreadCommand),
 }
 
-/// `dibs admin thread`.
+/// `yw admin thread`.
 #[derive(Debug, Subcommand)]
 pub enum AdminThreadCommand {
     /// Delete a conversation and every message in it at once; the log keeps only that it was
@@ -697,7 +697,7 @@ pub enum AdminThreadCommand {
     Delete(ThreadArgs),
 }
 
-/// `dibs admin slot`.
+/// `yw admin slot`.
 #[derive(Debug, Subcommand)]
 pub enum AdminSlotCommand {
     /// End any member's hold on a slot, telling them why; the first waiter is offered it.
@@ -718,10 +718,10 @@ pub struct SlotReasonArgs {
 /// The longest `--wait`: under the time an agent's shell tool lets a command run.
 pub const MAX_WAIT: Duration = Duration::from_secs(9 * 60);
 
-/// The longest `dibs worktree take --wait`: under the time an agent host lets a hook run.
+/// The longest `yw worktree take --wait`: under the time an agent host lets a hook run.
 pub const MAX_WORKTREE_WAIT: Duration = Duration::from_secs(14 * 60);
 
-/// `dibs worktree`.
+/// `yw worktree`.
 #[derive(Debug, Subcommand)]
 pub enum WorktreeCommand {
     /// Take a worktree of the pool for an agent, rescue the work it held onto a branch, reset it
@@ -745,7 +745,7 @@ pub enum WorktreeCommand {
     Upkeep,
 }
 
-/// `dibs worktree take`.
+/// `yw worktree take`.
 #[derive(Debug, Args)]
 pub struct WorktreeTakeArgs {
     /// Why you take it, as every member reads it under Worktrees held on the pages.
@@ -770,7 +770,7 @@ pub struct WorktreeTakeArgs {
     pub poll_every: Duration,
 }
 
-/// `dibs worktree release`.
+/// `yw worktree release`.
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("which").args(["worktree", "agent"])))]
 pub struct WorktreeReleaseArgs {
@@ -783,7 +783,7 @@ pub struct WorktreeReleaseArgs {
     pub agent: Option<AgentKey>,
 }
 
-/// `dibs worktree beat`.
+/// `yw worktree beat`.
 #[derive(Debug, Args)]
 pub struct WorktreeBeatArgs {
     /// The worktree (`worktree2`).
@@ -791,7 +791,7 @@ pub struct WorktreeBeatArgs {
     pub worktree: WorktreeName,
 }
 
-/// `dibs worktree prepare`.
+/// `yw worktree prepare`.
 #[derive(Debug, Args)]
 #[command(group(ArgGroup::new("which").required(true).args(["worktree", "all"])))]
 pub struct WorktreePrepareArgs {
@@ -811,7 +811,7 @@ fn worktree_wait(text: &str) -> Result<Duration, String> {
     Ok(wait)
 }
 
-/// `dibs slot`.
+/// `yw slot`.
 #[derive(Debug, Subcommand)]
 pub enum SlotCommand {
     /// Take a slot, renew your hold, or join its queue; with --wait, wait for it to be offered
@@ -861,7 +861,7 @@ pub struct SlotAsk {
     pub poll_every: Duration,
 }
 
-/// `dibs slot take`.
+/// `yw slot take`.
 #[derive(Debug, Args)]
 pub struct SlotTakeArgs {
     /// The slot and why.
@@ -873,7 +873,7 @@ pub struct SlotTakeArgs {
     pub until_run: Option<String>,
 }
 
-/// `dibs slot run`.
+/// `yw slot run`.
 #[derive(Debug, Args)]
 pub struct SlotRunArgs {
     /// The slot and why.
@@ -887,7 +887,7 @@ pub struct SlotRunArgs {
     pub command: Vec<OsString>,
 }
 
-/// `dibs slot takeover`.
+/// `yw slot takeover`.
 #[derive(Debug, Args)]
 pub struct SlotTakeoverArgs {
     /// The slot (`deploy:prod`).
@@ -901,10 +901,10 @@ pub struct SlotTakeoverArgs {
     pub purpose: Purpose,
 }
 
-/// `dibs slot test`.
+/// `yw slot test`.
 #[derive(Debug, Args)]
 pub struct SlotTestArgs {
-    /// The settings file (TOML), as `dibs admin settings apply` takes it.
+    /// The settings file (TOML), as `yw admin settings apply` takes it.
     pub settings: PathBuf,
     /// The repository the command runs in, for a project that lists several.
     #[arg(long, value_parser = RepoId::parse)]
@@ -931,7 +931,7 @@ fn interval(text: &str) -> Result<Duration, String> {
     Ok(Duration::from_secs(seconds))
 }
 
-/// `dibs admin member`.
+/// `yw admin member`.
 #[derive(Debug, Subcommand)]
 pub enum MemberCommand {
     /// Add a member and print their first token, once.
@@ -941,7 +941,7 @@ pub enum MemberCommand {
     Remove(HandleArgs),
 }
 
-/// `dibs admin member add`.
+/// `yw admin member add`.
 #[derive(Debug, Args)]
 pub struct MemberAddArgs {
     /// Their handle.
@@ -980,7 +980,7 @@ impl From<RoleArg> for Role {
     }
 }
 
-/// `dibs admin token`.
+/// `yw admin token`.
 #[derive(Debug, Subcommand)]
 pub enum TokenCommand {
     /// Revoke every token of a member and print a new one, once.
@@ -995,7 +995,7 @@ pub struct HandleArgs {
     pub handle: Handle,
 }
 
-/// `dibs admin settings`.
+/// `yw admin settings`.
 #[derive(Debug, Subcommand)]
 pub enum SettingsCommand {
     /// Make a settings file the project's settings.
@@ -1020,23 +1020,23 @@ mod tests {
             command.reports_after(off)
         };
         for line in [
-            &["dibs", "status"][..],
-            &["dibs", "whoami"],
-            &["dibs", "ready"],
-            &["dibs", "claim", "12"],
-            &["dibs", "release", "12"],
-            &["dibs", "inbox"],
-            &["dibs", "slot", "list"],
-            &["dibs", "check", "src/a.rs"],
+            &["yw", "status"][..],
+            &["yw", "whoami"],
+            &["yw", "ready"],
+            &["yw", "claim", "12"],
+            &["yw", "release", "12"],
+            &["yw", "inbox"],
+            &["yw", "slot", "list"],
+            &["yw", "check", "src/a.rs"],
             &[
-                "dibs",
+                "yw",
                 "feedback",
                 "false-refusal",
                 "r-7f3a51",
                 "--reason",
                 "free",
             ],
-            &["dibs", "admin", "force-release", "12"],
+            &["yw", "admin", "force-release", "12"],
         ] {
             assert!(reports(line, false), "{line:?}");
             assert!(
@@ -1045,16 +1045,16 @@ mod tests {
             );
         }
         for line in [
-            &["dibs", "sync"][..],
-            &["dibs", "sync", "--report"],
-            &["dibs", "mcp"],
-            &["dibs", "mcp", "--host", "neutral"],
-            &["dibs", "self-update"],
+            &["yw", "sync"][..],
+            &["yw", "sync", "--report"],
+            &["yw", "mcp"],
+            &["yw", "mcp", "--host", "neutral"],
+            &["yw", "self-update"],
         ] {
             assert!(!reports(line, false), "{line:?}");
         }
-        assert!(reports(&["dibs", "check", "--push"], false));
-        assert!(!reports(&["dibs", "check", "--push"], true));
+        assert!(reports(&["yw", "check", "--push"], false));
+        assert!(!reports(&["yw", "check", "--push"], true));
     }
 
     #[test]
@@ -1067,9 +1067,9 @@ mod tests {
             };
             args.reason
         };
-        assert_eq!(reason(&["dibs", "takeover", "12"]), None);
+        assert_eq!(reason(&["yw", "takeover", "12"]), None);
         assert_eq!(
-            reason(&["dibs", "takeover", "12", "--reason", "alice is away"]).as_deref(),
+            reason(&["yw", "takeover", "12", "--reason", "alice is away"]).as_deref(),
             Some("alice is away")
         );
     }
@@ -1083,23 +1083,23 @@ mod tests {
             command.client_options()
         };
         for line in [
-            &["dibs", "login"][..],
-            &["dibs", "whoami"],
-            &["dibs", "status"],
-            &["dibs", "claim", "12"],
-            &["dibs", "check", "src/a.rs"],
-            &["dibs", "admin", "token", "rotate", "bob"],
-            &["dibs", "admin", "member", "add", "carol", "--name", "Carol"],
+            &["yw", "login"][..],
+            &["yw", "whoami"],
+            &["yw", "status"],
+            &["yw", "claim", "12"],
+            &["yw", "check", "src/a.rs"],
+            &["yw", "admin", "token", "rotate", "bob"],
+            &["yw", "admin", "member", "add", "carol", "--name", "Carol"],
         ] {
             assert_eq!(options(line), ClientOptions::for_person(), "{line:?}");
         }
         for line in [
-            &["dibs", "sync"][..],
-            &["dibs", "sync", "--report"],
-            &["dibs", "mcp"],
-            &["dibs", "check", "--push"],
-            &["dibs", "check", "--push", "--remote", "origin"],
-            &["dibs", "check", "--git-range", "origin/main..HEAD"],
+            &["yw", "sync"][..],
+            &["yw", "sync", "--report"],
+            &["yw", "mcp"],
+            &["yw", "check", "--push"],
+            &["yw", "check", "--push", "--remote", "origin"],
+            &["yw", "check", "--git-range", "origin/main..HEAD"],
         ] {
             assert_eq!(options(line), ClientOptions::default(), "{line:?}");
         }
@@ -1116,27 +1116,27 @@ mod tests {
 
     #[test]
     fn a_check_takes_paths_or_a_range_but_not_both() {
-        assert!(Cli::try_parse_from(["dibs", "check", "a.rs", "b.rs"]).is_ok());
-        assert!(Cli::try_parse_from(["dibs", "check", "--git-range", "a..b"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "check", "a.rs", "b.rs"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "check", "--git-range", "a..b"]).is_ok());
         assert!(
-            Cli::try_parse_from(["dibs", "check", "--git-range", "a..b", "--author", "me"]).is_ok()
+            Cli::try_parse_from(["yw", "check", "--git-range", "a..b", "--author", "me"]).is_ok()
         );
-        assert!(Cli::try_parse_from(["dibs", "check"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "check", "a.rs", "--git-range", "a..b"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "check", "a.rs", "--author", "me"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "check"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "check", "a.rs", "--git-range", "a..b"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "check", "a.rs", "--author", "me"]).is_err());
     }
 
     #[test]
     fn a_message_goes_to_members_or_the_project() {
         let parse = |args: &[&str]| Cli::try_parse_from(args.iter().copied());
-        assert!(parse(&["dibs", "send", "--to", "bob", "--subject", "s", "hi"]).is_ok());
-        assert!(parse(&["dibs", "send", "--project", "--subject", "s", "-"]).is_ok());
-        assert!(parse(&["dibs", "send", "--subject", "s", "hi"]).is_err());
-        assert!(parse(&["dibs", "send", "--to", "Bob", "--subject", "s", "hi"]).is_err());
+        assert!(parse(&["yw", "send", "--to", "bob", "--subject", "s", "hi"]).is_ok());
+        assert!(parse(&["yw", "send", "--project", "--subject", "s", "-"]).is_ok());
+        assert!(parse(&["yw", "send", "--subject", "s", "hi"]).is_err());
+        assert!(parse(&["yw", "send", "--to", "Bob", "--subject", "s", "hi"]).is_err());
     }
 
     #[test]
-    fn a_read_names_one_conversation_dibs_or_an_item() {
+    fn a_read_names_one_conversation_yw_or_an_item() {
         let parse = |args: &[&str]| Cli::try_parse_from(args.iter().copied());
         let read = |args: &[&str]| {
             let Invocation::Service(Command::Read(read)) = parse(args).unwrap().command else {
@@ -1144,27 +1144,27 @@ mod tests {
             };
             read
         };
-        let one = read(&["dibs", "read", "41"]);
+        let one = read(&["yw", "read", "41"]);
         assert_eq!(
-            (one.id, one.dibs, one.item.is_none()),
+            (one.id, one.yw, one.item.is_none()),
             (Some(ThreadId(41)), false, true)
         );
-        let dibs = read(&["dibs", "read", "--dibs"]);
-        assert_eq!((dibs.id, dibs.dibs), (None, true));
-        let item = read(&["dibs", "read", "--item", "gh:acme/widgets#42"]);
+        let yw = read(&["yw", "read", "--yw"]);
+        assert_eq!((yw.id, yw.yw), (None, true));
+        let item = read(&["yw", "read", "--item", "gh:acme/widgets#42"]);
         assert_eq!(
             item.item.map(|key| key.to_string()).as_deref(),
             Some("gh:acme/widgets#42")
         );
-        assert!(parse(&["dibs", "read"]).is_err());
-        assert!(parse(&["dibs", "read", "41", "--dibs"]).is_err());
-        assert!(parse(&["dibs", "read", "41", "--item", "12"]).is_err());
-        assert!(parse(&["dibs", "read", "--dibs", "--item", "12"]).is_err());
+        assert!(parse(&["yw", "read"]).is_err());
+        assert!(parse(&["yw", "read", "41", "--yw"]).is_err());
+        assert!(parse(&["yw", "read", "41", "--item", "12"]).is_err());
+        assert!(parse(&["yw", "read", "--yw", "--item", "12"]).is_err());
     }
 
     #[test]
     fn a_hook_names_its_host_and_event() {
-        let Invocation::Hook(hook) = Cli::try_parse_from(["dibs", "hook", "neutral", "after-tool"])
+        let Invocation::Hook(hook) = Cli::try_parse_from(["yw", "hook", "neutral", "after-tool"])
             .unwrap()
             .command
         else {
@@ -1174,20 +1174,18 @@ mod tests {
             (hook.host.as_str(), hook.event.as_str()),
             ("neutral", "after-tool")
         );
-        assert!(Cli::try_parse_from(["dibs", "sync", "--session", "s"]).is_err());
-        assert!(
-            Cli::try_parse_from(["dibs", "sync", "--host", "neutral", "--session", "s"]).is_ok()
-        );
-        assert!(Cli::try_parse_from(["dibs", "sync", "--update", "--quiet"]).is_ok());
-        assert!(Cli::try_parse_from(["dibs", "self-update", "--version", "v1.2.3"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "sync", "--session", "s"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "sync", "--host", "neutral", "--session", "s"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "sync", "--update", "--quiet"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "self-update", "--version", "v1.2.3"]).is_ok());
     }
 
     #[test]
     fn a_worktree_take_waits_at_most_fourteen_minutes_and_a_release_names_one_holder() {
-        assert!(Cli::try_parse_from(["dibs", "worktree", "take"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "worktree", "take"]).is_ok());
         assert!(
             Cli::try_parse_from([
-                "dibs",
+                "yw",
                 "worktree",
                 "take",
                 "--agent",
@@ -1199,29 +1197,27 @@ mod tests {
             ])
             .is_ok()
         );
-        assert!(Cli::try_parse_from(["dibs", "worktree", "take", "--wait", "15m"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "worktree", "take", "--agent", "a b"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "worktree", "release"]).is_ok());
-        assert!(Cli::try_parse_from(["dibs", "worktree", "release", "worktree2"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "worktree", "take", "--wait", "15m"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "worktree", "take", "--agent", "a b"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "worktree", "release"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "worktree", "release", "worktree2"]).is_ok());
         assert!(
-            Cli::try_parse_from(["dibs", "worktree", "release", "worktree2", "--agent", "a1"])
+            Cli::try_parse_from(["yw", "worktree", "release", "worktree2", "--agent", "a1"])
                 .is_err()
         );
-        assert!(Cli::try_parse_from(["dibs", "worktree", "release", "Worktree2"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "worktree", "prepare"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "worktree", "prepare", "--all"]).is_ok());
-        assert!(
-            Cli::try_parse_from(["dibs", "worktree", "prepare", "worktree1", "--all"]).is_err()
-        );
-        assert!(Cli::try_parse_from(["dibs", "worktree", "beat", "worktree1"]).is_ok());
-        assert!(Cli::try_parse_from(["dibs", "worktree", "beat"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "worktree", "upkeep"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "worktree", "release", "Worktree2"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "worktree", "prepare"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "worktree", "prepare", "--all"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "worktree", "prepare", "worktree1", "--all"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "worktree", "beat", "worktree1"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "worktree", "beat"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "worktree", "upkeep"]).is_ok());
     }
 
     #[test]
     fn a_dependency_names_both_items() {
         let Invocation::Service(Command::Dep(DepCommand::Add(dep))) =
-            Cli::try_parse_from(["dibs", "dep", "add", "gh:Acme/Web#1", "--blocked-by", "12"])
+            Cli::try_parse_from(["yw", "dep", "add", "gh:Acme/Web#1", "--blocked-by", "12"])
                 .unwrap()
                 .command
         else {
@@ -1229,14 +1225,14 @@ mod tests {
         };
         assert_eq!(dep.key.to_string(), "gh:acme/web#1");
         assert_eq!(dep.blocked_by.to_string(), "12");
-        assert!(Cli::try_parse_from(["dibs", "dep", "rm", "1"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "ready"]).is_ok());
+        assert!(Cli::try_parse_from(["yw", "dep", "rm", "1"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "ready"]).is_ok());
     }
 
     #[test]
     fn keys_are_ids_or_references() {
         let Invocation::Service(Command::Claim(claim)) =
-            Cli::try_parse_from(["dibs", "claim", "gh:acme/api#4", "--area", "billing"])
+            Cli::try_parse_from(["yw", "claim", "gh:acme/api#4", "--area", "billing"])
                 .unwrap()
                 .command
         else {
@@ -1249,7 +1245,7 @@ mod tests {
         assert_eq!(claim.areas, ["billing"]);
         assert!(claim.action.is_none());
         let Invocation::Service(Command::Claim(review)) = Cli::try_parse_from([
-            "dibs",
+            "yw",
             "claim",
             "review",
             "42",
@@ -1272,12 +1268,11 @@ mod tests {
         );
         assert!(review.more);
         assert!(
-            Cli::try_parse_from(["dibs", "claim", "review", "42", "--drop-pr", "acme/api#7"])
-                .is_ok()
+            Cli::try_parse_from(["yw", "claim", "review", "42", "--drop-pr", "acme/api#7"]).is_ok()
         );
         assert!(
             Cli::try_parse_from([
-                "dibs",
+                "yw",
                 "claim",
                 "review",
                 "42",
@@ -1289,7 +1284,7 @@ mod tests {
             .is_err()
         );
         let Invocation::Service(Command::Claim(debt)) =
-            Cli::try_parse_from(["dibs", "claim", "42", "--area", "billing", "--debt"])
+            Cli::try_parse_from(["yw", "claim", "42", "--area", "billing", "--debt"])
                 .unwrap()
                 .command
         else {
@@ -1297,7 +1292,7 @@ mod tests {
         };
         assert!(debt.debt);
         let Invocation::Service(Command::Claim(named)) = Cli::try_parse_from([
-            "dibs",
+            "yw",
             "claim",
             "42",
             "--branch",
@@ -1317,9 +1312,9 @@ mod tests {
                 NamedBranch::parse("web:bob/42-refunds").unwrap()
             ]
         );
-        assert!(Cli::try_parse_from(["dibs", "claim", "42", "--branch", "api:"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "claim", "42", "--branch", "api:"]).is_err());
         let Invocation::Service(Command::Claim(headed)) = Cli::try_parse_from([
-            "dibs",
+            "yw",
             "claim",
             "review",
             "42",
@@ -1341,12 +1336,12 @@ mod tests {
             Some("bob/42-refunds")
         );
         assert!(
-            Cli::try_parse_from(["dibs", "claim", "review", "42", "--head", "bob/42-refunds"])
+            Cli::try_parse_from(["yw", "claim", "review", "42", "--head", "bob/42-refunds"])
                 .is_err(),
             "a head needs the pull request it is the head of"
         );
         let Invocation::Service(Command::Claim(narrow)) = Cli::try_parse_from([
-            "dibs",
+            "yw",
             "claim",
             "narrow",
             "42",
@@ -1365,13 +1360,11 @@ mod tests {
         };
         assert_eq!(narrow.key.to_string(), "42");
         assert_eq!(narrow.areas, ["billing", "api:search"]);
-        assert!(Cli::try_parse_from(["dibs", "claim", "narrow", "42"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "claim"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "claim", "review", "42"]).is_err());
-        assert!(
-            Cli::try_parse_from(["dibs", "claim", "review", "42", "--pr", "acme/api"]).is_err()
-        );
-        assert!(Cli::try_parse_from(["dibs", "release", "not a key"]).is_err());
-        assert!(Cli::try_parse_from(["dibs", "thread", "0"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "claim", "narrow", "42"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "claim"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "claim", "review", "42"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "claim", "review", "42", "--pr", "acme/api"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "release", "not a key"]).is_err());
+        assert!(Cli::try_parse_from(["yw", "thread", "0"]).is_err());
     }
 }

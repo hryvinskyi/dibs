@@ -1,10 +1,10 @@
-//! Marking many messages read at once: every notice dibs wrote, or every message about one work
+//! Marking many messages read at once: every notice yw wrote, or every message about one work
 //! item.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use dibs_domain::ids::{ItemId, ThreadId};
+use yw_domain::ids::{ItemId, ThreadId};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -18,7 +18,7 @@ use crate::work::Work;
 /// Which messages to mark read together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadTogether {
-    /// Every message dibs wrote, in every conversation the caller may read.
+    /// Every message yw wrote, in every conversation the caller may read.
     FromDibs,
     /// Every message of every conversation filed under this work item that the caller may read.
     Item(ItemId),
@@ -50,7 +50,7 @@ impl ReadTogether {
     }
 }
 
-/// Records many messages as read by the caller at once, never their own nor what dibs wrote on
+/// Records many messages as read by the caller at once, never their own nor what yw wrote on
 /// their behalf. Which conversations they may read is decided here, by the rule every reading
 /// follows; the store only marks the messages of the conversations it is handed. Read state is the
 /// caller's own: the messages do not change, and nothing is appended to the event log.
@@ -104,9 +104,9 @@ impl MarkReadTogether {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::{MemberId, MessageId};
-    use dibs_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::{MemberId, MessageId};
+    use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
 
     use super::*;
     use crate::records::{MessageRecord, ThreadRecord};
@@ -115,7 +115,7 @@ mod tests {
         Addressees, ListThreads, PostMessage, PostMessageInput, StartThread, StartThreadInput,
     };
 
-    /// Stores a conversation dibs started, addressed to `to`, filed under `item`, with one message
+    /// Stores a conversation yw started, addressed to `to`, filed under `item`, with one message
     /// of its own.
     async fn notice(env: &Env, id: u64, to: &[MemberId], item: Option<ItemId>) -> ThreadId {
         let thread = ThreadRecord {
@@ -129,12 +129,12 @@ mod tests {
         let mut tx = env.deps.store.begin().await.unwrap();
         tx.insert_thread(env.project, &thread).await.unwrap();
         tx.commit().await.unwrap();
-        dibs_writes(env, thread.id, id).await;
+        yw_writes(env, thread.id, id).await;
         thread.id
     }
 
-    /// Stores a message dibs wrote in a conversation that exists.
-    async fn dibs_writes(env: &Env, thread: ThreadId, id: u64) {
+    /// Stores a message yw wrote in a conversation that exists.
+    async fn yw_writes(env: &Env, thread: ThreadId, id: u64) {
         let message = MessageRecord {
             id: MessageId(id),
             thread,
@@ -171,7 +171,7 @@ mod tests {
             .id
     }
 
-    /// The unread counts of every conversation `actor` may read, from people and from dibs,
+    /// The unread counts of every conversation `actor` may read, from people and from yw,
     /// ordered by thread id.
     async fn unread(env: &Env, actor: &Actor) -> Vec<(ThreadId, u64, u64)> {
         let mut counts: Vec<_> = ListThreads::new(&env.deps)
@@ -192,16 +192,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn marking_dibs_read_marks_only_what_dibs_wrote_that_the_caller_may_read() {
+    async fn marking_yw_read_marks_only_what_yw_wrote_that_the_caller_may_read() {
         let env = Env::new().await;
         let alice = env.alice.actor.member;
         let bob = env.bob.actor.member;
         let to_alice = notice(&env, 9001, &[alice], None).await;
         let to_bob = notice(&env, 9002, &[bob], None).await;
         let talk_with_bob = talk(&env, &env.bob.actor, "alice", None).await;
-        dibs_writes(&env, talk_with_bob, 9003).await;
+        yw_writes(&env, talk_with_bob, 9003).await;
         let alices_own = talk(&env, &env.alice.actor, "bob", None).await;
-        dibs_writes(&env, alices_own, 9004).await;
+        yw_writes(&env, alices_own, 9004).await;
         let mark = MarkReadTogether::new(&env.deps);
         let events = env.events().await.len();
 
@@ -210,12 +210,12 @@ mod tests {
                 .await
                 .unwrap(),
             2,
-            "the notice to her and dibs's message in bob's conversation"
+            "the notice to her and yw's message in bob's conversation"
         );
         assert_eq!(
             unread(&env, &env.alice.actor).await,
             [(talk_with_bob, 1, 0), (alices_own, 0, 0), (to_alice, 0, 0)],
-            "bob's message stays unread; what dibs wrote in her own conversation never was"
+            "bob's message stays unread; what yw wrote in her own conversation never was"
         );
         assert_eq!(
             unread(&env, &env.bob.actor).await,

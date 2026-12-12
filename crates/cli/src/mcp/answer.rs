@@ -12,7 +12,7 @@ use crate::failure::{Failure, Kind};
 const UNREACHABLE_CODE: &str = "unreachable";
 
 /// What an agent is told when the server gave no decision, whatever the cause was.
-const UNREACHABLE_SENTENCE: &str = "The dibs server cannot be reached right now, so this request may not have gone through. Carry on with your work, try again in a moment, and tell your person that coordination is off until it answers.";
+const UNREACHABLE_SENTENCE: &str = "The yw server cannot be reached right now, so this request may not have gone through. Carry on with your work, try again in a moment, and tell your person that coordination is off until it answers.";
 
 /// The tool result of an operation: its answer as JSON, or its failure as a tool error.
 pub fn result<T: Serialize>(outcome: Result<T, Failure>) -> CallToolResult {
@@ -43,15 +43,15 @@ fn serialise<T: Serialize>(answer: &T) -> Result<serde_json::Value, Failure> {
         Ok(value) if value.is_object() => Ok(value),
         Ok(_) | Err(_) => Err(Failure::config(
             "unreadable_answer",
-            "The answer of the dibs server could not be put into words.",
+            "The answer of the yw server could not be put into words.",
         )),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use dibs_client::{ClientError, ErrorDetails};
     use serde_json::json;
+    use yw_client::{ClientError, ErrorDetails};
 
     use super::*;
 
@@ -79,7 +79,7 @@ mod tests {
             message: "Another member holds this item.".to_owned(),
             details: Box::new(ErrorDetails {
                 holder: Some("alice".parse().unwrap()),
-                item: Some(dibs_domain::ids::ItemId(4)),
+                item: Some(yw_domain::ids::ItemId(4)),
                 ..ErrorDetails::default()
             }),
         });
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn a_server_that_gave_no_decision_is_one_plain_sentence_whatever_the_cause() {
-        let server = "https://dibs.example.com".to_owned();
+        let server = "https://yw.example.com".to_owned();
         let causes = [
             ClientError::Network {
                 server: server.clone(),
@@ -133,12 +133,9 @@ mod tests {
     fn a_configuration_failure_keeps_its_sentence_and_code() {
         let result = failed(&Failure::config(
             "no_token",
-            "No token is stored; sign in with dibs login.",
+            "No token is stored; sign in with yw login.",
         ));
-        assert_eq!(
-            text(&result),
-            "No token is stored; sign in with dibs login."
-        );
+        assert_eq!(text(&result), "No token is stored; sign in with yw login.");
         assert_eq!(
             result.structured_content.unwrap()["error"]["code"],
             "no_token"

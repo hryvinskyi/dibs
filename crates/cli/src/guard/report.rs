@@ -10,12 +10,12 @@
 //!   never counts them twice.
 //!
 //! The fold — every spool file into `report.json` — runs off the hook path, under the file's lock,
-//! by `dibs sync` and by a command that reads the refusals: it writes `report.json` durably in one
+//! by `yw sync` and by a command that reads the refusals: it writes `report.json` durably in one
 //! step, then deletes the spool files it counted. How long hooks took is not kept here: a report
 //! sends the machine's own hook timings ([`super::timing`]).
 //!
 //! Nothing here holds a path, a command line or a work item, and the sessions counted never leave
-//! the machine. Days older than the week a heartbeat reports are forgotten. What this dibs cannot
+//! the machine. Days older than the week a heartbeat reports are forgotten. What this yw cannot
 //! read in `report.json` — a day another version wrote in a shape it does not know, a kind it does
 //! not know — is kept as it is and written back, never wiped; a file that is not JSON at all is
 //! moved aside as `report.json.unread` and the counting starts again.
@@ -32,14 +32,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use time::{Duration, OffsetDateTime};
 
-use dibs_agent_host::ports::{SessionRef, Tallies};
-use dibs_agent_host::timing::HookTimings;
-use dibs_client::state::{StateDir, read_json, write_json, write_json_durably};
-use dibs_domain::report::{
+use yw_agent_host::ports::{SessionRef, Tallies};
+use yw_agent_host::timing::HookTimings;
+use yw_client::state::{StateDir, read_json, write_json, write_json_durably};
+use yw_domain::report::{
     DayCounts, DayReport, HeartbeatReports, HookDurations, HookEventName, RefusalId, ReportDay,
     Tally,
 };
-use dibs_domain::session::AgentLabel;
+use yw_domain::session::AgentLabel;
 
 /// The name of the file and of its lock in the project's state.
 const NAME: &str = "report";
@@ -71,23 +71,23 @@ pub const REPORT_SYNC_BACKOFF: Duration = Duration::minutes(10);
 /// How long a fold, or a command that changes `report.json`, waits for its lock. No hook takes it.
 const LOCK_PATIENCE: StdDuration = StdDuration::from_secs(5);
 
-/// The file, as this dibs reads it.
+/// The file, as this yw reads it.
 #[derive(Debug, Default)]
 struct ReportFile {
     days: BTreeMap<ReportDay, LocalDay>,
-    /// Entries of `days` this dibs cannot read, kept as they are.
+    /// Entries of `days` this yw cannot read, kept as they are.
     unread_days: Map<String, Value>,
     refusals: Vec<RememberedRefusal>,
     /// The spool files the last fold counted, by name.
     folded: BTreeSet<String>,
-    /// The fields this dibs does not know, kept as they are.
+    /// The fields this yw does not know, kept as they are.
     other: Map<String, Value>,
 }
 
 /// One day of it.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct LocalDay {
-    /// Per kind, by its name; a kind this dibs does not know is kept and not sent.
+    /// Per kind, by its name; a kind this yw does not know is kept and not sent.
     #[serde(default)]
     counts: BTreeMap<String, u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -115,7 +115,7 @@ struct RememberedRefusal {
 }
 
 impl LocalDay {
-    /// The counts of the kinds this dibs knows.
+    /// The counts of the kinds this yw knows.
     fn known(&self) -> BTreeMap<Tally, u64> {
         self.counts
             .iter()
@@ -138,7 +138,7 @@ impl LocalDay {
 }
 
 impl ReportFile {
-    /// The file read from `value`, every part this dibs cannot read kept aside.
+    /// The file read from `value`, every part this yw cannot read kept aside.
     fn of(value: Value) -> Self {
         let Value::Object(mut fields) = value else {
             return Self::default();
@@ -680,8 +680,8 @@ pub fn note_report_sync_ended(state: &StateDir, failed_at: Option<OffsetDateTime
 
 #[cfg(test)]
 mod tests {
-    use dibs_agent_host::{EventKind, HostId, SessionKey};
-    use dibs_client::credentials::CredentialKey;
+    use yw_agent_host::{EventKind, HostId, SessionKey};
+    use yw_client::credentials::CredentialKey;
 
     use super::*;
 
@@ -692,8 +692,8 @@ mod tests {
 
     fn state(dir: &tempfile::TempDir) -> StateDir {
         let key = CredentialKey {
-            server: dibs_client::server_url::ServerUrl::parse("https://dibs.example.com").unwrap(),
-            project: dibs_domain::project::ProjectSlug::parse("widgets").unwrap(),
+            server: yw_client::server_url::ServerUrl::parse("https://yw.example.com").unwrap(),
+            project: yw_domain::project::ProjectSlug::parse("widgets").unwrap(),
         };
         StateDir::new(dir.path(), &key)
     }
@@ -918,7 +918,7 @@ mod tests {
         assert_eq!(day["counts"]["held_by"], 2);
         assert_eq!(
             day["counts"]["kind_of_tomorrow"], 4,
-            "a kind this dibs does not know stays"
+            "a kind this yw does not know stays"
         );
         assert_eq!(day["tomorrow"], true);
         assert_eq!(
@@ -931,7 +931,7 @@ mod tests {
         assert_eq!(
             reports[0].counts.counts,
             BTreeMap::from([(Tally::HeldBy, 2)]),
-            "only what this dibs knows is sent"
+            "only what this yw knows is sent"
         );
         assert_eq!(
             refusal_tally(&state, &RefusalId::parse("r-0a0b0c").unwrap(), NOW),

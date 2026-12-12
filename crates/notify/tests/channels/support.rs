@@ -3,11 +3,11 @@
 use std::future::Future;
 use std::time::Duration;
 
-use dibs_app::ports::{Outgoing, PublicUrl};
-use dibs_domain::notify::{NoticeText, NoticeTextLine};
+use yw_app::ports::{Outgoing, PublicUrl};
+use yw_domain::notify::{NoticeText, NoticeTextLine};
 
 /// The public address the notices link below.
-pub const BASE: &str = "https://dibs.example.com";
+pub const BASE: &str = "https://yw.example.com";
 
 /// The path of the one line of [`notice`].
 pub const PATH: &str = "/ui/inbox/thr_1#m-msg_1";
@@ -32,7 +32,7 @@ pub fn notice_of(count: usize, subject: &str) -> Outgoing {
         .collect();
     Outgoing::Notice {
         text: NoticeText {
-            title: "dibs - acme: An urgent message from bob".to_owned(),
+            title: "yw - acme: An urgent message from bob".to_owned(),
             lines,
             more: 0,
         },

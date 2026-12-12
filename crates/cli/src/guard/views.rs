@@ -1,18 +1,18 @@
 //! The client's answers as the guard reads them.
 
-use dibs_agent_host::SessionKey;
-use dibs_agent_host::ports::{
+use yw_agent_host::SessionKey;
+use yw_agent_host::ports::{
     ClaimLine, ClaimedDelivery as GuardClaim, GrantAskLine, HeldWay, HoldLine, InboxView,
     OfferLine, PathAnswer, Pending, PendingMessage, PortError, ReadyLine, SlotHoldLine,
     SlotHoldState, SlotLine, SlotOfferState, SlotState, SlotWaiterState, StatusView, TouchedBy,
     UnackedLine, UnreadLine, WideAreaLine, WideLine,
 };
-use dibs_client::ClientError;
-use dibs_client::api::{
+use yw_client::ClientError;
+use yw_client::api::{
     Deliverable, HeldItem, HeldReason, Inbox, InboxRequest, NotReady, PendingOffer, Slot, Status,
     Verdict, WideAreaState,
 };
-use dibs_client::state::{ClaimedDelivery, RememberedMessage};
+use yw_client::state::{ClaimedDelivery, RememberedMessage};
 
 use crate::failure::sentence;
 
@@ -139,10 +139,10 @@ pub const GUARD_INBOX: InboxRequest = InboxRequest {
 };
 
 /// The conversations with unread messages from people and how many have unread messages from
-/// dibs, the messages awaiting an acknowledgement or still to be delivered, the grants asked of the
+/// yw, the messages awaiting an acknowledgement or still to be delivered, the grants asked of the
 /// member that wait for their decision, and the deliveries this machine claimed, as the guard reads
-/// them. A claim this dibs cannot read back is left out. From a server that does not tell people's
-/// unread messages from dibs's, every unread message counts as from people, so that nothing unread
+/// them. A claim this yw cannot read back is left out. From a server that does not tell people's
+/// unread messages from yw's, every unread message counts as from people, so that nothing unread
 /// is hidden.
 pub fn inbox(inbox: &Inbox, claims: &[ClaimedDelivery]) -> InboxView {
     let unread = inbox.unread();
@@ -165,6 +165,7 @@ pub fn inbox(inbox: &Inbox, claims: &[ClaimedDelivery]) -> InboxView {
             .map(|unacked| UnackedLine {
                 message: unacked.message.id,
                 sender: unacked.message.author.clone(),
+                from_dibs: unacked.message.system,
                 subject: unacked.thread.subject.clone(),
                 importance: unacked.message.importance,
             })
@@ -411,15 +412,15 @@ pub fn port_error(error: &ClientError) -> PortError {
         return PortError::Unavailable(text);
     }
     if matches!(error, ClientError::Unauthorized { .. }) {
-        return PortError::Refused(format!("{text} Sign in again with dibs login."));
+        return PortError::Refused(format!("{text} Sign in again with yw login."));
     }
     PortError::Refused(text)
 }
 
 #[cfg(test)]
 mod tests {
-    use dibs_client::ErrorDetails;
-    use dibs_domain::ids::ThreadId;
+    use yw_client::ErrorDetails;
+    use yw_domain::ids::ThreadId;
 
     use super::*;
 
@@ -477,9 +478,9 @@ mod tests {
         let held = |reason, claim| {
             answer(&Verdict::HeldBy {
                 holder: None,
-                item: dibs_domain::ids::ItemId(7),
+                item: yw_domain::ids::ItemId(7),
                 item_ref: None,
-                area: dibs_domain::area::QualifiedArea::parse("api:billing").unwrap(),
+                area: yw_domain::area::QualifiedArea::parse("api:billing").unwrap(),
                 reason,
                 prs: Vec::new(),
                 claim,
@@ -498,10 +499,10 @@ mod tests {
         assert_eq!(
             way(held(
                 HeldReason::AskHandover,
-                Some(dibs_domain::ids::ItemId(42))
+                Some(yw_domain::ids::ItemId(42))
             )),
             HeldWay::AskHandover {
-                claim: dibs_domain::ids::ItemId(42)
+                claim: yw_domain::ids::ItemId(42)
             }
         );
         assert_eq!(
@@ -514,7 +515,7 @@ mod tests {
     #[test]
     fn a_server_that_gives_no_decision_is_unavailable_and_a_refusal_is_not() {
         let unavailable = port_error(&ClientError::Unexpected {
-            server: "https://dibs.example.com".to_owned(),
+            server: "https://yw.example.com".to_owned(),
             status: 403,
         });
         assert!(matches!(unavailable, PortError::Unavailable(_)));
@@ -531,11 +532,7 @@ mod tests {
         let token = port_error(&ClientError::Unauthorized {
             message: "The token is not valid.".to_owned(),
         });
-        assert!(
-            token
-                .to_string()
-                .ends_with("Sign in again with dibs login.")
-        );
+        assert!(token.to_string().ends_with("Sign in again with yw login."));
     }
 
     #[test]
@@ -565,20 +562,20 @@ mod tests {
         .unwrap();
         let view = inbox(&answer, &[]);
         let line = |thread: u64, area: &str, left_to_holder: bool| GrantAskLine {
-            thread: dibs_domain::ids::ThreadId(thread),
+            thread: yw_domain::ids::ThreadId(thread),
             asker: "bob".parse().unwrap(),
-            item: dibs_domain::ids::ItemId(2),
-            reference: Some(dibs_domain::item::ExternalRef::parse("gh:acme/widgets#2").unwrap()),
+            item: yw_domain::ids::ItemId(2),
+            reference: Some(yw_domain::item::ExternalRef::parse("gh:acme/widgets#2").unwrap()),
             title: "Refunds".parse().unwrap(),
-            area: dibs_domain::area::QualifiedArea::parse(area).unwrap(),
-            holder_item: dibs_domain::ids::ItemId(1),
+            area: yw_domain::area::QualifiedArea::parse(area).unwrap(),
+            holder_item: yw_domain::ids::ItemId(1),
             holder_reference: None,
             left_to_holder,
         };
         assert_eq!(
             view.grant_asks,
             [line(31, "api:billing", false), line(32, "api:search", true)],
-            "a server that does not say whether it is left to the member leaves it to dibs"
+            "a server that does not say whether it is left to the member leaves it to yw"
         );
         let older: Inbox =
             serde_json::from_value(serde_json::json!({"threads": [], "offers": []})).unwrap();
@@ -603,7 +600,7 @@ mod tests {
     }
 
     #[test]
-    fn the_brief_names_conversations_with_unread_from_people_and_counts_those_from_dibs() {
+    fn the_brief_names_conversations_with_unread_from_people_and_counts_those_from_yw() {
         let answer: Inbox = serde_json::from_value(serde_json::json!({
             "threads": [
                 thread(41, "Rates", 3, serde_json::json!({

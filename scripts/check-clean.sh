@@ -7,8 +7,10 @@
 #
 # The word list is one word per line and comes from, in order:
 #   1. the file named by the first argument;
-#   2. the DIBS_DENYLIST environment variable (the repository secret in CI);
-#   3. ${XDG_CONFIG_HOME:-~/.config}/dibs-dev/denylist.
+#   2. the YW_DENYLIST environment variable (the repository secret in CI), or DIBS_DENYLIST
+#      when YW_DENYLIST is unset or empty;
+#   3. ${XDG_CONFIG_HOME:-~/.config}/yw-dev/denylist, or .../dibs-dev/denylist when that
+#      file cannot be read.
 # With none of them available, CI passes with a notice (a fork's pull request cannot read the
 # secret) and a local run fails.
 #
@@ -25,7 +27,7 @@ esac
 in_ci=0
 [ "${GITHUB_ACTIONS:-}" = "true" ] && in_ci=1
 
-scratch="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/dibs-clean.XXXXXX")"
+scratch="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/yw-clean.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 umask 077
 
@@ -38,17 +40,23 @@ if [ "$#" -ge 1 ]; then
     exit 2
   fi
   cp "$1" "$raw"
+elif [ -n "${YW_DENYLIST:-}" ]; then
+  printf '%s\n' "$YW_DENYLIST" >"$raw"
 elif [ -n "${DIBS_DENYLIST:-}" ]; then
   printf '%s\n' "$DIBS_DENYLIST" >"$raw"
 else
-  default_list="${XDG_CONFIG_HOME:-$HOME/.config}/dibs-dev/denylist"
+  config_home="${XDG_CONFIG_HOME:-$HOME/.config}"
+  default_list="$config_home/yw-dev/denylist"
+  old_list="$config_home/dibs-dev/denylist"
   if [ -r "$default_list" ]; then
     cp "$default_list" "$raw"
+  elif [ -r "$old_list" ]; then
+    cp "$old_list" "$raw"
   elif [ "$in_ci" -eq 1 ]; then
     echo "::notice::No denylist is available to this run; the clean check was skipped."
     exit 0
   else
-    echo "No denylist found at '$default_list'." >&2
+    echo "No denylist found at '$default_list' or '$old_list'." >&2
     exit 2
   fi
 fi

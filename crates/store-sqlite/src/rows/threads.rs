@@ -6,12 +6,12 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{AckRows, StoreResult, ThreadRows};
-use dibs_app::records::{
+use yw_app::ports::{AckRows, StoreResult, ThreadRows};
+use yw_app::records::{
     MessageRecord, ReadMark, ThreadActivity, ThreadRecord, ThreadSummary, WrittenBy,
 };
-use dibs_domain::ids::{ItemId, MemberId, MessageId, ProjectId, ThreadId};
-use dibs_domain::message::{Ack, Author, Body, Importance, Recipients, SessionLabel, Subject};
+use yw_domain::ids::{ItemId, MemberId, MessageId, ProjectId, ThreadId};
+use yw_domain::message::{Ack, Author, Body, Importance, Recipients, SessionLabel, Subject};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, name, nanos};
@@ -63,7 +63,7 @@ fn recipients(f: &Fields<'_>) -> StoreResult<Recipients> {
     Recipients::members(members).map_err(|error| f.bad("recipients", error))
 }
 
-/// The author an `author_id` column holds: a member, or NULL for dibs.
+/// The author an `author_id` column holds: a member, or NULL for yw.
 fn author(f: &Fields<'_>) -> StoreResult<Author> {
     Ok(f.opt_number("author_id")?
         .map_or(Author::System, |id| Author::Member(MemberId(id))))

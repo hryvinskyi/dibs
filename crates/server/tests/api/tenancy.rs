@@ -89,7 +89,7 @@ async fn another_projects_grant_is_not_found() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let bob = world
-        .member(&alice, "bob", dibs_domain::member::Role::Member)
+        .member(&alice, "bob", yw_domain::member::Role::Member)
         .await;
     let dave = world.project("globex", "dave").await;
     world

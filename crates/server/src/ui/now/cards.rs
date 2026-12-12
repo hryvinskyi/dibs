@@ -7,14 +7,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_app::named::NamedSummary;
-use dibs_app::use_cases::{
+use yw_app::named::NamedSummary;
+use yw_app::use_cases::{
     HeldItem, InboxView, NamedOverlap, OpenEscalation, PendingGrantAsk, StatusView,
 };
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ThreadId;
-use dibs_domain::radar::{OverlapKind, OverlapOrder};
+use yw_domain::area::QualifiedArea;
+use yw_domain::handle::Handle;
+use yw_domain::ids::ThreadId;
+use yw_domain::radar::{OverlapKind, OverlapOrder};
 
 use crate::ui::claims::classify::{finished, held_over_a_week, other_ticket, silent};
 use crate::ui::claims::view::{ClaimView, OtherTicket, Scene};
@@ -95,7 +95,7 @@ pub(crate) enum Card {
         /// Whether any conversation of the card, unread or not, waits for an acknowledgement.
         acknowledging: bool,
     },
-    /// Grant requests dibs leaves to the viewer, because a revoke of theirs stands for the member
+    /// Grant requests yw leaves to the viewer, because a revoke of theirs stands for the member
     /// and the area.
     Decide {
         /// How many.
@@ -185,7 +185,7 @@ pub(crate) struct Talk {
     pub(crate) last: Moment,
 }
 
-/// A grant request dibs leaves to the viewer.
+/// A grant request yw leaves to the viewer.
 #[derive(Debug, Clone)]
 pub(crate) struct Ask {
     /// Who asks.
@@ -203,7 +203,7 @@ pub(crate) struct Ask {
 /// An escalation waiting for an arbiter.
 #[derive(Debug, Clone)]
 pub(crate) struct Dispute {
-    /// The member who escalated; `None` for an escalation dibs raised on its own, nobody having
+    /// The member who escalated; `None` for an escalation yw raised on its own, nobody having
     /// asked.
     pub(crate) by: Option<PersonView>,
     /// What it is about, leading to its conversation.
@@ -221,11 +221,11 @@ pub(crate) struct Pair {
     pub(crate) contract: bool,
     /// How many files they both change.
     pub(crate) files: usize,
-    /// Which of them lands first, once dibs has worked it out.
+    /// Which of them lands first, once yw has worked it out.
     pub(crate) order: Option<PairOrder>,
 }
 
-/// Which of two colliding claims lands first, as dibs stored it.
+/// Which of two colliding claims lands first, as yw stored it.
 #[derive(Debug, Clone)]
 pub(crate) enum PairOrder {
     /// One of the tickets lands first and the other rebases onto it.
@@ -235,7 +235,7 @@ pub(crate) enum PairOrder {
         /// Why it does, as a clause that follows its name.
         why: &'static str,
     },
-    /// The rule found them equal: dibs asks the arbiters, or the holders agree when there is none.
+    /// The rule found them equal: yw asks the arbiters, or the holders agree when there is none.
     Tied,
 }
 
@@ -456,8 +456,8 @@ fn answer(facts: &Facts<'_>, links: &LinkContext) -> Card {
     }
 }
 
-/// The grant requests dibs leaves to the viewer, among every one waiting and not only those an
-/// agent is handed: the others wait for dibs, which grants them itself.
+/// The grant requests yw leaves to the viewer, among every one waiting and not only those an
+/// agent is handed: the others wait for yw, which grants them itself.
 fn decisions<'a>(facts: &Facts<'a>) -> Vec<&'a PendingGrantAsk> {
     facts
         .inbox
@@ -650,26 +650,26 @@ mod tests {
     use askama::Template;
     use time::macros::datetime;
 
-    use dibs_app::named::{AuthorName, ItemName, NamedClaim, NamedItem, NamedThread};
-    use dibs_app::records::{ItemRecord, ThreadRecord};
-    use dibs_app::use_cases::{ReadyView, UnreadConversations};
-    use dibs_domain::claim::{Claim, ClaimAreas};
-    use dibs_domain::escalation::EscalationSubject;
-    use dibs_domain::forge::ForgeRegistry;
-    use dibs_domain::handover::ClaimKind;
-    use dibs_domain::hot_rule::HotRuleRegistry;
-    use dibs_domain::ids::{ItemId, MemberId, MessageId, SessionId, ThreadId};
-    use dibs_domain::item::{ExternalRef, ItemRepository, ItemStatus, Title};
-    use dibs_domain::message::{Author, Importance, Recipients, Subject};
-    use dibs_domain::paths::RepoPath;
-    use dibs_domain::radar::{
+    use yw_app::named::{AuthorName, ItemName, NamedClaim, NamedItem, NamedThread};
+    use yw_app::records::{ItemRecord, ThreadRecord};
+    use yw_app::use_cases::{ReadyView, UnreadConversations};
+    use yw_domain::claim::{Claim, ClaimAreas};
+    use yw_domain::escalation::EscalationSubject;
+    use yw_domain::forge::ForgeRegistry;
+    use yw_domain::handover::ClaimKind;
+    use yw_domain::hot_rule::HotRuleRegistry;
+    use yw_domain::ids::{ItemId, MemberId, MessageId, SessionId, ThreadId};
+    use yw_domain::item::{ExternalRef, ItemRepository, ItemStatus, Title};
+    use yw_domain::message::{Author, Importance, Recipients, Subject};
+    use yw_domain::paths::RepoPath;
+    use yw_domain::radar::{
         BranchName, BranchSource, OrderRule, Overlap, OverlapOrder, RecordedBranch,
     };
-    use dibs_domain::ref_scheme::RefSchemeRegistry;
-    use dibs_domain::repo::RepoId;
-    use dibs_domain::review::{ClaimState, PrRef, Review};
-    use dibs_domain::session::HostName;
-    use dibs_domain::settings::{ProjectSettings, SettingsDocument};
+    use yw_domain::ref_scheme::RefSchemeRegistry;
+    use yw_domain::repo::RepoId;
+    use yw_domain::review::{ClaimState, PrRef, Review};
+    use yw_domain::session::HostName;
+    use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
     use crate::ui::links::places;
 
@@ -843,7 +843,7 @@ mod tests {
             .collect()
     }
 
-    /// A conversation `id` started by `author` (`None`: dibs) with `unread` unread messages, every
+    /// A conversation `id` started by `author` (`None`: yw) with `unread` unread messages, every
     /// message written by whoever started it, its last message `ago` before now.
     fn talk(id: u64, author: Option<&str>, unread: u64, ago: Duration) -> NamedSummary {
         let (record_author, named) = match author {
@@ -899,7 +899,7 @@ mod tests {
         }
     }
 
-    /// A grant request dibs leaves to the viewer, because a revoke of theirs stands.
+    /// A grant request yw leaves to the viewer, because a revoke of theirs stands.
     fn left_ask(thread: u64, asked: Duration) -> PendingGrantAsk {
         PendingGrantAsk {
             left_to_holder: true,
@@ -974,7 +974,7 @@ mod tests {
         };
         assert_eq!(
             total, 2,
-            "dibs's, the read one and the waiting request are not"
+            "yw's, the read one and the waiting request are not"
         );
         let ids: Vec<ThreadId> = lines.shown.iter().map(|line| line.summary.id).collect();
         assert_eq!(ids, [ThreadId(2), ThreadId(1)]);
@@ -1046,7 +1046,7 @@ mod tests {
     }
 
     #[test]
-    fn decide_shows_the_grant_requests_dibs_leaves_to_the_viewer_oldest_first() {
+    fn decide_shows_the_grant_requests_yw_leaves_to_the_viewer_oldest_first() {
         let mut world = World::new();
         world.inbox.every_grant_ask = vec![
             left_ask(7, Duration::minutes(1)),
@@ -1056,7 +1056,7 @@ mod tests {
         let Card::Decide { total, lines } = world.card() else {
             panic!("a decide card");
         };
-        assert_eq!(total, 2, "an ordinary waiting request is dibs's to decide");
+        assert_eq!(total, 2, "an ordinary waiting request is yw's to decide");
         let threads: Vec<&str> = lines.shown.iter().map(|line| line.href.as_str()).collect();
         assert_eq!(threads, ["/ui/inbox/8", "/ui/inbox/7"]);
         assert_eq!(lines.shown[0].area.full, "api:billing");
@@ -1089,12 +1089,12 @@ mod tests {
         let page = world.page();
         assert!(
             page.contains(
-                "dibs leaves a request to you when a revoke of yours stands for that member and area. You may grant it, or answer it in its conversation."
+                "yw leaves a request to you when a revoke of yours stands for that member and area. You may grant it, or answer it in its conversation."
             ),
             "{page}"
         );
         assert!(
-            page.contains("dibs does not grant these on your behalf."),
+            page.contains("yw does not grant these on your behalf."),
             "{page}"
         );
         for old in ["your agent", "ten minutes", "decided it yet", "upgrade"] {
@@ -1295,7 +1295,7 @@ mod tests {
     }
 
     #[test]
-    fn arbitrate_shows_an_escalation_dibs_raised_as_raised_by_dibs_and_not_by_its_member() {
+    fn arbitrate_shows_an_escalation_yw_raised_as_raised_by_yw_and_not_by_its_member() {
         let mut world = World::new();
         world.status.escalations = vec![
             OpenEscalation {
@@ -1317,7 +1317,7 @@ mod tests {
         );
         let page = world.page();
         assert_eq!(
-            page.matches(r#"<span class="tag">raised by dibs</span>"#)
+            page.matches(r#"<span class="tag">raised by yw</span>"#)
                 .count(),
             1,
             "{page}"
@@ -1369,7 +1369,7 @@ mod tests {
         let merged = Overlap::new(
             OverlapKind::MainMoved,
             BTreeSet::from([ItemId(1)]),
-            Some(dibs_domain::radar::MergeMark {
+            Some(yw_domain::radar::MergeMark {
                 pr: PrRef::parse("acme/widgets#9").unwrap(),
                 at: NOW,
             }),

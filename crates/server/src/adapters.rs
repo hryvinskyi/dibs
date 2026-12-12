@@ -10,10 +10,10 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use tokio::sync::broadcast;
 
-use dibs_app::ports::{Clock, EventNotifier, IdGen, TokenGenerator, TokenHasher};
-use dibs_app::token::{SecretToken, TokenHash};
-use dibs_domain::ids::{EventId, ProjectId};
-use dibs_domain::notify::ConfirmCode;
+use yw_app::ports::{Clock, EventNotifier, IdGen, TokenGenerator, TokenHasher};
+use yw_app::token::{SecretToken, TokenHash};
+use yw_domain::ids::{EventId, ProjectId};
+use yw_domain::notify::ConfirmCode;
 
 use crate::fields::MAX_RECORD_ID;
 
@@ -188,8 +188,8 @@ mod tests {
     fn secrets_have_the_marker_and_differ() {
         let tokens = OsTokens;
         let (a, b) = (tokens.generate(), tokens.generate());
-        assert!(a.expose().starts_with("dibs_"));
-        assert_eq!(a.expose().len(), 5 + 43);
+        assert!(a.expose().starts_with("yw_"));
+        assert_eq!(a.expose().len(), 3 + 43);
         assert_ne!(a, b);
         assert!(SecretToken::parse(a.expose()).is_ok());
     }

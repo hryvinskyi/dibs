@@ -2,9 +2,9 @@
 
 use time::OffsetDateTime;
 
-use dibs_domain::event::{EventKind, GrantEnd, GrantRevoked};
-use dibs_domain::grant::orphaned;
-use dibs_domain::ids::MemberId;
+use yw_domain::event::{EventKind, GrantEnd, GrantRevoked};
+use yw_domain::grant::orphaned;
+use yw_domain::ids::MemberId;
 
 use crate::error::AppError;
 use crate::records::GrantRecord;

@@ -1,4 +1,4 @@
-//! Telling a member outside dibs, rule by rule.
+//! Telling a member outside yw, rule by rule.
 
 use time::{Duration, OffsetDateTime};
 
@@ -277,7 +277,7 @@ fn ten_minutes_after_posting() -> OffsetDateTime {
 }
 
 #[test]
-fn normal_messages_high_messages_dibs_wrote_and_grant_requests_never_notify_and_dibs_urgent_does() {
+fn normal_messages_high_messages_yw_wrote_and_grant_requests_never_notify_and_yw_urgent_does() {
     let now = ten_minutes_after_posting();
     let cases: &[(Importance, bool, bool, bool, &str)] = &[
         (
@@ -294,9 +294,9 @@ fn normal_messages_high_messages_dibs_wrote_and_grant_requests_never_notify_and_
             true,
             false,
             true,
-            "urgent from dibs, as a member's",
+            "urgent from yw, as a member's",
         ),
-        (Importance::High, true, false, false, "high from dibs never"),
+        (Importance::High, true, false, false, "high from yw never"),
         (
             Importance::High,
             false,
@@ -677,7 +677,7 @@ fn a_notice_of_one_line_is_titled_by_it_and_keeps_the_subject_as_written() {
     assert_eq!(
         text,
         NoticeText {
-            title: "dibs · acme: An urgent message from bob".to_owned(),
+            title: "yw · acme: An urgent message from bob".to_owned(),
             lines: vec![NoticeTextLine {
                 headline: "An urgent message from bob".to_owned(),
                 subject: "<!channel> & <@U1>".to_owned(),
@@ -698,13 +698,13 @@ fn each_line_says_what_waits_and_who_it_is_from() {
             line(NoticeKind::Escalation, None, "Deploy", 3),
         ],
     );
-    assert_eq!(text.title, "dibs · acme: 3 things waiting for you");
+    assert_eq!(text.title, "yw · acme: 3 things waiting for you");
     let headlines: Vec<&str> = text.lines.iter().map(|l| l.headline.as_str()).collect();
     assert_eq!(
         headlines,
         [
             "A high message from bob",
-            "A message from dibs",
+            "A message from yw",
             "An escalation waits for you as arbiter",
         ]
     );
@@ -717,7 +717,7 @@ fn a_notice_lists_twenty_lines_and_counts_the_rest() {
         .map(|n| line(NoticeKind::HighMessage, Some("bob"), "Review", n))
         .collect();
     let text = notice(&acme(), lines);
-    assert_eq!(text.title, "dibs · acme: 21 things waiting for you");
+    assert_eq!(text.title, "yw · acme: 21 things waiting for you");
     assert_eq!(text.lines.len(), LINES_PER_NOTICE);
     assert_eq!(text.lines.last().unwrap().path, "/ui/inbox/7#m-19");
     assert_eq!(text.more, 1);
@@ -795,7 +795,7 @@ fn a_notice_counts_every_part_a_channel_prints() {
         ],
     );
     let base = 25;
-    let title = "dibs · acme: 2 things waiting for you".chars().count();
+    let title = "yw · acme: 2 things waiting for you".chars().count();
     // Characters, not bytes: "Révision" is eight.
     let per_line = "A high message from bob".len() + 8 + "/ui/inbox/7#m-1".len() + base;
     assert_eq!(
@@ -818,10 +818,10 @@ fn the_confirmation_texts_name_the_project_the_code_and_the_member() {
     let code = ConfirmCode::parse("ABCDEFGH23").unwrap();
     assert_eq!(
         confirm_text(&acme(), &code),
-        "Your dibs confirmation code for acme is ABCDEFGH23. It expires in 15 minutes."
+        "Your yw confirmation code for acme is ABCDEFGH23. It expires in 15 minutes."
     );
     assert_eq!(
         linked_text(&acme(), &handle("alice")),
-        "Linked: dibs will tell you here when something waits for alice in acme."
+        "Linked: yw will tell you here when something waits for alice in acme."
     );
 }

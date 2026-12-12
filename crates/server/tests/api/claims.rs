@@ -8,9 +8,9 @@ use serde_json::{Value, json};
 use time::Duration;
 use time::format_description::well_known::Rfc3339;
 
-use dibs_domain::member::Role;
-use dibs_server::stream::Shutdown;
-use dibs_server::sweep::run_sweeper;
+use yw_domain::member::Role;
+use yw_server::stream::Shutdown;
+use yw_server::sweep::run_sweeper;
 
 use crate::support::{Person, START, World, assert_error, two_repositories};
 

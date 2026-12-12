@@ -1,9 +1,9 @@
 //! Edit verdicts that ask the server only about what it governs: a path no area or hot-file rule
 //! of the project's settings matches is allowed without a call, as the server would answer it.
 
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::repo::RepoId;
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::repo::RepoId;
+use yw_domain::settings::ProjectSettings;
 
 use crate::api::{EditCheckRequest, PathVerdict, Verdict};
 use crate::client::Client;

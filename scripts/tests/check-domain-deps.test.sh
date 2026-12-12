@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the real scripts/check-domain-deps.sh over throwaway workspaces whose `dibs-domain`
+# Runs the real scripts/check-domain-deps.sh over throwaway workspaces whose `yw-domain`
 # package depends on local stand-in crates. Nothing is fetched from a registry.
 set -euo pipefail
 
@@ -8,7 +8,7 @@ script="$here/../check-domain-deps.sh"
 # shellcheck source=harness.sh
 . "$here/harness.sh"
 
-# make_workspace <name> <dependency crate names...>: a workspace with dibs-domain and the stand-ins.
+# make_workspace <name> <dependency crate names...>: a workspace with yw-domain and the stand-ins.
 make_workspace() {
   local dir="$scratch/$1"
   shift
@@ -16,7 +16,7 @@ make_workspace() {
   printf '[workspace]\nresolver = "3"\nmembers = ["domain"%s]\n' \
     "$(for dep in "$@"; do printf ', "%s"' "$dep"; done)" >"$dir/Cargo.toml"
   {
-    printf '[package]\nname = "dibs-domain"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
+    printf '[package]\nname = "yw-domain"\nversion = "0.1.0"\nedition = "2024"\n\n[dependencies]\n'
     for dep in "$@"; do printf '%s = { path = "../%s" }\n' "$dep" "$dep"; done
   } >"$dir/domain/Cargo.toml"
   : >"$dir/domain/src/lib.rs"
@@ -28,7 +28,7 @@ make_workspace() {
   printf '%s' "$dir/Cargo.toml"
 }
 
-run() { DIBS_MANIFEST_PATH="$1" "$script"; }
+run() { YW_MANIFEST_PATH="$1" "$script"; }
 
 manifest="$(make_workspace none)"
 check "a domain crate without dependencies passes" 0 run "$manifest"

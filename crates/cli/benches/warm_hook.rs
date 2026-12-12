@@ -1,4 +1,4 @@
-//! How long `dibs hook neutral <event>` takes on a warm cache, process start included: the
+//! How long `yw hook neutral <event>` takes on a warm cache, process start included: the
 //! settings, status and inbox fetched a moment ago, the heartbeat sent, so the hook asks the
 //! server nothing — and an edit another member holds, which the hook asks the server about and
 //! refuses, counting the refusal; and a `git push` judged against the protected branches from the

@@ -3,11 +3,11 @@
 
 use time::OffsetDateTime;
 
-use dibs_domain::claim::Claim;
-use dibs_domain::ids::{MemberId, SessionId};
-use dibs_domain::radar::{SHARED_FOR, checkout_candidate, checkout_claim};
-use dibs_domain::session::{CheckoutToken, SessionCheckout};
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::claim::Claim;
+use yw_domain::ids::{MemberId, SessionId};
+use yw_domain::radar::{SHARED_FOR, checkout_candidate, checkout_claim};
+use yw_domain::session::{CheckoutToken, SessionCheckout};
+use yw_domain::settings::ProjectSettings;
 
 use crate::error::AppError;
 use crate::use_cases::radar::OnBranch;

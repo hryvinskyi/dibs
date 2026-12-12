@@ -1,6 +1,6 @@
-//! `dibs login` and `dibs whoami`, and which token a checkout signs in with.
+//! `yw login` and `yw whoami`, and which token a checkout signs in with.
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{API_REMOTE, Setup, json, make_checkout, status, text};
 
@@ -27,7 +27,7 @@ fn login_stores_the_token_for_its_project_and_whoami_reads_it_back() {
     }
 
     let out = setup
-        .dibs(&setup.bob, &setup.elsewhere())
+        .yw(&setup.bob, &setup.elsewhere())
         .args(["whoami", "--json"])
         .output()
         .unwrap();
@@ -38,7 +38,7 @@ fn login_stores_the_token_for_its_project_and_whoami_reads_it_back() {
     assert_eq!(answer["server"], setup.server.url());
 
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let out = setup.dibs(&setup.bob, &api).arg("whoami").output().unwrap();
+    let out = setup.yw(&setup.bob, &api).arg("whoami").output().unwrap();
     assert_eq!(status(&out), 0);
     let line = text(&out.stdout);
     assert!(
@@ -50,7 +50,7 @@ fn login_stores_the_token_for_its_project_and_whoami_reads_it_back() {
 #[test]
 fn a_refused_token_is_not_stored() {
     let setup = Setup::new();
-    let out = setup.login(&setup.bob, "dibs_this_token_signs_in_nobody_at_all");
+    let out = setup.login(&setup.bob, "yw_this_token_signs_in_nobody_at_all");
     assert_eq!(status(&out), 1);
     assert!(text(&out.stderr).contains("refused this token"));
     let empty = setup.login(&setup.bob, "  ");
@@ -65,7 +65,7 @@ fn a_token_of_another_project_is_refused_in_this_checkout() {
     make_checkout(&dir, &setup.server.url(), "acme", Some("api"), API_REMOTE);
 
     let out = setup
-        .dibs(&setup.bob, &dir)
+        .yw(&setup.bob, &dir)
         .args(["login"])
         .write_stdin(other.token.clone())
         .output()
@@ -78,8 +78,8 @@ fn a_token_of_another_project_is_refused_in_this_checkout() {
     );
 
     let out = setup
-        .dibs(&setup.bob, &dir)
-        .env("DIBS_TOKEN", &other.token)
+        .yw(&setup.bob, &dir)
+        .env("YW_TOKEN", &other.token)
         .arg("status")
         .output()
         .unwrap();
@@ -102,7 +102,7 @@ fn one_person_in_two_projects_on_one_server_keeps_both_tokens() {
     let globex = setup.root.path().join("globex");
     make_checkout(&globex, &setup.server.url(), "globex", None, API_REMOTE);
     let out = setup
-        .dibs(&setup.bob, &globex)
+        .yw(&setup.bob, &globex)
         .arg("login")
         .write_stdin(bob_in_globex.token.clone())
         .output()
@@ -112,7 +112,7 @@ fn one_person_in_two_projects_on_one_server_keeps_both_tokens() {
     let acme = setup.checkout("api", Some("api"), API_REMOTE);
     for (dir, project) in [(&acme, "acme"), (&globex, "globex")] {
         let out = setup
-            .dibs(&setup.bob, dir)
+            .yw(&setup.bob, dir)
             .args(["whoami", "--json"])
             .output()
             .unwrap();
@@ -120,7 +120,7 @@ fn one_person_in_two_projects_on_one_server_keeps_both_tokens() {
         assert_eq!(json(&out)["project"], project);
     }
     let outside = setup
-        .dibs(&setup.bob, &setup.elsewhere())
+        .yw(&setup.bob, &setup.elsewhere())
         .arg("whoami")
         .output()
         .unwrap();
@@ -132,7 +132,7 @@ fn a_project_with_no_stored_token_says_how_to_sign_in() {
     let setup = Setup::new();
     let dir = setup.root.path().join("unknown");
     make_checkout(&dir, &setup.server.url(), "initech", None, API_REMOTE);
-    let out = setup.dibs(&setup.bob, &dir).arg("status").output().unwrap();
+    let out = setup.yw(&setup.bob, &dir).arg("status").output().unwrap();
     assert_eq!(status(&out), 2);
-    assert!(text(&out.stderr).contains("dibs login"));
+    assert!(text(&out.stderr).contains("yw login"));
 }

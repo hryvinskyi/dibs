@@ -13,7 +13,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use dibs_domain::radar::BranchName;
+use yw_domain::radar::BranchName;
 
 use crate::git_dirs::GitDirs;
 

@@ -14,8 +14,8 @@ use axum::http::request::Parts;
 use serde::Deserialize;
 use time::OffsetDateTime;
 
-use dibs_app::use_cases::{HeldItem, InboxQuery, InboxView, MeView, StatusView, WorktreesView};
-use dibs_domain::worktree::HolderKind;
+use yw_app::use_cases::{HeldItem, InboxQuery, InboxView, MeView, StatusView, WorktreesView};
+use yw_domain::worktree::HolderKind;
 
 use crate::error::ApiError;
 use crate::http::AppState;
@@ -509,7 +509,7 @@ fn people(loaded: &Loaded) -> Vec<PersonRow> {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::event::EventKind;
+    use yw_domain::event::EventKind;
 
     use super::*;
 

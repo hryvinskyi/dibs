@@ -3,9 +3,9 @@
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
-use dibs_app::ports::{DependencyRows, StoreResult};
-use dibs_domain::dependency::Dependency;
-use dibs_domain::ids::{ItemId, ProjectId};
+use yw_app::ports::{DependencyRows, StoreResult};
+use yw_domain::dependency::Dependency;
+use yw_domain::ids::{ItemId, ProjectId};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, name};

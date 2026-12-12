@@ -68,21 +68,14 @@ mod tests {
 
     #[test]
     fn a_pasted_token_is_trimmed_and_never_shown() {
-        let token = Token::parse("  dibs_abc123\n").unwrap();
-        assert_eq!(token.expose(), "dibs_abc123");
+        let token = Token::parse("  yw_abc123\n").unwrap();
+        assert_eq!(token.expose(), "yw_abc123");
         assert_eq!(format!("{token:?}"), "Token(…)");
     }
 
     #[test]
     fn spaces_controls_and_empty_text_are_no_token() {
-        for text in [
-            "",
-            "   ",
-            "dibs abc",
-            "dibs\u{7}abc",
-            "dibs_é",
-            &"a".repeat(513),
-        ] {
+        for text in ["", "   ", "yw abc", "yw\u{7}abc", "yw_é", &"a".repeat(513)] {
             assert_eq!(Token::parse(text), Err(TokenError::Malformed), "{text:?}");
         }
         assert!(Token::parse(&"a".repeat(512)).is_ok());

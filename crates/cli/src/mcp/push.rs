@@ -3,8 +3,8 @@
 //! the inbox, claims each message or offer the server lists for delivery as the background sync
 //! does for the hooks, and sends what it won as the host's notification.
 //!
-//! - **Opted in per session**, with `DIBS_PUSH_TO_IDLE=1` in the environment the host starts the
-//!   tool server with, and never with `DIBS_OFF` set: a host may drop a push it was not set up to
+//! - **Opted in per session**, with `YW_PUSH_TO_IDLE=1` in the environment the host starts the
+//!   tool server with, and never with `YW_OFF` set: a host may drop a push it was not set up to
 //!   receive without a word.
 //! - **One session with its hooks.** When the host names the session it started the tool server
 //!   for, the tool server registers under the label the session's hooks use, so the two are one
@@ -33,13 +33,13 @@ use time::OffsetDateTime;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use dibs_agent_host::delivery::{self, SessionState};
-use dibs_agent_host::ports::{ClaimedDelivery, DeliveryLedger, Pending, Seen, SessionRef};
-use dibs_agent_host::push::McpExtension;
-use dibs_agent_host::{HostId, HostRegistry, SessionKey};
-use dibs_client::ClientError;
-use dibs_domain::delivery::{PUSH_ANNOUNCE_EVERY, RESERVED_FOR};
-use dibs_domain::handle::Handle;
+use yw_agent_host::delivery::{self, SessionState};
+use yw_agent_host::ports::{ClaimedDelivery, DeliveryLedger, Pending, Seen, SessionRef};
+use yw_agent_host::push::McpExtension;
+use yw_agent_host::{HostId, HostRegistry, SessionKey};
+use yw_client::ClientError;
+use yw_domain::delivery::{PUSH_ANNOUNCE_EVERY, RESERVED_FOR};
+use yw_domain::handle::Handle;
 
 use crate::failure::Failure;
 use crate::guard::ledger::SessionLedgers;
@@ -48,7 +48,7 @@ use crate::mcp::link::Link;
 use crate::mcp::tools::Tools;
 
 /// The variable that opts a session into pushes: `1`, `true`, `yes` or `on`.
-pub const PUSH_VAR: &str = "DIBS_PUSH_TO_IDLE";
+pub const PUSH_VAR: &str = "YW_PUSH_TO_IDLE";
 
 /// How long the inbox may go unread while nothing arrives on the stream and nothing waits, so
 /// that what the stream could not say — it was refused, or it was reopened without an event to
@@ -105,7 +105,7 @@ impl Pusher {
 }
 
 /// Whether the variable's value opts the session into pushes: `1`, `true`, `yes` or `on`, in any
-/// case and with spaces around it. Pushing stays off with `DIBS_OFF` set, whatever this says.
+/// case and with spaces around it. Pushing stays off with `YW_OFF` set, whatever this says.
 pub fn opted_in(value: Option<&str>) -> bool {
     value.is_some_and(|value| {
         matches!(
@@ -115,7 +115,7 @@ pub fn opted_in(value: Option<&str>) -> bool {
     })
 }
 
-/// What `dibs mcp --host <host>` pushes with: the host's extension when its adapter has one and
+/// What `yw mcp --host <host>` pushes with: the host's extension when its adapter has one and
 /// the session opted in; nothing without a host. The session it pairs with is the one the host
 /// names in the extension's variable, read through `var`.
 ///
@@ -134,7 +134,7 @@ pub fn chosen(
         Failure::config(
             "unknown_host",
             format!(
-                "There is no agent host '{host}' in this dibs; it knows {}.",
+                "There is no agent host '{host}' in this yw; it knows {}.",
                 registry.ids()
             ),
         )
@@ -445,7 +445,7 @@ impl Pushing<'_> {
     /// not try yet, each noted the first time it is seen.
     fn candidates(
         &self,
-        inbox: &dibs_client::api::Inbox,
+        inbox: &yw_client::api::Inbox,
         attempts: &mut Attempts,
         now: OffsetDateTime,
     ) -> Vec<Candidate> {
@@ -560,7 +560,7 @@ fn judged(error: &ClientError) -> Claimed {
 
 #[cfg(test)]
 mod tests {
-    use dibs_agent_host::neutral::Neutral;
+    use yw_agent_host::neutral::Neutral;
 
     use super::*;
 

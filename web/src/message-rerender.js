@@ -97,7 +97,7 @@ export function createRerender({ root, signal, clock, fetchRegions, address }) {
       if (signal.aborted) {
         return;
       }
-      console.error('dibs: a message could not be shown in its rendered form', error);
+      console.error('yw: a message could not be shown in its rendered form', error);
     }
     if (signal.aborted) {
       return;
@@ -124,7 +124,7 @@ export function createRerender({ root, signal, clock, fetchRegions, address }) {
     running = true;
     render()
       .catch((error) => {
-        console.error('dibs: a message could not be shown in its rendered form', error);
+        console.error('yw: a message could not be shown in its rendered form', error);
       })
       .finally(() => {
         running = false;

@@ -94,7 +94,7 @@ pub enum EventKind {
     /// A claim became wide, or its wide scope grew: its member announces a change over these
     /// areas, holding none of them.
     WideClaimed(WideClaimed),
-    /// A holder, or dibs on the holder's behalf, acknowledged a wide claim's announcement, and that
+    /// A holder, or yw on the holder's behalf, acknowledged a wide claim's announcement, and that
     /// granted the wide claim's member edits in one of the holder's areas.
     WideGrantedByAck(WideGrantedByAck),
     /// A member took a free slot, or one offered to them.
@@ -153,7 +153,7 @@ pub enum EventKind {
     /// The radar found an overlap it had not announced: its message went to the holders it
     /// concerns.
     OverlapFound(OverlapFound),
-    /// dibs stored an order for a collision: when it was found, or when which claim lands first
+    /// yw stored an order for a collision: when it was found, or when which claim lands first
     /// changed, or the order became or stopped being a tie.
     OverlapOrdered(OverlapOrdered),
     /// A debt claim's holder was asked to hand an area over to the feature claim that waits for
@@ -703,7 +703,7 @@ pub struct Reserved {
     pub paths: BTreeSet<RepoPath>,
 }
 
-/// A holder granted another member edits in an area, or dibs granted them on the holder's behalf.
+/// A holder granted another member edits in an area, or yw granted them on the holder's behalf.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Granted {
     /// The stored grant.
@@ -716,7 +716,7 @@ pub struct Granted {
     pub from: MemberId,
     /// The member who may edit.
     pub to: MemberId,
-    /// Who decided: the holder, or dibs with its reason. An event stored without one was the
+    /// Who decided: the holder, or yw with its reason. An event stored without one was the
     /// holder's.
     #[serde(default)]
     pub decided: GrantDecision,
@@ -770,7 +770,7 @@ pub struct GrantRevoked {
 pub struct ThreadStarted {
     /// The thread.
     pub thread: ThreadId,
-    /// Who started it; `None` for dibs.
+    /// Who started it; `None` for yw.
     pub author: Option<MemberId>,
     /// The work item it is about, if any.
     pub item: Option<ItemId>,
@@ -783,7 +783,7 @@ pub struct MessagePosted {
     pub thread: ThreadId,
     /// The message.
     pub message: MessageId,
-    /// Who wrote it; `None` for dibs.
+    /// Who wrote it; `None` for yw.
     pub author: Option<MemberId>,
 }
 
@@ -836,7 +836,7 @@ pub struct WideClaimed {
     pub areas: BTreeSet<QualifiedArea>,
 }
 
-/// An acknowledgement of a wide claim's announcement, by its holder or by dibs on the holder's
+/// An acknowledgement of a wide claim's announcement, by its holder or by yw on the holder's
 /// behalf, granted edits in one area.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WideGrantedByAck {
@@ -850,7 +850,7 @@ pub struct WideGrantedByAck {
     pub by: MemberId,
     /// The wide claim's member, who may edit.
     pub to: MemberId,
-    /// Who acknowledged: the holder, or dibs with its reason. An event stored without one was the
+    /// Who acknowledged: the holder, or yw with its reason. An event stored without one was the
     /// holder's.
     #[serde(default)]
     pub decided: GrantDecision,
@@ -949,16 +949,16 @@ pub struct SlotStallTakenOver {
     pub purpose: Purpose,
 }
 
-/// The project's arbiters were asked to settle something: by a member, by dibs for a member, or by
-/// dibs on its own. Carries no reason; the conversation it started holds it.
+/// The project's arbiters were asked to settle something: by a member, by yw for a member, or by
+/// yw on its own. Carries no reason; the conversation it started holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Escalated {
     /// What it is about.
     pub subject: EscalationSubject,
-    /// The member who escalated; for one dibs raised on its own, the member it is recorded for, one
+    /// The member who escalated; for one yw raised on its own, the member it is recorded for, one
     /// of its parties, who asked nothing.
     pub by: MemberId,
-    /// Whether dibs raised it on its own, nobody having asked. An event stored without it was asked
+    /// Whether yw raised it on its own, nobody having asked. An event stored without it was asked
     /// for.
     #[serde(default)]
     pub by_dibs: bool,
@@ -1083,7 +1083,7 @@ impl OverlapFound {
     pub const MAX_PATHS: usize = 100;
 }
 
-/// dibs stored an order for a collision. Serialised flat: `kind`, `items`, `first` (the item that
+/// yw stored an order for a collision. Serialised flat: `kind`, `items`, `first` (the item that
 /// lands first, `null` for a tie), `rule` (the code of the rule that decided, or `tied`) and
 /// `changed`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2218,7 +2218,7 @@ mod tests {
     }
 
     #[test]
-    fn what_dibs_wrote_and_the_operators_acts_name_no_member() {
+    fn what_yw_wrote_and_the_operators_acts_name_no_member() {
         let started = serde_json::to_value(&every_kind()[24]).unwrap();
         assert_eq!(
             started["payload"],
@@ -2245,7 +2245,7 @@ mod tests {
     }
 
     #[test]
-    fn an_escalation_says_whether_dibs_raised_it_and_one_stored_before_was_asked_for() {
+    fn an_escalation_says_whether_yw_raised_it_and_one_stored_before_was_asked_for() {
         let raised = EventKind::Escalated(Escalated {
             subject: EscalationSubject::Item(ItemId(4)),
             by: ALICE,

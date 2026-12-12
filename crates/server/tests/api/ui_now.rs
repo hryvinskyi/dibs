@@ -1,5 +1,5 @@
 //! Now (`/ui/`) through the real router: the cards of what waits for a look with their links, the
-//! heading and the rail counting them alike, a grant request dibs leaves to the viewer,
+//! heading and the rail counting them alike, a grant request yw leaves to the viewer,
 //! the claims by age, the viewer's day from their own midnight, and the escaping of what members
 //! wrote.
 
@@ -7,8 +7,8 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
-use dibs_server::ui::ZONE_COOKIE;
+use yw_domain::member::Role;
+use yw_server::ui::ZONE_COOKIE;
 
 use crate::support::{Person, World, checkout_of};
 use crate::ui_support::{Browser, Page, claim, sign_in};
@@ -118,7 +118,7 @@ async fn with_nothing_waiting_no_card_shows_and_the_day_is_empty() {
 }
 
 #[tokio::test]
-async fn a_grant_request_dibs_leaves_to_the_viewer_shows_as_the_decide_card() {
+async fn a_grant_request_yw_leaves_to_the_viewer_shows_as_the_decide_card() {
     let (world, alice, bob, _) = project().await;
     let laptop = world.session(&alice, "laptop").await;
     let desk = world.session(&bob, "desk").await;
@@ -143,7 +143,7 @@ async fn a_grant_request_dibs_leaves_to_the_viewer_shows_as_the_decide_card() {
             json!({"item": search, "area": "api:billing"}),
         )
         .await;
-    let grant = first.body["grant_id"].as_u64().expect("dibs gave a grant");
+    let grant = first.body["grant_id"].as_u64().expect("yw gave a grant");
     let revoked = world
         .call(
             Method::DELETE,
@@ -157,7 +157,7 @@ async fn a_grant_request_dibs_leaves_to_the_viewer_shows_as_the_decide_card() {
     let before = browser.get(&world, "/ui/").await;
     assert!(
         !before.text.contains(r#"">Decide</span>"#),
-        "a request dibs granted is no decision: {}",
+        "a request yw granted is no decision: {}",
         before.text
     );
 
@@ -176,7 +176,7 @@ async fn a_grant_request_dibs_leaves_to_the_viewer_shows_as_the_decide_card() {
     assert_eq!(
         cards(&page),
         2,
-        "the decision and the conversation of the request dibs granted: {}",
+        "the decision and the conversation of the request yw granted: {}",
         page.text
     );
     let decide = card(&page, "Decide");
@@ -194,7 +194,7 @@ async fn a_grant_request_dibs_leaves_to_the_viewer_shows_as_the_decide_card() {
     ] {
         assert!(decide.contains(&link), "{link} in {decide}");
     }
-    assert!(decide.contains("dibs leaves a request to you when a revoke of yours stands"));
+    assert!(decide.contains("yw leaves a request to you when a revoke of yours stands"));
     assert!(!decide.contains("your agent"), "{decide}");
     assert!(
         !card(&page, "Answer").contains(&format!(r#"href="/ui/inbox/{thread}""#)),
@@ -207,7 +207,7 @@ async fn a_grant_request_dibs_leaves_to_the_viewer_shows_as_the_decide_card() {
 }
 
 #[tokio::test]
-async fn a_request_dibs_decides_itself_shows_no_decide_card_however_long_it_waits() {
+async fn a_request_yw_decides_itself_shows_no_decide_card_however_long_it_waits() {
     let (world, alice, bob, _) = project().await;
     let laptop = world.session(&alice, "laptop").await;
     let desk = world.session(&bob, "desk").await;
@@ -402,7 +402,7 @@ impl Seeded {
 }
 
 #[tokio::test]
-async fn an_escalation_dibs_raised_for_a_tie_shows_on_the_arbitrate_card_as_raised_by_dibs() {
+async fn an_escalation_yw_raised_for_a_tie_shows_on_the_arbitrate_card_as_raised_by_yw() {
     let (world, alice, bob, carol) = project().await;
     let bot = world.member(&alice, "bot", Role::Importer).await;
     let bob_desk = world.session(&bob, "bob-desk").await;
@@ -437,7 +437,7 @@ async fn an_escalation_dibs_raised_for_a_tie_shows_on_the_arbitrate_card_as_rais
         "the tie went to alice: {arbitrate}"
     );
     assert!(
-        arbitrate.contains(r#"<li><span class="tag">raised by dibs</span>"#),
+        arbitrate.contains(r#"<li><span class="tag">raised by yw</span>"#),
         "{arbitrate}"
     );
     assert!(
@@ -773,7 +773,7 @@ async fn today_begins_at_the_viewers_midnight_or_else_at_utcs() {
 }
 
 #[tokio::test]
-async fn twelve_requests_dibs_decides_itself_show_no_decide_card_and_no_message() {
+async fn twelve_requests_yw_decides_itself_show_no_decide_card_and_no_message() {
     let (world, alice, bob, _) = project().await;
     let mut generous = settings();
     generous["raised_per_hour"] = json!(100);

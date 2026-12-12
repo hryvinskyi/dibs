@@ -2,9 +2,9 @@
 
 use time::Duration;
 
-use dibs_domain::ids::{ItemId, MessageId};
-use dibs_domain::message::Importance;
-use dibs_domain::notify::{ChannelKind, NotifySubject, inbox_path};
+use yw_domain::ids::{ItemId, MessageId};
+use yw_domain::message::Importance;
+use yw_domain::notify::{ChannelKind, NotifySubject, inbox_path};
 
 use super::*;
 use crate::records::SendState;

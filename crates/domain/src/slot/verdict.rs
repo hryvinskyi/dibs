@@ -7,7 +7,7 @@
 //! cannot be read; then a push whose target ref can be read against the refs a slot held by another
 //! member freezes (`Frozen`: waiting is the way on, not taking the slot), on a best-effort reading;
 //! then the first declared slot whose pattern matches any simple command decides (`NeedsSlot`, or `Holding` while
-//! the member holds it, unless the slot runs only inside `dibs slot run` and the hold is not kept
+//! the member holds it, unless the slot runs only inside `yw slot run` and the hold is not kept
 //! by a run or a workflow); with no match the line is `Free`.
 
 use std::collections::BTreeSet;
@@ -58,7 +58,7 @@ pub enum CommandVerdict {
         frozen: BranchPattern,
     },
     /// The command needs a slot the member does not hold (or, for a slot that runs only inside
-    /// `dibs slot run`, holds only through a plain take).
+    /// `yw slot run`, holds only through a plain take).
     NeedsSlot {
         /// The slot.
         slot: SlotName,
@@ -68,7 +68,7 @@ pub enum CommandVerdict {
         waiting: usize,
         /// Whether its group is on offer to the member.
         offered_to_me: bool,
-        /// Whether its commands run only inside `dibs slot run`.
+        /// Whether its commands run only inside `yw slot run`.
         run_only: bool,
     },
     /// The member holds the slot the command needs.
@@ -202,7 +202,7 @@ fn freezing<'a>(
 }
 
 /// The slot the commands of a line need by its pattern, as [`command_verdict`] finds it: the first
-/// declared slot whose pattern matches one of them, `dibs slot …` left out. `None` when only the
+/// declared slot whose pattern matches one of them, `yw slot …` left out. `None` when only the
 /// refs a line pushes to bring slots into question.
 pub fn slot_needed(commands: &[SimpleCommand], catalog: &SlotCatalog) -> Option<SlotName> {
     let governed: Vec<&SimpleCommand> = commands.iter().filter(|c| !is_slot_wrapper(c)).collect();
@@ -222,10 +222,10 @@ fn first_matching<'c>(
     })
 }
 
-/// Whether the command is `dibs slot …`, which takes the slot itself.
+/// Whether the command is `yw slot …`, which takes the slot itself.
 fn is_slot_wrapper(command: &SimpleCommand) -> bool {
     let name = command.words.first().map(|word| program_name(word));
-    name == Some("dibs") && command.words.get(1).map(String::as_str) == Some("slot")
+    name == Some("yw") && command.words.get(1).map(String::as_str) == Some("slot")
 }
 
 fn program_name(word: &str) -> &str {

@@ -5,14 +5,14 @@
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use dibs_app::use_cases::{BoardHold, HeldWorktree, OwnPool};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::message::SessionLabel;
-use dibs_domain::report::MachineId;
-use dibs_domain::session::HostName;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{AgentKey, HolderKind, KeptHold, PoolId, WorktreeHolder, WorktreeName};
+use yw_app::use_cases::{BoardHold, HeldWorktree, OwnPool};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::message::SessionLabel;
+use yw_domain::report::MachineId;
+use yw_domain::session::HostName;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{AgentKey, HolderKind, KeptHold, PoolId, WorktreeHolder, WorktreeName};
 
 /// A hold of one of the caller's own pools.
 #[derive(Debug, Serialize)]

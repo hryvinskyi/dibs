@@ -3,10 +3,10 @@
 
 use std::fmt::Display;
 
-use dibs_app::AppError;
-use dibs_app::error::Missing;
-use dibs_app::use_cases::EventCursor;
-use dibs_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
+use yw_app::AppError;
+use yw_app::error::Missing;
+use yw_app::use_cases::EventCursor;
+use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
 
 use crate::error::ApiError;
 
@@ -206,7 +206,7 @@ fn not_found_text(message: &str) -> ApiError {
 mod tests {
     use axum::http::StatusCode;
 
-    use dibs_domain::item::Title;
+    use yw_domain::item::Title;
 
     use super::*;
 

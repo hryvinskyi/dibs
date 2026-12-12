@@ -5,7 +5,7 @@
 //! claims such an area as if the wide claim were not there. What the wide claim gives is the
 //! asking: every member whose live claim holds one of its areas is sent one announcement that asks
 //! to be acknowledged, and a holder's acknowledgement of it is their grant, for the areas it named,
-//! to the wide claim's member for the wide claim's item. dibs acknowledges it on the holder's
+//! to the wide claim's member for the wide claim's item. yw acknowledges it on the holder's
 //! behalf by the test it grants requests by, at once or once the project's `grant_after` has
 //! passed. Until it is acknowledged, the wide claimer's edits in their area are held. Two wide
 //! claims never name one area at a time.
@@ -98,7 +98,7 @@ impl WideScope {
 }
 
 /// An announcement of a wide claim, sent to one holder: the areas of the scope their claims held
-/// when it was sent. It is answered by the holder acknowledging its message, or by dibs
+/// when it was sent. It is answered by the holder acknowledging its message, or by yw
 /// acknowledging it on the holder's behalf.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WideAsk {
@@ -112,8 +112,8 @@ pub struct WideAsk {
     pub to: MemberId,
     /// The areas asked about.
     pub areas: BTreeSet<QualifiedArea>,
-    /// Why dibs acknowledged it on the holder's behalf; `None` while it did not. An announcement
-    /// dibs acknowledged is answered, although its holder wrote no acknowledgement.
+    /// Why yw acknowledged it on the holder's behalf; `None` while it did not. An announcement
+    /// yw acknowledged is answered, although its holder wrote no acknowledgement.
     pub acked_by_dibs: Option<GrantDecision>,
 }
 
@@ -138,7 +138,7 @@ pub struct AskDue {
 /// member, they already granted that member edits in the area for the wide claim's item, an
 /// announcement of that wide claim already asked them about that area and still waits for their
 /// acknowledgement, or a revoke between that member and the wide claim's member in the area sticks
-/// ([`GrantBlock::applies`]). `asked` lists the announcements that still wait; one dibs
+/// ([`GrantBlock::applies`]). `asked` lists the announcements that still wait; one yw
 /// acknowledged on the holder's behalf is not counted as asking, even when the caller lists it.
 /// Its grants stand in for it while they are in force, and a revoke of one sticks through
 /// `blocks`; once its grants ended with the holder's claim, a later claim of that holder over the
@@ -209,8 +209,8 @@ pub fn ask_stands(ask: &WideAsk, claims: &[Claim]) -> bool {
 }
 
 /// Whether an announcement still waits for its holder's acknowledgement, as far as the claims and
-/// dibs tell: it stands ([`ask_stands`]) and dibs did not acknowledge it on the holder's behalf.
-/// Whether the holder acknowledged it is not judged here. An announcement dibs acknowledged is not
+/// yw tell: it stands ([`ask_stands`]) and yw did not acknowledge it on the holder's behalf.
+/// Whether the holder acknowledged it is not judged here. An announcement yw acknowledged is not
 /// delivered or listed as awaiting an acknowledgement, and cannot be escalated as unacknowledged,
 /// although its wide claim has not ended.
 pub fn ask_awaits(ask: &WideAsk, claims: &[Claim]) -> bool {
@@ -257,7 +257,7 @@ pub fn grants_by_ack(
         .collect()
 }
 
-/// The reasons dibs acknowledges an announcement for at once, in the order that names the
+/// The reasons yw acknowledges an announcement for at once, in the order that names the
 /// acknowledgement when its areas give different ones: the reason latest in this list wins.
 const REASONS_LATEST_WINS: [GrantDecision; 3] = [
     GrantDecision::Untouched,
@@ -265,7 +265,7 @@ const REASONS_LATEST_WINS: [GrantDecision; 3] = [
     GrantDecision::InReview,
 ];
 
-/// The areas of an announcement dibs judges, each with the holder's live claim that holds it, in
+/// The areas of an announcement yw judges, each with the holder's live claim that holds it, in
 /// area order: the areas it asked about that its wide claim, still live, names and that its holder
 /// still holds through a live claim. An area the holder no longer holds needs no grant and is left
 /// out. Empty once the wide claim has ended or gone stale.
@@ -308,7 +308,7 @@ fn areas_left<'a>(
         .collect()
 }
 
-/// What dibs stores that bears on acknowledging an announcement on its holder's behalf.
+/// What yw stores that bears on acknowledging an announcement on its holder's behalf.
 #[derive(Debug, Clone, Copy)]
 pub struct WideAckFacts<'a> {
     /// The project's claims.
@@ -320,20 +320,20 @@ pub struct WideAckFacts<'a> {
     pub blocks: &'a [GrantBlock],
 }
 
-/// What dibs does with an announcement on its holder's behalf.
+/// What yw does with an announcement on its holder's behalf.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AckOnBehalf {
     /// Acknowledge it now, as the holder's acknowledgement would, for this reason.
     Ack {
-        /// Why dibs acknowledges it.
+        /// Why yw acknowledges it.
         because: GrantDecision,
     },
-    /// Nothing lets dibs acknowledge it yet; at `until` the wait does.
+    /// Nothing lets yw acknowledge it yet; at `until` the wait does.
     Wait {
         /// When the announcement has waited the project's `grant_after`.
         until: OffsetDateTime,
     },
-    /// A revoke between the wide claim's member and the holder in one of its areas sticks: dibs
+    /// A revoke between the wide claim's member and the holder in one of its areas sticks: yw
     /// never acknowledges it, and the holder may.
     LeftToHolder,
     /// No area is left to judge now ([`judged_areas`]), but a stale claim still keeps one — the
@@ -341,12 +341,12 @@ pub enum AckOnBehalf {
     /// the announcement is left as it is, and judged again later.
     Lapsed,
     /// No claim, live or stale, leaves an area to judge: the wide claim ended, or its holder holds
-    /// none of the areas it still names. dibs stops judging it for good; the holder may still
+    /// none of the areas it still names. yw stops judging it for good; the holder may still
     /// acknowledge it.
     Closed,
 }
 
-/// Decides whether dibs acknowledges an announcement, sent at `sent_at`, on its holder's behalf,
+/// Decides whether yw acknowledges an announcement, sent at `sent_at`, on its holder's behalf,
 /// from stored facts only.
 ///
 /// With no area to judge ([`judged_areas`]), nothing is decided: the announcement is **closed**
@@ -356,7 +356,7 @@ pub enum AckOnBehalf {
 /// claims keep is never closed. When a revoke between the wide
 /// claim's member and the holder sticks in any judged area ([`GrantBlock::applies`]), it is left
 /// to the holder. Otherwise each judged area is judged by [`judge_area`] against the holder's
-/// claim that holds it, with that claim's footprints: when every area gives a reason, dibs
+/// claim that holds it, with that claim's footprints: when every area gives a reason, yw
 /// acknowledges it at once, naming the reason that comes latest in the order `untouched`, `idle`,
 /// `in_review` — so one area in review names the acknowledgement `in_review`, and one idle area
 /// beside untouched ones names it `idle`; when any area gives none, it waits until it has
@@ -618,7 +618,7 @@ mod tests {
     }
 
     #[test]
-    fn an_area_dibs_acknowledged_is_announced_again_to_the_holders_new_claim() {
+    fn an_area_yw_acknowledged_is_announced_again_to_the_holders_new_claim() {
         let settings = two_repo_settings();
         let claims = [
             wide(1, BOB, &["api:billing", "api:search"], 0),
@@ -650,7 +650,7 @@ mod tests {
     }
 
     #[test]
-    fn an_area_dibs_acknowledged_whose_grant_was_revoked_is_not_announced_again() {
+    fn an_area_yw_acknowledged_whose_grant_was_revoked_is_not_announced_again() {
         let settings = two_repo_settings();
         let claims = [
             wide(1, BOB, &["api:billing", "api:search"], 0),
@@ -808,7 +808,7 @@ mod tests {
     }
 
     #[test]
-    fn an_announcement_awaits_while_it_stands_and_dibs_did_not_acknowledge_it() {
+    fn an_announcement_awaits_while_it_stands_and_yw_did_not_acknowledge_it() {
         let asked = ask(9, 1, BOB, ALICE, &["api:billing"]);
         let holder = claim(2, ALICE, &["api:billing"], 0);
         let live = [wide(1, BOB, &["api:billing"], 0), holder.clone()];
@@ -829,11 +829,11 @@ mod tests {
             };
             assert!(
                 !ask_awaits(&acked, &live),
-                "dibs acknowledged it: {because:?}"
+                "yw acknowledged it: {because:?}"
             );
             assert!(
                 ask_stands(&acked, &live),
-                "an announcement dibs acknowledged still stands: its wide claim did not end"
+                "an announcement yw acknowledged still stands: its wide claim did not end"
             );
             assert!(!ask_awaits(&acked, std::slice::from_ref(&holder)));
         }
@@ -994,7 +994,7 @@ mod tests {
     }
 
     #[test]
-    fn dibs_acknowledges_at_once_when_the_holders_branch_changes_none_of_the_areas() {
+    fn yw_acknowledges_at_once_when_the_holders_branch_changes_none_of_the_areas() {
         let claims = announced_to_alice(
             &["api:billing", "api:search"],
             &["api:billing", "api:search"],

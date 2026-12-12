@@ -15,7 +15,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 
-use dibs_domain::area::QualifiedArea;
+use yw_domain::area::QualifiedArea;
 
 use crate::error::ApiError;
 use crate::http::AppState;
@@ -280,9 +280,9 @@ impl Seat {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::ItemId;
-    use dibs_domain::repo::RepoId;
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::ItemId;
+    use yw_domain::repo::RepoId;
 
     use crate::ui::areas::index::ClaimSummary;
     use crate::ui::links::{Link, LinkedText, TicketView};

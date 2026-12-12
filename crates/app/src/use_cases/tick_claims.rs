@@ -9,16 +9,16 @@ use std::sync::Arc;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::{Claim, IdleAreas, decide_return, due_for_release, idle_areas};
-use dibs_domain::event::{AreasReturned, EventKind, ReleasedStale};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, ProjectId};
-use dibs_domain::item::ItemStatus;
-use dibs_domain::message::Importance;
-use dibs_domain::radar::Footprint;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::{ProjectSettings, format_duration};
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::{Claim, IdleAreas, decide_return, due_for_release, idle_areas};
+use yw_domain::event::{AreasReturned, EventKind, ReleasedStale};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, ProjectId};
+use yw_domain::item::ItemStatus;
+use yw_domain::message::Importance;
+use yw_domain::radar::Footprint;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::{ProjectSettings, format_duration};
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
@@ -281,7 +281,7 @@ fn areas_returned(item: &ItemName, areas: &BTreeSet<QualifiedArea>, after: Durat
     let listed: Vec<String> = areas.iter().map(ToString::to_string).collect();
     let flags: Vec<String> = listed.iter().map(|area| format!("--area {area}")).collect();
     format!(
-        "Areas given back: dibs gave back {areas} of your claim on work item {label} \"{title}\": no path of its branch is in them and nothing was edited there under the claim for {after}. To take them back while they are free, declare them again (dibs claim {key} {flags}).",
+        "Areas given back: yw gave back {areas} of your claim on work item {label} \"{title}\": no path of its branch is in them and nothing was edited there under the claim for {after}. To take them back while they are free, declare them again (yw claim {key} {flags}).",
         areas = listed.join(", "),
         label = item.label(),
         title = item.title,
@@ -291,12 +291,12 @@ fn areas_returned(item: &ItemName, areas: &BTreeSet<QualifiedArea>, after: Durat
     )
 }
 
-/// What the holder of a claim the sweep released is told: that dibs released it, after how long
+/// What the holder of a claim the sweep released is told: that yw released it, after how long
 /// without a sign of its work and which signs those are, that the item is open again, and how to
 /// claim it again.
 fn released_stale(item: &ItemName, after: Duration) -> String {
     format!(
-        "Released: dibs released your claim on work item {label} \"{title}\" because nothing of its work showed for {after}: no edit made under it, no push of its branch, no renewal. The item is open again. If the work goes on, claim it again (dibs claim {key}).",
+        "Released: yw released your claim on work item {label} \"{title}\" because nothing of its work showed for {after}: no edit made under it, no push of its branch, no renewal. The item is open again. If the work goes on, claim it again (yw claim {key}).",
         label = item.label(),
         title = item.title,
         after = format_duration(after),

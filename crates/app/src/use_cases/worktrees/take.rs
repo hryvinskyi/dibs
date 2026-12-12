@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ids::SessionId;
-use dibs_domain::report::MachineId;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{
+use yw_domain::ids::SessionId;
+use yw_domain::report::MachineId;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{
     AgentKey, HoldItem, PoolId, PoolKey, TakeAnswer, TakeWorktree as TakeRequest, WorktreeName,
     decide_take,
 };

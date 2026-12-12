@@ -19,16 +19,16 @@ mod notify;
 
 pub use notify::{DEFAULT_SMTP_PORT, NotifyConfig, SlackConfig, TelegramConfig};
 
-/// The address the server listens on when `DIBS_LISTEN` is not set.
+/// The address the server listens on when `YW_LISTEN` is not set.
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
 
-/// The header a trusted proxy names the client in when `DIBS_CLIENT_IP_HEADER` is not set.
+/// The header a trusted proxy names the client in when `YW_CLIENT_IP_HEADER` is not set.
 pub const DEFAULT_CLIENT_IP_HEADER: &str = "X-Forwarded-For";
 
-/// How often a snapshot is taken when `DIBS_SNAPSHOT_EVERY` is not set.
+/// How often a snapshot is taken when `YW_SNAPSHOT_EVERY` is not set.
 pub const DEFAULT_SNAPSHOT_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 
-/// How many snapshots are kept when `DIBS_SNAPSHOT_KEEP` is not set.
+/// How many snapshots are kept when `YW_SNAPSHOT_KEEP` is not set.
 pub const DEFAULT_SNAPSHOT_KEEP: NonZeroUsize = NonZeroUsize::MIN.saturating_add(27);
 
 /// The shortest interval between snapshots: each one copies the whole database.
@@ -43,23 +43,23 @@ pub const MAX_SNAPSHOT_KEEP: usize = 10_000;
 /// The server's configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
-    /// The SQLite database file (`DIBS_DATABASE`).
+    /// The SQLite database file (`YW_DATABASE`).
     pub database: PathBuf,
-    /// The address to listen on (`DIBS_LISTEN`).
+    /// The address to listen on (`YW_LISTEN`).
     pub listen: SocketAddr,
     /// The reverse proxies whose word on the client's address is taken, when there are any
-    /// (`DIBS_TRUST_PROXY`, `DIBS_TRUSTED_PROXIES`, `DIBS_CLIENT_IP_HEADER`).
+    /// (`YW_TRUST_PROXY`, `YW_TRUSTED_PROXIES`, `YW_CLIENT_IP_HEADER`).
     pub proxy: Option<ProxyTrust>,
-    /// The most detailed level written to the log (`DIBS_LOG`).
+    /// The most detailed level written to the log (`YW_LOG`).
     pub log: LevelFilter,
-    /// Where and how often snapshots are taken, when they are (`DIBS_SNAPSHOT_DIR`,
-    /// `DIBS_SNAPSHOT_EVERY`, `DIBS_SNAPSHOT_KEEP`).
+    /// Where and how often snapshots are taken, when they are (`YW_SNAPSHOT_DIR`,
+    /// `YW_SNAPSHOT_EVERY`, `YW_SNAPSHOT_KEEP`).
     pub snapshots: Option<SnapshotConfig>,
-    /// The oldest client served and the client recommended (`DIBS_MIN_CLIENT`,
-    /// `DIBS_LATEST_CLIENT`).
+    /// The oldest client served and the client recommended (`YW_MIN_CLIENT`,
+    /// `YW_LATEST_CLIENT`).
     pub versions: ClientVersions,
     /// The outside channels members are told through, when any is configured
-    /// (`DIBS_PUBLIC_URL`, `DIBS_SLACK_*`, `DIBS_TELEGRAM_*`, `DIBS_SMTP_*`).
+    /// (`YW_PUBLIC_URL`, `YW_SLACK_*`, `YW_TELEGRAM_*`, `YW_SMTP_*`).
     pub notify: Option<NotifyConfig>,
 }
 
@@ -103,52 +103,52 @@ impl Config {
     /// [`ConfigError`] naming the first variable at fault.
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let get = |var: &str| lookup(var).filter(|value| !value.trim().is_empty());
-        let database = get("DIBS_DATABASE")
+        let database = get("YW_DATABASE")
             .map(PathBuf::from)
             .ok_or(ConfigError::Missing {
-                var: "DIBS_DATABASE",
+                var: "YW_DATABASE",
                 hint: "set it to the path of the database file",
             })?;
-        let listen_text = get("DIBS_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned());
+        let listen_text = get("YW_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.to_owned());
         let listen =
             listen_text
                 .trim()
                 .parse::<SocketAddr>()
                 .map_err(|_| ConfigError::Invalid {
-                    var: "DIBS_LISTEN",
+                    var: "YW_LISTEN",
                     reason: "it is an address and a port, such as 0.0.0.0:8080".to_owned(),
                 })?;
-        let trust = match get("DIBS_TRUST_PROXY").as_deref().map(str::trim) {
+        let trust = match get("YW_TRUST_PROXY").as_deref().map(str::trim) {
             None | Some("0") => false,
             Some("1") => true,
             Some(_) => {
                 return Err(ConfigError::Invalid {
-                    var: "DIBS_TRUST_PROXY",
+                    var: "YW_TRUST_PROXY",
                     reason: "it is 0 or 1".to_owned(),
                 });
             }
         };
-        let trusted = get("DIBS_TRUSTED_PROXIES")
+        let trusted = get("YW_TRUSTED_PROXIES")
             .map(|text| parse_cidrs(&text))
             .transpose()?;
-        let header = parse_header(get("DIBS_CLIENT_IP_HEADER"))?;
+        let header = parse_header(get("YW_CLIENT_IP_HEADER"))?;
         let proxy = if trust {
             let trusted = trusted.ok_or(ConfigError::Missing {
-                var: "DIBS_TRUSTED_PROXIES",
-                hint: "with DIBS_TRUST_PROXY=1 it lists the proxies' addresses as CIDRs, such as 172.18.0.0/16",
+                var: "YW_TRUSTED_PROXIES",
+                hint: "with YW_TRUST_PROXY=1 it lists the proxies' addresses as CIDRs, such as 172.18.0.0/16",
             })?;
             Some(ProxyTrust::new(trusted, header))
         } else {
             None
         };
-        let log = match get("DIBS_LOG") {
+        let log = match get("YW_LOG") {
             None => LevelFilter::INFO,
             Some(text) => text
                 .trim()
                 .to_ascii_lowercase()
                 .parse::<LevelFilter>()
                 .map_err(|_| ConfigError::Invalid {
-                    var: "DIBS_LOG",
+                    var: "YW_LOG",
                     reason: "it is one of error, warn, info, debug, trace or off".to_owned(),
                 })?,
         };
@@ -168,15 +168,15 @@ impl Config {
 }
 
 fn parse_versions(get: &impl Fn(&str) -> Option<String>) -> Result<ClientVersions, ConfigError> {
-    let min = get("DIBS_MIN_CLIENT")
-        .map(|text| parse_version("DIBS_MIN_CLIENT", &text))
+    let min = get("YW_MIN_CLIENT")
+        .map(|text| parse_version("YW_MIN_CLIENT", &text))
         .transpose()?;
-    let latest = get("DIBS_LATEST_CLIENT")
-        .map(|text| parse_version("DIBS_LATEST_CLIENT", &text))
+    let latest = get("YW_LATEST_CLIENT")
+        .map(|text| parse_version("YW_LATEST_CLIENT", &text))
         .transpose()?;
     ClientVersions::new(min, latest).map_err(|error| ConfigError::Invalid {
-        var: "DIBS_LATEST_CLIENT",
-        reason: format!("{error}; raise it to DIBS_MIN_CLIENT or above"),
+        var: "YW_LATEST_CLIENT",
+        reason: format!("{error}; raise it to YW_MIN_CLIENT or above"),
     })
 }
 
@@ -192,17 +192,17 @@ fn parse_version(var: &'static str, text: &str) -> Result<Version, ConfigError> 
 fn parse_snapshots(
     get: &impl Fn(&str) -> Option<String>,
 ) -> Result<Option<SnapshotConfig>, ConfigError> {
-    let every = get("DIBS_SNAPSHOT_EVERY")
+    let every = get("YW_SNAPSHOT_EVERY")
         .map(|text| parse_every(&text))
         .transpose()?;
-    let keep = get("DIBS_SNAPSHOT_KEEP")
+    let keep = get("YW_SNAPSHOT_KEEP")
         .map(|text| parse_keep(&text))
         .transpose()?;
-    let Some(dir) = get("DIBS_SNAPSHOT_DIR") else {
+    let Some(dir) = get("YW_SNAPSHOT_DIR") else {
         if every.is_some() || keep.is_some() {
             return Err(ConfigError::Missing {
-                var: "DIBS_SNAPSHOT_DIR",
-                hint: "DIBS_SNAPSHOT_EVERY and DIBS_SNAPSHOT_KEEP need the directory the snapshots are written into",
+                var: "YW_SNAPSHOT_DIR",
+                hint: "YW_SNAPSHOT_EVERY and YW_SNAPSHOT_KEEP need the directory the snapshots are written into",
             });
         }
         return Ok(None);
@@ -218,7 +218,7 @@ fn parse_snapshots(
 /// [`MIN_SNAPSHOT_EVERY`] and [`MAX_SNAPSHOT_EVERY`].
 fn parse_every(text: &str) -> Result<Duration, ConfigError> {
     let invalid = |reason: &str| ConfigError::Invalid {
-        var: "DIBS_SNAPSHOT_EVERY",
+        var: "YW_SNAPSHOT_EVERY",
         reason: reason.to_owned(),
     };
     let text = text.trim();
@@ -259,7 +259,7 @@ fn parse_keep(text: &str) -> Result<NonZeroUsize, ConfigError> {
         .filter(|keep| *keep <= MAX_SNAPSHOT_KEEP)
         .and_then(NonZeroUsize::new)
         .ok_or_else(|| ConfigError::Invalid {
-            var: "DIBS_SNAPSHOT_KEEP",
+            var: "YW_SNAPSHOT_KEEP",
             reason: "it is a whole number from 1 to 10000; the newest snapshot is always kept"
                 .to_owned(),
         })
@@ -272,14 +272,14 @@ fn parse_cidrs(text: &str) -> Result<Vec<Cidr>, ConfigError> {
         .filter(|part| !part.is_empty())
         .map(|part| {
             Cidr::parse(part).map_err(|reason| ConfigError::Invalid {
-                var: "DIBS_TRUSTED_PROXIES",
+                var: "YW_TRUSTED_PROXIES",
                 reason: format!("'{part}': {reason}"),
             })
         })
         .collect::<Result<_, _>>()?;
     if cidrs.is_empty() {
         return Err(ConfigError::Invalid {
-            var: "DIBS_TRUSTED_PROXIES",
+            var: "YW_TRUSTED_PROXIES",
             reason: "it names no address".to_owned(),
         });
     }
@@ -289,7 +289,7 @@ fn parse_cidrs(text: &str) -> Result<Vec<Cidr>, ConfigError> {
 fn parse_header(text: Option<String>) -> Result<HeaderName, ConfigError> {
     let text = text.unwrap_or_else(|| DEFAULT_CLIENT_IP_HEADER.to_owned());
     HeaderName::from_bytes(text.trim().as_bytes()).map_err(|_| ConfigError::Invalid {
-        var: "DIBS_CLIENT_IP_HEADER",
+        var: "YW_CLIENT_IP_HEADER",
         reason: "it is an HTTP header name, such as X-Forwarded-For".to_owned(),
     })
 }
@@ -310,8 +310,8 @@ mod tests {
 
     #[test]
     fn only_the_database_is_required() {
-        let config = parse(&[("DIBS_DATABASE", "/var/lib/dibs/dibs.db")]).unwrap();
-        assert_eq!(config.database, PathBuf::from("/var/lib/dibs/dibs.db"));
+        let config = parse(&[("YW_DATABASE", "/var/lib/yw/yw.db")]).unwrap();
+        assert_eq!(config.database, PathBuf::from("/var/lib/yw/yw.db"));
         assert_eq!(config.listen, "0.0.0.0:8080".parse().unwrap());
         assert_eq!(config.proxy, None);
         assert_eq!(config.log, LevelFilter::INFO);
@@ -322,9 +322,9 @@ mod tests {
     #[test]
     fn the_client_versions_are_release_versions_in_order() {
         let config = parse(&[
-            ("DIBS_DATABASE", "dibs.db"),
-            ("DIBS_MIN_CLIENT", " v0.4.0 "),
-            ("DIBS_LATEST_CLIENT", "0.5.1"),
+            ("YW_DATABASE", "yw.db"),
+            ("YW_MIN_CLIENT", " v0.4.0 "),
+            ("YW_LATEST_CLIENT", "0.5.1"),
         ])
         .unwrap();
         assert_eq!(
@@ -336,18 +336,15 @@ mod tests {
             Some("0.5.1")
         );
         let cases: &[(&[(&str, &str)], &str)] = &[
-            (&[("DIBS_MIN_CLIENT", "four")], "DIBS_MIN_CLIENT"),
-            (&[("DIBS_LATEST_CLIENT", "1.2")], "DIBS_LATEST_CLIENT"),
+            (&[("YW_MIN_CLIENT", "four")], "YW_MIN_CLIENT"),
+            (&[("YW_LATEST_CLIENT", "1.2")], "YW_LATEST_CLIENT"),
             (
-                &[
-                    ("DIBS_MIN_CLIENT", "0.5.0"),
-                    ("DIBS_LATEST_CLIENT", "0.4.9"),
-                ],
-                "DIBS_LATEST_CLIENT",
+                &[("YW_MIN_CLIENT", "0.5.0"), ("YW_LATEST_CLIENT", "0.4.9")],
+                "YW_LATEST_CLIENT",
             ),
         ];
         for (pairs, var) in cases {
-            let mut all = vec![("DIBS_DATABASE", "dibs.db")];
+            let mut all = vec![("YW_DATABASE", "yw.db")];
             all.extend_from_slice(pairs);
             let error = parse(&all).unwrap_err();
             assert!(error.to_string().starts_with(var), "{pairs:?}: {error}");
@@ -356,11 +353,7 @@ mod tests {
 
     #[test]
     fn a_snapshot_directory_turns_snapshots_on_with_the_defaults() {
-        let config = parse(&[
-            ("DIBS_DATABASE", "dibs.db"),
-            ("DIBS_SNAPSHOT_DIR", "/snapshots"),
-        ])
-        .unwrap();
+        let config = parse(&[("YW_DATABASE", "yw.db"), ("YW_SNAPSHOT_DIR", "/snapshots")]).unwrap();
         let snapshots = config.snapshots.unwrap();
         assert_eq!(snapshots.dir, PathBuf::from("/snapshots"));
         assert_eq!(snapshots.every, Duration::from_secs(6 * 60 * 60));
@@ -372,10 +365,10 @@ mod tests {
         let cases: &[(&str, u64)] = &[("90s", 90), ("30m", 1800), ("6h", 21_600), ("1d", 86_400)];
         for (text, seconds) in cases {
             let config = parse(&[
-                ("DIBS_DATABASE", "dibs.db"),
-                ("DIBS_SNAPSHOT_DIR", "/snapshots"),
-                ("DIBS_SNAPSHOT_EVERY", text),
-                ("DIBS_SNAPSHOT_KEEP", " 3 "),
+                ("YW_DATABASE", "yw.db"),
+                ("YW_SNAPSHOT_DIR", "/snapshots"),
+                ("YW_SNAPSHOT_EVERY", text),
+                ("YW_SNAPSHOT_KEEP", " 3 "),
             ])
             .unwrap();
             let snapshots = config.snapshots.unwrap();
@@ -387,23 +380,23 @@ mod tests {
     #[test]
     fn a_nonsensical_interval_or_retention_is_refused() {
         let cases: &[(&str, &str, &str)] = &[
-            ("DIBS_SNAPSHOT_EVERY", "0h", "at least 1m"),
-            ("DIBS_SNAPSHOT_EVERY", "30s", "at least 1m"),
-            ("DIBS_SNAPSHOT_EVERY", "31d", "at most 30d"),
-            ("DIBS_SNAPSHOT_EVERY", "99999999999999999d", "at most 30d"),
-            ("DIBS_SNAPSHOT_EVERY", "6", "a number and a unit"),
-            ("DIBS_SNAPSHOT_EVERY", "h", "a number and a unit"),
-            ("DIBS_SNAPSHOT_EVERY", "-6h", "a number and a unit"),
-            ("DIBS_SNAPSHOT_EVERY", "6 hours", "its unit"),
-            ("DIBS_SNAPSHOT_KEEP", "0", "from 1 to 10000"),
-            ("DIBS_SNAPSHOT_KEEP", "-1", "from 1 to 10000"),
-            ("DIBS_SNAPSHOT_KEEP", "10001", "from 1 to 10000"),
-            ("DIBS_SNAPSHOT_KEEP", "many", "from 1 to 10000"),
+            ("YW_SNAPSHOT_EVERY", "0h", "at least 1m"),
+            ("YW_SNAPSHOT_EVERY", "30s", "at least 1m"),
+            ("YW_SNAPSHOT_EVERY", "31d", "at most 30d"),
+            ("YW_SNAPSHOT_EVERY", "99999999999999999d", "at most 30d"),
+            ("YW_SNAPSHOT_EVERY", "6", "a number and a unit"),
+            ("YW_SNAPSHOT_EVERY", "h", "a number and a unit"),
+            ("YW_SNAPSHOT_EVERY", "-6h", "a number and a unit"),
+            ("YW_SNAPSHOT_EVERY", "6 hours", "its unit"),
+            ("YW_SNAPSHOT_KEEP", "0", "from 1 to 10000"),
+            ("YW_SNAPSHOT_KEEP", "-1", "from 1 to 10000"),
+            ("YW_SNAPSHOT_KEEP", "10001", "from 1 to 10000"),
+            ("YW_SNAPSHOT_KEEP", "many", "from 1 to 10000"),
         ];
         for (var, value, reason) in cases {
             let error = parse(&[
-                ("DIBS_DATABASE", "dibs.db"),
-                ("DIBS_SNAPSHOT_DIR", "/snapshots"),
+                ("YW_DATABASE", "yw.db"),
+                ("YW_SNAPSHOT_DIR", "/snapshots"),
                 (var, value),
             ])
             .unwrap_err();
@@ -415,17 +408,15 @@ mod tests {
 
     #[test]
     fn snapshot_settings_without_a_directory_are_refused() {
-        for var in ["DIBS_SNAPSHOT_EVERY", "DIBS_SNAPSHOT_KEEP"] {
-            let value = if var == "DIBS_SNAPSHOT_EVERY" {
+        for var in ["YW_SNAPSHOT_EVERY", "YW_SNAPSHOT_KEEP"] {
+            let value = if var == "YW_SNAPSHOT_EVERY" {
                 "6h"
             } else {
                 "3"
             };
-            let error = parse(&[("DIBS_DATABASE", "dibs.db"), (var, value)]).unwrap_err();
+            let error = parse(&[("YW_DATABASE", "yw.db"), (var, value)]).unwrap_err();
             assert!(
-                error
-                    .to_string()
-                    .starts_with("DIBS_SNAPSHOT_DIR is not set"),
+                error.to_string().starts_with("YW_SNAPSHOT_DIR is not set"),
                 "{error}"
             );
         }
@@ -434,12 +425,12 @@ mod tests {
     #[test]
     fn a_missing_database_names_the_variable() {
         let error = parse(&[]).unwrap_err();
-        assert!(error.to_string().starts_with("DIBS_DATABASE is not set"));
-        let error = parse(&[("DIBS_DATABASE", "  ")]).unwrap_err();
+        assert!(error.to_string().starts_with("YW_DATABASE is not set"));
+        let error = parse(&[("YW_DATABASE", "  ")]).unwrap_err();
         assert!(matches!(
             error,
             ConfigError::Missing {
-                var: "DIBS_DATABASE",
+                var: "YW_DATABASE",
                 ..
             }
         ));
@@ -448,25 +439,25 @@ mod tests {
     #[test]
     fn every_invalid_value_names_its_variable() {
         let cases: &[(&[(&str, &str)], &str)] = &[
-            (&[("DIBS_LISTEN", "localhost")], "DIBS_LISTEN"),
-            (&[("DIBS_TRUST_PROXY", "yes")], "DIBS_TRUST_PROXY"),
-            (&[("DIBS_TRUST_PROXY", "1")], "DIBS_TRUSTED_PROXIES"),
+            (&[("YW_LISTEN", "localhost")], "YW_LISTEN"),
+            (&[("YW_TRUST_PROXY", "yes")], "YW_TRUST_PROXY"),
+            (&[("YW_TRUST_PROXY", "1")], "YW_TRUSTED_PROXIES"),
             (
                 &[
-                    ("DIBS_TRUST_PROXY", "1"),
-                    ("DIBS_TRUSTED_PROXIES", "10.0.0.0/33"),
+                    ("YW_TRUST_PROXY", "1"),
+                    ("YW_TRUSTED_PROXIES", "10.0.0.0/33"),
                 ],
-                "DIBS_TRUSTED_PROXIES",
+                "YW_TRUSTED_PROXIES",
             ),
-            (&[("DIBS_TRUSTED_PROXIES", " , ")], "DIBS_TRUSTED_PROXIES"),
+            (&[("YW_TRUSTED_PROXIES", " , ")], "YW_TRUSTED_PROXIES"),
             (
-                &[("DIBS_CLIENT_IP_HEADER", "bad header")],
-                "DIBS_CLIENT_IP_HEADER",
+                &[("YW_CLIENT_IP_HEADER", "bad header")],
+                "YW_CLIENT_IP_HEADER",
             ),
-            (&[("DIBS_LOG", "loud")], "DIBS_LOG"),
+            (&[("YW_LOG", "loud")], "YW_LOG"),
         ];
         for (pairs, var) in cases {
-            let mut all = vec![("DIBS_DATABASE", "dibs.db")];
+            let mut all = vec![("YW_DATABASE", "yw.db")];
             all.extend_from_slice(pairs);
             let error = parse(&all).unwrap_err();
             assert!(error.to_string().starts_with(var), "{pairs:?}: {error}");
@@ -476,12 +467,12 @@ mod tests {
     #[test]
     fn a_trusted_proxy_comes_with_its_header() {
         let config = parse(&[
-            ("DIBS_DATABASE", "dibs.db"),
-            ("DIBS_LISTEN", "127.0.0.1:9000"),
-            ("DIBS_TRUST_PROXY", "1"),
-            ("DIBS_TRUSTED_PROXIES", "172.18.0.0/16, 10.0.0.1"),
-            ("DIBS_CLIENT_IP_HEADER", "CF-Connecting-IP"),
-            ("DIBS_LOG", "DEBUG"),
+            ("YW_DATABASE", "yw.db"),
+            ("YW_LISTEN", "127.0.0.1:9000"),
+            ("YW_TRUST_PROXY", "1"),
+            ("YW_TRUSTED_PROXIES", "172.18.0.0/16, 10.0.0.1"),
+            ("YW_CLIENT_IP_HEADER", "CF-Connecting-IP"),
+            ("YW_LOG", "DEBUG"),
         ])
         .unwrap();
         assert_eq!(config.listen, "127.0.0.1:9000".parse().unwrap());
@@ -494,9 +485,9 @@ mod tests {
     #[test]
     fn proxies_listed_without_trust_are_checked_but_not_used() {
         let config = parse(&[
-            ("DIBS_DATABASE", "dibs.db"),
-            ("DIBS_TRUST_PROXY", "0"),
-            ("DIBS_TRUSTED_PROXIES", "10.0.0.0/8"),
+            ("YW_DATABASE", "yw.db"),
+            ("YW_TRUST_PROXY", "0"),
+            ("YW_TRUSTED_PROXIES", "10.0.0.0/8"),
         ])
         .unwrap();
         assert_eq!(config.proxy, None);

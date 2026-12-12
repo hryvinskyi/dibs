@@ -5,8 +5,8 @@
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use dibs_app::use_cases::{ChannelSet, ChannelStanding, ChannelView};
-use dibs_domain::notify::ChannelKind;
+use yw_app::use_cases::{ChannelSet, ChannelStanding, ChannelView};
+use yw_domain::notify::ChannelKind;
 
 /// One kind of channel in the caller's list.
 #[derive(Debug, Serialize)]

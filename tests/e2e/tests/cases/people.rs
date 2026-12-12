@@ -1,7 +1,7 @@
 //! A member removed while they hold a claim, a slot and a conversation, across the built binaries:
-//! the admin's `dibs admin member remove` releases what they held at once, their sign-in stops
+//! the admin's `yw admin member remove` releases what they held at once, their sign-in stops
 //! working on their own machine, the area and the slot pass to the member who waited, the project
-//! is told by dibs, and what they wrote stays.
+//! is told by yw, and what they wrote stays.
 
 use crate::harness::Team;
 
@@ -101,7 +101,7 @@ fn removing_a_member_frees_their_claim_and_slot_ends_their_sign_in_and_keeps_the
             &told["thread"]["id"].as_u64().unwrap().to_string(),
         ],
     );
-    assert!(shown.contains(", dibs at "), "from dibs: {shown}");
+    assert!(shown.contains(", yw at "), "from yw: {shown}");
     assert!(shown.contains("gh:acme/widgets#5"), "{shown}");
 
     let (_, kept) = team.alice.json(&work, &["thread", &thread]);

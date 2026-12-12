@@ -1,4 +1,4 @@
-//! `dibs hook claude-code` on what reaches an agent while it works: a `Bash` command checked
+//! `yw hook claude-code` on what reaches an agent while it works: a `Bash` command checked
 //! against the slots, and a message a teammate wrote or a slot offered to the member, claimed
 //! once per member by the background sync and shown between tool calls or with a prompt, on the
 //! main thread only and once.
@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use dibs_test_server::two_repositories;
+use yw_test_server::two_repositories;
 
 use crate::support::{SESSION, Setup, hook_input, reply, text};
 
@@ -26,17 +26,17 @@ impl Setup {
     }
 
     pub(crate) fn run_hook(&self, handle: &str, cwd: &Path, event: &str, stdin: &str) -> Output {
-        self.dibs(handle, cwd)
+        self.yw(handle, cwd)
             .args(["hook", "claude-code", event])
             .write_stdin(stdin.to_owned())
             .output()
             .unwrap()
     }
 
-    /// The `dibs sync` a hook of `session` would start, run in the foreground.
+    /// The `yw sync` a hook of `session` would start, run in the foreground.
     pub(crate) fn sync_for(&self, handle: &str, cwd: &Path, session: &str) {
         let out = self
-            .dibs(handle, cwd)
+            .yw(handle, cwd)
             .args([
                 "sync",
                 "--force",
@@ -52,7 +52,7 @@ impl Setup {
 
     pub(crate) fn send_urgent(&self, from: &str, to: &str, cwd: &Path, body: &str) {
         let out = self
-            .dibs(from, cwd)
+            .yw(from, cwd)
             .args([
                 "send",
                 "--to",
@@ -290,7 +290,7 @@ fn a_pending_offer_reaches_a_member_who_is_not_waiting_on_it_once() {
         &["slot", "take", "deploy:prod", "--purpose", "ship 2.4"],
     );
     let queued = setup
-        .dibs("bob", &api)
+        .yw("bob", &api)
         .args(["slot", "take", "deploy:prod", "--purpose", "hotfix"])
         .output()
         .unwrap();
@@ -303,7 +303,7 @@ fn a_pending_offer_reaches_a_member_who_is_not_waiting_on_it_once() {
         text.contains("the slot deploy:prod is offered to you until"),
         "{text}"
     );
-    assert!(text.contains("dibs_slot_take deploy:prod"), "{text}");
+    assert!(text.contains("yw_slot_take deploy:prod"), "{text}");
     let again = reply(&setup.run_hook("bob", &api, "post-tool-use", &after(&api, None)));
     assert_eq!(context(&again), None);
 }

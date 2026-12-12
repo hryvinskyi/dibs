@@ -1,5 +1,5 @@
-//! `dibs self-update`: replaces this binary with a newer release, verified against the release key
-//! compiled into it, and the same update run in the background by `dibs sync` when the project's
+//! `yw self-update`: replaces this binary with a newer release, verified against the release key
+//! compiled into it, and the same update run in the background by `yw sync` when the project's
 //! server recommends a newer client.
 //!
 //! One update runs at a time on a machine: each holds the update lock in the state directory for
@@ -10,8 +10,8 @@ use std::fs::{File, OpenOptions, TryLockError};
 use semver::Version;
 use serde::Serialize;
 
-use dibs_client::locations::Locations;
-use dibs_client::update::{UpdateError, UpdateRequest, Updated, Wanted, releases, update};
+use yw_client::locations::Locations;
+use yw_client::update::{UpdateError, UpdateRequest, Updated, Wanted, releases, update};
 
 use crate::cli::SelfUpdateArgs;
 use crate::context::Context;
@@ -21,7 +21,7 @@ use crate::release;
 /// The name of the lock file an update holds.
 const UPDATE_LOCK: &str = "update.lock";
 
-/// What `dibs self-update` prints with `--json`.
+/// What `yw self-update` prints with `--json`.
 #[derive(Serialize)]
 struct Answer {
     updated: bool,
@@ -29,7 +29,7 @@ struct Answer {
     to: String,
 }
 
-/// Runs `dibs self-update`.
+/// Runs `yw self-update`.
 ///
 /// # Errors
 /// A [`Failure`] saying why nothing was installed.
@@ -52,8 +52,8 @@ pub async fn self_update(args: SelfUpdateArgs, ctx: &Context) -> Result<(), Fail
         },
     };
     ctx.printer.show(&answer, || match updated {
-        Updated::Current(version) => format!("dibs {version} is installed; nothing to update."),
-        Updated::Installed { from, to } => format!("Updated dibs from {from} to {to}."),
+        Updated::Current(version) => format!("yw {version} is installed; nothing to update."),
+        Updated::Installed { from, to } => format!("Updated yw from {from} to {to}."),
     });
     Ok(())
 }
@@ -113,7 +113,7 @@ fn take_lock(locations: &Locations) -> Result<File, Failure> {
         Ok(()) => Ok(lock),
         Err(TryLockError::WouldBlock) => Err(Failure::refused(
             "update_running",
-            "Another dibs update is running on this machine; it does the work.",
+            "Another yw update is running on this machine; it does the work.",
         )),
         Err(TryLockError::Error(error)) => Err(failed(error)),
     }

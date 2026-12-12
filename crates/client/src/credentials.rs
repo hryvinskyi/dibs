@@ -1,7 +1,7 @@
 //! A member's tokens on this machine, one per server and project: one person may be a member of
 //! several projects on one server.
 //!
-//! A token is found, in order, in `DIBS_TOKEN`, then in the credentials file, which holds either
+//! A token is found, in order, in `YW_TOKEN`, then in the credentials file, which holds either
 //! the token itself or a note that it lives in the operating system's credential store. The file
 //! is private to its user ([`crate::private_file`]); the OS store is used only when the person
 //! asked for it at sign-in. A read of the OS store from a hook never waits on a prompt: it has a
@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use dibs_domain::project::ProjectSlug;
+use yw_domain::project::ProjectSlug;
 
 use crate::locations::Lookup;
 use crate::private_file::{self, Principal, PrivateFileError};
@@ -23,13 +23,13 @@ use crate::server_url::ServerUrl;
 use crate::token::Token;
 
 /// The variable that hands the client a token directly.
-pub const TOKEN_VAR: &str = "DIBS_TOKEN";
+pub const TOKEN_VAR: &str = "YW_TOKEN";
 
 /// How long a hook waits for the OS credential store.
 pub const HOOK_DEADLINE: Duration = Duration::from_secs(1);
 
 /// The service name tokens are filed under in the OS credential store.
-pub const KEYCHAIN_SERVICE: &str = "dibs";
+pub const KEYCHAIN_SERVICE: &str = "yw";
 
 /// Which token: the one of a project on a server.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -50,7 +50,7 @@ impl CredentialKey {
 /// Where a token was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenSource {
-    /// The `DIBS_TOKEN` variable.
+    /// The `YW_TOKEN` variable.
     Environment,
     /// The credentials file.
     File(PathBuf),
@@ -98,8 +98,8 @@ pub enum CredentialError {
         /// The rule broken.
         reason: String,
     },
-    /// `DIBS_TOKEN` holds no token.
-    #[error("DIBS_TOKEN is not valid: {0}")]
+    /// `YW_TOKEN` holds no token.
+    #[error("YW_TOKEN is not valid: {0}")]
     Environment(crate::token::TokenError),
     /// The OS credential store failed.
     #[error("the operating system's credential store could not be used: {0}")]
@@ -160,11 +160,11 @@ pub struct Credentials {
 }
 
 impl Credentials {
-    /// The credentials kept in the file at `path` and in `store`, with `DIBS_TOKEN` read through
+    /// The credentials kept in the file at `path` and in `store`, with `YW_TOKEN` read through
     /// `lookup`.
     ///
     /// # Errors
-    /// [`CredentialError::Environment`] when `DIBS_TOKEN` is set and holds no token.
+    /// [`CredentialError::Environment`] when `YW_TOKEN` is set and holds no token.
     pub fn new(
         path: PathBuf,
         store: Arc<dyn SecretStore>,
@@ -392,7 +392,7 @@ fn native_store() -> Result<Arc<keyring_core::CredentialStore>, String> {
 
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn native_store() -> Result<Arc<keyring_core::CredentialStore>, String> {
-    Err("this operating system has no credential store dibs can use".to_owned())
+    Err("this operating system has no credential store yw can use".to_owned())
 }
 
 #[cfg(test)]
@@ -462,20 +462,20 @@ mod tests {
     fn one_server_holds_a_token_per_project() {
         let dir = tempfile::tempdir().unwrap();
         let creds = credentials(dir.path(), Arc::default(), &[]);
-        let acme = key("https://dibs.example.com", "acme");
-        let globex = key("https://dibs.example.com/", "globex");
+        let acme = key("https://yw.example.com", "acme");
+        let globex = key("https://yw.example.com/", "globex");
         let other = key("https://other.example.com", "acme");
-        creds.save_in_file(&acme, &token("dibs_acme")).unwrap();
-        creds.save_in_file(&globex, &token("dibs_globex")).unwrap();
+        creds.save_in_file(&acme, &token("yw_acme")).unwrap();
+        creds.save_in_file(&globex, &token("yw_globex")).unwrap();
         let found = |key: &CredentialKey| match creds.token(key, ReadMode::Interactive).unwrap() {
             TokenLookup::Found { token, .. } => Some(token.expose().to_owned()),
             _ => None,
         };
-        assert_eq!(found(&acme).as_deref(), Some("dibs_acme"));
-        assert_eq!(found(&globex).as_deref(), Some("dibs_globex"));
+        assert_eq!(found(&acme).as_deref(), Some("yw_acme"));
+        assert_eq!(found(&globex).as_deref(), Some("yw_globex"));
         assert_eq!(found(&other), None);
-        creds.save_in_file(&acme, &token("dibs_acme_2")).unwrap();
-        assert_eq!(found(&acme).as_deref(), Some("dibs_acme_2"));
+        creds.save_in_file(&acme, &token("yw_acme_2")).unwrap();
+        assert_eq!(found(&acme).as_deref(), Some("yw_acme_2"));
         assert_eq!(creds.sole_key().unwrap(), None);
     }
 
@@ -484,23 +484,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let creds = credentials(dir.path(), Arc::default(), &[]);
         assert_eq!(creds.sole_key().unwrap(), None);
-        let acme = key("https://dibs.example.com", "acme");
-        creds.save_in_file(&acme, &token("dibs_acme")).unwrap();
+        let acme = key("https://yw.example.com", "acme");
+        creds.save_in_file(&acme, &token("yw_acme")).unwrap();
         assert_eq!(creds.sole_key().unwrap(), Some(acme));
     }
 
     #[test]
     fn the_environment_wins_over_the_file() {
         let dir = tempfile::tempdir().unwrap();
-        let acme = key("https://dibs.example.com", "acme");
+        let acme = key("https://yw.example.com", "acme");
         credentials(dir.path(), Arc::default(), &[])
-            .save_in_file(&acme, &token("dibs_file"))
+            .save_in_file(&acme, &token("yw_file"))
             .unwrap();
-        let creds = credentials(dir.path(), Arc::default(), &[(TOKEN_VAR, "dibs_env\n")]);
+        let creds = credentials(dir.path(), Arc::default(), &[(TOKEN_VAR, "yw_env\n")]);
         assert_eq!(
             creds.token(&acme, ReadMode::Hook).unwrap(),
             TokenLookup::Found {
-                token: token("dibs_env"),
+                token: token("yw_env"),
                 source: TokenSource::Environment
             }
         );
@@ -520,15 +520,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(MemoryStore::default());
         let creds = credentials(dir.path(), store.clone(), &[]);
-        let acme = key("https://dibs.example.com", "acme");
-        creds.save_in_store(&acme, &token("dibs_secret")).unwrap();
+        let acme = key("https://yw.example.com", "acme");
+        creds.save_in_store(&acme, &token("yw_secret")).unwrap();
         let text = std::fs::read_to_string(creds.path()).unwrap();
-        assert!(!text.contains("dibs_secret"), "{text}");
+        assert!(!text.contains("yw_secret"), "{text}");
         assert!(text.contains("keychain = true"), "{text}");
         assert_eq!(
             creds.token(&acme, ReadMode::Hook).unwrap(),
             TokenLookup::Found {
-                token: token("dibs_secret"),
+                token: token("yw_secret"),
                 source: TokenSource::Keychain
             }
         );
@@ -539,8 +539,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(MemoryStore::default());
         let creds = credentials(dir.path(), store.clone(), &[]);
-        let acme = key("https://dibs.example.com", "acme");
-        creds.save_in_file(&acme, &token("dibs_acme")).unwrap();
+        let acme = key("https://yw.example.com", "acme");
+        creds.save_in_file(&acme, &token("yw_acme")).unwrap();
         creds.token(&acme, ReadMode::Hook).unwrap();
         creds.token(&acme, ReadMode::Interactive).unwrap();
         assert_eq!(*store.reads.lock().unwrap(), 0);
@@ -554,9 +554,9 @@ mod tests {
             delay: Some(Duration::from_millis(500)),
             ..MemoryStore::default()
         });
-        let acme = key("https://dibs.example.com", "acme");
+        let acme = key("https://yw.example.com", "acme");
         let creds = credentials(dir.path(), store, &[]).with_deadline(Duration::from_millis(50));
-        creds.save_in_store(&acme, &token("dibs_secret")).unwrap();
+        creds.save_in_store(&acme, &token("yw_secret")).unwrap();
         let started = std::time::Instant::now();
         assert_eq!(
             creds.token(&acme, ReadMode::Hook).unwrap(),
@@ -600,8 +600,8 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let creds = credentials(dir.path(), Arc::default(), &[]);
-        let acme = key("https://dibs.example.com", "acme");
-        creds.save_in_file(&acme, &token("dibs_acme")).unwrap();
+        let acme = key("https://yw.example.com", "acme");
+        creds.save_in_file(&acme, &token("yw_acme")).unwrap();
         std::fs::set_permissions(creds.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
         let error = creds.token(&acme, ReadMode::Interactive).unwrap_err();
         assert!(matches!(

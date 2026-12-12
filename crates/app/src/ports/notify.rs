@@ -1,4 +1,4 @@
-//! The outside channels dibs tells members through, and the inbox the server's bot reads the
+//! The outside channels yw tells members through, and the inbox the server's bot reads the
 //! messages that link a chat from.
 //!
 //! A [`ChannelSender`] sends one text to one address and answers how it failed, as a category it
@@ -14,12 +14,12 @@ use async_trait::async_trait;
 use thiserror::Error;
 use time::OffsetDateTime;
 
-use dibs_domain::notify::{ChannelAddress, ChannelKind, NoticeText, SendFailureKind};
+use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText, SendFailureKind};
 
 #[cfg(test)]
 mod tests;
 
-/// The address members open dibs at: `https://` and a host, or `http://` for a loopback host
+/// The address members open yw at: `https://` and a host, or `http://` for a loopback host
 /// (`localhost`, `127.0.0.1`, `[::1]`), with a port if any, no path but `/`, no query and no
 /// fragment. It is kept without a trailing slash, so a path appended to it starts with its own.
 #[derive(Clone, PartialEq, Eq)]
@@ -35,7 +35,7 @@ pub enum PublicUrlError {
     #[error("the public address uses http:// only for localhost, 127.0.0.1 or [::1]; use https://")]
     NotLoopback,
     /// It names no host, or a host with a space or a control character.
-    #[error("the public address names a host, like https://dibs.example.com")]
+    #[error("the public address names a host, like https://yw.example.com")]
     Host,
     /// It has a path other than `/`, a query or a fragment.
     #[error("the public address is the scheme and host only, with no path, query or fragment")]
@@ -130,7 +130,7 @@ pub enum Outgoing {
         /// The server's public address, put in front of each line's path.
         base: PublicUrl,
     },
-    /// A text dibs wrote, sent as it is: a confirmation code, or the reply to a link.
+    /// A text yw wrote, sent as it is: a confirmation code, or the reply to a link.
     Plain(String),
 }
 
@@ -228,10 +228,10 @@ pub trait ChannelSender: Send + Sync {
 /// A message the server's bot received in a chat, which may link that chat to a member.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LinkUpdate {
-    /// The chat it came from, as an address dibs can send to.
+    /// The chat it came from, as an address yw can send to.
     pub chat: ChannelAddress,
     /// Whether the chat is one person's own chat with the bot. Only such a chat may become a
-    /// member's channel, since everyone in a group would read what dibs sends there.
+    /// member's channel, since everyone in a group would read what yw sends there.
     pub private: bool,
     /// What was written.
     pub text: String,

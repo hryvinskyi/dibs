@@ -3,21 +3,21 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::{Claim, decide_hand_on};
-use dibs_domain::event::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::{Claim, decide_hand_on};
+use yw_domain::event::{
     AreasHandedOn, CompletedByClose, DependencyAdded, DependencyRemoved, EventKind, ItemCreated,
     ItemUpdated,
 };
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::ItemId;
-use dibs_domain::import::{
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ItemId;
+use yw_domain::import::{
     Closure, HandedOn, ImportBatch, ImportContext, ItemChange, PlannedItem, RefusedEdge,
     plan_import,
 };
-use dibs_domain::item::{ItemMeta, ItemStatus, SourceId, SourceStatus};
-use dibs_domain::message::Importance;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::item::{ItemMeta, ItemStatus, SourceId, SourceStatus};
+use yw_domain::message::Importance;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -55,14 +55,14 @@ pub struct UpsertReport {
 /// rest applies. Once the items, closures and edges are written, the claim standing on each item
 /// the batch speaks for as its source and finds closed is completed in the same transaction,
 /// whatever its state: the item is done, the end is recorded as `completed_by_close`, and its
-/// holder is told in a message from dibs. Those items are the ones a batch naming its source
+/// holder is told in a message from yw. Those items are the ones a batch naming its source
 /// reports closed, listed or carried as a blocker whose stored source is that same source, and the
 /// ones of that source a complete batch leaves out, whether it closes them now or they were closed
 /// before. Each claim is read again just before it ends, since ending one settles handovers that
 /// can change another.
 ///
 /// Then the claim standing on each item the batch moves into a tracker state the project's
-/// `free_areas_at` lists (see [`dibs_domain::import::ImportPlan::handed_on`]), working or in
+/// `free_areas_at` lists (see [`yw_domain::import::ImportPlan::handed_on`]), working or in
 /// review, gives every area it holds or waits for up and keeps its item: each wait ends, the
 /// grants its holder gave in those areas end, an area another claim waited for moves to that
 /// claim, `areas_handed_on` is recorded, and its holder is told in the claim's conversation. It
@@ -286,7 +286,7 @@ impl UpsertItems {
 fn handed_on(item: &ItemName, state: &SourceStatus, areas: &BTreeSet<QualifiedArea>) -> String {
     let listed: Vec<String> = areas.iter().map(ToString::to_string).collect();
     format!(
-        "Handed on: work item {label} \"{title}\" moved to \"{state}\" in its tracker, so your claim on it gave its areas up ({areas}). The claim and the item stay yours, and the claim completes when the tracker closes the item. Declare an area again (dibs claim {key} --area <area>) only to edit there.",
+        "Handed on: work item {label} \"{title}\" moved to \"{state}\" in its tracker, so your claim on it gave its areas up ({areas}). The claim and the item stay yours, and the claim completes when the tracker closes the item. Declare an area again (yw claim {key} --area <area>) only to edit there.",
         label = item.label(),
         title = item.title,
         areas = listed.join(", "),
@@ -352,15 +352,15 @@ impl Writer<'_> {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::dependency::{Dependency, DependencySource};
-    use dibs_domain::event::AreaPassing;
-    use dibs_domain::handover::ClaimKind;
-    use dibs_domain::ids::MemberId;
-    use dibs_domain::import::{EdgeRefused, Listing, ReportedItem};
-    use dibs_domain::item::{ExternalRef, HintDropped, Priority, SourceStatus, Title};
-    use dibs_domain::message::{Author, Importance};
-    use dibs_domain::review::PrRef;
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::dependency::{Dependency, DependencySource};
+    use yw_domain::event::AreaPassing;
+    use yw_domain::handover::ClaimKind;
+    use yw_domain::ids::MemberId;
+    use yw_domain::import::{EdgeRefused, Listing, ReportedItem};
+    use yw_domain::item::{ExternalRef, HintDropped, Priority, SourceStatus, Title};
+    use yw_domain::message::{Author, Importance};
+    use yw_domain::review::PrRef;
 
     use super::*;
     use crate::records::MessageRecord;
@@ -500,7 +500,7 @@ mod tests {
         let id = item(&env, "gh:acme/web#2").await.id;
         assert_eq!(
             env.kinds_after(before).await,
-            [EventKind::ItemUpdated(dibs_domain::event::ItemUpdated {
+            [EventKind::ItemUpdated(yw_domain::event::ItemUpdated {
                 item: id,
                 by: env.importer.member,
             })]
@@ -1321,14 +1321,12 @@ mod tests {
         let kinds = env.kinds_after(before).await;
         let billing = QualifiedArea::parse("default:billing").unwrap();
         assert!(
-            kinds.contains(&EventKind::WaitWithdrawn(
-                dibs_domain::event::WaitWithdrawn {
-                    area: billing.clone(),
-                    from: debt,
-                    to: feature,
-                    reason: dibs_domain::handover::WithdrawReason::HandedOn,
-                }
-            )),
+            kinds.contains(&EventKind::WaitWithdrawn(yw_domain::event::WaitWithdrawn {
+                area: billing.clone(),
+                from: debt,
+                to: feature,
+                reason: yw_domain::handover::WithdrawReason::HandedOn,
+            })),
             "{kinds:?}"
         );
         assert_eq!(
@@ -1432,7 +1430,7 @@ mod tests {
         assert_eq!(
             message.body.as_str(),
             format!(
-                "Handed on: work item gh:acme/widgets#41 \"Work on gh:acme/widgets#41\" moved to \"Ready for QA\" in its tracker, so your claim on it gave its areas up (default:billing, default:search). The claim and the item stay yours, and the claim completes when the tracker closes the item. Declare an area again (dibs claim gh:acme/widgets#41 --area <area>) only to edit there.\n{TITLE_NOTE}"
+                "Handed on: work item gh:acme/widgets#41 \"Work on gh:acme/widgets#41\" moved to \"Ready for QA\" in its tracker, so your claim on it gave its areas up (default:billing, default:search). The claim and the item stay yours, and the claim completes when the tracker closes the item. Declare an area again (yw claim gh:acme/widgets#41 --area <area>) only to edit there.\n{TITLE_NOTE}"
             )
         );
         assert_eq!(message.importance, Importance::Normal);

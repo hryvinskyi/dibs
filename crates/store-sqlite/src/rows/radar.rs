@@ -6,16 +6,16 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::SqliteRow;
 
-use dibs_app::ports::{RadarRows, StoreResult};
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::ids::{ItemId, ProjectId};
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::radar::{
+use yw_app::ports::{RadarRows, StoreResult};
+use yw_domain::area::QualifiedArea;
+use yw_domain::ids::{ItemId, ProjectId};
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::radar::{
     BranchName, CommitSha, Footprint, FootprintBase, FootprintDigest, FootprintEntry, MergeMark,
     Overlap, OverlapKey, OverlapKind, OverlapOrder,
 };
-use dibs_domain::repo::RepoId;
-use dibs_domain::review::PrRef;
+use yw_domain::repo::RepoId;
+use yw_domain::review::PrRef;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos};

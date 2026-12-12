@@ -1,11 +1,11 @@
 //! Wide claims through the router: a claim over many areas that holds none of them, the
-//! announcement each holder is sent, the acknowledgement that grants — the holder's, or dibs's on
+//! announcement each holder is sent, the acknowledgement that grants — the holder's, or yw's on
 //! the holder's behalf — the verdicts in between, the status that shows them, and the refusals.
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Answer, Person, World, assert_error, checkout_of, two_repositories};
 
@@ -112,7 +112,7 @@ async fn a_wide_claim_holds_nothing_and_announces_itself_to_each_holder() {
     assert_eq!(unacked[0]["message"]["system"], true);
     assert_eq!(
         unacked[0]["thread"]["author"], "bob",
-        "dibs writes it for bob"
+        "yw writes it for bob"
     );
     assert_eq!(unacked[0]["message"]["importance"], "high");
     assert_eq!(unacked[0]["message"]["ack_required"], true);

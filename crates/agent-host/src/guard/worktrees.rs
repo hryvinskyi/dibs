@@ -21,8 +21,8 @@
 
 use std::path::{Path, PathBuf};
 
-use dibs_domain::slot::split_commands;
-use dibs_domain::worktree::WorktreeName;
+use yw_domain::slot::split_commands;
+use yw_domain::worktree::WorktreeName;
 
 use crate::adapter::{HostAdapter, WorktreeTerms};
 use crate::event::{AgentKey, HostEvent, WorktreeLabel};

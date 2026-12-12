@@ -1,11 +1,11 @@
-//! `dibs admin`.
+//! `yw admin`.
 
 use std::path::Path;
 use std::process::{Output, Stdio};
 
 use crate::support::{API_REMOTE, Setup, json, status, text};
 
-/// `dibs <args>` as `admin`, its standard output piped straight into `dibs login --server <url>`
+/// `yw <args>` as `admin`, its standard output piped straight into `yw login --server <url>`
 /// run as `handle`: answers what the first printed on standard error, and the second's output.
 fn piped_into_login(setup: &Setup, admin: &str, args: &[&str], handle: &str) -> (String, Output) {
     let dir = setup.elsewhere();
@@ -28,7 +28,7 @@ fn piped_into_login(setup: &Setup, admin: &str, args: &[&str], handle: &str) -> 
     (text(&issued.stderr), login)
 }
 
-/// The stored token of the person with this handle, as `dibs login` wrote it.
+/// The stored token of the person with this handle, as `yw login` wrote it.
 fn stored_token(home: &Path) -> String {
     let stored = std::fs::read_to_string(home.join("config").join("credentials.toml")).unwrap();
     let line = stored
@@ -45,7 +45,7 @@ fn an_admin_adds_a_member_whose_printed_token_signs_in() {
     let setup = Setup::new();
     let dir = setup.elsewhere();
     let out = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args([
             "admin", "member", "add", "carol", "--name", "Carol", "--json",
         ])
@@ -56,19 +56,19 @@ fn an_admin_adds_a_member_whose_printed_token_signs_in() {
     assert_eq!(status(&setup.login_as("carol", &token)), 0);
 
     let rotated = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args(["admin", "token", "rotate", "carol"])
         .output()
         .unwrap();
     assert_eq!(status(&rotated), 0);
     assert!(text(&rotated.stderr).contains("shown only this once"));
-    assert!(text(&rotated.stdout).trim_end().starts_with("dibs_"));
-    let stale = setup.dibs_as("carol", &dir).arg("whoami").output().unwrap();
+    assert!(text(&rotated.stdout).trim_end().starts_with("yw_"));
+    let stale = setup.yw_as("carol", &dir).arg("whoami").output().unwrap();
     assert_eq!(status(&stale), 2);
-    assert!(text(&stale.stderr).contains("dibs login"));
+    assert!(text(&stale.stderr).contains("yw login"));
 
     let bot = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args([
             "admin", "member", "add", "board", "--name", "Board", "--role", "importer", "--json",
         ])
@@ -77,7 +77,7 @@ fn an_admin_adds_a_member_whose_printed_token_signs_in() {
     assert_eq!(status(&bot), 0, "{}", text(&bot.stderr));
     assert_eq!(json(&bot)["member"]["role"], "importer");
     let unknown_role = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args([
             "admin", "member", "add", "erin", "--name", "Erin", "--role", "owner",
         ])
@@ -86,7 +86,7 @@ fn an_admin_adds_a_member_whose_printed_token_signs_in() {
     assert_eq!(status(&unknown_role), 2);
 
     let forbidden = setup
-        .dibs(&setup.bob, &dir)
+        .yw(&setup.bob, &dir)
         .args(["admin", "member", "add", "dave", "--name", "Dave"])
         .output()
         .unwrap();
@@ -105,7 +105,7 @@ fn settings_are_applied_from_a_file() {
     .unwrap();
     let apply = |path: &std::path::Path| {
         setup
-            .dibs(&setup.alice, &dir)
+            .yw(&setup.alice, &dir)
             .args(["admin", "settings", "apply"])
             .arg(path)
             .output()
@@ -147,7 +147,7 @@ fn settings_are_applied_from_a_file() {
 fn an_admin_force_releases_a_claim() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(&setup.bob, &["new", "gh:acme/api#3", "--title", "Search"]);
     assert_eq!(status(&run(&setup.bob, &["claim", "gh:acme/api#3"])), 0);
     assert_eq!(
@@ -167,7 +167,7 @@ fn an_admin_removes_a_member_and_deletes_a_conversation_from_the_command_line() 
     let setup = Setup::new();
     let dir = setup.elsewhere();
     let added = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args([
             "admin", "member", "add", "carol", "--name", "Carol", "--github", "carol-gh", "--json",
         ])
@@ -178,7 +178,7 @@ fn an_admin_removes_a_member_and_deletes_a_conversation_from_the_command_line() 
     let token = json(&added)["token"].as_str().unwrap().to_owned();
     assert_eq!(status(&setup.login_as("carol", &token)), 0);
     let sent = setup
-        .dibs_as("carol", &dir)
+        .yw_as("carol", &dir)
         .args([
             "send",
             "--to",
@@ -194,7 +194,7 @@ fn an_admin_removes_a_member_and_deletes_a_conversation_from_the_command_line() 
     let thread = json(&sent)["thread"]["id"].as_u64().unwrap().to_string();
 
     let removed = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args(["admin", "member", "remove", "carol"])
         .output()
         .unwrap();
@@ -204,30 +204,30 @@ fn an_admin_removes_a_member_and_deletes_a_conversation_from_the_command_line() 
         "{}",
         text(&removed.stdout)
     );
-    let gone = setup.dibs_as("carol", &dir).arg("whoami").output().unwrap();
+    let gone = setup.yw_as("carol", &dir).arg("whoami").output().unwrap();
     assert_eq!(status(&gone), 2, "her token no longer signs in");
     let refused = setup
-        .dibs(&setup.bob, &dir)
+        .yw(&setup.bob, &dir)
         .args(["admin", "member", "remove", "alice"])
         .output()
         .unwrap();
     assert_eq!(status(&refused), 1);
 
     let read = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args(["thread", &thread])
         .output()
         .unwrap();
     assert!(text(&read.stdout).contains("carol ("), "her messages stay");
     let deleted = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args(["admin", "thread", "delete", &thread])
         .output()
         .unwrap();
     assert_eq!(status(&deleted), 0, "{}", text(&deleted.stderr));
     assert!(text(&deleted.stdout).contains("with its 1 message(s)"));
     let missing = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args(["thread", &thread])
         .output()
         .unwrap();
@@ -235,27 +235,27 @@ fn an_admin_removes_a_member_and_deletes_a_conversation_from_the_command_line() 
 }
 
 #[test]
-fn a_member_escalates_from_the_command_line_and_the_arbiter_reads_it_from_dibs() {
+fn a_member_escalates_from_the_command_line_and_the_arbiter_reads_it_from_yw() {
     let setup = Setup::new();
     let dir = setup.elsewhere();
-    let mut settings = dibs_test_server::two_repositories();
+    let mut settings = yw_test_server::two_repositories();
     settings["arbiters"] = serde_json::json!(["alice"]);
     setup.server.settings(&setup.alice, settings).unwrap();
     let created = setup
-        .dibs(&setup.bob, &dir)
+        .yw(&setup.bob, &dir)
         .args(["new", "gh:acme/api#77", "--title", "Rates", "--json"])
         .output()
         .unwrap();
     assert_eq!(status(&created), 0, "{}", text(&created.stderr));
 
     let none = setup
-        .dibs(&setup.bob, &dir)
+        .yw(&setup.bob, &dir)
         .args(["escalate", "--reason", "who goes first?"])
         .output()
         .unwrap();
     assert_eq!(status(&none), 2, "a subject is required");
     let sent = setup
-        .dibs(&setup.bob, &dir)
+        .yw(&setup.bob, &dir)
         .args([
             "escalate",
             "gh:acme/api#77",
@@ -269,28 +269,24 @@ fn a_member_escalates_from_the_command_line_and_the_arbiter_reads_it_from_dibs()
     assert!(said.starts_with("Escalated in conversation #"), "{said}");
     assert!(said.contains("(arbiters: alice)"), "{said}");
 
-    let board = setup
-        .dibs(&setup.alice, &dir)
-        .arg("status")
-        .output()
-        .unwrap();
+    let board = setup.yw(&setup.alice, &dir).arg("status").output().unwrap();
     let shown = text(&board.stdout);
     assert!(
         shown.contains("Escalated by bob: work item gh:acme/api#77 \"Rates\" — waiting for alice"),
         "{shown}"
     );
     let inbox = setup
-        .dibs(&setup.alice, &dir)
+        .yw(&setup.alice, &dir)
         .args(["inbox", "--unacked"])
         .output()
         .unwrap();
     assert!(
-        text(&inbox.stdout).contains("from dibs in #"),
+        text(&inbox.stdout).contains("from yw in #"),
         "{}",
         text(&inbox.stdout)
     );
     let slot = setup
-        .dibs(&setup.bob, &dir)
+        .yw(&setup.bob, &dir)
         .args(["escalate", "--slot", "ghost", "--reason", "?"])
         .output()
         .unwrap();
@@ -313,14 +309,14 @@ fn a_new_members_token_piped_into_login_signs_them_in() {
     );
     assert_eq!(status(&login), 0, "the pipe carried the token alone");
     let token = stored_token(&setup.home_of("dave"));
-    assert!(token.starts_with("dibs_"), "{token}");
+    assert!(token.starts_with("yw_"), "{token}");
     assert!(
         said.contains("Added dave (Dave)") && said.contains("shown only this once"),
         "the sentence goes to standard error: {said}"
     );
     assert!(!said.contains(&token), "{said}");
     let whoami = setup
-        .dibs_as("dave", &setup.elsewhere())
+        .yw_as("dave", &setup.elsewhere())
         .arg("whoami")
         .output()
         .unwrap();
@@ -343,7 +339,7 @@ fn an_admin_rotating_their_own_token_into_login_is_signed_in_with_the_new_one() 
     assert_ne!(after, before);
     assert!(said.contains("Revoked every token of alice"), "{said}");
     let whoami = setup
-        .dibs(&setup.alice, &setup.elsewhere())
+        .yw(&setup.alice, &setup.elsewhere())
         .arg("whoami")
         .output()
         .unwrap();
@@ -376,11 +372,11 @@ fn a_token_whose_pipe_closed_early_is_reported_as_lost_without_a_panic() {
 fn with_json_the_token_stays_in_the_answer_into_a_pipe_too() {
     let setup = Setup::new();
     let out = setup
-        .dibs(&setup.alice, &setup.elsewhere())
+        .yw(&setup.alice, &setup.elsewhere())
         .args(["admin", "token", "rotate", "bob", "--json"])
         .output()
         .unwrap();
     assert_eq!(status(&out), 0);
-    assert!(json(&out)["token"].as_str().unwrap().starts_with("dibs_"));
+    assert!(json(&out)["token"].as_str().unwrap().starts_with("yw_"));
     assert!(text(&out.stderr).is_empty(), "{}", text(&out.stderr));
 }

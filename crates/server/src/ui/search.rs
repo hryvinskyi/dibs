@@ -17,7 +17,7 @@ use axum::response::Response;
 use serde::Deserialize;
 use time::OffsetDateTime;
 
-use dibs_app::use_cases::{MeView, StatusView};
+use yw_app::use_cases::{MeView, StatusView};
 
 use crate::error::ApiError;
 use crate::http::AppState;

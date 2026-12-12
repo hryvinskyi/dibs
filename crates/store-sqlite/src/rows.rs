@@ -28,7 +28,7 @@ use sqlx::Sqlite;
 use sqlx::query::Query;
 use sqlx::sqlite::{SqliteArguments, SqliteRow};
 
-use dibs_app::ports::StoreResult;
+use yw_app::ports::StoreResult;
 
 use crate::SqliteTx;
 use crate::error::store_error;

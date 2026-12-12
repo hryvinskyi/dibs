@@ -1,4 +1,4 @@
-//! `dibs feedback`: telling the project's admins that a refusal of dibs was wrong, or that a rebase
+//! `yw feedback`: telling the project's admins that a refusal of yw was wrong, or that a rebase
 //! conflict was resolved by hand. A refusal is named by the id its reason ended with; its kind is
 //! sent too while this machine still remembers it. A conflict is named by its file, which the
 //! server keeps only as the area it lies in. The reason is kept as written for 90 days, read by the
@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 
 use time::OffsetDateTime;
 
-use dibs_client::api::{FeedbackAbout, FeedbackGiven, FeedbackRequest};
-use dibs_domain::report::{Feedback, FeedbackReason, RefusalId};
+use yw_client::api::{FeedbackAbout, FeedbackGiven, FeedbackRequest};
+use yw_domain::report::{Feedback, FeedbackReason, RefusalId};
 
 use crate::cli::FeedbackCommand;
 use crate::commands::check::Governed;
@@ -57,7 +57,7 @@ pub async fn give(
         .map_err(|error| connection.failed(error))
 }
 
-/// Runs `dibs feedback`.
+/// Runs `yw feedback`.
 ///
 /// # Errors
 /// The [`Failure`] of [`give`].
@@ -118,9 +118,9 @@ pub fn said(feedback: &Feedback) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::repo::RepoId;
-    use dibs_domain::report::Tally;
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::repo::RepoId;
+    use yw_domain::report::Tally;
 
     use super::*;
 

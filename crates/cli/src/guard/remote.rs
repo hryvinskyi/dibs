@@ -9,17 +9,17 @@ use std::time::Duration;
 
 use time::OffsetDateTime;
 
-use dibs_agent_host::ports::SessionRef;
-use dibs_client::api::{Me, RegisterSession};
-use dibs_client::checkout::Checkout;
-use dibs_client::credentials::{CredentialKey, Credentials, OsKeychain, ReadMode, TokenLookup};
-use dibs_client::locations::Locations;
-use dibs_client::private_file::Principal;
-use dibs_client::state::StateDir;
-use dibs_client::{Client, ClientError, ClientOptions};
-use dibs_domain::ids::SessionId;
-use dibs_domain::message::SessionLabel;
-use dibs_domain::session::{AgentLabel, HostName};
+use yw_agent_host::ports::SessionRef;
+use yw_client::api::{Me, RegisterSession};
+use yw_client::checkout::Checkout;
+use yw_client::credentials::{CredentialKey, Credentials, OsKeychain, ReadMode, TokenLookup};
+use yw_client::locations::Locations;
+use yw_client::private_file::Principal;
+use yw_client::state::StateDir;
+use yw_client::{Client, ClientError, ClientOptions};
+use yw_domain::ids::SessionId;
+use yw_domain::message::SessionLabel;
+use yw_domain::session::{AgentLabel, HostName};
 
 use crate::context::{host_name, label_on};
 use crate::failure::sentence;
@@ -102,7 +102,7 @@ impl Remote {
             TokenLookup::Found { token, .. } => token,
             TokenLookup::Missing | TokenLookup::StoreUnavailable => {
                 return Err(RemoteError::Config(format!(
-                    "No token is stored for the project '{}' on {}; sign in with dibs login.",
+                    "No token is stored for the project '{}' on {}; sign in with yw login.",
                     self.key.project, self.key.server
                 )));
             }
@@ -197,7 +197,7 @@ pub fn session_label_on(
 
 /// The name a host's session is labelled by after the machine's: the first 8 letters, digits, `-`
 /// or `_` of the host's id of it, or `session` when it has none.
-pub fn short_name(key: &dibs_agent_host::SessionKey) -> String {
+pub fn short_name(key: &yw_agent_host::SessionKey) -> String {
     let mut short: String = key
         .as_str()
         .chars()
@@ -213,14 +213,14 @@ pub fn short_name(key: &dibs_agent_host::SessionKey) -> String {
 /// The checkout governing `cwd`, its configuration refused with a sentence.
 ///
 /// # Errors
-/// [`RemoteError::Config`] when the nearest `.dibs.toml` cannot be read or is not valid.
+/// [`RemoteError::Config`] when the nearest `.yw.toml` cannot be read or is not valid.
 pub fn checkout_of(cwd: &Path) -> Result<Option<Checkout>, RemoteError> {
     Checkout::discover(cwd).map_err(|error| RemoteError::Config(sentence(&error.to_string())))
 }
 
 #[cfg(test)]
 mod tests {
-    use dibs_agent_host::{HostId, SessionKey};
+    use yw_agent_host::{HostId, SessionKey};
 
     use super::*;
 

@@ -1,4 +1,4 @@
-//! `dibs worktree upkeep`, run by a schedule every few minutes: keeps a checkout's pool of
+//! `yw worktree upkeep`, run by a schedule every few minutes: keeps a checkout's pool of
 //! worktrees alive and its idle environments stopped. In a checkout without a pool it does nothing
 //! and succeeds.
 //!
@@ -13,7 +13,7 @@
 //!
 //! A free, prepared worktree free for `idle_after` or longer, with no sign of life since it was
 //! freed and not stopped since, has its environment stopped by the project's `idle` command, under
-//! the worktree's lock: a worktree whose lock another dibs holds (a take resetting it, a
+//! the worktree's lock: a worktree whose lock another yw holds (a take resetting it, a
 //! preparation) is left alone until the next run. Its stop is written down, so it runs once until
 //! the worktree is taken again. Directories in the pool's directory beyond its count are named,
 //! never stopped or removed.
@@ -25,11 +25,11 @@ use std::time::Duration as StdDuration;
 use serde::Serialize;
 use time::{Duration, OffsetDateTime};
 
-use dibs_agent_host::ports::Clock;
-use dibs_client::ClientError;
-use dibs_client::locations::Locations;
-use dibs_client::state::WorktreeHoldRecord;
-use dibs_domain::worktree::WorktreeName;
+use yw_agent_host::ports::Clock;
+use yw_client::ClientError;
+use yw_client::locations::Locations;
+use yw_client::state::WorktreeHoldRecord;
+use yw_domain::worktree::WorktreeName;
 
 use crate::commands::worktree::beats::{Beats, Sent};
 use crate::commands::worktree::pool::Pool;
@@ -52,7 +52,7 @@ pub struct Upkept {
     pub freed: Vec<WorktreeName>,
     /// The worktrees whose environment was stopped.
     pub stopped: Vec<WorktreeName>,
-    /// The worktrees due to be stopped that another dibs was preparing, resetting or stopping.
+    /// The worktrees due to be stopped that another yw was preparing, resetting or stopping.
     pub busy: Vec<WorktreeName>,
     /// The worktrees whose stop failed, each with why.
     pub failed: Vec<StopFailed>,
@@ -75,7 +75,7 @@ struct ServerHolds {
     asked: OffsetDateTime,
 }
 
-/// Runs `dibs worktree upkeep`.
+/// Runs `yw worktree upkeep`.
 ///
 /// # Errors
 /// A configuration [`Failure`] outside a checkout or without a token; a refused one when the
@@ -248,7 +248,7 @@ impl<P: ProjectCommands> Keeper<'_, P> {
         }
     }
 
-    /// Stops the environment of the free worktree `name` under its lock, unless another dibs holds
+    /// Stops the environment of the free worktree `name` under its lock, unless another yw holds
     /// the lock or the worktree was taken meanwhile.
     async fn stop(
         &self,
@@ -355,7 +355,7 @@ fn upkept_text(pool: &Pool, upkept: &Upkept) -> String {
     }
     for name in &upkept.busy {
         line(format!(
-            "{name} is being prepared, reset or stopped by another dibs; its environment is left for the next run."
+            "{name} is being prepared, reset or stopped by another yw; its environment is left for the next run."
         ));
     }
     for failed in &upkept.failed {
@@ -366,7 +366,7 @@ fn upkept_text(pool: &Pool, upkept: &Upkept) -> String {
     }
     for directory in &upkept.beyond {
         line(format!(
-            "{directory} lies in the pool's directory beyond its {} worktrees; dibs leaves it as it is.",
+            "{directory} lies in the pool's directory beyond its {} worktrees; yw leaves it as it is.",
             pool.settings().count
         ));
     }
@@ -378,7 +378,7 @@ fn upkept_text(pool: &Pool, upkept: &Upkept) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::ids::SessionId;
+    use yw_domain::ids::SessionId;
 
     use super::*;
 

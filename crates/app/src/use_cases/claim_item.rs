@@ -3,20 +3,20 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::{Claim, ClaimOutcome, ClaimRequest, decide_claim};
-use dibs_domain::dependency::blockers;
-use dibs_domain::event::{Claimed, EventKind, ItemReopened, Renewed, WideClaimed};
-use dibs_domain::handle::Handle;
-use dibs_domain::handover::ClaimKind;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, MessageId, SessionId};
-use dibs_domain::item::{ClaimOpening, ItemStatus};
-use dibs_domain::radar::{BranchName, BranchSource};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::repo::RepoId;
-use dibs_domain::settings::ProjectSettings;
-use dibs_domain::wide::{WideReason, WideScope, inside_wide};
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::{Claim, ClaimOutcome, ClaimRequest, decide_claim};
+use yw_domain::dependency::blockers;
+use yw_domain::event::{Claimed, EventKind, ItemReopened, Renewed, WideClaimed};
+use yw_domain::handle::Handle;
+use yw_domain::handover::ClaimKind;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, MessageId, SessionId};
+use yw_domain::item::{ClaimOpening, ItemStatus};
+use yw_domain::radar::{BranchName, BranchSource};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::repo::RepoId;
+use yw_domain::settings::ProjectSettings;
+use yw_domain::wide::{WideReason, WideScope, inside_wide};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -70,7 +70,7 @@ pub struct WideNote {
     /// The wide claim's item.
     pub item: ItemName,
     /// The announcement that asks the caller about the area, when one waits for them; never one
-    /// dibs acknowledged on their behalf.
+    /// yw acknowledged on their behalf.
     pub message: Option<MessageId>,
 }
 
@@ -94,7 +94,7 @@ pub struct ClaimMade {
     /// The new or renewed claim.
     pub outcome: ClaimOutcome,
     /// The handle of the claim's member, the caller.
-    pub holder: dibs_domain::handle::Handle,
+    pub holder: yw_domain::handle::Handle,
     /// The items the claimed item waits for that are neither done nor closed. A claim on a blocked
     /// item is made all the same — dependent work is often started in parallel — and the caller
     /// shows these as a warning.
@@ -316,7 +316,7 @@ impl ClaimItem {
     }
 
     /// The areas `claim` holds that other members' live wide claims name, each with the
-    /// announcement waiting for the caller about it: one dibs acknowledged on the caller's behalf
+    /// announcement waiting for the caller about it: one yw acknowledged on the caller's behalf
     /// waits for nothing.
     async fn wide_notes(
         &self,
@@ -438,15 +438,15 @@ mod tests {
 
     use time::Duration;
 
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::claim::ClaimRefused;
-    use dibs_domain::event::{GrantEnd, GrantRevoked};
-    use dibs_domain::handle::Handle;
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::claim::ClaimRefused;
+    use yw_domain::event::{GrantEnd, GrantRevoked};
+    use yw_domain::handle::Handle;
 
-    use dibs_domain::import::{ImportBatch, Listing, ReportedItem};
-    use dibs_domain::item::{ExternalRef, Priority, SourceId, Title};
+    use yw_domain::import::{ImportBatch, Listing, ReportedItem};
+    use yw_domain::item::{ExternalRef, Priority, SourceId, Title};
 
-    use dibs_domain::radar::BranchSourceKind;
+    use yw_domain::radar::BranchSourceKind;
 
     use super::*;
     use crate::named::Refusal;
@@ -792,7 +792,7 @@ mod tests {
         let env = Env::new().await;
         let other = InitProject::new(&env.deps)
             .execute(InitProjectInput {
-                slug: dibs_domain::project::ProjectSlug::parse("gadgets").unwrap(),
+                slug: yw_domain::project::ProjectSlug::parse("gadgets").unwrap(),
                 admin: crate::use_cases::testing::new_member("dave"),
             })
             .await
@@ -806,7 +806,7 @@ mod tests {
                 &dave,
                 CreateItemInput {
                     external_ref: None,
-                    title: dibs_domain::item::Title::parse("Theirs").unwrap(),
+                    title: yw_domain::item::Title::parse("Theirs").unwrap(),
                 },
             )
             .await

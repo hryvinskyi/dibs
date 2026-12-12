@@ -1,4 +1,4 @@
-//! The governed checkouts the guard works in: the nearest `.dibs.toml` above an event's directory
+//! The governed checkouts the guard works in: the nearest `.yw.toml` above an event's directory
 //! (the main work tree's, in a linked worktree without one), the repository it says it is
 //! (confirmed against its `origin`), the project's state, server and upkeep, and the pool of
 //! worktrees the checkout lends or belongs to.
@@ -10,20 +10,20 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 
-use dibs_agent_host::ports::{
+use yw_agent_host::ports::{
     CoordinationGateway, DeliveryLedger, Git as HostGit, LocalCache, PortError, Tallies,
     UncheckedEdits, Upkeep, Workspace, Workspaces, WorktreePool,
 };
-use dibs_agent_host::upkeep::is_fresh;
-use dibs_client::branch::{current_branch, head};
-use dibs_client::checkout::Checkout;
-use dibs_client::locations::Locations;
-use dibs_client::state::{StateDir, read_json, write_json};
-use dibs_domain::paths::RelPath;
-use dibs_domain::push::GitFacts;
-use dibs_domain::radar::BranchName;
-use dibs_domain::repo::{RemoteUrl, RepoId};
-use dibs_domain::settings::ProjectSettings;
+use yw_agent_host::upkeep::is_fresh;
+use yw_client::branch::{current_branch, head};
+use yw_client::checkout::Checkout;
+use yw_client::locations::Locations;
+use yw_client::state::{StateDir, read_json, write_json};
+use yw_domain::paths::RelPath;
+use yw_domain::push::GitFacts;
+use yw_domain::radar::BranchName;
+use yw_domain::repo::{RemoteUrl, RepoId};
+use yw_domain::settings::ProjectSettings;
 
 use crate::failure::sentence;
 use crate::git::Git;

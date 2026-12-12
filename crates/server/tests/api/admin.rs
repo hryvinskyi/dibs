@@ -4,7 +4,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Person, World, assert_error, request, two_repositories};
 
@@ -25,7 +25,7 @@ async fn an_admin_adds_a_member_whose_token_works() {
         json!({"handle": "bob", "display_name": "Bob", "external_login": "bob-gh", "role": "member"})
     );
     let token = added.body["token"].as_str().unwrap().to_owned();
-    assert!(token.starts_with("dibs_"));
+    assert!(token.starts_with("yw_"));
     let me = world.call(Method::GET, "/v1/me", Some(&token), None).await;
     assert_eq!(me.body["member"]["handle"], "bob");
 
@@ -111,7 +111,7 @@ async fn a_token_is_revoked_by_its_prefix_once() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let bob = world.member(&alice, "bob", Role::Member).await;
-    let prefix = &bob.token["dibs_".len().."dibs_".len() + 8];
+    let prefix = &bob.token["yw_".len().."yw_".len() + 8];
     let revoked = world
         .delete(&alice, &format!("/v1/admin/tokens/{prefix}"))
         .await;
@@ -127,7 +127,7 @@ async fn a_token_is_revoked_by_its_prefix_once() {
         "unauthorized",
     );
     let again = world
-        .delete(&alice, &format!("/v1/admin/tokens/dibs_{prefix}"))
+        .delete(&alice, &format!("/v1/admin/tokens/yw_{prefix}"))
         .await;
     assert_eq!(again.body["token"]["revoked_at"], "2026-03-02T09:00:00Z");
     for text in ["zzzzzzzz", "short", "with!bang"] {

@@ -1,6 +1,6 @@
 [package]
-name = "dibs-notify"
-description = "The Slack, Telegram and email channels dibs tells members through"
+name = "yw-notify"
+description = "The Slack, Telegram and email channels yw tells members through"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,8 +13,8 @@ workspace = true
 
 [dependencies]
 async-trait = "0.1.92"
-dibs-app = { path = "../app" }
-dibs-domain = { path = "../domain" }
+yw-app = { path = "../app" }
+yw-domain = { path = "../domain" }
 lettre = { version = "0.11.24", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "rustls-platform-verifier"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
@@ -25,7 +25,7 @@ time = "0.3.55"
 tokio = { version = "1.54.1", features = ["time"] }
 
 [dev-dependencies]
-dibs-fake-endpoints = { path = "../fake-endpoints" }
+yw-fake-endpoints = { path = "../fake-endpoints" }
 serde_json = "1.0.154"
 time = { version = "0.3.55", features = ["macros"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "time"] }

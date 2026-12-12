@@ -160,7 +160,7 @@ pub struct PilotStats {
     pub stalls: u64,
     /// Disputes sent to the arbiters.
     pub escalations: u64,
-    /// The disputes among them that dibs raised on its own, nobody having asked.
+    /// The disputes among them that yw raised on its own, nobody having asked.
     pub escalations_by_dibs: u64,
     /// Waits in slot queues: from joining a queue to taking the slot asked for.
     pub slot_waits: Waits,

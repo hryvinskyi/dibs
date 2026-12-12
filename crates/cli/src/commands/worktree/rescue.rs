@@ -4,22 +4,22 @@
 //! A worktree in the middle of a rebase, a merge, a cherry-pick, a revert or a bisect is left as it
 //! is: its state cannot be committed whole. Otherwise, when its tree has changes (untracked files
 //! included, ignored ones not) or its `HEAD` is a commit no branch and no remote ref contains, a
-//! new branch `dibs/rescue/<name>-<UTC time>` is made at `HEAD` — so a branch the worktree is on is
+//! new branch `yw/rescue/<name>-<UTC time>` is made at `HEAD` — so a branch the worktree is on is
 //! never moved — and the changes are committed on it whole, without the repository's hooks, as the
 //! member. A rescue answers the untracked files it committed, so that a stray dump or a credential
-//! is seen before the branch is pushed. dibs never pushes and never deletes a rescue branch.
+//! is seen before the branch is pushed. yw never pushes and never deletes a rescue branch.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use time::{OffsetDateTime, UtcOffset};
 
-use dibs_client::api::Member;
-use dibs_client::paths::plain;
-use dibs_domain::worktree::WorktreeName;
+use yw_client::api::Member;
+use yw_client::paths::plain;
+use yw_domain::worktree::WorktreeName;
 
 /// The prefix of every rescue branch.
-pub const RESCUE_PREFIX: &str = "dibs/rescue/";
+pub const RESCUE_PREFIX: &str = "yw/rescue/";
 
 /// Why git could not tell or do what was asked of a worktree.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +52,7 @@ impl Author {
     pub fn of(member: &Member) -> Self {
         Self {
             name: member.display_name.to_string(),
-            email: format!("{}@users.dibs.invalid", member.handle),
+            email: format!("{}@users.yw.invalid", member.handle),
         }
     }
 }
@@ -177,7 +177,7 @@ impl WorktreeGit {
         self.text(&["switch", "-q", "-c", &branch], "make a rescue branch")?;
         if dirty {
             self.text(&["add", "-A", "--", "."], "stage the work to rescue")?;
-            let message = format!("dibs: rescued from {name} before reuse");
+            let message = format!("yw: rescued from {name} before reuse");
             self.text(
                 &[
                     "-c",
@@ -288,7 +288,7 @@ impl WorktreeGit {
     }
 }
 
-/// `dibs/rescue/<name>-<yyyymmddThhmmss>`, the time in UTC.
+/// `yw/rescue/<name>-<yyyymmddThhmmss>`, the time in UTC.
 pub fn rescue_branch(name: &WorktreeName, at: OffsetDateTime) -> String {
     let at = at.to_offset(UtcOffset::UTC);
     format!(
@@ -308,7 +308,7 @@ mod tests {
 
     fn rescue(untracked: &[&str]) -> Rescue {
         Rescue {
-            branch: "dibs/rescue/worktree1-20260302T090507".to_owned(),
+            branch: "yw/rescue/worktree1-20260302T090507".to_owned(),
             untracked: untracked.iter().map(|path| (*path).to_owned()).collect(),
         }
     }
@@ -336,7 +336,7 @@ mod tests {
             .to_offset(UtcOffset::from_hms(2, 0, 0).unwrap());
         assert_eq!(
             rescue_branch(&name, at),
-            "dibs/rescue/worktree2-20260302T090507"
+            "yw/rescue/worktree2-20260302T090507"
         );
     }
 }

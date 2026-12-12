@@ -15,7 +15,7 @@ name = "billing"
 paths = ["packages/billing/**"]
 "#;
 
-/// What one `dibs claim` answered: its exit code and the JSON it printed.
+/// What one `yw claim` answered: its exit code and the JSON it printed.
 struct Attempt {
     code: Option<i32>,
     answer: Value,

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::ids::{MemberId, MessageId, NotificationId, ProjectId, ThreadId};
-use dibs_domain::notify::{
+use yw_domain::ids::{MemberId, MessageId, NotificationId, ProjectId, ThreadId};
+use yw_domain::notify::{
     NOTIFY_AFTER, NOTIFY_LOOKBACK, NotifySubject, escalation_notification_due,
     message_notification_due,
 };

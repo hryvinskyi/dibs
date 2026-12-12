@@ -2,9 +2,9 @@
 
 use async_trait::async_trait;
 
-use dibs_app::ports::{SettingsRows, StoreResult};
-use dibs_domain::ids::ProjectId;
-use dibs_domain::settings::SettingsDocument;
+use yw_app::ports::{SettingsRows, StoreResult};
+use yw_domain::ids::ProjectId;
+use yw_domain::settings::SettingsDocument;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json};

@@ -1,8 +1,8 @@
 //! The branch overlap radar: an integration reports what each claim's branch changes, the overlaps
 //! between live claims of different members are derived from those reports, and each one found is
-//! announced once, in a message from dibs to each holder it concerns, in that holder's claim's
+//! announced once, in a message from yw to each holder it concerns, in that holder's claim's
 //! conversation. A collision between two claims carries an order: which one lands first and why,
-//! worked out when it is found and again as its claims change; dibs raises the rule's ties with
+//! worked out when it is found and again as its claims change; yw raises the rule's ties with
 //! the project's arbiters itself.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -10,23 +10,23 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::claim::Claim;
-use dibs_domain::escalation::{EscalationReason, EscalationSubject, Parties};
-use dibs_domain::event::{self, EventKind};
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, MemberId, MessageId, ThreadId};
-use dibs_domain::message::{Importance, may_read};
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::radar::{
+use yw_domain::claim::Claim;
+use yw_domain::escalation::{EscalationReason, EscalationSubject, Parties};
+use yw_domain::event::{self, EventKind};
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, MemberId, MessageId, ThreadId};
+use yw_domain::message::{Importance, may_read};
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::radar::{
     BranchName, Contender, Footprint, FootprintBase, FootprintDigest, FootprintOutcome,
     FootprintReport, Landing, Merge, NotStored, OrderRule, Overlap, OverlapChanges, OverlapKind,
     OverlapOrder, RadarScene, decide_footprint, order, reconcile,
 };
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::repo::RepoId;
-use dibs_domain::review::PrRef;
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::repo::RepoId;
+use yw_domain::review::PrRef;
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -447,7 +447,7 @@ impl Radar<'_> {
 
     /// Stores what changed and announces each overlap found. A collision found is stored with its
     /// order, worked out from its two claims and their items' priorities, and the order is recorded
-    /// as the first one of the collision; dibs raises one the rule ties with the arbiters before
+    /// as the first one of the collision; yw raises one the rule ties with the arbiters before
     /// its holders are told, so that the notices say who decides. An overlap stored again on other
     /// paths keeps the order it had.
     async fn apply(
@@ -501,7 +501,7 @@ impl Radar<'_> {
     /// claims and their items' priorities as they are now, and answers how many changed. A changed
     /// order is stored. Both holders are told in their claims' conversations, and the new order is
     /// recorded as a change, only when which claim lands first changed, or the order became or
-    /// stopped being a tie, which dibs raises with the arbiters first; a change of the reason alone
+    /// stopped being a tie, which yw raises with the arbiters first; a change of the reason alone
     /// is stored without a notice or a record. A collision found before orders were stored has
     /// none: the first order worked out for it is told as a first notice and recorded as a first
     /// order, not as a change. A collision whose order did not change writes nothing.
@@ -566,7 +566,7 @@ impl Radar<'_> {
         Ok(changed)
     }
 
-    /// Who settles the order of a collision the rule ties. dibs raises the tie with the project's
+    /// Who settles the order of a collision the rule ties. yw raises the tie with the project's
     /// arbiters itself, as an escalation about the lower of its two items that reaches both holders
     /// and the arbiters, and records the pair on it. When an escalation about that item already
     /// stands, the pair goes to that one instead, at most once, and not at all while one of its
@@ -687,7 +687,7 @@ impl Radar<'_> {
         })
     }
 
-    /// Adds a tie to the escalation that stands about its lower item: an `urgent` message from dibs
+    /// Adds a tie to the escalation that stands about its lower item: an `urgent` message from yw
     /// in that escalation's conversation, naming the two work items, where their changes meet and
     /// why the order rule cannot decide. That conversation's readers stay those it reached, so the
     /// message names each holder of the tie who does not read it, `outside`, and asks the arbiters
@@ -970,10 +970,10 @@ impl Side {
     }
 }
 
-/// Who decides the order of a collision the rule ties, as dibs settled it.
+/// Who decides the order of a collision the rule ties, as yw settled it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Settling {
-    /// The project's arbiters, in an escalation dibs raised or added the tie to. `outside` are the
+    /// The project's arbiters, in an escalation yw raised or added the tie to. `outside` are the
     /// tie's holders who do not read that escalation's conversation. `before` is set when the
     /// escalation already carried the pair, so that nothing was put to the arbiters now.
     Arbiters {
@@ -1028,12 +1028,12 @@ impl TieSettling {
     /// The sentence that says who decides; `write` is how to write to the other holders.
     fn then(self, write: &str) -> String {
         match self {
-            Self::Arbiters => "dibs asked the project's arbiters.".to_owned(),
-            Self::ArbitersWriting => "dibs asked the project's arbiters in an escalation you do not read, and asked them to write their answer to you.".to_owned(),
+            Self::Arbiters => "yw asked the project's arbiters.".to_owned(),
+            Self::ArbitersWriting => "yw asked the project's arbiters in an escalation you do not read, and asked them to write their answer to you.".to_owned(),
             Self::AskedBefore { reads: true } => {
-                "dibs already asked the project's arbiters about these two claims.".to_owned()
+                "yw already asked the project's arbiters about these two claims.".to_owned()
             }
-            Self::AskedBefore { reads: false } => "dibs already asked the project's arbiters about these two claims, in an escalation you do not read.".to_owned(),
+            Self::AskedBefore { reads: false } => "yw already asked the project's arbiters about these two claims, in an escalation you do not read.".to_owned(),
             Self::Holders => {
                 format!("No arbiter can be asked, so {write} and agree on the order.")
             }
@@ -1225,7 +1225,7 @@ fn others_words(others: &[&Side]) -> (String, String, String) {
     let named: Vec<String> = others.iter().map(|side| side.named()).collect();
     let ways: Vec<String> = others
         .iter()
-        .map(|side| format!("{} (dibs send {})", side.holder, side.holder))
+        .map(|side| format!("{} (yw send {})", side.holder, side.holder))
         .collect();
     (
         joined(&described),
@@ -1289,14 +1289,14 @@ fn reordered_wording(
 /// The most paths an escalation of a tie lists by name.
 const REASON_PATHS: usize = 5;
 
-/// Why dibs raises a tie with the arbiters, as the escalation opens.
+/// Why yw raises a tie with the arbiters, as the escalation opens.
 const TIE_WHY: &str = "the order rule cannot tell two colliding claims apart, so the arbiters of this project decide which one lands first.";
 
-/// What the holders of a tie do until an arbiter answers, as the escalation dibs raised says.
+/// What the holders of a tie do until an arbiter answers, as the escalation yw raised says.
 const TIE_MEANWHILE: &str = "Only the order is undecided, not the area: both holders read this conversation, go on with their work and follow the arbiter's answer here.";
 
-/// How dibs opens a tie it adds to an escalation that stands.
-const TIE_ADDED: &str = "dibs adds a question to this escalation; nobody asked: the order rule cannot tell the two colliding claims named below apart, so the arbiters of this project decide which of them lands first as well. ";
+/// How yw opens a tie it adds to an escalation that stands.
+const TIE_ADDED: &str = "yw adds a question to this escalation; nobody asked: the order rule cannot tell the two colliding claims named below apart, so the arbiters of this project decide which of them lands first as well. ";
 
 /// What the holders of a tie added to an escalation do until an arbiter answers.
 const TIE_ADDED_MEANWHILE: &str =
@@ -1314,7 +1314,7 @@ fn names_outside(names: &Names, outside: &BTreeSet<MemberId>) -> Result<String, 
     }
     let ways: Vec<String> = handles
         .iter()
-        .map(|handle| format!("dibs send {handle}"))
+        .map(|handle| format!("yw send {handle}"))
         .collect();
     let verb = if handles.len() == 1 { "does" } else { "do" };
     Ok(format!(
@@ -1324,7 +1324,7 @@ fn names_outside(names: &Names, outside: &BTreeSet<MemberId>) -> Result<String, 
     ))
 }
 
-/// Why dibs raises a tie with the arbiters: which two work items, where their changes meet, and
+/// Why yw raises a tie with the arbiters: which two work items, where their changes meet, and
 /// that the order rule cannot decide because both are in review or both at work, with the same
 /// priority and claimed at the same time. Its first paths are named while the reason stays within
 /// its limit; otherwise they are only counted.
@@ -1357,10 +1357,10 @@ fn tie_reason(
         .map_err(|_| unwritable())
 }
 
-/// A reason dibs writes for an escalation that does not make one.
+/// A reason yw writes for an escalation that does not make one.
 fn unwritable() -> AppError {
     AppError::Store(StoreError::Corrupt {
-        what: "the reason of an escalation dibs writes is not valid".to_owned(),
+        what: "the reason of an escalation yw writes is not valid".to_owned(),
     })
 }
 

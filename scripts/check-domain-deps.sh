@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# Fails when dibs-domain has a direct normal dependency outside the allow-list.
+# Fails when yw-domain has a direct normal dependency outside the allow-list.
 #
 # Usage: scripts/check-domain-deps.sh
-# The manifest defaults to the workspace root; DIBS_MANIFEST_PATH points the
-# check at another workspace that holds a `dibs-domain` package.
+# The manifest defaults to the workspace root; YW_MANIFEST_PATH points the
+# check at another workspace that holds a `yw-domain` package.
 set -euo pipefail
 
 allowed=(thiserror globset time serde regex)
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-manifest="${DIBS_MANIFEST_PATH:-$root/Cargo.toml}"
+manifest="${YW_MANIFEST_PATH:-$root/Cargo.toml}"
 
-tree="$(cargo tree --manifest-path "$manifest" -p dibs-domain -e normal --prefix none --depth 1)"
+tree="$(cargo tree --manifest-path "$manifest" -p yw-domain -e normal --prefix none --depth 1)"
 
 violations=()
 first=1
@@ -35,9 +35,9 @@ while IFS= read -r line; do
 done <<<"$tree"
 
 if [ "${#violations[@]}" -gt 0 ]; then
-  echo "dibs-domain depends directly on crates outside the allow-list (${allowed[*]}):" >&2
+  echo "yw-domain depends directly on crates outside the allow-list (${allowed[*]}):" >&2
   printf '  %s\n' "${violations[@]}" >&2
   exit 1
 fi
 
-echo "dibs-domain direct dependencies are within the allow-list."
+echo "yw-domain direct dependencies are within the allow-list."

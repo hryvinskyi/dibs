@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use dibs_domain::event::{EventKind, ItemCreated};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::{ExternalRef, Title, decide_create_item};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::event::{EventKind, ItemCreated};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ItemId;
+use yw_domain::item::{ExternalRef, Title, decide_create_item};
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -117,8 +117,8 @@ impl CreateItem {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::item::{ItemRepository, ItemStatus};
-    use dibs_domain::repo::{RemoteUrl, RepoId};
+    use yw_domain::item::{ItemRepository, ItemStatus};
+    use yw_domain::repo::{RemoteUrl, RepoId};
 
     use super::*;
     use crate::use_cases::testing::Env;

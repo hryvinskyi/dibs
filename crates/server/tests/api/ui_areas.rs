@@ -8,13 +8,13 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Person, World};
 use crate::ui_support::{Browser, Page, claim, sign_in};
 
 /// A project whose repository `api` is `acme/widgets` on GitHub, with the areas `billing` (which
-/// depends on `search`), `search` and `docs`, and whose repository `web` is on a forge dibs does not
+/// depends on `search`), `search` and `docs`, and whose repository `web` is on a forge yw does not
 /// know, with the areas `pages` and `reports`; a claim goes silent after nine days.
 fn settings() -> Value {
     json!({

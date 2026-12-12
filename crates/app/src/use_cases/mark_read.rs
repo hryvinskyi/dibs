@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ids::ThreadId;
+use yw_domain::ids::ThreadId;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -47,7 +47,7 @@ impl MarkRead {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::message::{Body, SessionLabel, Subject};
+    use yw_domain::message::{Body, SessionLabel, Subject};
 
     use super::*;
     use crate::use_cases::testing::Env;
@@ -65,7 +65,7 @@ mod tests {
                     item: None,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("hello").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )

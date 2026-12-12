@@ -8,32 +8,32 @@ mod scenario {
 
     use time::{Duration, OffsetDateTime};
 
-    use dibs_app::fakes::Fakes;
-    use dibs_app::named::Refusal;
-    use dibs_app::use_cases::{
+    use yw_app::fakes::Fakes;
+    use yw_app::named::Refusal;
+    use yw_app::use_cases::{
         Addressees, ClaimItemInput, CreateItemInput, CreateMemberInput, EditCheckInput,
         EventCursor, GrantInput, InitProjectInput, ItemQuery, NewMember, PostMessageInput,
         RegisterSessionInput, StartThreadInput, TakeOverInput, UseCases,
     };
-    use dibs_app::{Actor, AppError};
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::claim::ClaimOutcome;
-    use dibs_domain::edit::{ReportedEdits, Verdict};
-    use dibs_domain::event::EventKind;
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::{ItemId, SessionId};
-    use dibs_domain::item::{ExternalRef, ItemStatus, Title};
-    use dibs_domain::member::DisplayName;
-    use dibs_domain::member::Role;
-    use dibs_domain::message::{Body, SessionLabel, Subject};
-    use dibs_domain::paths::RepoPath;
-    use dibs_domain::project::ProjectSlug;
-    use dibs_domain::session::AgentLabel;
-    use dibs_domain::session::HostName;
-    use dibs_domain::settings::SettingsDocument;
+    use yw_app::{Actor, AppError};
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::claim::ClaimOutcome;
+    use yw_domain::edit::{ReportedEdits, Verdict};
+    use yw_domain::event::EventKind;
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::{ItemId, SessionId};
+    use yw_domain::item::{ExternalRef, ItemStatus, Title};
+    use yw_domain::member::DisplayName;
+    use yw_domain::member::Role;
+    use yw_domain::message::{Body, SessionLabel, Subject};
+    use yw_domain::paths::RepoPath;
+    use yw_domain::project::ProjectSlug;
+    use yw_domain::session::AgentLabel;
+    use yw_domain::session::HostName;
+    use yw_domain::settings::SettingsDocument;
 
-    fn unread_only(unread_only: bool) -> dibs_app::use_cases::InboxQuery {
-        dibs_app::use_cases::InboxQuery {
+    fn unread_only(unread_only: bool) -> yw_app::use_cases::InboxQuery {
+        yw_app::use_cases::InboxQuery {
             unread_only,
             unacked: false,
             deliverable: false,
@@ -291,7 +291,7 @@ mod scenario {
             [Verdict::Granted { .. }]
         ));
 
-        // dibs tells Bob about the grant in his claim's conversation; he reads it.
+        // yw tells Bob about the grant in his claim's conversation; he reads it.
         let told = app
             .inbox
             .execute(&team.bob, unread_only(true))
@@ -325,7 +325,7 @@ mod scenario {
                     item: Some(ranking),
                     label: SessionLabel::parse("desktop/77aa01bc").unwrap(),
                     body: Body::parse("One line in the rounding helper.\nThanks!").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -359,7 +359,7 @@ mod scenario {
                     thread: started.thread.record.id,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("Go ahead.").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -457,7 +457,7 @@ mod scenario {
         assert!(matches!(closed, AppError::ItemClosed { .. }));
 
         // The log tells the whole story Bob may read, in order, and the last wake-up names its last
-        // entry. What dibs told Alice of the take-over is in her claim's conversation, hers alone.
+        // entry. What yw told Alice of the take-over is in her claim's conversation, hers alone.
         assert_eq!(
             team.event_names().await,
             [

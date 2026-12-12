@@ -9,8 +9,8 @@ use assert_cmd::Command;
 use serde_json::Value;
 use tempfile::TempDir;
 
-use dibs_domain::member::Role;
-use dibs_test_server::{Person, TestServer, two_repositories};
+use yw_domain::member::Role;
+use yw_test_server::{Person, TestServer, two_repositories};
 
 pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 pub const WEB_REMOTE: &str = "git@github.com:acme/web.git";
@@ -23,7 +23,7 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// The server and its people, both signed in through `dibs login`.
+    /// The server and its people, both signed in through `yw login`.
     pub fn new() -> Self {
         Self::on(TestServer::start().unwrap())
     }
@@ -51,7 +51,7 @@ impl Setup {
         setup
     }
 
-    /// The person's home for dibs: `config/` and `state/`.
+    /// The person's home for yw: `config/` and `state/`.
     pub fn home(&self, who: &Person) -> PathBuf {
         self.home_of(&who.handle)
     }
@@ -68,54 +68,54 @@ impl Setup {
         dir
     }
 
-    /// `dibs` run as `who` in `cwd`, its directories the person's own.
-    pub fn dibs(&self, who: &Person, cwd: &Path) -> Command {
-        self.dibs_as(&who.handle, cwd)
+    /// `yw` run as `who` in `cwd`, its directories the person's own.
+    pub fn yw(&self, who: &Person, cwd: &Path) -> Command {
+        self.yw_as(&who.handle, cwd)
     }
 
-    /// `dibs` run as the person with this handle.
-    pub fn dibs_as(&self, handle: &str, cwd: &Path) -> Command {
+    /// `yw` run as the person with this handle.
+    pub fn yw_as(&self, handle: &str, cwd: &Path) -> Command {
         let home = self.home_of(handle);
-        let mut command = Command::new(env!("CARGO_BIN_EXE_dibs"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_yw"));
         command
             .current_dir(cwd)
-            .env("DIBS_CONFIG_DIR", home.join("config"))
-            .env("DIBS_STATE_DIR", home.join("state"))
-            .env_remove("DIBS_TOKEN")
-            .env_remove("DIBS_LOG")
+            .env("YW_CONFIG_DIR", home.join("config"))
+            .env("YW_STATE_DIR", home.join("state"))
+            .env_remove("YW_TOKEN")
+            .env_remove("YW_LOG")
             .timeout(std::time::Duration::from_secs(60));
         command
     }
 
-    /// `dibs` as the person with this handle, as a plain process whose standard streams the test
+    /// `yw` as the person with this handle, as a plain process whose standard streams the test
     /// wires itself, its directories the person's own.
     pub fn process_as(&self, handle: &str, cwd: &Path) -> std::process::Command {
         let home = self.home_of(handle);
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_dibs"));
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_yw"));
         command
             .current_dir(cwd)
-            .env("DIBS_CONFIG_DIR", home.join("config"))
-            .env("DIBS_STATE_DIR", home.join("state"))
-            .env_remove("DIBS_TOKEN")
-            .env_remove("DIBS_LOG");
+            .env("YW_CONFIG_DIR", home.join("config"))
+            .env("YW_STATE_DIR", home.join("state"))
+            .env_remove("YW_TOKEN")
+            .env_remove("YW_LOG");
         command
     }
 
-    /// `dibs login --server <url>` as `who` with `token` on standard input, outside any checkout.
+    /// `yw login --server <url>` as `who` with `token` on standard input, outside any checkout.
     pub fn login(&self, who: &Person, token: &str) -> Output {
         self.login_as(&who.handle, token)
     }
 
-    /// `dibs login` as the person with this handle.
+    /// `yw login` as the person with this handle.
     pub fn login_as(&self, handle: &str, token: &str) -> Output {
-        self.dibs_as(handle, &self.elsewhere())
+        self.yw_as(handle, &self.elsewhere())
             .args(["login", "--server", &self.server.url()])
             .write_stdin(format!("{token}\n"))
             .output()
             .unwrap()
     }
 
-    /// A git checkout at `root/<name>` with `origin` and a `.dibs.toml` naming this server, the
+    /// A git checkout at `root/<name>` with `origin` and a `.yw.toml` naming this server, the
     /// project and `repo`, one commit made.
     pub fn checkout(&self, name: &str, repo: Option<&str>, origin: &str) -> PathBuf {
         let dir = self.root.path().join(name);
@@ -124,7 +124,7 @@ impl Setup {
     }
 }
 
-/// A git repository at `dir` with `origin`, a `.dibs.toml` and a first commit by `bob`.
+/// A git repository at `dir` with `origin`, a `.yw.toml` and a first commit by `bob`.
 pub fn make_checkout(dir: &Path, server: &str, project: &str, repo: Option<&str>, origin: &str) {
     fs::create_dir_all(dir).unwrap();
     git(dir, &["init", "-q", "-b", "main"]);
@@ -136,7 +136,7 @@ pub fn make_checkout(dir: &Path, server: &str, project: &str, repo: Option<&str>
     if let Some(repo) = repo {
         config.push_str(&format!("repo = \"{repo}\"\n"));
     }
-    fs::write(dir.join(".dibs.toml"), config).unwrap();
+    fs::write(dir.join(".yw.toml"), config).unwrap();
     write(dir, "README.md", "hello\n");
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", "start"]);

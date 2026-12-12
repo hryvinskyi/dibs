@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, RunId, SessionId, WaiterId};
-use dibs_domain::slot::{
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, RunId, SessionId, WaiterId};
+use yw_domain::slot::{
     CommitSha, Liveness, Purpose, SlotName, TakeAnswer, TakeRequest, WorkflowName, decide_take,
 };
 

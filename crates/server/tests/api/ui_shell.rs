@@ -218,7 +218,7 @@ async fn the_rail_counts_the_claims_the_queue_the_held_areas_and_the_unread_conv
     assert_eq!(
         threads.len(),
         3,
-        "dibs told alice her hold expired: {}",
+        "yw told alice her hold expired: {}",
         inbox.body
     );
     assert!(

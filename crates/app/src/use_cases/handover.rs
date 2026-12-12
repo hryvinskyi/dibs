@@ -18,17 +18,17 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::{Claim, ClaimRefused, TakeoverRefused};
-use dibs_domain::escalation::{EscalationReason, EscalationSubject, Parties};
-use dibs_domain::event::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::{Claim, ClaimRefused, TakeoverRefused};
+use yw_domain::escalation::{EscalationReason, EscalationSubject, Parties};
+use yw_domain::event::{
     AreaPassing, EventKind, UnescalatedReason, WaitWithdrawn, YieldUnescalated,
 };
-use dibs_domain::handover::{AreaMove, Withdrawal, YieldPair, escalations_due, settle_pending};
-use dibs_domain::ids::{ItemId, MemberId, MessageId, ThreadId};
-use dibs_domain::message::{Author, Importance, Recipients};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::{ProjectSettings, format_duration};
+use yw_domain::handover::{AreaMove, Withdrawal, YieldPair, escalations_due, settle_pending};
+use yw_domain::ids::{ItemId, MemberId, MessageId, ThreadId};
+use yw_domain::message::{Author, Importance, Recipients};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::{ProjectSettings, format_duration};
 
 use crate::error::AppError;
 use crate::named::{ItemName, Names, refuse};
@@ -167,7 +167,7 @@ impl Handovers<'_> {
             let from = existing_item(work, pair.from).await?;
             let to = self.name(work, pair.to).await?;
             let text = format!(
-                "{feature}'s feature claim on {to} waits for {areas}, which {debt}'s debt claim on {from} holds. dibs asked {debt} to hand {them} over {after} ago, and {verb} not been handed over.",
+                "{feature}'s feature claim on {to} waits for {areas}, which {debt}'s debt claim on {from} holds. yw asked {debt} to hand {them} over {after} ago, and {verb} not been handed over.",
                 feature = names.handle(waiting)?,
                 to = to.label(),
                 areas = area_list(&pair.areas),
@@ -258,7 +258,7 @@ impl Handovers<'_> {
             .map(|area| format!("--area {area}"))
             .collect();
         let lead = format!(
-            "{feature} needs {areas} for work item {to_label} \"{title}\" (priority {priority}), and your debt claim on {from_label} holds {it}. Feature work takes an area from debt work. Tell your person now, and once they agree: commit what you have in {areas}, push your branch, give {it} up with dibs claim narrow {from_id} {flags} (MCP: dibs_narrow), and list in this conversation the files you hand over. From then on {feature}'s claim owns those files and yours drops them. If {it_is} not handed over within {after}, dibs takes it to the project's arbiters.",
+            "{feature} needs {areas} for work item {to_label} \"{title}\" (priority {priority}), and your debt claim on {from_label} holds {it}. Feature work takes an area from debt work. Tell your person now, and once they agree: commit what you have in {areas}, push your branch, give {it} up with yw claim narrow {from_id} {flags} (MCP: yw_narrow), and list in this conversation the files you hand over. From then on {feature}'s claim owns those files and yours drops them. If {it_is} not handed over within {after}, yw takes it to the project's arbiters.",
             to_label = to.label(),
             title = to.title,
             priority = to_item.priority,
@@ -378,7 +378,7 @@ impl Handovers<'_> {
             || ("the".to_owned(), String::new()),
             |(holder, present)| {
                 let write = if present {
-                    format!(" To write to {holder}: dibs send {holder}.")
+                    format!(" To write to {holder}: yw send {holder}.")
                 } else {
                     String::new()
                 };
@@ -414,7 +414,7 @@ impl Handovers<'_> {
 pub(crate) fn yield_subject(
     areas: &BTreeSet<QualifiedArea>,
     to: &str,
-    priority: dibs_domain::item::Priority,
+    priority: yw_domain::item::Priority,
 ) -> String {
     format!("Yield {} to {to}, priority {priority}", area_list(areas))
 }
@@ -560,6 +560,6 @@ fn them(areas: &BTreeSet<QualifiedArea>) -> &'static str {
 
 fn unwritable() -> AppError {
     AppError::Store(StoreError::Corrupt {
-        what: "the reason of an escalation dibs writes is not valid".to_owned(),
+        what: "the reason of an escalation yw writes is not valid".to_owned(),
     })
 }

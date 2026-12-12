@@ -73,7 +73,7 @@ impl Tally {
         }
     }
 
-    /// The kind of this name; `None` for a name this dibs does not know.
+    /// The kind of this name; `None` for a name this yw does not know.
     pub fn parse(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|tally| tally.name() == name)
     }
@@ -423,7 +423,7 @@ impl DayReport {
     }
 }
 
-/// The id a member's dibs gave the machine it runs on, once, at random: 32 lowercase hexadecimal
+/// The id a member's yw gave the machine it runs on, once, at random: 32 lowercase hexadecimal
 /// digits (128 bits). Reports are kept per machine by it, so a machine that is renamed keeps one
 /// report a day and two machines of one name keep two. It is never shown to anyone.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

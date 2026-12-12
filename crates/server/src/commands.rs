@@ -6,7 +6,7 @@
 //! alone on standard output and the sentence about it on standard error, so a script can capture
 //! the token and nothing else.
 //!
-//! Both logs keep `DIBS_LOG` as the level of dibs's own lines, and write what the HTTP, TLS and
+//! Both logs keep `YW_LOG` as the level of yw's own lines, and write what the HTTP, TLS and
 //! mail clients log only from a warning up: a client logs at debug what it sends, and the address
 //! a Telegram bot is called at holds its token.
 
@@ -21,13 +21,13 @@ use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
-use dibs_app::token::SecretToken;
-use dibs_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
-use dibs_app::{AppError, Operator};
-use dibs_domain::ids::ThreadId;
-use dibs_domain::member::Role;
-use dibs_domain::project::ProjectSlug;
-use dibs_store_sqlite::SqliteStore;
+use yw_app::token::SecretToken;
+use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
+use yw_app::{AppError, Operator};
+use yw_domain::ids::ThreadId;
+use yw_domain::member::Role;
+use yw_domain::project::ProjectSlug;
+use yw_store_sqlite::SqliteStore;
 
 use crate::adapters::{BroadcastNotifier, SystemClock};
 use crate::cli::{AdminCommand, Cli, Command, MemberCommand, ThreadCommand, TokenCommand};
@@ -37,7 +37,7 @@ use crate::restore::restore;
 use crate::serve::{ServeError, serve, shutdown_signal, use_cases};
 use crate::snapshot::Snapshots;
 
-/// The crates whose own lines are written only from a warning up, whatever `DIBS_LOG` says: the
+/// The crates whose own lines are written only from a warning up, whatever `YW_LOG` says: the
 /// HTTP, TLS and mail clients, which log what they send at debug.
 const CLIENT_TARGETS: [&str; 6] = ["reqwest", "hyper", "hyper_util", "h2", "rustls", "lettre"];
 
@@ -80,11 +80,11 @@ pub async fn run(cli: Cli, lookup: impl Fn(&str) -> Option<String>) -> ExitCode 
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(Failed::Config(sentence)) => {
-            eprintln!("dibs-server: {sentence}.");
+            eprintln!("yw-server: {sentence}.");
             ExitCode::from(2)
         }
         Err(Failed::Refused(sentence)) => {
-            eprintln!("dibs-server: {sentence}.");
+            eprintln!("yw-server: {sentence}.");
             ExitCode::FAILURE
         }
     }
@@ -109,7 +109,7 @@ async fn restore_offline(snapshot: &Path, target: &Path) -> Result<(), Failed> {
         Failed::Refused(error.to_string())
     })?;
     println!(
-        "Restored {} into {} ({} bytes). Start the server on it with DIBS_DATABASE={}.",
+        "Restored {} into {} ({} bytes). Start the server on it with YW_DATABASE={}.",
         snapshot.display(),
         restored.database.display(),
         restored.bytes,
@@ -244,7 +244,7 @@ async fn admin_on(
         AdminCommand::Snapshot => {
             let Some(settings) = &config.snapshots else {
                 return Err(Failed::Config(
-                    "DIBS_SNAPSHOT_DIR is not set; set it to the directory snapshots are written into"
+                    "YW_SNAPSHOT_DIR is not set; set it to the directory snapshots are written into"
                         .to_owned(),
                 ));
             };
@@ -287,7 +287,7 @@ async fn open(database: &Path) -> Result<Arc<SqliteStore>, Failed> {
 async fn open_existing(database: &Path) -> Result<Arc<SqliteStore>, Failed> {
     if !database.is_file() {
         return Err(Failed::Refused(format!(
-            "there is no database at {}; create it with admin init, or check DIBS_DATABASE",
+            "there is no database at {}; create it with admin init, or check YW_DATABASE",
             database.display()
         )));
     }
@@ -312,7 +312,7 @@ fn log_to_stderr(level: LevelFilter) {
     logger(level, std::io::stderr).init();
 }
 
-/// The log of every command: JSON lines into `writer`, dibs's own up to `level`, and those of the
+/// The log of every command: JSON lines into `writer`, yw's own up to `level`, and those of the
 /// HTTP, TLS and mail clients up to a warning at most.
 pub fn logger<W>(level: LevelFilter, writer: W) -> impl Subscriber + Send + Sync + 'static
 where
@@ -353,7 +353,7 @@ mod tests {
             );
             assert_eq!(
                 targets.would_enable("reqwest::connect", &Level::ERROR),
-                targets.would_enable("dibs_server::serve", &Level::ERROR),
+                targets.would_enable("yw_server::serve", &Level::ERROR),
                 "{level}"
             );
         }

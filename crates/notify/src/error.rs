@@ -12,9 +12,7 @@ pub enum NotifyError {
     #[error("the API address of a notification channel is an http:// or https:// URL")]
     Api,
     /// The sender of the mails is not a mailbox.
-    #[error(
-        "the sender of the mails is an address like dibs@example.com or dibs <dibs@example.com>"
-    )]
+    #[error("the sender of the mails is an address like yw@example.com or yw <yw@example.com>")]
     Sender,
     /// The TLS settings of the mail server could not be set up.
     #[error("the TLS settings of the mail server could not be set up")]

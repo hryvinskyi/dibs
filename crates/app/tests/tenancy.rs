@@ -5,24 +5,24 @@
 mod tenancy {
     use time::OffsetDateTime;
 
-    use dibs_app::fakes::Fakes;
-    use dibs_app::use_cases::{
+    use yw_app::fakes::Fakes;
+    use yw_app::use_cases::{
         Addressees, CreateItemInput, CreateMemberInput, EventCursor, InitProjectInput, ItemQuery,
         NewMember, RegisterSessionInput, StartThreadInput, UseCases,
     };
-    use dibs_app::{Actor, AppError};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::SessionId;
-    use dibs_domain::item::Title;
-    use dibs_domain::member::DisplayName;
-    use dibs_domain::member::Role;
-    use dibs_domain::message::{Body, SessionLabel, Subject};
-    use dibs_domain::project::ProjectSlug;
-    use dibs_domain::session::AgentLabel;
-    use dibs_domain::session::HostName;
+    use yw_app::{Actor, AppError};
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::SessionId;
+    use yw_domain::item::Title;
+    use yw_domain::member::DisplayName;
+    use yw_domain::member::Role;
+    use yw_domain::message::{Body, SessionLabel, Subject};
+    use yw_domain::project::ProjectSlug;
+    use yw_domain::session::AgentLabel;
+    use yw_domain::session::HostName;
 
-    fn unread_only(unread_only: bool) -> dibs_app::use_cases::InboxQuery {
-        dibs_app::use_cases::InboxQuery {
+    fn unread_only(unread_only: bool) -> yw_app::use_cases::InboxQuery {
+        yw_app::use_cases::InboxQuery {
             unread_only,
             unacked: false,
             deliverable: false,
@@ -100,7 +100,7 @@ mod tenancy {
                     item: None,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("hello widgets").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use reqwest::redirect::Policy;
 
-use dibs_app::ports::{FailureReason, SendFailure};
+use yw_app::ports::{FailureReason, SendFailure};
 
 use crate::{NotifyError, install_crypto_provider, transient};
 
@@ -16,7 +16,7 @@ pub(crate) const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 pub(crate) const TOTAL_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// What the client says it is.
-const USER_AGENT: &str = concat!("dibs/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("yw/", env!("CARGO_PKG_VERSION"));
 
 /// A client that waits at most [`CONNECT_TIMEOUT`] to connect and [`TOTAL_TIMEOUT`] in all, and
 /// follows no redirect.

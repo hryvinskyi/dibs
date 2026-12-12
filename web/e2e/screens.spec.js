@@ -140,10 +140,10 @@ for (const theme of THEMES) {
       test.use({ colorScheme: theme, viewport: { width, height: 900 } });
 
       for (const screen of SCREENS) {
-        test(`${screen.name} at ${width} px in the ${theme} theme`, async ({ page, dibs }) => {
-          const seeded = await seedWidgets(dibs);
-          await signIn(page, dibs.url, dibs.adminToken);
-          await expectSound(page, dibs.url, screen, theme);
+        test(`${screen.name} at ${width} px in the ${theme} theme`, async ({ page, yw }) => {
+          const seeded = await seedWidgets(yw);
+          await signIn(page, yw.url, yw.adminToken);
+          await expectSound(page, yw.url, screen, theme);
 
           const toggle = page.locator('#rail [data-rail-toggle]');
           await expect(toggle).toHaveCount(1);
@@ -163,7 +163,7 @@ for (const theme of THEMES) {
           }
 
           if (width === NARROW_SPLIT && screen.inspect !== null) {
-            await page.goto(`${dibs.url}${screen.inspect(seeded)}`);
+            await page.goto(`${yw.url}${screen.inspect(seeded)}`);
             expect(await scrollsSideways(page)).toBe(false);
             const inspector = page.locator('[data-region="inspector"]');
             await expect(inspector).toHaveAttribute('data-selected', 'true');
@@ -171,7 +171,7 @@ for (const theme of THEMES) {
             await expect(page.locator('[data-region="list"]')).toBeVisible();
             expect(await onTop(inspector)).toBe(true);
             await inspector.getByRole('link', { name: 'Close' }).click();
-            await expect(page).toHaveURL(`${dibs.url}${screen.address}`);
+            await expect(page).toHaveURL(`${yw.url}${screen.address}`);
             await expect(inspector).toHaveAttribute('data-selected', 'false');
             await expect(inspector).toBeHidden();
           }
@@ -198,12 +198,12 @@ for (const theme of THEMES) {
 
 test('on a window too short for the rail, the rail scrolls and its search box keeps its height', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  await seedWidgets(dibs);
+  await seedWidgets(yw);
   await page.setViewportSize({ width: 1680, height: 360 });
-  await signIn(page, dibs.url, dibs.adminToken);
-  await page.goto(`${dibs.url}/ui/areas`);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/areas`);
 
   const rail = page.locator('#rail');
   expect(await rail.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);

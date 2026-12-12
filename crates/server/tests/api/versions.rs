@@ -1,12 +1,12 @@
-//! The client versions the server serves: a `dibs` client older than the oldest one served is
+//! The client versions the server serves: a `yw` client older than the oldest one served is
 //! answered `426` on every API route but the one that names the versions, while other agents and
 //! the pages are not judged.
 
 use axum::http::{Method, StatusCode, header};
 use semver::Version;
 
-use dibs_server::http::HttpOptions;
-use dibs_server::versions::ClientVersions;
+use yw_server::http::HttpOptions;
+use yw_server::versions::ClientVersions;
 
 use crate::support::{PEER, Person, World, assert_error, request};
 
@@ -43,10 +43,10 @@ async fn a_client_below_the_oldest_served_is_answered_426_with_how_to_update() {
     let world = world("0.4.0", "0.5.0").await;
     let alice = world.project("acme", "alice").await;
     for path in ["/v1/me", "/v1/status", "/v1/items", "/v1/nothing"] {
-        let answer = as_agent(&world, &alice, path, Some("dibs/0.3.9")).await;
+        let answer = as_agent(&world, &alice, path, Some("yw/0.3.9")).await;
         assert_error(&answer, StatusCode::UPGRADE_REQUIRED, "client_too_old");
         let message = answer.body["error"]["message"].as_str().unwrap();
-        assert!(message.contains("dibs self-update"), "{path}: {message}");
+        assert!(message.contains("yw self-update"), "{path}: {message}");
         assert_eq!(answer.body["error"]["details"]["min_client"], "0.4.0");
         assert_eq!(answer.headers[header::CACHE_CONTROL], "no-store");
     }
@@ -56,7 +56,7 @@ async fn a_client_below_the_oldest_served_is_answered_426_with_how_to_update() {
 async fn a_client_too_old_for_the_api_still_learns_the_versions() {
     let world = world("0.4.0", "0.5.0").await;
     let alice = world.project("acme", "alice").await;
-    let answer = as_agent(&world, &alice, "/v1/version", Some("dibs/0.3.9")).await;
+    let answer = as_agent(&world, &alice, "/v1/version", Some("yw/0.3.9")).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
     assert_eq!(answer.body["min_client"], "0.4.0");
     assert_eq!(answer.body["latest_client"], "0.5.0");
@@ -69,12 +69,7 @@ async fn a_client_too_old_for_the_api_still_learns_the_versions() {
 async fn a_current_client_another_agent_and_the_health_probe_are_served() {
     let world = world("0.4.0", "0.5.0").await;
     let alice = world.project("acme", "alice").await;
-    for agent in [
-        Some("dibs/0.4.0"),
-        Some("dibs/0.6.0"),
-        Some("curl/8.5.0"),
-        None,
-    ] {
+    for agent in [Some("yw/0.4.0"), Some("yw/0.6.0"), Some("curl/8.5.0"), None] {
         let answer = as_agent(&world, &alice, "/v1/me", agent).await;
         assert_eq!(answer.status, StatusCode::OK, "{agent:?}: {}", answer.body);
     }
@@ -86,7 +81,7 @@ async fn a_current_client_another_agent_and_the_health_probe_are_served() {
 async fn without_versions_set_no_client_is_refused_and_none_is_recommended() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
-    let answer = as_agent(&world, &alice, "/v1/me", Some("dibs/0.0.1")).await;
+    let answer = as_agent(&world, &alice, "/v1/me", Some("yw/0.0.1")).await;
     assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
     let versions = world.get(&alice, "/v1/version").await;
     assert_eq!(versions.body["min_client"], serde_json::Value::Null);
@@ -116,7 +111,7 @@ async fn a_client_older_than_protected_tags_is_served_the_settings_without_them(
             .map(|rule| rule["ref"].as_str().unwrap().to_owned())
             .collect()
     };
-    let older = as_agent(&world, &alice, "/v1/me", Some("dibs/0.1.0")).await;
+    let older = as_agent(&world, &alice, "/v1/me", Some("yw/0.1.0")).await;
     assert_eq!(older.status, StatusCode::OK, "{}", older.body);
     assert_eq!(
         rules(&older),
@@ -124,8 +119,8 @@ async fn a_client_older_than_protected_tags_is_served_the_settings_without_them(
         "the branch rule is served, the tag rule it cannot read is not"
     );
     for agent in [
-        Some("dibs/0.1.1"),
-        Some("dibs/0.2.0 (x86_64-unknown-linux-gnu)"),
+        Some("yw/0.1.1"),
+        Some("yw/0.2.0 (x86_64-unknown-linux-gnu)"),
         Some("curl/8.0"),
         None,
     ] {
@@ -186,37 +181,37 @@ async fn a_client_older_than_branch_patterns_or_the_claim_endings_is_served_the_
     let absent = serde_json::Value::Null;
     for (agent, expected_rules, expected_freezes, expected_release) in [
         (
-            Some("dibs/0.1.0"),
+            Some("yw/0.1.0"),
             vec!["refs/heads/main"],
             vec!["default:refs/heads/main"],
             &absent,
         ),
         (
-            Some("dibs/0.1.1"),
+            Some("yw/0.1.1"),
             vec!["refs/heads/main", "refs/tags/v*"],
             vec!["default:refs/heads/main"],
             &absent,
         ),
         (
-            Some("dibs/0.1.2"),
+            Some("yw/0.1.2"),
             whole_rules.clone(),
             whole_freezes.to_vec(),
             &absent,
         ),
         (
-            Some("dibs/0.1.10"),
+            Some("yw/0.1.10"),
             whole_rules.clone(),
             whole_freezes.to_vec(),
             &absent,
         ),
         (
-            Some("dibs/0.1.11-rc.1"),
+            Some("yw/0.1.11-rc.1"),
             whole_rules.clone(),
             whole_freezes.to_vec(),
             &released,
         ),
         (
-            Some("dibs/0.1.11"),
+            Some("yw/0.1.11"),
             whole_rules.clone(),
             whole_freezes.to_vec(),
             &released,
@@ -308,10 +303,10 @@ async fn a_client_older_than_recipes_is_served_the_hot_rules_without_them() {
     let mut with_recipe = rule.clone();
     with_recipe["recipe"] = serde_json::Value::from("cargo generate-lockfile");
     for (agent, expected) in [
-        (Some("dibs/0.1.10"), &rule),
-        (Some("dibs/0.1.2"), &rule),
-        (Some("dibs/0.1.11"), &with_recipe),
-        (Some("dibs/0.1.11-rc.1"), &with_recipe),
+        (Some("yw/0.1.10"), &rule),
+        (Some("yw/0.1.2"), &rule),
+        (Some("yw/0.1.11"), &with_recipe),
+        (Some("yw/0.1.11-rc.1"), &with_recipe),
         (Some("curl/8.0"), &with_recipe),
         (None, &with_recipe),
     ] {

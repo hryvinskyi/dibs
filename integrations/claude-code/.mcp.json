@@ -1,7 +1,7 @@
 {
   "mcpServers": {
-    "dibs": {
-      "command": "dibs",
+    "yw": {
+      "command": "yw",
       "args": ["mcp", "--host", "claude-code"]
     }
   }

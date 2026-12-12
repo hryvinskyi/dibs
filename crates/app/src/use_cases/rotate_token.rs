@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dibs_domain::handle::Handle;
+use yw_domain::handle::Handle;
 
 use crate::authority::AdminAuthority;
 use crate::dependencies::Dependencies;

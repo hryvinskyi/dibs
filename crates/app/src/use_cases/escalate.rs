@@ -6,18 +6,18 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::escalation::{
+use yw_domain::escalation::{
     EscalationReason, EscalationSubject, Parties, Reach, Unanswered, escalation_reach,
     item_parties, slot_parties, thread_parties,
 };
-use dibs_domain::event::{Escalated, EventKind};
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, MemberId, MessageId, ThreadId};
-use dibs_domain::message::{AckState, Author, Importance, Recipients, speaks_for};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::slot::SlotRefused;
-use dibs_domain::wide::ask_awaits;
+use yw_domain::event::{Escalated, EventKind};
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, MemberId, MessageId, ThreadId};
+use yw_domain::message::{AckState, Author, Importance, Recipients, speaks_for};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::slot::SlotRefused;
+use yw_domain::wide::ask_awaits;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -62,10 +62,10 @@ pub struct OpenEscalation {
     /// How the subject reads to a person: an item's reference and title, a slot's name, a
     /// conversation's subject.
     pub about: String,
-    /// The member who escalated; for one dibs raised on its own, the member it is recorded for,
+    /// The member who escalated; for one yw raised on its own, the member it is recorded for,
     /// who asked nothing.
     pub by: Handle,
-    /// Whether dibs raised it on its own, nobody having asked: shown as raised by dibs, not by
+    /// Whether yw raised it on its own, nobody having asked: shown as raised by yw, not by
     /// `by`.
     pub raised_by_dibs: bool,
     /// The arbiters it waits for, ordered by handle.
@@ -78,7 +78,7 @@ pub struct OpenEscalation {
     pub at: OffsetDateTime,
 }
 
-/// Sends an escalation: an `urgent` message dibs writes for the member escalating, asking each of
+/// Sends an escalation: an `urgent` message yw writes for the member escalating, asking each of
 /// its recipients to acknowledge it, to the project's arbiters and to the subject's holder and
 /// requester — the member whose action caused it: the first member waiting for a slot, the author
 /// of a conversation's message that went unacknowledged, or for a work item the member escalating.
@@ -193,25 +193,25 @@ pub(crate) struct Case<'a> {
     pub(crate) reason: &'a EscalationReason,
 }
 
-/// Who raises an escalation. It decides in whose name dibs writes it, whom it leaves out and how
+/// Who raises an escalation. It decides in whose name yw writes it, whom it leaves out and how
 /// its message opens.
 pub(crate) enum Origin<'a> {
-    /// A member asks the arbiters, or dibs asks them for a member whose request went unanswered:
-    /// dibs writes it in that member's name, never asks them to acknowledge it, and says that the
+    /// A member asks the arbiters, or yw asks them for a member whose request went unanswered:
+    /// yw writes it in that member's name, never asks them to acknowledge it, and says that the
     /// agents involved do not agree.
     Member(MemberId),
-    /// dibs raises it on its own: nobody asked, so it is written in nobody's name and reaches every
+    /// yw raises it on its own: nobody asked, so it is written in nobody's name and reaches every
     /// party. The caller has already found that no escalation of the subject stands.
     Dibs(Raised<'a>),
 }
 
-/// An escalation dibs raises on its own, for a collision the order rule ties.
+/// An escalation yw raises on its own, for a collision the order rule ties.
 pub(crate) struct Raised<'a> {
     /// The member the escalation is recorded for, since every escalation is: one of its parties.
     pub(crate) recorded_for: MemberId,
     /// The two items whose collision it settles, lower first, stored on it as it is written.
     pub(crate) tie: [ItemId; 2],
-    /// What is to be settled and why dibs raised it, as one sentence.
+    /// What is to be settled and why yw raised it, as one sentence.
     pub(crate) why: &'a str,
     /// What the parties do until an arbiter answers.
     pub(crate) meanwhile: &'a str,
@@ -229,7 +229,7 @@ struct Opening<'a> {
 }
 
 impl Origin<'_> {
-    /// The member who writes it and is left out of it; `None` when dibs raises it on its own.
+    /// The member who writes it and is left out of it; `None` when yw raises it on its own.
     const fn writer(&self) -> Option<MemberId> {
         match self {
             Self::Member(member) => Some(*member),
@@ -245,12 +245,12 @@ impl Origin<'_> {
         }
     }
 
-    /// Whether dibs raises it on its own, nobody having asked.
+    /// Whether yw raises it on its own, nobody having asked.
     const fn by_dibs(&self) -> bool {
         matches!(self, Self::Dibs(_))
     }
 
-    /// Whether writing it looks for an escalation of the subject that stands first; one dibs raises
+    /// Whether writing it looks for an escalation of the subject that stands first; one yw raises
     /// on its own does not, since its caller looked already.
     const fn looks_for_standing(&self) -> bool {
         matches!(self, Self::Member(_))
@@ -272,7 +272,7 @@ impl Origin<'_> {
         }
     }
 
-    /// The conversation's subject, and what dibs says above the reason.
+    /// The conversation's subject, and what yw says above the reason.
     fn texts(
         &self,
         names: &Names,
@@ -286,7 +286,7 @@ impl Origin<'_> {
             joined(opening.holders)
         };
         let answer = format!(
-            "An arbiter answers in this conversation and acknowledges this message (dibs_ack, or dibs ack {}); until one does, the Now page lists it under Arbitrate.",
+            "An arbiter answers in this conversation and acknowledges this message (yw_ack, or yw ack {}); until one does, the Now page lists it under Arbitrate.",
             opening.message
         );
         let about = opening.about;
@@ -305,9 +305,9 @@ impl Origin<'_> {
                 ))
             }
             Self::Dibs(raised) => Ok((
-                format!("Escalated by dibs: {about}"),
+                format!("Escalated by yw: {about}"),
                 format!(
-                    "dibs raised this itself; nobody asked: {}\nArbiters: {arbiters}. Held by: {holders}.\n{answer}\n{}",
+                    "yw raised this itself; nobody asked: {}\nArbiters: {arbiters}. Held by: {holders}.\n{answer}\n{}",
                     raised.why, raised.meanwhile
                 ),
             )),
@@ -316,15 +316,15 @@ impl Origin<'_> {
 }
 
 impl Case<'_> {
-    /// Writes the escalation: an `urgent` message from dibs, asking to be acknowledged, to the
+    /// Writes the escalation: an `urgent` message from yw, asking to be acknowledged, to the
     /// arbiters named by `arbiters` who are still people of the project and to the subject's
     /// parties, never to the member it is written for; the record that it stands until one of
-    /// those arbiters acknowledges it, carrying the tied pair of one dibs raises; and `escalated`.
+    /// those arbiters acknowledges it, carrying the tied pair of one yw raises; and `escalated`.
     ///
     /// # Errors
     /// [`AppError::AlreadyEscalated`] while an escalation of the same subject waits for an
     /// arbiter, for one a member raises; [`AppError::Escalation`] when no arbiter who is a person of the project may settle
-    /// it: one other than the member it is written for, and for one dibs raises on its own, other
+    /// it: one other than the member it is written for, and for one yw raises on its own, other
     /// than its holders; [`AppError::Store`] when the store fails.
     pub(crate) async fn send(
         self,
@@ -442,7 +442,7 @@ fn joined(handles: &[Handle]) -> String {
 }
 
 /// The newest message of a thread that asks for an acknowledgement some of its recipients have not
-/// given — leaving out a wide claim's announcement whose claim has ended or that dibs acknowledged
+/// given — leaving out a wide claim's announcement whose claim has ended or that yw acknowledged
 /// on its holder's behalf — with who asked and who owes it.
 async fn newest_unanswered(
     work: &mut Work,
@@ -557,9 +557,9 @@ fn takes_part(member: &MemberRecord) -> bool {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::member::Role;
-    use dibs_domain::message::{Body, SessionLabel, Subject};
-    use dibs_domain::slot::{Purpose, SlotName};
+    use yw_domain::member::Role;
+    use yw_domain::message::{Body, SessionLabel, Subject};
+    use yw_domain::slot::{Purpose, SlotName};
 
     use super::*;
     use crate::use_cases::testing::{Env, Person, new_member, session};
@@ -687,7 +687,7 @@ mod tests {
             .await
             .unwrap();
         let message = &thread.messages[0];
-        assert!(message.author.is_dibs(), "dibs writes it, never a member");
+        assert!(message.author.is_dibs(), "yw writes it, never a member");
         assert_eq!(message.record.label.as_str(), "dibs");
         assert_eq!(message.record.importance, Importance::Urgent);
         assert!(message.record.ack_required);
@@ -851,8 +851,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_announcement_dibs_acknowledged_for_its_holder_is_not_escalated_as_unacknowledged() {
-        use dibs_domain::grant::GrantDecision;
+    async fn an_announcement_yw_acknowledged_for_its_holder_is_not_escalated_as_unacknowledged() {
+        use yw_domain::grant::GrantDecision;
 
         for (acked_by_dibs, reached) in [(false, &["alice", "dave"][..]), (true, &["dave"][..])] {
             let (env, _carol, _dave) = project().await;
@@ -866,7 +866,7 @@ mod tests {
             assert_eq!(
                 handles(&sent.reached),
                 reached,
-                "acknowledged by dibs: {acked_by_dibs}; alice is reached only while she owes it"
+                "acknowledged by yw: {acked_by_dibs}; alice is reached only while she owes it"
             );
         }
     }

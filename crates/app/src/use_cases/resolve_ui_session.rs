@@ -89,7 +89,7 @@ mod tests {
                 &env.alice.actor,
                 CreateMemberInput {
                     member: crate::use_cases::testing::new_member("carol"),
-                    role: dibs_domain::member::Role::Member,
+                    role: yw_domain::member::Role::Member,
                 },
             )
             .await
@@ -158,7 +158,7 @@ mod tests {
     async fn unknown_and_malformed_sessions_are_refused_alike() {
         let env = Env::new().await;
         let resolve = ResolveUiSession::new(&env.deps);
-        let unknown = format!("dibs_{}", "u".repeat(43));
+        let unknown = format!("yw_{}", "u".repeat(43));
         for text in ["", "garbage", unknown.as_str()] {
             assert!(matches!(
                 resolve.execute(text).await.unwrap_err(),

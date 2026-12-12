@@ -7,9 +7,9 @@ use axum::http::{Method, StatusCode, header};
 use serde_json::json;
 use time::Duration;
 
-use dibs_app::ports::Store;
-use dibs_domain::member::Role;
-use dibs_server::http::{BODY_LIMIT, HttpOptions};
+use yw_app::ports::Store;
+use yw_domain::member::Role;
+use yw_server::http::{BODY_LIMIT, HttpOptions};
 
 use crate::support::{PEER, World, assert_error, request};
 

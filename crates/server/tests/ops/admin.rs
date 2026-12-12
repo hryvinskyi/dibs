@@ -302,20 +302,20 @@ fn snapshot_commands_need_a_sensible_snapshot_configuration() {
     let unset = run(&place.database(), &["admin", "snapshot"], &[]);
     assert_eq!(unset.code, Some(2), "{unset:?}");
     assert!(
-        unset.stderr.contains("DIBS_SNAPSHOT_DIR is not set"),
+        unset.stderr.contains("YW_SNAPSHOT_DIR is not set"),
         "{unset:?}"
     );
     let every = run(
         &place.database(),
         &["admin", "snapshot"],
         &[
-            ("DIBS_SNAPSHOT_DIR", &place.snapshots()),
-            ("DIBS_SNAPSHOT_EVERY", std::path::Path::new("0h")),
+            ("YW_SNAPSHOT_DIR", &place.snapshots()),
+            ("YW_SNAPSHOT_EVERY", std::path::Path::new("0h")),
         ],
     );
     assert_eq!(every.code, Some(2), "{every:?}");
     assert!(
-        every.stderr.contains("DIBS_SNAPSHOT_EVERY is not valid"),
+        every.stderr.contains("YW_SNAPSHOT_EVERY is not valid"),
         "{every:?}"
     );
 }

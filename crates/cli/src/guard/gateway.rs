@@ -7,22 +7,22 @@ use std::path::PathBuf;
 use time::OffsetDateTime;
 use tokio::runtime::Runtime;
 
-use dibs_agent_host::ports::{
+use yw_agent_host::ports::{
     CoordinationGateway, InboxView, KnownSettings, PathAnswer, PortError, SessionRef, SlotState,
     StatusView,
 };
-use dibs_client::api::{EditCheckRequest, InWorktree};
-use dibs_client::checkout::Checkout;
-use dibs_client::checkout_token::CheckoutKey;
-use dibs_client::git_dirs::GitDirs;
-use dibs_client::worktree_pool::{pool_id, read_marker, read_settings};
-use dibs_client::{Client, ClientError};
-use dibs_domain::paths::RelPath;
-use dibs_domain::radar::BranchName;
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::MachineId;
-use dibs_domain::session::CheckoutToken;
-use dibs_domain::slot::SlotName;
+use yw_client::api::{EditCheckRequest, InWorktree};
+use yw_client::checkout::Checkout;
+use yw_client::checkout_token::CheckoutKey;
+use yw_client::git_dirs::GitDirs;
+use yw_client::worktree_pool::{pool_id, read_marker, read_settings};
+use yw_client::{Client, ClientError};
+use yw_domain::paths::RelPath;
+use yw_domain::radar::BranchName;
+use yw_domain::repo::RepoId;
+use yw_domain::report::MachineId;
+use yw_domain::session::CheckoutToken;
+use yw_domain::slot::SlotName;
 
 use crate::failure::sentence;
 use crate::guard::checkout_key::checkout_key;
@@ -108,7 +108,7 @@ impl HookGateway {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|_| PortError::Refused("dibs could not start its runtime.".to_owned()))?;
+            .map_err(|_| PortError::Refused("yw could not start its runtime.".to_owned()))?;
         Ok(self.runtime.get_or_init(|| runtime))
     }
 
@@ -162,7 +162,7 @@ impl CoordinationGateway for HookGateway {
             .map_err(|error| port_error(&error))?;
         let settings = me.project_settings().map_err(|error| {
             PortError::Refused(format!(
-                "the project's settings use something this dibs does not know ({error}); update dibs."
+                "the project's settings use something this yw does not know ({error}); update yw."
             ))
         })?;
         Ok(KnownSettings {

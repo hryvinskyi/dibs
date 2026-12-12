@@ -8,18 +8,18 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_client::api::{Me, RegisterSession, Session};
-use dibs_client::checkout::Checkout;
-use dibs_client::credentials::{
+use yw_client::api::{Me, RegisterSession, Session};
+use yw_client::checkout::Checkout;
+use yw_client::credentials::{
     CredentialKey, Credentials, OsKeychain, ReadMode, TokenLookup, TokenSource,
 };
-use dibs_client::locations::Locations;
-use dibs_client::state::StateDir;
-use dibs_client::{Client, ClientError, ClientOptions};
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::item::ItemKey;
-use dibs_domain::message::SessionLabel;
-use dibs_domain::session::{AgentLabel, HostName};
+use yw_client::locations::Locations;
+use yw_client::state::StateDir;
+use yw_client::{Client, ClientError, ClientOptions};
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::item::ItemKey;
+use yw_domain::message::SessionLabel;
+use yw_domain::session::{AgentLabel, HostName};
 
 use crate::failure::Failure;
 use crate::hosts::HostSession;
@@ -114,7 +114,7 @@ impl Context {
         .map_err(credential_failure)
     }
 
-    /// The checkout whose `.dibs.toml` is nearest to the current directory.
+    /// The checkout whose `.yw.toml` is nearest to the current directory.
     ///
     /// # Errors
     /// A configuration [`Failure`] when that file cannot be read or is not valid.
@@ -143,7 +143,7 @@ impl Context {
             None => credentials.sole_key().map_err(credential_failure)?.ok_or_else(|| {
                 Failure::config(
                     "no_checkout",
-                    "No .dibs.toml was found here or above in this repository, and no single sign-in is stored; run the command inside a checkout, or sign in with dibs login --server <url>.",
+                    "No .yw.toml was found here or above in this repository, and no single sign-in is stored; run the command inside a checkout, or sign in with yw login --server <url>.",
                 )
             })?,
         };
@@ -156,7 +156,7 @@ impl Context {
                 return Err(Failure::config(
                     "no_token",
                     format!(
-                        "No token is stored for the project '{}' on {}; sign in with dibs login.",
+                        "No token is stored for the project '{}' on {}; sign in with yw login.",
                         key.project, key.server
                     ),
                 ));
@@ -318,6 +318,6 @@ fn record(state: &StateDir, error: ClientError) -> Failure {
     Failure::from(error)
 }
 
-fn credential_failure(error: dibs_client::credentials::CredentialError) -> Failure {
+fn credential_failure(error: yw_client::credentials::CredentialError) -> Failure {
     Failure::config("credentials", crate::failure::sentence(&error.to_string()))
 }

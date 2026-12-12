@@ -1,5 +1,5 @@
 //! `GET /ui/inbox` and `GET /ui/inbox/{thread}`: Inbox — the messages from people, the grant
-//! requests waiting for the viewer's decision, and dibs's notices folded onto the items they are
+//! requests waiting for the viewer's decision, and yw's notices folded onto the items they are
 //! about — filtered by text, and a conversation in the inspector beside it, with its reply form.
 //!
 //! Opening a conversation marks it read. The position in the log is read before the conversation,
@@ -23,12 +23,12 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 
-use dibs_app::AppError;
-use dibs_app::named::NamedSummary;
-use dibs_app::records::ItemRecord;
-use dibs_app::use_cases::{ItemQuery, StatusView};
-use dibs_domain::ids::{ItemId, ThreadId};
-use dibs_domain::message::Importance;
+use yw_app::AppError;
+use yw_app::named::NamedSummary;
+use yw_app::records::ItemRecord;
+use yw_app::use_cases::{ItemQuery, StatusView};
+use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::message::Importance;
 
 use crate::error::ApiError;
 use crate::fields::thread_in_path;
@@ -284,7 +284,7 @@ async fn render(
     Ok(signed_page(session, html(status, &page)))
 }
 
-/// The items dibs's notices are about, each with its title, its ticket and its claim's state mark:
+/// The items yw's notices are about, each with its title, its ticket and its claim's state mark:
 /// from the claims and the queue the status shows, else from the project's items.
 ///
 /// # Errors
@@ -358,7 +358,7 @@ fn queued(status: &StatusView) -> impl Iterator<Item = &ItemRecord> {
     crate::ui::queue::listing::listed(status).map(|entry| entry.item)
 }
 
-/// An item no claim holds, as a row of From dibs names it.
+/// An item no claim holds, as a row of From yw names it.
 fn facts(record: &ItemRecord, links: &LinkContext) -> ItemFacts {
     ItemFacts {
         title: Some(record.title.to_string()),

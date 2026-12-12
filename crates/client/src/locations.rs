@@ -12,10 +12,10 @@ use thiserror::Error;
 pub type Lookup<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// The variable that moves the configuration directory.
-pub const CONFIG_DIR_VAR: &str = "DIBS_CONFIG_DIR";
+pub const CONFIG_DIR_VAR: &str = "YW_CONFIG_DIR";
 
 /// The variable that moves the state directory.
-pub const STATE_DIR_VAR: &str = "DIBS_STATE_DIR";
+pub const STATE_DIR_VAR: &str = "YW_STATE_DIR";
 
 /// The client's directories.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,7 +28,7 @@ pub struct Locations {
 
 /// The machine gives no directory to put the client's files in.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-#[error("no home directory is known on this machine; set {var} to a directory dibs may write to")]
+#[error("no home directory is known on this machine; set {var} to a directory yw may write to")]
 pub struct NoDirectory {
     /// The variable that would name one.
     pub var: &'static str,
@@ -37,10 +37,10 @@ pub struct NoDirectory {
 impl Locations {
     /// The directories, from the environment and the platform's conventions:
     ///
-    /// - configuration: `DIBS_CONFIG_DIR`; else on Windows `%APPDATA%\dibs`; else
-    ///   `$XDG_CONFIG_HOME/dibs`, else `~/.config/dibs` (macOS included);
-    /// - state: `DIBS_STATE_DIR`; else `$XDG_STATE_HOME/dibs` or `~/.local/state/dibs` on Linux,
-    ///   `~/Library/Application Support/dibs` on macOS, `%LOCALAPPDATA%\dibs` on Windows.
+    /// - configuration: `YW_CONFIG_DIR`; else on Windows `%APPDATA%\yw`; else
+    ///   `$XDG_CONFIG_HOME/yw`, else `~/.config/yw` (macOS included);
+    /// - state: `YW_STATE_DIR`; else `$XDG_STATE_HOME/yw` or `~/.local/state/yw` on Linux,
+    ///   `~/Library/Application Support/yw` on macOS, `%LOCALAPPDATA%\yw` on Windows.
     ///
     /// An empty variable counts as not set.
     ///
@@ -81,7 +81,7 @@ fn platform_config_dir(
     _get: &dyn Fn(&str) -> Option<String>,
     _home: &dyn Fn() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    dirs::config_dir().map(|dir| dir.join("dibs"))
+    dirs::config_dir().map(|dir| dir.join("yw"))
 }
 
 #[cfg(not(windows))]
@@ -92,7 +92,7 @@ fn platform_config_dir(
     get("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| home().map(|home| home.join(".config")))
-        .map(|dir| dir.join("dibs"))
+        .map(|dir| dir.join("yw"))
 }
 
 #[cfg(windows)]
@@ -100,7 +100,7 @@ fn platform_state_dir(
     _get: &dyn Fn(&str) -> Option<String>,
     _home: &dyn Fn() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    dirs::data_local_dir().map(|dir| dir.join("dibs"))
+    dirs::data_local_dir().map(|dir| dir.join("yw"))
 }
 
 #[cfg(target_os = "macos")]
@@ -108,7 +108,7 @@ fn platform_state_dir(
     _get: &dyn Fn(&str) -> Option<String>,
     home: &dyn Fn() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    home().map(|home| home.join("Library/Application Support/dibs"))
+    home().map(|home| home.join("Library/Application Support/yw"))
 }
 
 #[cfg(all(not(windows), not(target_os = "macos")))]
@@ -119,7 +119,7 @@ fn platform_state_dir(
     get("XDG_STATE_HOME")
         .map(PathBuf::from)
         .or_else(|| home().map(|home| home.join(".local/state")))
-        .map(|dir| dir.join("dibs"))
+        .map(|dir| dir.join("yw"))
 }
 
 #[cfg(test)]
@@ -155,12 +155,12 @@ mod tests {
         let locations = Locations::from_env(&lookup).unwrap();
         assert_eq!(
             locations.credentials_file(),
-            PathBuf::from("/home/alice/.config/dibs/credentials.toml")
+            PathBuf::from("/home/alice/.config/yw/credentials.toml")
         );
         let xdg = env(&[("HOME", "/home/alice"), ("XDG_CONFIG_HOME", "/xdg")]);
         assert_eq!(
             Locations::from_env(&xdg).unwrap().config_dir,
-            PathBuf::from("/xdg/dibs")
+            PathBuf::from("/xdg/yw")
         );
     }
 
@@ -170,7 +170,7 @@ mod tests {
         let lookup = env(&[("HOME", "/Users/alice")]);
         assert_eq!(
             Locations::from_env(&lookup).unwrap().state_dir,
-            PathBuf::from("/Users/alice/Library/Application Support/dibs")
+            PathBuf::from("/Users/alice/Library/Application Support/yw")
         );
     }
 
@@ -180,12 +180,12 @@ mod tests {
         let lookup = env(&[("HOME", "/home/alice")]);
         assert_eq!(
             Locations::from_env(&lookup).unwrap().state_dir,
-            PathBuf::from("/home/alice/.local/state/dibs")
+            PathBuf::from("/home/alice/.local/state/yw")
         );
         let xdg = env(&[("HOME", "/home/alice"), ("XDG_STATE_HOME", "/xdg-state")]);
         assert_eq!(
             Locations::from_env(&xdg).unwrap().state_dir,
-            PathBuf::from("/xdg-state/dibs")
+            PathBuf::from("/xdg-state/yw")
         );
     }
 
@@ -194,10 +194,10 @@ mod tests {
     fn the_configuration_lives_under_appdata_on_windows() {
         let locations = Locations::from_env(&env(&[])).unwrap();
         let appdata = dirs::config_dir().unwrap();
-        assert_eq!(locations.config_dir, appdata.join("dibs"));
+        assert_eq!(locations.config_dir, appdata.join("yw"));
         assert_eq!(
             locations.state_dir,
-            dirs::data_local_dir().unwrap().join("dibs")
+            dirs::data_local_dir().unwrap().join("yw")
         );
     }
 }

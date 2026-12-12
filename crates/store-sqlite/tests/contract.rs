@@ -10,50 +10,50 @@ mod contract {
     use tempfile::TempDir;
     use time::{Duration, OffsetDateTime};
 
-    use dibs_app::fakes::MemoryStore;
-    use dibs_app::ports::{Store, StoreError};
-    use dibs_app::records::{
+    use yw_app::fakes::MemoryStore;
+    use yw_app::ports::{Store, StoreError};
+    use yw_app::records::{
         AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
         EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
         MessageRecord, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
         RaisedMessage, ReadMark, SendGroup, SendRecord, SendState, SessionRecord, ThreadActivity,
         ThreadRecord, TokenRecord, UiSessionRecord, WideAskRecord,
     };
-    use dibs_app::token::{TokenHash, TokenPrefix};
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::claim::{Claim, ClaimAreas, ClaimInstance};
-    use dibs_domain::delivery::{Delivery, DeliverySubject};
-    use dibs_domain::dependency::{Dependency, DependencySource};
-    use dibs_domain::event::{
+    use yw_app::token::{TokenHash, TokenPrefix};
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::claim::{Claim, ClaimAreas, ClaimInstance};
+    use yw_domain::delivery::{Delivery, DeliverySubject};
+    use yw_domain::dependency::{Dependency, DependencySource};
+    use yw_domain::event::{
         Claimed, Completed, Event, EventKind, GrantEnd, GrantRevoked, ItemCreated, MessagePosted,
         Reserved, SettingsChanged,
     };
-    use dibs_domain::grant::{AskedGrant, Grant, GrantAsk, GrantBlock, GrantDecision};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::handover::{ClaimKind, PendingArea};
-    use dibs_domain::ids::{
+    use yw_domain::grant::{AskedGrant, Grant, GrantAsk, GrantBlock, GrantDecision};
+    use yw_domain::handle::Handle;
+    use yw_domain::handover::{ClaimKind, PendingArea};
+    use yw_domain::ids::{
         BatchId, EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId,
         SessionId, ThreadId,
     };
-    use dibs_domain::item::{
+    use yw_domain::item::{
         ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceStatus, Title,
     };
-    use dibs_domain::member::{DisplayName, ExternalLogin, Role};
-    use dibs_domain::message::{Ack, Author, Body, Importance, Recipients, SessionLabel, Subject};
-    use dibs_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
-    use dibs_domain::paths::{RelPath, RepoPath};
-    use dibs_domain::project::ProjectSlug;
-    use dibs_domain::radar::{
+    use yw_domain::member::{DisplayName, ExternalLogin, Role};
+    use yw_domain::message::{Ack, Author, Body, Importance, Recipients, SessionLabel, Subject};
+    use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
+    use yw_domain::paths::{RelPath, RepoPath};
+    use yw_domain::project::ProjectSlug;
+    use yw_domain::radar::{
         BranchName, BranchSource, CommitSha, Footprint, FootprintBase, FootprintDigest, MergeMark,
         Overlap, OverlapKind, RecordedBranch, WorktreeRef,
     };
-    use dibs_domain::repo::{RemoteUrl, RepoId};
-    use dibs_domain::reservation::SharedPath;
-    use dibs_domain::review::{ClaimState, PrRef, Review};
-    use dibs_domain::session::{AgentLabel, CheckoutToken, HostName, SessionCheckout};
-    use dibs_domain::settings::SettingsDocument;
-    use dibs_domain::wide::{WideAsk, WideReason, WideScope};
-    use dibs_store_sqlite::SqliteStore;
+    use yw_domain::repo::{RemoteUrl, RepoId};
+    use yw_domain::reservation::SharedPath;
+    use yw_domain::review::{ClaimState, PrRef, Review};
+    use yw_domain::session::{AgentLabel, CheckoutToken, HostName, SessionCheckout};
+    use yw_domain::settings::SettingsDocument;
+    use yw_domain::wide::{WideAsk, WideReason, WideScope};
+    use yw_store_sqlite::SqliteStore;
 
     /// A store under test, with the directory its file lives in.
     struct UnderTest {
@@ -70,9 +70,7 @@ mod contract {
 
     async fn sqlite() -> UnderTest {
         let dir = tempfile::tempdir().unwrap();
-        let store = SqliteStore::open(&dir.path().join("dibs.db"))
-            .await
-            .unwrap();
+        let store = SqliteStore::open(&dir.path().join("yw.db")).await.unwrap();
         UnderTest {
             store: Arc::new(store),
             _dir: Some(dir),
@@ -138,7 +136,7 @@ mod contract {
         a_revoke_that_sticks_is_kept_once_per_claims_members_and_area,
         threads_keep_their_recipients_and_messages_their_order,
         summaries_count_what_the_reader_has_not_read,
-        summaries_split_unread_into_what_members_and_dibs_wrote,
+        summaries_split_unread_into_what_members_and_yw_wrote,
         summaries_put_the_newest_activity_first_and_filter_by_item,
         messages_keep_their_importance_and_summaries_the_highest,
         summaries_keep_the_highest_importance_of_what_the_reader_has_not_read,
@@ -150,10 +148,10 @@ mod contract {
         unsettled_asked_grants_come_with_when_they_were_asked_until_they_are_settled,
         settling_between_an_asker_and_a_holder_in_an_area_settles_every_item_and_nothing_else,
         settling_for_an_item_settles_that_items_requests_and_nothing_else,
-        a_wide_ask_dibs_acknowledged_is_answered_and_keeps_why,
-        a_request_left_to_its_holder_is_marked_for_dibs_and_still_listed_for_the_holder,
+        a_wide_ask_yw_acknowledged_is_answered_and_keeps_why,
+        a_request_left_to_its_holder_is_marked_for_yw_and_still_listed_for_the_holder,
         a_wide_ask_left_to_its_holder_is_marked_a_settled_one_is_not_judged_and_both_stay_open,
-        a_wide_ask_is_settled_or_acknowledged_by_dibs_whichever_comes_first,
+        a_wide_ask_is_settled_or_acknowledged_by_yw_whichever_comes_first,
         waiting_wide_asks_leave_out_the_settled_and_the_acknowledged,
         read_times_are_kept_per_member,
         events_only_increase_and_page_by_cursor,
@@ -173,8 +171,8 @@ mod contract {
         a_delivery_is_one_per_member_and_subject_and_scoped,
         a_delivery_naming_a_missing_session_fails_the_commit,
         raised_messages_are_counted_per_member_from_a_time,
-        what_dibs_writes_has_no_member_author_and_speaks_for_the_threads_starter,
-        many_threads_are_marked_read_at_once_and_dibss_messages_alone_when_asked,
+        what_yw_writes_has_no_member_author_and_speaks_for_the_threads_starter,
+        many_threads_are_marked_read_at_once_and_yws_messages_alone_when_asked,
         members_are_seen_by_their_sessions_from_a_time,
         an_ended_session_is_not_seen_until_it_is_opened_again,
         a_removed_member_is_kept_with_the_first_time_they_were_removed,
@@ -185,7 +183,7 @@ mod contract {
         a_claims_conversation_outlives_the_claim_it_names,
         quiet_threads_are_found_by_their_last_activity,
         open_escalations_are_one_per_message_newest_first_until_an_arbiter_acks,
-        an_escalation_keeps_whether_dibs_raised_it_and_each_tie_put_to_it_once,
+        an_escalation_keeps_whether_yw_raised_it_and_each_tie_put_to_it_once,
         old_events_go_and_the_newest_gone_is_remembered,
         a_members_browser_sessions_are_removed_together,
         every_project_is_listed,
@@ -965,9 +963,9 @@ mod contract {
             RecordedBranch::new(BranchName::parse(name).unwrap(), source)
         };
         let worktree = WorktreeRef {
-            machine: dibs_domain::report::MachineId::from_bits(7),
-            pool: dibs_domain::worktree::PoolId::parse("a1").unwrap(),
-            worktree: dibs_domain::worktree::WorktreeName::parse("worktree2").unwrap(),
+            machine: yw_domain::report::MachineId::from_bits(7),
+            pool: yw_domain::worktree::PoolId::parse("a1").unwrap(),
+            worktree: yw_domain::worktree::WorktreeName::parse("worktree2").unwrap(),
         };
         let mut branched = claim(FIRST, ALICE, ALICE_LAPTOP, &[]);
         for (repo, branch) in [
@@ -1545,7 +1543,7 @@ mod contract {
     }
 
     async fn an_overlap_keeps_its_order_and_a_new_order_replaces_it(store: Arc<dyn Store>) {
-        use dibs_domain::radar::{OrderRule, OverlapOrder};
+        use yw_domain::radar::{OrderRule, OverlapOrder};
 
         seed(&store).await;
         let shared = overlap(OverlapKind::SameFile, &[FIRST, SECOND], None, &["api:a.rs"]);
@@ -1941,7 +1939,7 @@ mod contract {
         tx.commit().await.unwrap();
 
         let mut tx = store.begin().await.unwrap();
-        let counts = |summaries: Vec<dibs_app::records::ThreadSummary>| {
+        let counts = |summaries: Vec<yw_app::records::ThreadSummary>| {
             let s = &summaries[0];
             (s.messages, s.unread, s.last_message_at)
         };
@@ -1988,14 +1986,14 @@ mod contract {
         assert_eq!(tx.mark_read(A, ALICE, t, at(69)).await.unwrap(), 2);
     }
 
-    async fn summaries_split_unread_into_what_members_and_dibs_wrote(store: Arc<dyn Store>) {
+    async fn summaries_split_unread_into_what_members_and_yw_wrote(store: Arc<dyn Store>) {
         seed(&store).await;
-        let of_dibs = ThreadRecord {
+        let of_yw = ThreadRecord {
             author: Author::System,
             ..thread(ThreadId(81), ALICE, None, 60)
         };
         let mut tx = store.begin().await.unwrap();
-        tx.insert_thread(A, &of_dibs).await.unwrap();
+        tx.insert_thread(A, &of_yw).await.unwrap();
         tx.insert_message(A, &system_message(91, ThreadId(81), 61))
             .await
             .unwrap();
@@ -2028,10 +2026,10 @@ mod contract {
             .unwrap();
         tx.commit().await.unwrap();
 
-        /// Per thread: unread from people and from dibs, every message from people and from dibs,
+        /// Per thread: unread from people and from yw, every message from people and from yw,
         /// the newest writer from people and the newest unread one.
         type Split = (u64, u64, u64, u64, Option<MemberId>, Option<MemberId>);
-        let split = |summaries: Vec<dibs_app::records::ThreadSummary>| {
+        let split = |summaries: Vec<yw_app::records::ThreadSummary>| {
             summaries
                 .iter()
                 .map(|s| {
@@ -2062,7 +2060,7 @@ mod contract {
                 (82, (1, 0, 1, 1, Some(BOB), Some(BOB))),
                 (81, (0, 2, 0, 2, None, None)),
             ],
-            "what dibs wrote in a thread started in alice's name is her own, unread in neither"
+            "what yw wrote in a thread started in alice's name is her own, unread in neither"
         );
         assert_eq!(
             split(tx.thread_summaries(A, BOB, None).await.unwrap()),
@@ -2071,7 +2069,7 @@ mod contract {
                 (82, (0, 1, 1, 1, Some(BOB), None)),
                 (81, (0, 2, 0, 2, None, None)),
             ],
-            "in bob's thread what dibs wrote is his own; in alice's it is dibs's"
+            "in bob's thread what yw wrote is his own; in alice's it is yw's"
         );
         assert_eq!(
             tx.mark_read(A, ALICE, ThreadId(83), at(70)).await.unwrap(),
@@ -2117,7 +2115,7 @@ mod contract {
         tx.commit().await.unwrap();
 
         let mut tx = store.begin().await.unwrap();
-        let order = |summaries: Vec<dibs_app::records::ThreadSummary>| {
+        let order = |summaries: Vec<yw_app::records::ThreadSummary>| {
             summaries
                 .iter()
                 .map(|s| s.thread.id.get())
@@ -2221,7 +2219,7 @@ mod contract {
         tx.append_event(
             A,
             at(26),
-            &EventKind::ReviewEnded(dibs_domain::event::ReviewEnded {
+            &EventKind::ReviewEnded(yw_domain::event::ReviewEnded {
                 item: FIRST,
                 member: ALICE,
             }),
@@ -2272,7 +2270,7 @@ mod contract {
         tx.append_event(
             A,
             at(35),
-            &EventKind::CompletedByMerge(dibs_domain::event::CompletedByMerge {
+            &EventKind::CompletedByMerge(yw_domain::event::CompletedByMerge {
                 item: FIRST,
                 member: BOB,
             }),
@@ -2291,7 +2289,7 @@ mod contract {
         tx.append_event(
             A,
             at(36),
-            &EventKind::CompletedByClose(dibs_domain::event::CompletedByClose {
+            &EventKind::CompletedByClose(yw_domain::event::CompletedByClose {
                 item: SECOND,
                 member: ALICE,
             }),
@@ -2341,25 +2339,25 @@ mod contract {
                 message: MessageId(91),
                 author: Some(BOB),
             }),
-            EventKind::CompletedByClose(dibs_domain::event::CompletedByClose {
+            EventKind::CompletedByClose(yw_domain::event::CompletedByClose {
                 item: FIRST,
                 member: ALICE,
             }),
-            EventKind::ReleasedStale(dibs_domain::event::ReleasedStale {
+            EventKind::ReleasedStale(yw_domain::event::ReleasedStale {
                 item: FIRST,
                 member: BOB,
                 last_seen: at(-3) + time::Duration::nanoseconds(123_456_789),
             }),
-            EventKind::AreasReturned(dibs_domain::event::AreasReturned {
+            EventKind::AreasReturned(yw_domain::event::AreasReturned {
                 item: FIRST,
                 member: BOB,
                 areas: areas(&["api:billing", "web:checkout"]),
             }),
-            EventKind::AreasHandedOn(dibs_domain::event::AreasHandedOn {
+            EventKind::AreasHandedOn(yw_domain::event::AreasHandedOn {
                 item: FIRST,
                 member: BOB,
                 areas: areas(&["api:billing", "web:checkout"]),
-                state: dibs_domain::item::SourceStatus::parse("Ready for QA").unwrap(),
+                state: yw_domain::item::SourceStatus::parse("Ready for QA").unwrap(),
             }),
         ];
         let mut tx = store.begin().await.unwrap();
@@ -2843,7 +2841,7 @@ mod contract {
         assert_eq!(
             tx.unanswered_asked_grants(A, ALICE).await.unwrap(),
             [unanswered(&waiting, false)],
-            "the asker's own and dibs' messages answer nothing; the holder's answers"
+            "the asker's own and yw' messages answer nothing; the holder's answers"
         );
         assert_eq!(
             tx.unanswered_asked_grants(A, BOB).await.unwrap(),
@@ -3155,7 +3153,7 @@ mod contract {
         assert!(!left.contains(&billing));
     }
 
-    async fn a_request_left_to_its_holder_is_marked_for_dibs_and_still_listed_for_the_holder(
+    async fn a_request_left_to_its_holder_is_marked_for_yw_and_still_listed_for_the_holder(
         store: Arc<dyn Store>,
     ) {
         let [billing, answered, search, to_bob] = four_requests(&store).await;
@@ -3186,7 +3184,7 @@ mod contract {
                 (unanswered(&search, false), at(63)),
                 (unanswered(&to_bob, false), at(64)),
             ],
-            "a request left to its holder is still listed, marked, so that dibs settles it once it \
+            "a request left to its holder is still listed, marked, so that yw settles it once it \
              closes and decides nothing else of it; another project leaves nothing here"
         );
         assert_eq!(
@@ -3273,7 +3271,7 @@ mod contract {
                 (marked(&left, true), at(61)),
                 (marked(&judged, false), at(63))
             ],
-            "one left to its holder is listed, marked, so that dibs settles it once it closes and \
+            "one left to its holder is listed, marked, so that yw settles it once it closes and \
              judges nothing else of it; one settled is not; another project changes nothing here"
         );
         assert_eq!(
@@ -3284,7 +3282,7 @@ mod contract {
         assert_eq!(
             tx.wide_ask(A, settled.message).await.unwrap(),
             Some(settled.clone()),
-            "a settled announcement is not acknowledged by dibs"
+            "a settled announcement is not acknowledged by yw"
         );
         assert_eq!(
             tx.wide_ask(A, acked.message).await.unwrap(),
@@ -3302,7 +3300,7 @@ mod contract {
         );
     }
 
-    async fn a_wide_ask_is_settled_or_acknowledged_by_dibs_whichever_comes_first(
+    async fn a_wide_ask_is_settled_or_acknowledged_by_yw_whichever_comes_first(
         store: Arc<dyn Store>,
     ) {
         let [settled, acked, _, _] = four_announcements(&store).await;
@@ -3327,12 +3325,12 @@ mod contract {
         assert_eq!(
             tx.wide_ask(A, acked.message).await.unwrap(),
             Some(acked),
-            "one dibs acknowledged stays acknowledged"
+            "one yw acknowledged stays acknowledged"
         );
         assert_eq!(
             tx.wide_ask(A, settled.message).await.unwrap(),
             Some(settled.clone()),
-            "a settled announcement is not acknowledged by dibs"
+            "a settled announcement is not acknowledged by yw"
         );
         assert!(
             tx.open_wide_asks(A)
@@ -3377,7 +3375,7 @@ mod contract {
         assert_eq!(
             tx.waiting_wide_asks(A).await.unwrap(),
             std::slice::from_ref(&left),
-            "one dibs acknowledged no longer waits"
+            "one yw acknowledged no longer waits"
         );
         assert!(
             !tx.waiting_wide_asks(A)
@@ -3387,7 +3385,7 @@ mod contract {
         );
     }
 
-    async fn a_wide_ask_dibs_acknowledged_is_answered_and_keeps_why(store: Arc<dyn Store>) {
+    async fn a_wide_ask_yw_acknowledged_is_answered_and_keeps_why(store: Arc<dyn Store>) {
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
         tx.insert_thread(A, &thread(ThreadId(81), ALICE, Some(FIRST), 60))
@@ -3443,7 +3441,7 @@ mod contract {
         assert_eq!(
             tx.wide_ask(A, acked.message).await.unwrap(),
             Some(acked.clone()),
-            "the first acknowledgement by dibs is kept"
+            "the first acknowledgement by yw is kept"
         );
         assert_eq!(
             tx.wide_ask(A, open.message).await.unwrap(),
@@ -3452,7 +3450,7 @@ mod contract {
         assert_eq!(
             tx.open_wide_asks(A).await.unwrap(),
             std::slice::from_ref(&open),
-            "an announcement dibs acknowledged is answered"
+            "an announcement yw acknowledged is answered"
         );
         assert_eq!(
             tx.open_wide_asks_with_time(A).await.unwrap(),
@@ -3649,21 +3647,21 @@ mod contract {
         tx.commit().await.unwrap();
     }
 
-    fn slot_name(text: &str) -> dibs_domain::slot::SlotName {
-        dibs_domain::slot::SlotName::parse(text).unwrap()
+    fn slot_name(text: &str) -> yw_domain::slot::SlotName {
+        yw_domain::slot::SlotName::parse(text).unwrap()
     }
 
-    fn purpose(text: &str) -> dibs_domain::slot::Purpose {
-        dibs_domain::slot::Purpose::parse(text).unwrap()
+    fn purpose(text: &str) -> yw_domain::slot::Purpose {
+        yw_domain::slot::Purpose::parse(text).unwrap()
     }
 
     fn slot_hold(
         slot: &str,
         member: MemberId,
         session: SessionId,
-        liveness: dibs_domain::slot::Liveness,
-    ) -> dibs_domain::slot::SlotHold {
-        dibs_domain::slot::SlotHold {
+        liveness: yw_domain::slot::Liveness,
+    ) -> yw_domain::slot::SlotHold {
+        yw_domain::slot::SlotHold {
             slot: slot_name(slot),
             member,
             session,
@@ -3683,9 +3681,9 @@ mod contract {
         slot: &str,
         member: MemberId,
         since: i64,
-    ) -> dibs_domain::slot::SlotWaiter {
-        dibs_domain::slot::SlotWaiter {
-            id: dibs_domain::ids::WaiterId(id),
+    ) -> yw_domain::slot::SlotWaiter {
+        yw_domain::slot::SlotWaiter {
+            id: yw_domain::ids::WaiterId(id),
             slot: slot_name(slot),
             member,
             purpose: purpose("next deploy"),
@@ -3695,12 +3693,12 @@ mod contract {
     }
 
     async fn slot_boards_are_replaced_whole_ordered_and_scoped(store: Arc<dyn Store>) {
-        use dibs_domain::slot::{CommitSha, Liveness, SlotBoard, SlotOffer, WorkflowName};
+        use yw_domain::slot::{CommitSha, Liveness, SlotBoard, SlotOffer, WorkflowName};
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
         assert!(tx.slot_board(A).await.unwrap().is_empty());
         assert!(tx.busy_slot_projects().await.unwrap().is_empty());
-        let stalled = dibs_domain::slot::SlotHold {
+        let stalled = yw_domain::slot::SlotHold {
             stalled_at: Some(at(200)),
             item: Some(FIRST),
             ..slot_hold(
@@ -3708,7 +3706,7 @@ mod contract {
                 BOB,
                 BOB_LAPTOP,
                 Liveness::Run {
-                    run: dibs_domain::ids::RunId(77),
+                    run: yw_domain::ids::RunId(77),
                 },
             )
         };
@@ -3766,7 +3764,7 @@ mod contract {
     }
 
     async fn a_slot_row_is_unique_per_slot_and_per_member_place(store: Arc<dyn Store>) {
-        use dibs_domain::slot::{Liveness, SlotBoard};
+        use yw_domain::slot::{Liveness, SlotBoard};
         seed(&store).await;
         let twice = SlotBoard {
             holds: vec![
@@ -3790,7 +3788,7 @@ mod contract {
     }
 
     async fn a_slot_row_naming_a_missing_record_fails_the_commit(store: Arc<dyn Store>) {
-        use dibs_domain::slot::{Liveness, SlotBoard};
+        use yw_domain::slot::{Liveness, SlotBoard};
         seed(&store).await;
         let boards = [
             (
@@ -3808,7 +3806,7 @@ mod contract {
             (
                 "a hold on a missing item",
                 SlotBoard {
-                    holds: vec![dibs_domain::slot::SlotHold {
+                    holds: vec![yw_domain::slot::SlotHold {
                         item: Some(ItemId(999)),
                         ..slot_hold("deploy:prod", ALICE, ALICE_LAPTOP, Liveness::Session)
                     }],
@@ -3835,46 +3833,46 @@ mod contract {
         }
     }
 
-    fn pool_key(member: MemberId, host: &str, pool: &str) -> dibs_domain::worktree::PoolKey {
-        dibs_domain::worktree::PoolKey {
+    fn pool_key(member: MemberId, host: &str, pool: &str) -> yw_domain::worktree::PoolKey {
+        yw_domain::worktree::PoolKey {
             member,
             machine: machine(host),
-            pool: dibs_domain::worktree::PoolId::parse(pool).unwrap(),
+            pool: yw_domain::worktree::PoolId::parse(pool).unwrap(),
         }
     }
 
-    fn agent(session: SessionId, key: &str) -> dibs_domain::worktree::Holder {
-        dibs_domain::worktree::Holder::Agent {
+    fn agent(session: SessionId, key: &str) -> yw_domain::worktree::Holder {
+        yw_domain::worktree::Holder::Agent {
             session,
-            agent: dibs_domain::worktree::AgentKey::parse(key).unwrap(),
+            agent: yw_domain::worktree::AgentKey::parse(key).unwrap(),
         }
     }
 
     fn worktree_hold(
         worktree: &str,
-        holder: dibs_domain::worktree::Holder,
+        holder: yw_domain::worktree::Holder,
         seen: i64,
-    ) -> dibs_domain::worktree::WorktreeHold {
-        dibs_domain::worktree::WorktreeHold {
-            worktree: dibs_domain::worktree::WorktreeName::parse(worktree).unwrap(),
+    ) -> yw_domain::worktree::WorktreeHold {
+        yw_domain::worktree::WorktreeHold {
+            worktree: yw_domain::worktree::WorktreeName::parse(worktree).unwrap(),
             holder,
             host: HostName::parse("laptop").unwrap(),
             purpose: purpose("fix the invoice totals"),
-            item: dibs_domain::worktree::HoldItem::Unknown,
+            item: yw_domain::worktree::HoldItem::Unknown,
             taken_at: at(10),
             last_seen: at(seen),
         }
     }
 
     fn worktree_pool(
-        key: dibs_domain::worktree::PoolKey,
-        holds: Vec<dibs_domain::worktree::WorktreeHold>,
-    ) -> dibs_domain::worktree::WorktreePool {
-        dibs_domain::worktree::WorktreePool::new(key, holds).unwrap()
+        key: yw_domain::worktree::PoolKey,
+        holds: Vec<yw_domain::worktree::WorktreeHold>,
+    ) -> yw_domain::worktree::WorktreePool {
+        yw_domain::worktree::WorktreePool::new(key, holds).unwrap()
     }
 
     async fn worktree_pools_are_replaced_whole_ordered_and_scoped(store: Arc<dyn Store>) {
-        use dibs_domain::worktree::{Holder, WorktreePool};
+        use yw_domain::worktree::{Holder, WorktreePool};
         seed(&store).await;
         let alice = pool_key(ALICE, "laptop", "a1");
         let bob = pool_key(BOB, "desk", "b1");
@@ -3887,8 +3885,8 @@ mod contract {
         );
         assert!(tx.worktree_pools(A).await.unwrap().is_empty());
         assert!(tx.busy_worktree_pools().await.unwrap().is_empty());
-        let for_item = dibs_domain::worktree::WorktreeHold {
-            item: dibs_domain::worktree::HoldItem::Learned(FIRST),
+        let for_item = yw_domain::worktree::WorktreeHold {
+            item: yw_domain::worktree::HoldItem::Learned(FIRST),
             ..worktree_hold("worktree3", agent(ALICE_LAPTOP, "agent-7f"), 40)
         };
         let alices = worktree_pool(
@@ -3900,8 +3898,8 @@ mod contract {
         );
         let bobs = worktree_pool(
             bob.clone(),
-            vec![dibs_domain::worktree::WorktreeHold {
-                item: dibs_domain::worktree::HoldItem::Named(FIRST),
+            vec![yw_domain::worktree::WorktreeHold {
+                item: yw_domain::worktree::HoldItem::Named(FIRST),
                 ..worktree_hold("worktree2", Holder::Session(BOB_LAPTOP), 20)
             }],
         );
@@ -3960,7 +3958,7 @@ mod contract {
     }
 
     async fn a_session_and_each_of_its_agents_hold_a_worktree_of_their_own(store: Arc<dyn Store>) {
-        use dibs_domain::worktree::Holder;
+        use yw_domain::worktree::Holder;
         seed(&store).await;
         let key = pool_key(ALICE, "laptop", "a1");
         let session = Holder::Session(ALICE_LAPTOP);
@@ -3997,7 +3995,7 @@ mod contract {
     }
 
     async fn two_pools_of_one_machine_are_kept_apart(store: Arc<dyn Store>) {
-        use dibs_domain::worktree::{Holder, WorktreePool};
+        use yw_domain::worktree::{Holder, WorktreePool};
         seed(&store).await;
         let checkout = pool_key(ALICE, "laptop", "a1");
         let other_checkout = pool_key(ALICE, "laptop", "a2");
@@ -4039,7 +4037,7 @@ mod contract {
     }
 
     async fn a_worktree_hold_naming_a_missing_record_fails_the_commit(store: Arc<dyn Store>) {
-        use dibs_domain::worktree::Holder;
+        use yw_domain::worktree::Holder;
         seed(&store).await;
         let alice = pool_key(ALICE, "laptop", "a1");
         let cases = [
@@ -4072,8 +4070,8 @@ mod contract {
                 "a hold for a missing item",
                 worktree_pool(
                     alice.clone(),
-                    vec![dibs_domain::worktree::WorktreeHold {
-                        item: dibs_domain::worktree::HoldItem::Named(ItemId(999)),
+                    vec![yw_domain::worktree::WorktreeHold {
+                        item: yw_domain::worktree::HoldItem::Named(ItemId(999)),
                         ..worktree_hold("worktree1", Holder::Session(ALICE_LAPTOP), 1)
                     }],
                 ),
@@ -4082,8 +4080,8 @@ mod contract {
                 "a hold for another project's item",
                 worktree_pool(
                     alice.clone(),
-                    vec![dibs_domain::worktree::WorktreeHold {
-                        item: dibs_domain::worktree::HoldItem::Learned(GADGET),
+                    vec![yw_domain::worktree::WorktreeHold {
+                        item: yw_domain::worktree::HoldItem::Learned(GADGET),
                         ..worktree_hold("worktree1", Holder::Session(ALICE_LAPTOP), 1)
                     }],
                 ),
@@ -4110,7 +4108,7 @@ mod contract {
         }
     }
 
-    async fn what_dibs_writes_has_no_member_author_and_speaks_for_the_threads_starter(
+    async fn what_yw_writes_has_no_member_author_and_speaks_for_the_threads_starter(
         store: Arc<dyn Store>,
     ) {
         seed(&store).await;
@@ -4118,11 +4116,11 @@ mod contract {
         tx.insert_thread(A, &thread(ThreadId(81), ALICE, None, 60))
             .await
             .unwrap();
-        let of_dibs = ThreadRecord {
+        let of_yw = ThreadRecord {
             author: Author::System,
             ..thread(ThreadId(82), ALICE, None, 61)
         };
-        tx.insert_thread(A, &of_dibs).await.unwrap();
+        tx.insert_thread(A, &of_yw).await.unwrap();
         tx.insert_message(A, &system_message(91, ThreadId(81), 62))
             .await
             .unwrap();
@@ -4132,7 +4130,7 @@ mod contract {
         tx.commit().await.unwrap();
 
         let mut tx = store.begin().await.unwrap();
-        assert_eq!(tx.thread(A, ThreadId(82)).await.unwrap(), Some(of_dibs));
+        assert_eq!(tx.thread(A, ThreadId(82)).await.unwrap(), Some(of_yw));
         assert_eq!(
             tx.message(A, MessageId(91)).await.unwrap(),
             Some(system_message(91, ThreadId(81), 62))
@@ -4142,10 +4140,10 @@ mod contract {
         assert_eq!(
             ids(tx.ack_requests(A, ALICE).await.unwrap()),
             [92],
-            "what dibs wrote for alice asks her nothing"
+            "what yw wrote for alice asks her nothing"
         );
         assert_eq!(ids(tx.ack_requests(A, BOB).await.unwrap()), [92, 91]);
-        let unread = |summaries: Vec<dibs_app::records::ThreadSummary>| {
+        let unread = |summaries: Vec<yw_app::records::ThreadSummary>| {
             summaries
                 .iter()
                 .map(|s| (s.thread.id.get(), s.unread))
@@ -4171,18 +4169,18 @@ mod contract {
         );
     }
 
-    async fn many_threads_are_marked_read_at_once_and_dibss_messages_alone_when_asked(
+    async fn many_threads_are_marked_read_at_once_and_yws_messages_alone_when_asked(
         store: Arc<dyn Store>,
     ) {
-        use dibs_app::records::WrittenBy;
+        use yw_app::records::WrittenBy;
 
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
-        let of_dibs = ThreadRecord {
+        let of_yw = ThreadRecord {
             author: Author::System,
             ..thread(ThreadId(81), ALICE, None, 60)
         };
-        tx.insert_thread(A, &of_dibs).await.unwrap();
+        tx.insert_thread(A, &of_yw).await.unwrap();
         tx.insert_thread(A, &thread(ThreadId(82), ALICE, None, 60))
             .await
             .unwrap();
@@ -4238,7 +4236,7 @@ mod contract {
                 .await
                 .unwrap(),
             2,
-            "what dibs wrote in a thread of dibs's own and in bob's; in alice's own it is hers"
+            "what yw wrote in a thread of yw's own and in bob's; in alice's own it is hers"
         );
         assert_eq!(
             read_by(tx.reads_of(A, MessageId(91)).await.unwrap()),
@@ -4279,7 +4277,7 @@ mod contract {
             .await
             .unwrap(),
             2,
-            "dibs's message in alice's thread and alice's message; no thread 99 exists"
+            "yw's message in alice's thread and alice's message; no thread 99 exists"
         );
     }
 
@@ -4482,7 +4480,7 @@ mod contract {
         assert_eq!(tx.sends_of(A, NotificationId(102)).await.unwrap().len(), 2);
     }
 
-    /// The conversation dibs keeps with bob about his claim on the first item, taken at `claimed`.
+    /// The conversation yw keeps with bob about his claim on the first item, taken at `claimed`.
     fn claim_thread(thread: ThreadId, claimed: i64) -> ClaimThread {
         ClaimThread {
             thread,
@@ -4495,8 +4493,8 @@ mod contract {
         }
     }
 
-    /// A conversation dibs started with bob about the first item, with one message.
-    async fn dibs_thread_to_bob(tx: &mut Box<dyn dibs_app::ports::Tx>, id: u64) -> ThreadId {
+    /// A conversation yw started with bob about the first item, with one message.
+    async fn yw_thread_to_bob(tx: &mut Box<dyn yw_app::ports::Tx>, id: u64) -> ThreadId {
         let thread = ThreadRecord {
             author: Author::System,
             recipients: Recipients::members([BOB].into()).unwrap(),
@@ -4514,8 +4512,8 @@ mod contract {
     ) {
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
-        let thread = dibs_thread_to_bob(&mut tx, 81).await;
-        let other = dibs_thread_to_bob(&mut tx, 82).await;
+        let thread = yw_thread_to_bob(&mut tx, 81).await;
+        let other = yw_thread_to_bob(&mut tx, 82).await;
         tx.insert_claim_thread(A, &claim_thread(thread, 10))
             .await
             .unwrap();
@@ -4557,8 +4555,8 @@ mod contract {
     async fn a_claim_has_one_conversation_and_a_conversation_one_claim(store: Arc<dyn Store>) {
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
-        let thread = dibs_thread_to_bob(&mut tx, 81).await;
-        let other = dibs_thread_to_bob(&mut tx, 82).await;
+        let thread = yw_thread_to_bob(&mut tx, 81).await;
+        let other = yw_thread_to_bob(&mut tx, 82).await;
         tx.insert_claim_thread(A, &claim_thread(thread, 10))
             .await
             .unwrap();
@@ -4585,7 +4583,7 @@ mod contract {
     async fn a_claims_conversation_goes_with_its_thread(store: Arc<dyn Store>) {
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
-        let thread = dibs_thread_to_bob(&mut tx, 81).await;
+        let thread = yw_thread_to_bob(&mut tx, 81).await;
         tx.insert_claim_thread(A, &claim_thread(thread, 10))
             .await
             .unwrap();
@@ -4602,7 +4600,7 @@ mod contract {
                 .unwrap(),
             None
         );
-        let again = dibs_thread_to_bob(&mut tx, 83).await;
+        let again = yw_thread_to_bob(&mut tx, 83).await;
         tx.insert_claim_thread(A, &claim_thread(again, 10))
             .await
             .unwrap();
@@ -4614,7 +4612,7 @@ mod contract {
         let mut tx = store.begin().await.unwrap();
         let held = claim(FIRST, BOB, BOB_LAPTOP, &[]);
         tx.save_claim(A, &held).await.unwrap();
-        let thread = dibs_thread_to_bob(&mut tx, 81).await;
+        let thread = yw_thread_to_bob(&mut tx, 81).await;
         let link = ClaimThread {
             thread,
             claim: held.instance(),
@@ -4683,7 +4681,7 @@ mod contract {
         EscalationRecord {
             message: MessageId(message),
             thread,
-            subject: dibs_domain::escalation::EscalationSubject::Slot(slot_name("deploy:prod")),
+            subject: yw_domain::escalation::EscalationSubject::Slot(slot_name("deploy:prod")),
             by: BOB,
             raised_by_dibs: false,
             ties: BTreeSet::new(),
@@ -4692,7 +4690,7 @@ mod contract {
         }
     }
 
-    async fn an_escalation_keeps_whether_dibs_raised_it_and_each_tie_put_to_it_once(
+    async fn an_escalation_keeps_whether_yw_raised_it_and_each_tie_put_to_it_once(
         store: Arc<dyn Store>,
     ) {
         seed(&store).await;
@@ -4707,7 +4705,7 @@ mod contract {
             .await
             .unwrap();
         let raised = EscalationRecord {
-            subject: dibs_domain::escalation::EscalationSubject::Item(FIRST),
+            subject: yw_domain::escalation::EscalationSubject::Item(FIRST),
             raised_by_dibs: true,
             ties: BTreeSet::from([[FIRST, SECOND]]),
             ..escalation(91, ThreadId(81), 61)
@@ -4768,7 +4766,7 @@ mod contract {
             .await
             .unwrap();
         let item_subject = EscalationRecord {
-            subject: dibs_domain::escalation::EscalationSubject::Item(FIRST),
+            subject: yw_domain::escalation::EscalationSubject::Item(FIRST),
             arbiters: [ALICE, BOB].into(),
             ..escalation(92, ThreadId(81), 62)
         };
@@ -4883,18 +4881,18 @@ mod contract {
         assert_eq!(tx.project_ids().await.unwrap(), [A, B]);
     }
 
-    fn day(text: &str) -> dibs_domain::report::ReportDay {
-        dibs_domain::report::ReportDay::parse(text).unwrap()
+    fn day(text: &str) -> yw_domain::report::ReportDay {
+        yw_domain::report::ReportDay::parse(text).unwrap()
     }
 
     /// The id of the machine of this name, one per name.
-    fn machine(host: &str) -> dibs_domain::report::MachineId {
+    fn machine(host: &str) -> yw_domain::report::MachineId {
         let bits = match host {
             "laptop" => 1,
             "desk" => 2,
             _ => 3,
         };
-        dibs_domain::report::MachineId::from_bits(bits)
+        yw_domain::report::MachineId::from_bits(bits)
     }
 
     fn hook_report(
@@ -4902,11 +4900,11 @@ mod contract {
         host: &str,
         on: &str,
         held: u64,
-    ) -> dibs_domain::report::HookReport {
-        use dibs_domain::report::{
+    ) -> yw_domain::report::HookReport {
+        use yw_domain::report::{
             DayCounts, DayReport, DurationBuckets, HookDurations, HookEventName, Tally,
         };
-        dibs_domain::report::HookReport {
+        yw_domain::report::HookReport {
             member,
             machine: machine(host),
             host: HostName::parse(host).unwrap(),

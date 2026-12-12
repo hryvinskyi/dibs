@@ -5,7 +5,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Person, World, assert_error};
 

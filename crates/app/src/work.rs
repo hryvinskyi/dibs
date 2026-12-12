@@ -5,10 +5,10 @@ use std::ops::{Deref, DerefMut};
 
 use time::OffsetDateTime;
 
-use dibs_domain::event::EventKind;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{EventId, MemberId, ProjectId};
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::event::EventKind;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{EventId, MemberId, ProjectId};
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::authority::AdminAuthority;

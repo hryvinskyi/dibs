@@ -71,7 +71,7 @@ impl Note {
 string_value!(Note, NoteError);
 
 /// The command that regenerates the files of a `regenerate` rule, shown with its verdict and never
-/// run by dibs: one line of 1 to 200 characters after trimming, with no control characters, no
+/// run by yw: one line of 1 to 200 characters after trimming, with no control characters, no
 /// backtick and no character that breaks a line or that a reader is not shown (a line or paragraph
 /// separator, or any default-ignorable code point: a bidirectional control, a zero-width
 /// character, a variation selector).
@@ -83,7 +83,7 @@ pub struct Recipe(String);
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RecipeError {
     /// The trimmed text is empty, longer than 200 characters, or has a character the type refuses:
-    /// a control character (a line break included), a backtick, which would end the code span dibs
+    /// a control character (a line break included), a backtick, which would end the code span yw
     /// shows it in, or one that breaks the line or hides or reorders what is shown.
     #[error(
         "a hot rule's recipe is one line of 1 to 200 characters with no control characters, backticks, line separators or invisible characters"

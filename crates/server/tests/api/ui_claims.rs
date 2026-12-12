@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Person, World, checkout_of};
 use crate::ui_support::{Browser, Page, claim, sign_in, team};
@@ -480,7 +480,7 @@ async fn a_silent_claim_offers_its_take_over_which_returns_to_the_claim() {
     let shown = inspector(&page);
     assert!(shown.contains("No sign of life for 9 d."), "{shown}");
     assert!(
-        shown.contains("A silent claim can be taken over. carol is sent the reason you write. The reason is optional: without one, dibs tells carol how long the claim showed no sign of work."),
+        shown.contains("A silent claim can be taken over. carol is sent the reason you write. The reason is optional: without one, yw tells carol how long the claim showed no sign of work."),
         "{shown}"
     );
     assert!(
@@ -652,11 +652,11 @@ async fn a_wide_claim_shows_its_reason_and_where_each_of_its_areas_stands() {
     let shown = inspector(&after);
     assert!(shown.contains("<b>alice</b></a> agreed"), "{shown}");
     assert!(!shown.contains("waits for"), "{shown}");
-    assert!(!shown.contains("acknowledged by dibs"), "{shown}");
+    assert!(!shown.contains("acknowledged by yw"), "{shown}");
 }
 
 #[tokio::test]
-async fn an_area_dibs_acknowledged_for_its_holder_says_so_and_why_and_is_not_agreed() {
+async fn an_area_yw_acknowledged_for_its_holder_says_so_and_why_and_is_not_agreed() {
     let (world, alice, bob) = team().await;
     let alice_session = world.session(&alice, "laptop").await;
     let bob_session = world.session(&bob, "desk").await;
@@ -695,7 +695,7 @@ async fn an_area_dibs_acknowledged_for_its_holder_says_so_and_why_and_is_not_agr
         .await;
     let shown = inspector(&page);
     assert!(
-        shown.contains(r#"acknowledged by dibs for <a class="who" href="/ui/claims?who=alice">"#)
+        shown.contains(r#"acknowledged by yw for <a class="who" href="/ui/claims?who=alice">"#)
             && shown.contains(", because the claim holding the area is in review</span>"),
         "{shown}"
     );
@@ -743,7 +743,7 @@ async fn an_address_of_no_open_claim_answers_404_with_the_whole_page() {
 }
 
 #[tokio::test]
-async fn the_conversations_about_a_claim_list_what_members_wrote_and_fold_dibss_notices() {
+async fn the_conversations_about_a_claim_list_what_members_wrote_and_fold_yws_notices() {
     let seeded = Seeded::new().await;
     let dave = seeded
         .world
@@ -770,14 +770,11 @@ async fn the_conversations_about_a_claim_list_what_members_wrote_and_fold_dibss_
         "{shown}"
     );
     assert!(
-        shown.contains(r#"<span class="tag">dibs</span><a class="t lnk" href="/ui/inbox/"#),
+        shown.contains(r#"<span class="tag">yw</span><a class="t lnk" href="/ui/inbox/"#),
         "{shown}"
     );
-    assert!(
-        shown.contains(">1 notice from dibs, 1 unread</a>"),
-        "{shown}"
-    );
-    let marker = r#"<span class="tag">dibs</span><a class="t lnk" href="/ui/inbox/"#;
+    assert!(shown.contains(">1 notice from yw, 1 unread</a>"), "{shown}");
+    let marker = r#"<span class="tag">yw</span><a class="t lnk" href="/ui/inbox/"#;
     let notice: u64 = shown[shown.find(marker).unwrap() + marker.len()..]
         .split('"')
         .next()
@@ -799,11 +796,11 @@ async fn the_conversations_about_a_claim_list_what_members_wrote_and_fold_dibss_
         shown.contains(&format!(
             r#"<b>alice</b></a><span class="t"><a class="lnk" href="/ui/inbox/{notice}">"#
         )),
-        "a member's answer lists dibs's conversation among what members wrote: {shown}"
+        "a member's answer lists yw's conversation among what members wrote: {shown}"
     );
     assert!(
-        shown.contains(">1 notice from dibs, "),
-        "the notices still count only what dibs wrote: {shown}"
+        shown.contains(">1 notice from yw, "),
+        "the notices still count only what yw wrote: {shown}"
     );
     let quiet = seeded.page(&format!("/ui/claims/{}", seeded.branch)).await;
     assert!(

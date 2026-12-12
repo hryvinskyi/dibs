@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dibs_domain::event::{DependencyRemoved, EventKind};
+use yw_domain::event::{DependencyRemoved, EventKind};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;

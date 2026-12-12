@@ -13,12 +13,10 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use dibs_app::use_cases::{
-    Addressees, InboxQuery, PostMessageInput, ReadTogether, StartThreadInput,
-};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, ThreadId};
-use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
+use yw_app::use_cases::{Addressees, InboxQuery, PostMessageInput, ReadTogether, StartThreadInput};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -228,7 +226,7 @@ struct InboxAnswer {
 /// lapses. `grant_asks` lists the grants asked of the caller that wait for their decision, newest
 /// first: asked in a conversation the caller wrote nothing in, while the asker's claim on the item
 /// and the caller's claim on the area are live and no grant of the caller's answers it.
-/// Each thread splits its unread messages into those a member wrote and those dibs wrote, and
+/// Each thread splits its unread messages into those a member wrote and those yw wrote, and
 /// `unread_conversations` counts the conversations the caller may read with unread messages of
 /// each, whatever `unread` leaves out of `threads`.
 ///
@@ -272,7 +270,7 @@ pub async fn inbox(
     Ok(reply(StatusCode::OK, &answer))
 }
 
-fn threads_answer(threads: Vec<dibs_app::named::NamedSummary>) -> ThreadsAnswer {
+fn threads_answer(threads: Vec<yw_app::named::NamedSummary>) -> ThreadsAnswer {
     ThreadsAnswer {
         threads: threads.into_iter().map(ThreadSummaryView::of).collect(),
     }
@@ -343,7 +341,7 @@ pub struct ReadTogetherBody {
 /// The only author whose messages are marked read together.
 const FROM_DIBS: &str = "dibs";
 
-/// Marks many messages read by the caller at once: with `{"from": "dibs"}` every message dibs wrote
+/// Marks many messages read by the caller at once: with `{"from": "dibs"}` every message yw wrote
 /// in a conversation the caller may read, with `{"item": 12}` every message of every conversation
 /// filed under that work item that the caller may read; never the caller's own. Answers how many
 /// were unread.
@@ -373,12 +371,12 @@ fn read_together(from: Option<&str>, item: Option<u64>) -> Result<ReadTogether, 
         (Some(FROM_DIBS), None) => Ok(ReadTogether::FromDibs),
         (Some(_), None) => Err(ApiError::invalid_field(
             "from",
-            &"only what dibs wrote is marked read together: give \"dibs\"",
+            &"only what yw wrote is marked read together: give \"yw\"",
         )),
         (None, Some(number)) => item_in_body("item", Some(number)).map(ReadTogether::Item),
         (None, None) => Err(ApiError::invalid_field(
             "from",
-            &"name 'from' (\"dibs\") or 'item'",
+            &"name 'from' (\"yw\") or 'item'",
         )),
     }
 }
@@ -402,7 +400,7 @@ mod tests {
     }
 
     #[test]
-    fn messages_are_read_together_from_dibs_or_by_item_never_both_nor_neither() {
+    fn messages_are_read_together_from_yw_or_by_item_never_both_nor_neither() {
         assert_eq!(
             read_together(Some("dibs"), None).unwrap(),
             ReadTogether::FromDibs

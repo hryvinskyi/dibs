@@ -4,7 +4,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Answer, Person, World, assert_error, two_repositories};
 
@@ -353,7 +353,7 @@ async fn asking_for_a_grant_reaches_the_holder_about_their_own_item() {
     assert_eq!(message["importance"], "high");
     assert_eq!(message["ack_required"], false);
     let text = message["body"].as_str().unwrap();
-    let command = format!("dibs grant {} --area api:billing --to bob", team.bob_item);
+    let command = format!("yw grant {} --area api:billing --to bob", team.bob_item);
     assert!(text.contains(&command), "{text}");
     let inbox = world.get(&team.alice, "/v1/inbox?deliverable=1").await;
     assert_eq!(

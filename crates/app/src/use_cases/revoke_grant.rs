@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::claim::Claim;
-use dibs_domain::event::GrantEnd;
-use dibs_domain::grant::{Grant, GrantBlock, Revoker, decide_revoke_grant};
-use dibs_domain::ids::GrantId;
+use yw_domain::claim::Claim;
+use yw_domain::event::GrantEnd;
+use yw_domain::grant::{Grant, GrantBlock, Revoker, decide_revoke_grant};
+use yw_domain::ids::GrantId;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -18,13 +18,13 @@ use crate::use_cases::grant_endings::grant_revoked;
 use crate::work::Work;
 
 /// Withdraws a grant: its grantor may, and so may an admin of the project, for any grant — one
-/// dibs gave on the holder's behalf included. Its record is removed, `grant_revoked` names who
+/// yw gave on the holder's behalf included. Its record is removed, `grant_revoked` names who
 /// revoked it, and it is answered with the handles of its two members.
 ///
 /// A revoke sticks. In the same transaction it settles every request the grantee put to the
 /// grantor in the area that is not settled yet, and records a block between the grantee's claim
 /// on the grant's item and the grantor's claim that holds the area, each as claimed then, so that
-/// dibs never again grants that member that area on the grantor's behalf while both claims last.
+/// yw never again grants that member that area on the grantor's behalf while both claims last.
 /// The grantor may still grant it.
 pub struct RevokeGrant {
     store: Arc<dyn Store>,
@@ -116,9 +116,9 @@ fn blocks_of(grant: &Grant, claims: &[Claim], revoked_at: OffsetDateTime) -> Vec
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::event::{EventKind, GrantRevoked};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::ItemId;
+    use yw_domain::event::{EventKind, GrantRevoked};
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::ItemId;
 
     use super::*;
     use crate::use_cases::testing::{Env, Person};
@@ -198,7 +198,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_admin_revokes_a_grant_they_did_not_give_and_the_revoke_sticks() {
-        use dibs_domain::member::Role;
+        use yw_domain::member::Role;
 
         use crate::use_cases::testing::{new_member, session};
         use crate::use_cases::{Authenticate, CreateMember, CreateMemberInput};

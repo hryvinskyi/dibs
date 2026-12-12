@@ -1,7 +1,7 @@
 //! The inspector of one area: its paths, who holds it and for which tickets, and which tickets of
 //! the queue will probably touch it.
 
-use dibs_domain::repo::RepoId;
+use yw_domain::repo::RepoId;
 
 use crate::ui::areas::index::AreaEntry;
 use crate::ui::links::{DirectoryView, LinkContext};

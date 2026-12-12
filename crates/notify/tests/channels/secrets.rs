@@ -1,6 +1,6 @@
 //! What the adapters print of the credentials they hold.
 
-use dibs_notify::{
+use yw_notify::{
     EmailSender, Secret, SlackSender, SmtpLogin, SmtpSecurity, SmtpSettings, TelegramBot,
 };
 
@@ -15,7 +15,7 @@ fn no_adapter_prints_the_credentials_it_holds() {
     let bot = TelegramBot::new(
         "https://telegram.example.com",
         Secret::new(TELEGRAM_TOKEN),
-        "dibs_example_bot".to_owned(),
+        "yw_example_bot".to_owned(),
     )
     .expect("telegram");
     let email = EmailSender::new(SmtpSettings {
@@ -23,10 +23,10 @@ fn no_adapter_prints_the_credentials_it_holds() {
         port: 2525,
         security: SmtpSecurity::None,
         login: Some(SmtpLogin {
-            user: "dibs".to_owned(),
+            user: "yw".to_owned(),
             password: Secret::new(PASSWORD),
         }),
-        from: "dibs@example.com".to_owned(),
+        from: "yw@example.com".to_owned(),
     })
     .expect("email");
 

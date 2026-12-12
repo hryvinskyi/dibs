@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::ProjectId;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ProjectId;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;

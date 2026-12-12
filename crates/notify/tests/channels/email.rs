@@ -1,9 +1,9 @@
 //! The email channel: the mail it sends and how it reports each answer of the mail server.
 
-use dibs_app::ports::{ChannelSender, FailureReason, SendFailure};
-use dibs_domain::notify::{ChannelAddress, ChannelKind, SendFailureKind};
-use dibs_fake_endpoints::{FakeSmtp, SmtpCommand, silent, unreachable};
-use dibs_notify::{EmailSender, Secret, SmtpLogin, SmtpSecurity, SmtpSettings};
+use yw_app::ports::{ChannelSender, FailureReason, SendFailure};
+use yw_domain::notify::{ChannelAddress, ChannelKind, SendFailureKind};
+use yw_fake_endpoints::{FakeSmtp, SmtpCommand, silent, unreachable};
+use yw_notify::{EmailSender, Secret, SmtpLogin, SmtpSecurity, SmtpSettings};
 
 use crate::support::{BASE, PATH, notice, within_request_limit};
 
@@ -19,7 +19,7 @@ fn settings(host: String, port: u16, login: Option<SmtpLogin>) -> SmtpSettings {
         port,
         security: SmtpSecurity::None,
         login,
-        from: "dibs <dibs@example.com>".to_owned(),
+        from: "yw <yw@example.com>".to_owned(),
     }
 }
 
@@ -29,7 +29,7 @@ fn sender(smtp: &FakeSmtp) -> EmailSender {
 
 fn login() -> SmtpLogin {
     SmtpLogin {
-        user: "dibs".to_owned(),
+        user: "yw".to_owned(),
         password: Secret::new(PASSWORD),
     }
 }
@@ -44,12 +44,12 @@ async fn a_notice_is_mailed_to_the_member_with_the_title_as_subject_and_the_full
     let mails = smtp.mails();
     assert_eq!(mails.len(), 1);
     let mail = &mails[0];
-    assert_eq!(mail.from, "dibs@example.com");
+    assert_eq!(mail.from, "yw@example.com");
     assert_eq!(mail.to, vec!["alice@example.com".to_owned()]);
     assert!(
         mail.data
             .lines()
-            .any(|line| line == "Subject: dibs - acme: An urgent message from bob"),
+            .any(|line| line == "Subject: yw - acme: An urgent message from bob"),
         "{}",
         mail.data
     );

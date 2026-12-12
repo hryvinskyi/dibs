@@ -9,15 +9,15 @@ mod maintenance {
     use tempfile::TempDir;
     use time::OffsetDateTime;
 
-    use dibs_app::ports::Store;
-    use dibs_app::records::ProjectRecord;
-    use dibs_domain::ids::ProjectId;
-    use dibs_domain::project::ProjectSlug;
-    use dibs_store_sqlite::{MaintenanceError, SqliteStore};
+    use yw_app::ports::Store;
+    use yw_app::records::ProjectRecord;
+    use yw_domain::ids::ProjectId;
+    use yw_domain::project::ProjectSlug;
+    use yw_store_sqlite::{MaintenanceError, SqliteStore};
 
     fn dir() -> (TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("dibs.db");
+        let path = dir.path().join("yw.db");
         (dir, path)
     }
 
@@ -74,7 +74,7 @@ mod maintenance {
         let started = std::time::Instant::now();
         store.vacuum_into(&copy).await.unwrap();
         assert!(
-            started.elapsed() < dibs_store_sqlite::BUSY_TIMEOUT,
+            started.elapsed() < yw_store_sqlite::BUSY_TIMEOUT,
             "the copy did not wait for the writer"
         );
         writer.commit().await.unwrap();

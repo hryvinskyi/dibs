@@ -1,8 +1,8 @@
-//! `dibs admin`: members, tokens, settings and forced releases.
+//! `yw admin`: members, tokens, settings and forced releases.
 
-use dibs_client::api::{Enrolled, NewMember};
-use dibs_domain::member::Role;
-use dibs_domain::settings::SettingsDocument;
+use yw_client::api::{Enrolled, NewMember};
+use yw_domain::member::Role;
+use yw_domain::settings::SettingsDocument;
 
 use std::fmt::Write as _;
 
@@ -132,7 +132,7 @@ pub async fn run(command: AdminCommand, ctx: &Context) -> Result<(), Failure> {
 }
 
 /// Prints the member's new token: after its sentence at a terminal, alone on standard output into
-/// a pipe, so that `dibs admin token rotate <own handle> | dibs login` signs in with it.
+/// a pipe, so that `yw admin token rotate <own handle> | yw login` signs in with it.
 ///
 /// # Errors
 /// A [`Failure`] when standard output cannot take the token: it is lost, and rotating again is the
@@ -148,7 +148,7 @@ fn show_token(ctx: &Context, enrolled: &Enrolled, verb: &str) -> Result<(), Fail
             Failure::refused(
                 "token_not_written",
                 format!(
-                    "The new token of {} could not be written to standard output, so it is lost and the old tokens are revoked; rotate it again (dibs admin token rotate {}, or dibs-server admin token rotate on the server).",
+                    "The new token of {} could not be written to standard output, so it is lost and the old tokens are revoked; rotate it again (yw admin token rotate {}, or yw-server admin token rotate on the server).",
                     enrolled.member.handle, enrolled.member.handle
                 ),
             )

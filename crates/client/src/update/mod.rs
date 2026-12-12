@@ -1,9 +1,9 @@
-//! Replacing the installed `dibs` with a newer release, nothing of which is written before it is
+//! Replacing the installed `yw` with a newer release, nothing of which is written before it is
 //! proven to come from the project's release key.
 //!
 //! The order is fixed:
 //! 1. a build without a usable release key refuses, before anything is downloaded;
-//! 2. a release older than the installed `dibs` is refused, one of the same version is reported as
+//! 2. a release older than the installed `yw` is refused, one of the same version is reported as
 //!    current, and a directory the person cannot write to refuses with the install hint;
 //! 3. the release's `SHA256SUMS` and its minisign signature `SHA256SUMS.minisig` are downloaded,
 //!    and the signature must verify against the trusted key;
@@ -31,7 +31,7 @@ pub use key::TrustedKey;
 pub use release::{ReleaseRef, ReleaseSource, releases};
 
 /// Where a release is installed by hand, for the sentences that send the person there.
-pub const INSTALL_URL: &str = "https://github.com/hryvinskyi/dibs#install";
+pub const INSTALL_URL: &str = "https://github.com/hryvinskyi/yardwright#install";
 
 /// The checksum file every release carries.
 pub const SUMS: &str = "SHA256SUMS";
@@ -70,7 +70,7 @@ pub struct UpdateRequest {
 /// What an update did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Updated {
-    /// The installed `dibs` is the release wanted; nothing was changed.
+    /// The installed `yw` is the release wanted; nothing was changed.
     Current(Version),
     /// The binary was replaced.
     Installed {
@@ -86,13 +86,11 @@ pub enum Updated {
 pub enum UpdateError {
     /// The build carries no usable release key, so no download can be trusted.
     #[error(
-        "this build of dibs carries no release signing key, so it cannot verify an update and installs none; install the new release with the install script instead ({INSTALL_URL})"
+        "this build of yw carries no release signing key, so it cannot verify an update and installs none; install the new release with the install script instead ({INSTALL_URL})"
     )]
     NoKey,
     /// The release asked for is older than the installed one.
-    #[error(
-        "dibs never installs an older release: {installed} is installed and {offered} is older"
-    )]
+    #[error("yw never installs an older release: {installed} is installed and {offered} is older")]
     Downgrade {
         /// The version installed.
         installed: Version,
@@ -101,7 +99,7 @@ pub enum UpdateError {
     },
     /// The directory of the installed binary cannot be written.
     #[error(
-        "dibs is installed in {}, which this user cannot write to, so it cannot update itself there; install the new release with the install script into a directory you own ({INSTALL_URL})",
+        "yw is installed in {}, which this user cannot write to, so it cannot update itself there; install the new release with the install script into a directory you own ({INSTALL_URL})",
         dir.display()
     )]
     Unwritable {
@@ -125,7 +123,7 @@ pub enum UpdateError {
     Unsigned,
     /// The signature does not verify against the trusted key.
     #[error(
-        "the signature of the release's {SUMS} does not verify against the key this dibs trusts, so nothing was installed"
+        "the signature of the release's {SUMS} does not verify against the key this yw trusts, so nothing was installed"
     )]
     BadSignature,
     /// The signed checksum file lists no archive for this platform.
@@ -152,7 +150,7 @@ pub enum UpdateError {
     },
     /// The new binary could not be put in place of the installed one.
     #[error(
-        "the new dibs could not be put in place of the one in {}; the installed one was kept",
+        "the new yw could not be put in place of the one in {}; the installed one was kept",
         dir.display()
     )]
     Replace {

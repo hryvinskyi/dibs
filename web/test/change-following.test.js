@@ -18,8 +18,8 @@ const event = (kind) => ({ id: 7, kind, message: null, ack: null });
 const kindsOf = (listed) =>
   parseScreenConfig({ streamUrl: '/ui/events/stream', sessionUrl: '/ui/session', after: '3', changedKinds: listed }).kinds;
 
-const POSTED_TO = 'http://dibs.example.com/ui/threads/7/messages';
-const SHOWN = 'http://dibs.example.com/ui/claims/7?who=alice';
+const POSTED_TO = 'http://yw.example.com/ui/threads/7/messages';
+const SHOWN = 'http://yw.example.com/ui/claims/7?who=alice';
 
 test('an event of a change kind the screen lists asks for a refresh', () => {
   assert.equal(isRelevant(event('claimed'), new Set(['claimed', 'released'])), true);

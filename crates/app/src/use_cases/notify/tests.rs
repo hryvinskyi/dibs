@@ -12,13 +12,11 @@ use std::sync::Arc;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{MemberId, MessageId, NotificationId, ThreadId};
-use dibs_domain::member::Role;
-use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
-use dibs_domain::notify::{
-    ChannelAddress, ChannelKind, NoticeText, NotifySubject, SendFailureKind,
-};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{MemberId, MessageId, NotificationId, ThreadId};
+use yw_domain::member::Role;
+use yw_domain::message::{Body, Importance, SessionLabel, Subject};
+use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText, NotifySubject, SendFailureKind};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -36,7 +34,7 @@ use crate::use_cases::{
 };
 
 /// The address every notice links below.
-pub(super) const BASE: &str = "https://dibs.example.com";
+pub(super) const BASE: &str = "https://yw.example.com";
 
 /// The project of the use cases' tests, with outside channels.
 pub(super) struct World {
@@ -61,7 +59,7 @@ impl World {
     fn over(env: Env) -> Self {
         let slack = Arc::new(RecordingSender::new(ChannelKind::Slack));
         let telegram = Arc::new(RecordingSender::new(ChannelKind::Telegram));
-        let inbox = Arc::new(ScriptedInbox::new("dibs_example_bot"));
+        let inbox = Arc::new(ScriptedInbox::new("yw_example_bot"));
         let senders: [Arc<dyn ChannelSender>; 2] = [slack.clone(), telegram.clone()];
         let deps = Dependencies {
             channels: Arc::new(ChannelRegistry::new(senders)),
@@ -144,7 +142,7 @@ impl World {
                     to: Addressees::Members(vec![Handle::parse(to).unwrap()]),
                     item: None,
                     label: self.label_of(from).await,
-                    body: Body::parse("The body stays in dibs.").unwrap(),
+                    body: Body::parse("The body stays in yw.").unwrap(),
                     importance,
                     ack_required: true,
                 },

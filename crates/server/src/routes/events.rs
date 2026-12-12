@@ -7,8 +7,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use dibs_app::use_cases::{EventCursor, MAX_PAGE};
-use dibs_domain::ids::EventId;
+use yw_app::use_cases::{EventCursor, MAX_PAGE};
+use yw_domain::ids::EventId;
 
 use crate::auth::Authed;
 use crate::error::ApiError;

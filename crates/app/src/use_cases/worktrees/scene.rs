@@ -3,9 +3,9 @@
 
 use time::OffsetDateTime;
 
-use dibs_domain::event::EventKind;
-use dibs_domain::ids::{MemberId, SessionId};
-use dibs_domain::worktree::{
+use yw_domain::event::EventKind;
+use yw_domain::ids::{MemberId, SessionId};
+use yw_domain::worktree::{
     AgentKey, Holder, PoolKey, Silence, Transition, WorktreePool, decide_tick,
 };
 

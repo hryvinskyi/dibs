@@ -48,7 +48,7 @@ fn two_takes_are_two_worktrees_and_a_third_waits_until_one_is_released() {
         );
         assert!(path.join(".git").exists(), "{name} is a git worktree");
         assert!(
-            !path.join(".dibs.toml").exists(),
+            !path.join(".yw.toml").exists(),
             "{name} is governed by the checkout's file, nothing written into it"
         );
         let (code, status) = bob.json(&path, &["status"]);
@@ -74,7 +74,7 @@ fn two_takes_are_two_worktrees_and_a_third_waits_until_one_is_released() {
     );
 
     let waiting = bob
-        .dibs(&pool.checkout)
+        .yw(&pool.checkout)
         .args([
             "worktree",
             "take",

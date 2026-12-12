@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;

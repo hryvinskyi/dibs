@@ -184,7 +184,7 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
       if (mine.signal.aborted || signal.aborted) {
         return;
       }
-      console.error('dibs: the search could not be read', error);
+      console.error('yw: the search could not be read', error);
       answer = { kind: 'failed' };
     }
     if (inflight !== mine || mine.signal.aborted || signal.aborted) {
@@ -215,7 +215,7 @@ export function mountPalette(doc, app, { fetchRegions, location, open, onSignedO
     timer = setTimeout(() => {
       timer = undefined;
       ask(query).catch((error) => {
-        console.error('dibs: the search failed', error);
+        console.error('yw: the search failed', error);
       });
     }, TYPING_PAUSE_MS);
   };

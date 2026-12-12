@@ -4,9 +4,9 @@
 
 use std::collections::BTreeMap;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{MemberId, WaiterId};
-use dibs_domain::slot::{SlotBoard, SlotHold, SlotOffer, SlotWaiter};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{MemberId, WaiterId};
+use yw_domain::slot::{SlotBoard, SlotHold, SlotOffer, SlotWaiter};
 
 use crate::ports::SlotState;
 
@@ -104,9 +104,9 @@ impl KnownBoard {
 mod tests {
     use time::{Duration, OffsetDateTime};
 
-    use dibs_domain::repo::RepoId;
-    use dibs_domain::session::HostName;
-    use dibs_domain::slot::{
+    use yw_domain::repo::RepoId;
+    use yw_domain::session::HostName;
+    use yw_domain::slot::{
         CommandVerdict, Liveness, Purpose, SlotName, command_verdict, split_commands,
     };
 
@@ -129,7 +129,7 @@ mod tests {
                 slot: slot("deploy:prod"),
                 holder: handle(holder),
                 purpose: Purpose::parse("ship 2.4").unwrap(),
-                session: dibs_domain::ids::SessionId(7),
+                session: yw_domain::ids::SessionId(7),
                 host: HostName::parse("laptop").unwrap(),
                 item: None,
                 liveness: Liveness::Session,
@@ -166,13 +166,13 @@ mod tests {
 
     #[test]
     fn the_domain_decides_over_the_board_as_it_would_over_the_servers() {
-        let settings = dibs_domain::settings::ProjectSettings::parse(
+        let settings = yw_domain::settings::ProjectSettings::parse(
             &serde_json::from_str(
                 r#"{"slots": [{"name": "deploy:prod", "max_hold": "30m",
                     "commands": [{"matches": "^deploy\\.sh prod"}]}]}"#,
             )
             .unwrap(),
-            &dibs_domain::hot_rule::HotRuleRegistry::standard(),
+            &yw_domain::hot_rule::HotRuleRegistry::standard(),
         )
         .unwrap();
         let me = handle("bob");

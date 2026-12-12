@@ -19,10 +19,10 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 
-use dibs_app::AppError;
-use dibs_app::records::ItemRecord;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ItemId;
+use yw_app::AppError;
+use yw_app::records::ItemRecord;
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
 
 use crate::error::ApiError;
 use crate::fields::item_in_path;

@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ids::ProjectId;
-use dibs_domain::member::Role;
+use yw_domain::ids::ProjectId;
+use yw_domain::member::Role;
 
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Duplicate};
@@ -12,7 +12,7 @@ use crate::records::{MemberRecord, ProjectRecord};
 use crate::token::SecretToken;
 use crate::use_cases::common::{Enrolment, NewMember};
 use crate::work::Work;
-use dibs_domain::project::ProjectSlug;
+use yw_domain::project::ProjectSlug;
 
 /// What a new project starts with.
 #[derive(Debug, Clone, PartialEq, Eq)]

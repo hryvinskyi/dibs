@@ -1,4 +1,4 @@
-//! `dibs hook claude-code <event>`: the guard's verdicts in Claude Code's hook output, the cache
+//! `yw hook claude-code <event>`: the guard's verdicts in Claude Code's hook output, the cache
 //! and the circuit that keep a hook off the network, every failure answered without a decision,
 //! and the worktrees Claude Code asks for: lent from the pool, kept alive by the tools run in them,
 //! let go of when they are given back, their agent stops or their session ends, and made as Claude
@@ -19,9 +19,9 @@ use crate::support::{
 };
 
 impl Setup {
-    /// `dibs hook claude-code <event>` as `handle` in `cwd`, with `stdin`.
+    /// `yw hook claude-code <event>` as `handle` in `cwd`, with `stdin`.
     fn hook(&self, handle: &str, cwd: &Path, event: &str, stdin: &str) -> Output {
-        self.dibs(handle, cwd)
+        self.yw(handle, cwd)
             .args(["hook", "claude-code", event])
             .write_stdin(stdin.to_owned())
             .output()
@@ -59,7 +59,7 @@ fn a_path_another_member_holds_is_denied_naming_the_holder() {
         .as_str()
         .unwrap();
     assert!(reason.contains("alice holds for work item"), "{reason}");
-    assert!(reason.contains("dibs_send"), "{reason}");
+    assert!(reason.contains("yw_send"), "{reason}");
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn without_a_claim_a_governed_path_is_denied_with_the_way_to_claim() {
     let reason = answer["hookSpecificOutput"]["permissionDecisionReason"]
         .as_str()
         .unwrap();
-    assert!(reason.contains("dibs_claim"), "{reason}");
+    assert!(reason.contains("yw_claim"), "{reason}");
     assert!(reason.contains("--area api:search"), "{reason}");
 }
 
@@ -145,7 +145,7 @@ fn a_notebook_and_an_edit_are_checked_like_a_write() {
     }
 }
 
-/// A running `dibs mcp`, through its handshake.
+/// A running `yw mcp`, through its handshake.
 struct Mcp {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -262,11 +262,11 @@ fn a_claim_taken_through_the_mcp_session_lets_the_hook_session_edit() {
     let api = setup.api();
     let mut mcp = Mcp::start(&setup, "bob", &api);
     mcp.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#5", "title": "Fix billing rounding"}),
     );
     let claimed = mcp.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#5", "areas": ["billing"]}),
     );
     assert_eq!(claimed["claim"]["holder"], "bob");
@@ -324,17 +324,17 @@ fn an_unreachable_server_is_one_warning_and_then_a_minute_without_requests() {
 #[test]
 fn a_server_that_serves_only_newer_clients_is_one_warning_and_never_a_decision() {
     let setup = Setup::new();
-    let gated = dibs_test_server::TestServer::with_client_versions(Some("9.0.0"), None).unwrap();
+    let gated = yw_test_server::TestServer::with_client_versions(Some("9.0.0"), None).unwrap();
     let alice = gated.project("acme", "alice").unwrap();
     gated
-        .settings(&alice, dibs_test_server::two_repositories())
+        .settings(&alice, yw_test_server::two_repositories())
         .unwrap();
     let dir = setup.checkout_on("gated", &gated.url(), Some("api"));
     let run = |event: &str, input: &str| {
         reply(
             &setup
-                .dibs("alice", &dir)
-                .env("DIBS_TOKEN", &alice.token)
+                .yw("alice", &dir)
+                .env("YW_TOKEN", &alice.token)
                 .args(["hook", "claude-code", event])
                 .write_stdin(input.to_owned())
                 .output()
@@ -345,7 +345,7 @@ fn a_server_that_serves_only_newer_clients_is_one_warning_and_never_a_decision()
     assert_eq!(decision(&first), None, "{first}");
     assert_eq!(first.get("hookSpecificOutput"), None, "{first}");
     let warning = first["systemMessage"].as_str().unwrap();
-    assert!(warning.contains("dibs self-update"), "{warning}");
+    assert!(warning.contains("yw self-update"), "{warning}");
     let asked = gated.requests();
     assert_eq!(
         run("pre-tool-use", &write_of(&dir, "src/billing/b.rs")),
@@ -358,7 +358,7 @@ fn a_server_that_serves_only_newer_clients_is_one_warning_and_never_a_decision()
 #[test]
 fn an_html_403_in_front_of_the_server_is_treated_as_unreachable() {
     let setup = Setup::new();
-    let url = dibs_test_server::fixed_answer(
+    let url = yw_test_server::fixed_answer(
         403,
         "text/html",
         "<html><title>Checking your browser</title></html>",
@@ -368,8 +368,8 @@ fn an_html_403_in_front_of_the_server_is_treated_as_unreachable() {
     let run = || {
         reply(
             &setup
-                .dibs("bob", &dir)
-                .env("DIBS_TOKEN", &setup.bob_token)
+                .yw("bob", &dir)
+                .env("YW_TOKEN", &setup.bob_token)
                 .args(["hook", "claude-code", "pre-tool-use"])
                 .write_stdin(write_of(&dir, "src/billing/a.rs"))
                 .output()
@@ -432,7 +432,7 @@ fn a_checkout_that_names_no_repository_warns_once_a_minute_per_checkout() {
     let warned = setup.write("bob", &first, "src/billing/a.rs");
     assert_eq!(decision(&warned), None, "{warned}");
     let warning = warned["systemMessage"].as_str().unwrap();
-    assert!(warning.contains(".dibs.toml"), "{warning}");
+    assert!(warning.contains(".yw.toml"), "{warning}");
     let asked = setup.server.requests();
     assert_eq!(
         setup.write("bob", &first, "src/billing/b.rs"),
@@ -453,7 +453,7 @@ fn whatever_goes_wrong_a_hook_exits_0_without_a_decision() {
     let api = setup.api();
     let run = |args: &[&str], stdin: &str| {
         setup
-            .dibs("bob", &api)
+            .yw("bob", &api)
             .args(args)
             .write_stdin(stdin.to_owned())
             .output()
@@ -487,16 +487,16 @@ fn whatever_goes_wrong_a_hook_exits_0_without_a_decision() {
     assert!(garbage["systemMessage"].is_string(), "{garbage}");
     let outside = setup.elsewhere();
     let away = setup
-        .dibs("bob", &outside)
+        .yw("bob", &outside)
         .args(["hook", "claude-code", "pre-tool-use"])
         .write_stdin(write_of(&outside, "a.rs"))
         .output()
         .unwrap();
     assert_eq!(reply(&away), Value::Null);
-    std::fs::write(api.join(".dibs.toml"), "server = 12\n").unwrap();
+    std::fs::write(api.join(".yw.toml"), "server = 12\n").unwrap();
     let broken = reply(&run(&["hook", "claude-code", "pre-tool-use"], &write));
     let notice = broken["systemMessage"].as_str().unwrap_or_default();
-    assert!(notice.contains(".dibs.toml"), "{broken}");
+    assert!(notice.contains(".yw.toml"), "{broken}");
 }
 
 #[test]
@@ -639,7 +639,7 @@ fn a_sessions_worktree_is_let_go_of_when_it_is_given_back_and_when_the_session_e
 }
 
 #[test]
-fn where_no_pool_lends_a_worktree_dibs_makes_claude_codes_own_and_says_why() {
+fn where_no_pool_lends_a_worktree_yw_makes_claude_codes_own_and_says_why() {
     let setup = Setup::new();
     let api = setup.api();
     let plain = setup.root.path().join("plain");
@@ -661,8 +661,8 @@ fn where_no_pool_lends_a_worktree_dibs_makes_claude_codes_own_and_says_why() {
         git(&plain, args);
     }
     for (checkout, because) in [
-        (&api, "declares no pool in .git/dibs/worktrees.toml"),
-        (&plain, "no .dibs.toml governs this directory"),
+        (&api, "declares no pool in .git/yw/worktrees.toml"),
+        (&plain, "no .yw.toml governs this directory"),
     ] {
         let made = worktree_create(&setup, "bob", checkout, "agent-y");
         assert_eq!(made.status.code(), Some(0), "{}", text(&made.stderr));
@@ -718,7 +718,7 @@ fn a_pool_with_nothing_prepared_makes_claude_codes_own_worktree_at_once_and_prep
         "{said}"
     );
 
-    let prepared = widgets.join(".git/worktrees/worktree1/dibs/pool-worktree.toml");
+    let prepared = widgets.join(".git/worktrees/worktree1/yw/pool-worktree.toml");
     let started = std::time::Instant::now();
     while !prepared.exists() {
         assert!(
@@ -1023,7 +1023,7 @@ fn a_continued_agent_whose_worktree_went_to_another_agent_is_told_so_and_refused
     assert!(
         reason.contains("worktree1 is a pool worktree held by the agent b of this session")
             && reason.contains("not by this agent")
-            && reason.contains("saved on the branch dibs/rescue/worktree1-"),
+            && reason.contains("saved on the branch yw/rescue/worktree1-"),
         "{reason}"
     );
     assert_eq!(
@@ -1050,7 +1050,7 @@ fn a_worktree_taken_from_the_sessions_shell_or_tool_server_is_the_sessions_own()
     setup.ok("bob", &widgets, &["worktree", "prepare", "--all"]);
 
     let from_shell = setup
-        .dibs("bob", &widgets)
+        .yw("bob", &widgets)
         .env(SESSION_VAR, SESSION)
         .args(["worktree", "take"])
         .output()
@@ -1069,7 +1069,7 @@ fn a_worktree_taken_from_the_sessions_shell_or_tool_server_is_the_sessions_own()
     );
 
     let mut mcp = Mcp::start_for_the_session(&setup, "bob", &widgets);
-    let taken = mcp.tool("dibs_worktree_take", json!({"purpose": "fix totals"}));
+    let taken = mcp.tool("yw_worktree_take", json!({"purpose": "fix totals"}));
     let tools = std::path::PathBuf::from(taken["path"].as_str().unwrap());
     assert_eq!(
         sessions_command_in(&setup, &tools),
@@ -1077,7 +1077,7 @@ fn a_worktree_taken_from_the_sessions_shell_or_tool_server_is_the_sessions_own()
         "and in what its tool server took"
     );
     let name = taken["worktree"].as_str().unwrap();
-    let released = mcp.tool("dibs_worktree_release", json!({"name": name}));
+    let released = mcp.tool("yw_worktree_release", json!({"name": name}));
     assert_eq!(released["released"]["worktree"], name, "{released}");
 
     let plain = setup.ok("bob", &widgets, &["worktree", "take"]);
@@ -1100,13 +1100,13 @@ fn after_a_clear_the_tool_server_acts_as_the_session_the_host_process_runs_now()
     setup.ok("bob", &widgets, &["worktree", "prepare", "--all"]);
     // The tool server is started for SESSION by this process, which stands in for Claude Code.
     let mut mcp = Mcp::start_for_the_session(&setup, "bob", &widgets);
-    let first = mcp.tool("dibs_worktree_take", json!({"purpose": "before the clear"}));
+    let first = mcp.tool("yw_worktree_take", json!({"purpose": "before the clear"}));
     let before = std::path::PathBuf::from(first["path"].as_str().unwrap());
     assert_eq!(sessions_command_in(&setup, &before), Value::Null);
 
     let cleared = "7d1e2f30-9a8b-4c6d-8e5f-1a2b3c4d5e6f";
     let started = setup
-        .dibs("bob", &widgets)
+        .yw("bob", &widgets)
         .env(PROCESS_VAR, std::process::id().to_string())
         .args(["hook", "claude-code", "session-start"])
         .write_stdin(hook_input(
@@ -1118,7 +1118,7 @@ fn after_a_clear_the_tool_server_acts_as_the_session_the_host_process_runs_now()
         .unwrap();
     assert_eq!(started.status.code(), Some(0), "{}", text(&started.stderr));
 
-    let second = mcp.tool("dibs_worktree_take", json!({"purpose": "after the clear"}));
+    let second = mcp.tool("yw_worktree_take", json!({"purpose": "after the clear"}));
     let after = std::path::PathBuf::from(second["path"].as_str().unwrap());
     let input = hook_input(
         "PreToolUse",
@@ -1152,7 +1152,7 @@ fn after_a_clear_a_take_from_the_shell_is_the_session_the_host_process_runs_now(
     let host = "424242";
     let cleared = "7d1e2f30-9a8b-4c6d-8e5f-1a2b3c4d5e6f";
     let started = setup
-        .dibs("bob", &widgets)
+        .yw("bob", &widgets)
         .env(PROCESS_VAR, host)
         .args(["hook", "claude-code", "session-start"])
         .write_stdin(hook_input(
@@ -1165,7 +1165,7 @@ fn after_a_clear_a_take_from_the_shell_is_the_session_the_host_process_runs_now(
     assert_eq!(started.status.code(), Some(0), "{}", text(&started.stderr));
     // A shell started before the clear still names the earlier session.
     let taken = setup
-        .dibs("bob", &widgets)
+        .yw("bob", &widgets)
         .env(SESSION_VAR, SESSION)
         .env(PROCESS_VAR, host)
         .args(["worktree", "take"])
@@ -1236,7 +1236,7 @@ fn an_edit_in_the_worktree_made_while_the_pool_is_prepared_is_checked_against_cl
     let own = canonical(&widgets.join(".claude/worktrees/agent-y"));
     assert_eq!(last_line(&made), own, "{}", text(&made.stderr));
     assert!(
-        !own.join(".dibs.toml").exists(),
+        !own.join(".yw.toml").exists(),
         "governed by the checkout's file, nothing written into it"
     );
     assert_eq!(
@@ -1247,7 +1247,7 @@ fn an_edit_in_the_worktree_made_while_the_pool_is_prepared_is_checked_against_cl
     assert_eq!(
         git(&own, &["status", "--porcelain", "--ignored"]),
         "",
-        "the worktree holds nothing dibs wrote"
+        "the worktree holds nothing yw wrote"
     );
 
     let write = |path: &str| {
@@ -1277,16 +1277,16 @@ fn an_edit_in_the_worktree_made_while_the_pool_is_prepared_is_checked_against_cl
 }
 
 #[test]
-fn a_pool_table_in_a_committed_dibs_toml_lends_nothing_and_its_worktrees_are_still_governed() {
+fn a_pool_table_in_a_committed_yw_toml_lends_nothing_and_its_worktrees_are_still_governed() {
     let setup = Setup::new();
     let widgets = setup.pool(1);
-    fs::remove_file(widgets.join(".git/dibs/worktrees.toml")).unwrap();
-    let mut config = fs::read_to_string(widgets.join(".dibs.toml")).unwrap();
+    fs::remove_file(widgets.join(".git/yw/worktrees.toml")).unwrap();
+    let mut config = fs::read_to_string(widgets.join(".yw.toml")).unwrap();
     config.push_str(
         "\n[worktrees]\ncount = 1\nbase = \"main\"\nprepare = \"touch ran\"\nreset = \"touch ran\"\n",
     );
-    fs::write(widgets.join(".dibs.toml"), config).unwrap();
-    git(&widgets, &["add", "-f", ".dibs.toml"]);
+    fs::write(widgets.join(".yw.toml"), config).unwrap();
+    git(&widgets, &["add", "-f", ".yw.toml"]);
     git(&widgets, &["commit", "-q", "-m", "share the configuration"]);
 
     let made = worktree_create(&setup, "bob", &widgets, "agent-y");

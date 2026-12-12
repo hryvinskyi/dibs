@@ -3,12 +3,12 @@
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
-use dibs_app::ports::{GrantRows, StoreResult};
-use dibs_app::records::GrantRecord;
-use dibs_domain::area::{AreaName, QualifiedArea};
-use dibs_domain::grant::{Grant, GrantBlock, GrantDecision};
-use dibs_domain::ids::{GrantId, ItemId, MemberId, ProjectId};
-use dibs_domain::repo::RepoId;
+use yw_app::ports::{GrantRows, StoreResult};
+use yw_app::records::GrantRecord;
+use yw_domain::area::{AreaName, QualifiedArea};
+use yw_domain::grant::{Grant, GrantBlock, GrantDecision};
+use yw_domain::ids::{GrantId, ItemId, MemberId, ProjectId};
+use yw_domain::repo::RepoId;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, nanos};

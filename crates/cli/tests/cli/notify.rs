@@ -1,13 +1,13 @@
-//! `dibs notify` against the real server router with the Slack, Telegram and mail stand-ins of
+//! `yw notify` against the real server router with the Slack, Telegram and mail stand-ins of
 //! `TestServer::with_channels`: a member lists their channels, sets one, confirms it with the
 //! code that reached it, and removes it.
 
-use dibs_domain::notify::CODE_ALPHABET;
-use dibs_test_server::BOT_NAME;
+use yw_domain::notify::CODE_ALPHABET;
+use yw_test_server::BOT_NAME;
 
 use crate::support::{Setup, json, status, text};
 
-/// The one confirmation code a text of dibs carries: a word of ten letters and digits of the code
+/// The one confirmation code a text of yw carries: a word of ten letters and digits of the code
 /// alphabet.
 pub(crate) fn code_in(text: &str) -> String {
     let codes: Vec<&str> = text
@@ -22,7 +22,7 @@ pub(crate) fn code_in(text: &str) -> String {
 fn a_member_sets_an_email_channel_confirms_it_with_the_mailed_code_and_removes_it() {
     let setup = Setup::with_channels();
     let dir = setup.elsewhere();
-    let run = |args: &[&str]| setup.dibs(&setup.alice, &dir).args(args).output().unwrap();
+    let run = |args: &[&str]| setup.yw(&setup.alice, &dir).args(args).output().unwrap();
 
     let before = run(&["notify"]);
     assert_eq!(status(&before), 0, "{}", text(&before.stderr));
@@ -35,7 +35,7 @@ fn a_member_sets_an_email_channel_confirms_it_with_the_mailed_code_and_removes_i
     assert_eq!(status(&set), 0, "{}", text(&set.stderr));
     assert_eq!(
         text(&set.stdout).trim_end(),
-        "A code was sent to alice@example.com. Run `dibs notify confirm <code>` within 15 minutes."
+        "A code was sent to alice@example.com. Run `yw notify confirm <code>` within 15 minutes."
     );
     let mails = setup.server.mails();
     assert_eq!(mails.len(), 1, "the code is the only mail");
@@ -78,10 +78,10 @@ fn a_member_sets_an_email_channel_confirms_it_with_the_mailed_code_and_removes_i
 }
 
 #[test]
-fn a_member_links_telegram_by_sending_the_bot_the_code_dibs_names() {
+fn a_member_links_telegram_by_sending_the_bot_the_code_yw_names() {
     let setup = Setup::with_channels();
     let dir = setup.elsewhere();
-    let run = |args: &[&str]| setup.dibs(&setup.alice, &dir).args(args).output().unwrap();
+    let run = |args: &[&str]| setup.yw(&setup.alice, &dir).args(args).output().unwrap();
 
     let set = run(&["notify", "telegram"]);
     assert_eq!(status(&set), 0, "{}", text(&set.stderr));
@@ -109,7 +109,7 @@ fn a_member_links_telegram_by_sending_the_bot_the_code_dibs_names() {
 fn a_slack_channel_is_set_and_confirmed_and_removed_with_json_answers() {
     let setup = Setup::with_channels();
     let dir = setup.elsewhere();
-    let run = |args: &[&str]| setup.dibs(&setup.alice, &dir).args(args).output().unwrap();
+    let run = |args: &[&str]| setup.yw(&setup.alice, &dir).args(args).output().unwrap();
 
     let set = run(&["notify", "slack", "U0ALICE01", "--json"]);
     assert_eq!(status(&set), 0, "{}", text(&set.stderr));
@@ -148,7 +148,7 @@ fn a_slack_channel_is_set_and_confirmed_and_removed_with_json_answers() {
 fn a_server_without_channels_lists_none_and_refuses_to_set_one() {
     let setup = Setup::new();
     let dir = setup.elsewhere();
-    let run = |args: &[&str]| setup.dibs(&setup.alice, &dir).args(args).output().unwrap();
+    let run = |args: &[&str]| setup.yw(&setup.alice, &dir).args(args).output().unwrap();
 
     let list = run(&["notify"]);
     assert_eq!(status(&list), 0, "{}", text(&list.stderr));

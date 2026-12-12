@@ -2,15 +2,15 @@
 
 use std::sync::Arc;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
-use dibs_domain::claim::decide_force_release;
-use dibs_domain::event::{self, EventKind};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::ItemStatus;
-use dibs_domain::message::Importance;
+use yw_domain::claim::decide_force_release;
+use yw_domain::event::{self, EventKind};
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
+use yw_domain::item::ItemStatus;
+use yw_domain::message::Importance;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -111,10 +111,10 @@ fn force_released(by: Option<&Handle>, item: &ItemName) -> String {
         |admin| format!("{admin}, an admin,"),
     );
     let write = by.map_or_else(String::new, |admin| {
-        format!(" To write to {admin}: dibs send {admin}.")
+        format!(" To write to {admin}: yw send {admin}.")
     });
     format!(
-        "Released: {who} ended your claim on work item {label} \"{title}\". The item is open again and its areas are free. If you still work on it, claim it again (dibs claim {key}).{write}",
+        "Released: {who} ended your claim on work item {label} \"{title}\". The item is open again and its areas are free. If you still work on it, claim it again (yw claim {key}).{write}",
         label = item.label(),
         title = item.title,
         key = item.key(),
@@ -123,7 +123,7 @@ fn force_released(by: Option<&Handle>, item: &ItemName) -> String {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::item::{ExternalRef, Title};
+    use yw_domain::item::{ExternalRef, Title};
 
     use super::*;
     use crate::use_cases::testing::Env;
@@ -219,7 +219,7 @@ mod tests {
         let alice = Handle::parse("alice").unwrap();
         assert_eq!(
             force_released(Some(&alice), &named(Some("gh:acme/widgets#42"))),
-            "Released: alice, an admin, ended your claim on work item gh:acme/widgets#42 \"Refund rounding\". The item is open again and its areas are free. If you still work on it, claim it again (dibs claim gh:acme/widgets#42). To write to alice: dibs send alice."
+            "Released: alice, an admin, ended your claim on work item gh:acme/widgets#42 \"Refund rounding\". The item is open again and its areas are free. If you still work on it, claim it again (yw claim gh:acme/widgets#42). To write to alice: yw send alice."
         );
         let by_operator = force_released(None, &named(None));
         assert!(
@@ -228,9 +228,9 @@ mod tests {
             ),
             "{by_operator}"
         );
-        assert!(by_operator.ends_with("(dibs claim 7)."), "{by_operator}");
+        assert!(by_operator.ends_with("(yw claim 7)."), "{by_operator}");
         assert!(
-            !by_operator.contains("dibs send"),
+            !by_operator.contains("yw send"),
             "the operator is no member to write to: {by_operator}"
         );
     }

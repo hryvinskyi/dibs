@@ -6,15 +6,15 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use dibs_agent_host::ports::{
+use yw_agent_host::ports::{
     Cached, InboxView, KnownSettings, LocalCache, NewerRelease, PortError, SessionRef, SlotState,
     StatusView,
 };
-use dibs_agent_host::upkeep::STATUS_FRESH;
-use dibs_client::state::{StateDir, read_json, write_json};
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::settings::ProjectSettings;
+use yw_agent_host::upkeep::STATUS_FRESH;
+use yw_client::state::{StateDir, read_json, write_json};
+use yw_domain::area::QualifiedArea;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::settings::ProjectSettings;
 
 use crate::guard::views;
 use crate::release;
@@ -72,7 +72,7 @@ impl LocalCache for StateCache {
         let settings = ProjectSettings::parse(&cached.settings, &HotRuleRegistry::standard())
             .map_err(|error| {
                 PortError::Refused(format!(
-                    "the project's settings use something this dibs does not know ({error}); update dibs."
+                    "the project's settings use something this yw does not know ({error}); update yw."
                 ))
             })?;
         Ok(Some(Cached {

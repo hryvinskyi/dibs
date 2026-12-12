@@ -1,8 +1,8 @@
-//! The `dibs` command-line binary and its composition root: it reads the environment once, builds
+//! The `yw` command-line binary and its composition root: it reads the environment once, builds
 //! the client from it, runs one command, and exits `0` when it succeeded, `1` when the service
 //! refused, `2` for a usage or configuration error, `3` when the server could not be reached.
 //!
-//! `dibs hook` is the exception: it answers an agent host, and its status is the host adapter's,
+//! `yw hook` is the exception: it answers an agent host, and its status is the host adapter's,
 //! never `2`, whatever went wrong — a command line clap refuses included.
 
 mod cli;
@@ -31,7 +31,7 @@ use crate::failure::Failure;
 use crate::output::Printer;
 
 /// The variable that turns on diagnostic logging to standard error (`debug`, `info`, …).
-const LOG_VAR: &str = "DIBS_LOG";
+const LOG_VAR: &str = "YW_LOG";
 
 fn main() -> ExitCode {
     let started = Instant::now();
@@ -92,7 +92,7 @@ fn main() -> ExitCode {
 #[cfg(windows)]
 fn remove_replaced_binary() {
     if let Ok(binary) = std::env::current_exe() {
-        dibs_client::update::install::remove_previous(&binary);
+        yw_client::update::install::remove_previous(&binary);
     }
 }
 

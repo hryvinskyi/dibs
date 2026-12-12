@@ -435,10 +435,10 @@ impl UseCases {
 
 #[cfg(test)]
 mod integration_refusals {
-    use dibs_domain::ids::{GrantId, ItemId, MessageId};
-    use dibs_domain::message::SessionLabel;
-    use dibs_domain::paths::RepoPath;
-    use dibs_domain::session::{AgentLabel, HostName};
+    use yw_domain::ids::{GrantId, ItemId, MessageId};
+    use yw_domain::message::SessionLabel;
+    use yw_domain::paths::RepoPath;
+    use yw_domain::session::{AgentLabel, HostName};
 
     use super::testing::Env;
     use super::*;

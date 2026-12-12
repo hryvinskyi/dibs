@@ -18,12 +18,12 @@ paths = ["packages/billing/**"]
 
 const REMOTE: &str = "git@example.com:acme/widgets.git";
 
-/// `dibs hook neutral session-started` with the guard switched off.
+/// `yw hook neutral session-started` with the guard switched off.
 fn start_switched_off(person: &Person, cwd: &std::path::Path) -> Value {
     let input = json!({"protocol": 1, "session": "bob-quiet", "cwd": cwd, "thread": "main"});
     let mut hook = person
-        .dibs(cwd)
-        .env("DIBS_OFF", "1")
+        .yw(cwd)
+        .env("YW_OFF", "1")
         .args(["hook", "neutral", "session-started"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

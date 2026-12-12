@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::MessageId;
-use dibs_domain::message::{AckState, speaks_for};
+use yw_domain::handle::Handle;
+use yw_domain::ids::MessageId;
+use yw_domain::message::{AckState, speaks_for};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -102,8 +102,8 @@ impl SentStatus {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
+    use yw_domain::handle::Handle;
+    use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 
     use super::*;
     use crate::use_cases::testing::{Env, START};

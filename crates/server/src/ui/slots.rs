@@ -4,7 +4,7 @@
 
 use time::OffsetDateTime;
 
-use dibs_app::use_cases::SlotLine;
+use yw_app::use_cases::SlotLine;
 
 /// Where a slot stands. Whether a hold is stalled is the domain's finding, never the page's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,16 +115,16 @@ impl SlotRow {
 
 #[cfg(test)]
 mod tests {
-    use dibs_app::use_cases::{NamedHold, NamedOffer, NamedWaiter};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::{MemberId, SessionId, WaiterId};
-    use dibs_domain::session::HostName;
-    use dibs_domain::slot::{
+    use time::Duration;
+    use time::macros::datetime;
+    use yw_app::use_cases::{NamedHold, NamedOffer, NamedWaiter};
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::{MemberId, SessionId, WaiterId};
+    use yw_domain::session::HostName;
+    use yw_domain::slot::{
         DEFAULT_MAX_WAIT, DEFAULT_OFFER_FOR, Liveness, Purpose, SlotGroup, SlotHold, SlotName,
         SlotOffer, SlotSpec, SlotWaiter,
     };
-    use time::Duration;
-    use time::macros::datetime;
 
     use super::*;
 

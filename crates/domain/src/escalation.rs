@@ -163,11 +163,11 @@ pub struct Reach {
 }
 
 /// Whom an escalation reaches and who settles it. The arbiters who settle it are those still
-/// people of the project, never the member it is written for, and for an escalation dibs raises on
+/// people of the project, never the member it is written for, and for an escalation yw raises on
 /// its own, none of its holders: nobody asked, so a holder would settle a question about their own
 /// claim alone. It reaches those arbiters, the subject's holders and its requester. `writer` is
 /// the member it is written for, when a member escalates: they are the requester when the subject
-/// names none, and it never reaches them, since they write it; `None` when dibs raises it on its
+/// names none, and it never reaches them, since they write it; `None` when yw raises it on its
 /// own, which then reaches every party. `people` are the members who may receive messages.
 ///
 /// # Errors
@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn one_dibs_raises_on_its_own_reaches_every_holder_and_no_holder_settles_it() {
+    fn one_yw_raises_on_its_own_reaches_every_holder_and_no_holder_settles_it() {
         let parties = Parties {
             holders: BTreeSet::from([BOB, CAROL]),
             requester: None,

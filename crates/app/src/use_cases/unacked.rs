@@ -64,8 +64,8 @@ pub(crate) async fn unacked(
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
+    use yw_domain::handle::Handle;
+    use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 
     use super::*;
     use crate::use_cases::testing::Env;

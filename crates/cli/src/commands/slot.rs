@@ -10,16 +10,16 @@ use std::time::{Duration, Instant};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use dibs_client::api::{
+use yw_client::api::{
     ForceReleaseSlotRequest, HoldMode, ReleaseSlotRequest, Slot, SlotHold, TakeOutcome,
     TakeOverSlotRequest, TakeSlotRequest, Took,
 };
-use dibs_client::{Client, ClientError};
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::MemberId;
-use dibs_domain::settings::{ProjectSettings, SettingsDocument};
-use dibs_domain::slot::{
+use yw_client::{Client, ClientError};
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::MemberId;
+use yw_domain::settings::{ProjectSettings, SettingsDocument};
+use yw_domain::slot::{
     CommandVerdict, CommitSha, SlotBoard, SlotName, WorkflowName, command_verdict, push_targets,
     split_commands,
 };
@@ -268,7 +268,7 @@ async fn take_over(args: SlotTakeoverArgs, ctx: &Context) -> Result<(), Failure>
     Ok(())
 }
 
-/// What `dibs slot test` prints: the simple commands of the line and its verdict as if every slot
+/// What `yw slot test` prints: the simple commands of the line and its verdict as if every slot
 /// were free, and which held slot would freeze a push it makes.
 #[derive(Debug, serde::Serialize)]
 struct TestAnswer {
@@ -355,7 +355,7 @@ fn test(args: &SlotTestArgs, ctx: &Context) -> Result<(), Failure> {
             Some(slot) if answer.run_only => {
                 let _ = write!(
                     text,
-                    "\nNeeds the slot {slot}, and runs only inside dibs slot run {slot} -- <command>."
+                    "\nNeeds the slot {slot}, and runs only inside yw slot run {slot} -- <command>."
                 );
             }
             Some(slot) => {
@@ -434,7 +434,7 @@ pub fn took_text(took: &Took, me: &Handle) -> String {
         (TakeOutcome::Queued, _) => {
             let position = took.position.unwrap_or(1);
             format!(
-                "{name} is {}; you are number {position} in its queue. Wait for it with dibs slot take {name} --purpose … --wait 9m, or do other work and take it again; never run its command meanwhile.",
+                "{name} is {}; you are number {position} in its queue. Wait for it with yw slot take {name} --purpose … --wait 9m, or do other work and take it again; never run its command meanwhile.",
                 standing(&took.slot, me)
             )
         }

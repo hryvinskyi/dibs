@@ -1,7 +1,7 @@
-//! `dibs check`: the verdict on paths about to change, warnings about the paths a range of commits
+//! `yw check`: the verdict on paths about to change, warnings about the paths a range of commits
 //! changed, or the verdict on a push git is about to make.
 //!
-//! Both work inside a checkout only: the nearest `.dibs.toml` names the repository, which must be
+//! Both work inside a checkout only: the nearest `.yw.toml` names the repository, which must be
 //! the checkout's `origin`. A path no area or hot-file rule governs is answered without the server.
 //! With paths, a path that may not be edited makes the command fail as refused. With a range, every
 //! problem is a warning and the command succeeds, so a git hook calling it never stops a push.
@@ -9,13 +9,13 @@
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use dibs_client::api::{EditCheck, EditCheckRequest, Me, PathVerdict, Verdict};
-use dibs_client::checkout::Checkout;
-use dibs_client::verdicts::edit_verdicts;
-use dibs_domain::ids::SessionId;
-use dibs_domain::paths::RelPath;
-use dibs_domain::repo::RepoId;
-use dibs_domain::settings::ProjectSettings;
+use yw_client::api::{EditCheck, EditCheckRequest, Me, PathVerdict, Verdict};
+use yw_client::checkout::Checkout;
+use yw_client::verdicts::edit_verdicts;
+use yw_domain::ids::SessionId;
+use yw_domain::paths::RelPath;
+use yw_domain::repo::RepoId;
+use yw_domain::settings::ProjectSettings;
 
 use crate::cli::CheckArgs;
 use crate::context::{Connection, Context};
@@ -25,7 +25,7 @@ use crate::output::verdict_line;
 
 mod push;
 
-/// Runs `dibs check`.
+/// Runs `yw check`.
 ///
 /// # Errors
 /// With paths, a [`Failure`]: refused when a path may not be edited now. With a range, none.
@@ -63,12 +63,12 @@ impl Governed {
     ///
     /// # Errors
     /// A configuration [`Failure`] when the connection has no checkout, the settings use
-    /// something this dibs does not know, or the checkout is not a clone of a listed repository.
+    /// something this yw does not know, or the checkout is not a clone of a listed repository.
     pub fn of(connection: &Connection, me: &Me) -> Result<Self, Failure> {
         let Some(checkout) = connection.checkout.clone() else {
             return Err(Failure::config(
                 "no_checkout",
-                "No .dibs.toml was found here or above in this repository; run dibs check inside a checkout.",
+                "No .yw.toml was found here or above in this repository; run yw check inside a checkout.",
             ));
         };
         let settings = settings_of(me)?;
@@ -134,16 +134,16 @@ impl Governed {
     }
 }
 
-/// The project's settings `me` carries, validated with what this dibs knows.
+/// The project's settings `me` carries, validated with what this yw knows.
 ///
 /// # Errors
-/// A configuration [`Failure`] when the settings use something this dibs does not know.
+/// A configuration [`Failure`] when the settings use something this yw does not know.
 pub fn settings_of(me: &Me) -> Result<ProjectSettings, Failure> {
     me.project_settings().map_err(|error| {
         Failure::config(
             "unknown_settings",
             sentence(&format!(
-                "the project's settings use something this dibs does not know ({error}); update dibs"
+                "the project's settings use something this yw does not know ({error}); update yw"
             )),
         )
     })

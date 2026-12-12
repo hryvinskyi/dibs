@@ -12,9 +12,9 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Deserialize;
 
-use dibs_app::use_cases::PostMessageInput;
-use dibs_domain::ids::{MessageId, ThreadId};
-use dibs_domain::message::{Body, Importance, SessionLabel};
+use yw_app::use_cases::PostMessageInput;
+use yw_domain::ids::{MessageId, ThreadId};
+use yw_domain::message::{Body, Importance, SessionLabel};
 
 use crate::error::ApiError;
 use crate::fields::{message_in_path, thread_in_path};

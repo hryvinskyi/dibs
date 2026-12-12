@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::radar::{BranchName, WorktreeRef};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::MachineId;
-use dibs_domain::worktree::{
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::radar::{BranchName, WorktreeRef};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::repo::RepoId;
+use yw_domain::report::MachineId;
+use yw_domain::worktree::{
     AgentKey, Beaten, PoolId, PoolKey, WorktreeBeat, WorktreeName, WorktreePool, decide_beat,
 };
 
@@ -201,9 +201,9 @@ fn worked_on(
 mod tests {
     use time::Duration;
 
-    use dibs_domain::ids::ItemId;
-    use dibs_domain::slot::Purpose;
-    use dibs_domain::worktree::{AgentKey, HoldItem, Holder, KeptHold, WorktreeHolder};
+    use yw_domain::ids::ItemId;
+    use yw_domain::slot::Purpose;
+    use yw_domain::worktree::{AgentKey, HoldItem, Holder, KeptHold, WorktreeHolder};
 
     use super::*;
     use crate::use_cases::testing::{Env, document};

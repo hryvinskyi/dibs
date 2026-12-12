@@ -154,7 +154,7 @@ export async function requestRegions(url, names, parse, options = {}) {
     caller?.throwIfAborted();
     const regions = pickRegions(parse(html), names);
     if (regions === null) {
-      console.error('dibs: a page answered without a region it was asked for', url);
+      console.error('yw: a page answered without a region it was asked for', url);
       return { kind: 'failed' };
     }
     return { kind: 'ok', regions };
@@ -162,7 +162,7 @@ export async function requestRegions(url, names, parse, options = {}) {
     if (caller?.aborted) {
       throw error;
     }
-    console.error('dibs: a page could not be read', url, error);
+    console.error('yw: a page could not be read', url, error);
     return { kind: 'failed' };
   }
 }

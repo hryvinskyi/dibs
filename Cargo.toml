@@ -21,7 +21,7 @@ version = "0.1.12"
 edition = "2024"
 rust-version = "1.99.1"
 license = "MIT"
-repository = "https://github.com/hryvinskyi/dibs"
+repository = "https://github.com/hryvinskyi/yardwright"
 publish = false
 
 [workspace.lints.rust]

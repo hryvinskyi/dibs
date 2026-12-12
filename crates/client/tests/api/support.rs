@@ -2,12 +2,12 @@
 
 use std::future::Future;
 
-use dibs_client::api::{RegisterSession, Session};
-use dibs_client::server_url::ServerUrl;
-use dibs_client::token::Token;
-use dibs_client::{Client, ClientOptions};
-use dibs_domain::member::Role;
-use dibs_test_server::{Person, TestServer, two_repositories};
+use yw_client::api::{RegisterSession, Session};
+use yw_client::server_url::ServerUrl;
+use yw_client::token::Token;
+use yw_client::{Client, ClientOptions};
+use yw_domain::member::Role;
+use yw_test_server::{Person, TestServer, two_repositories};
 
 /// The server, its project `acme` with the two repositories, the admin `alice` and the member
 /// `bob`.

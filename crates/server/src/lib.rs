@@ -1,6 +1,6 @@
 //! HTTP API and composition root of the server.
 //!
-//! The routes translate HTTP to the use cases of `dibs-app` and back: they parse what a request
+//! The routes translate HTTP to the use cases of `yw-app` and back: they parse what a request
 //! carries into the values the use cases take, call one use case, and write its answer or refusal
 //! as JSON. They decide nothing the use cases decide.
 

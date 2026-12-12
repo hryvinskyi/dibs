@@ -5,8 +5,8 @@ use std::fmt;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use dibs_app::ports::{ChannelSender, FailureReason, Outgoing, PublicUrl, SendFailure};
-use dibs_domain::notify::{ChannelAddress, ChannelKind, NoticeText, NoticeTextLine};
+use yw_app::ports::{ChannelSender, FailureReason, Outgoing, PublicUrl, SendFailure};
+use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText, NoticeTextLine};
 
 use crate::http::{api_base, client, no_answer};
 use crate::{NotifyError, Secret, address_gone, permanent, transient};
@@ -14,7 +14,7 @@ use crate::{NotifyError, Secret, address_gone, permanent, transient};
 /// Slack's Web API.
 pub const SLACK_API: &str = "https://slack.com/api";
 
-/// The most characters a Slack text of dibs holds: what Slack shows of one message unfolded.
+/// The most characters a Slack text of yw holds: what Slack shows of one message unfolded.
 const SLACK_MAX_CHARS: usize = 3500;
 
 /// The answers of Slack that say the member's address is gone or no longer takes the bot.

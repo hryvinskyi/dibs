@@ -1,4 +1,4 @@
-//! A server with a project and a member signed in, a checkout of theirs, and `dibs hook` run there
+//! A server with a project and a member signed in, a checkout of theirs, and `yw hook` run there
 //! on a warm cache, process start included: what the hook benchmarks share. The checkout's
 //! repository protects `main` and every `release/` branch for another member, who holds a slot
 //! that freezes every `hotfix/` branch; a second checkout of it keeps its refs in a reftable.
@@ -13,8 +13,8 @@ use std::time::Instant;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use dibs_domain::member::Role;
-use dibs_test_server::{TestServer, two_repositories};
+use yw_domain::member::Role;
+use yw_test_server::{TestServer, two_repositories};
 
 pub const REMOTE: &str = "https://github.com/acme/api.git";
 pub const SESSION: &str = "bench-session";
@@ -31,13 +31,13 @@ pub struct World {
     _root: TempDir,
 }
 
-fn dibs(home: &Path, cwd: &Path, args: &[&str], stdin: Option<&str>) -> Setup<Output> {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_dibs"))
+fn yw(home: &Path, cwd: &Path, args: &[&str], stdin: Option<&str>) -> Setup<Output> {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_yw"))
         .current_dir(cwd)
-        .env("DIBS_CONFIG_DIR", home.join("config"))
-        .env("DIBS_STATE_DIR", home.join("state"))
-        .env_remove("DIBS_TOKEN")
-        .env_remove("DIBS_OFF")
+        .env("YW_CONFIG_DIR", home.join("config"))
+        .env("YW_STATE_DIR", home.join("state"))
+        .env_remove("YW_TOKEN")
+        .env_remove("YW_OFF")
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -92,7 +92,7 @@ pub fn world() -> Setup<World> {
         )?;
         git(dir, &["remote", "add", "origin", REMOTE])?;
         fs::write(
-            dir.join(".dibs.toml"),
+            dir.join(".yw.toml"),
             format!(
                 "server = \"{}\"\nproject = \"acme\"\nrepo = \"api\"\n",
                 server.url()
@@ -101,14 +101,14 @@ pub fn world() -> Setup<World> {
     }
     git(&reftable, &["checkout", "-q", "-b", "release/2.4"])?;
     for (who, token) in [(&home, &bob.token), (&alices, &alice.token)] {
-        let login = dibs(
+        let login = yw(
             who,
             root.path(),
             &["login", "--server", &server.url()],
             Some(&format!("{token}\n")),
         )?;
         if !login.status.success() {
-            return Err("dibs login failed".into());
+            return Err("yw login failed".into());
         }
     }
     for args in [
@@ -122,8 +122,8 @@ pub fn world() -> Setup<World> {
             "hotfix review",
         ],
     ] {
-        if !dibs(&alices, &api, args, None)?.status.success() {
-            return Err(format!("dibs {args:?} failed").into());
+        if !yw(&alices, &api, args, None)?.status.success() {
+            return Err(format!("yw {args:?} failed").into());
         }
     }
     Ok(World {
@@ -155,7 +155,7 @@ impl World {
     /// Fills every cache, for both checkouts, and sends the heartbeat, so nothing is due for a
     /// while.
     pub fn warm(&self) -> Setup<()> {
-        let sync = dibs(
+        let sync = yw(
             &self.home,
             &self.api,
             &[
@@ -170,7 +170,7 @@ impl World {
             None,
         )?;
         if !sync.status.success() {
-            return Err("dibs sync failed".into());
+            return Err("yw sync failed".into());
         }
         self.hook("before-tool", &self.input(Some(edit_readme())))?;
         self.hook(
@@ -180,14 +180,14 @@ impl World {
         Ok(())
     }
 
-    /// `dibs hook neutral <event>` with `input`.
+    /// `yw hook neutral <event>` with `input`.
     pub fn hook(&self, event: &str, input: &str) -> Setup<Output> {
         self.hook_of("neutral", event, input)
     }
 
-    /// `dibs hook <host> <event>` with `input`.
+    /// `yw hook <host> <event>` with `input`.
     pub fn hook_of(&self, host: &str, event: &str, input: &str) -> Setup<Output> {
-        dibs(&self.home, &self.api, &["hook", host, event], Some(input))
+        yw(&self.home, &self.api, &["hook", host, event], Some(input))
     }
 }
 
@@ -195,7 +195,7 @@ pub fn edit_readme() -> Value {
     json!({"kind": "edit", "paths": ["README.md"]})
 }
 
-/// The 95th percentile of `runs` runs of `dibs hook <host> <event>`, in milliseconds.
+/// The 95th percentile of `runs` runs of `yw hook <host> <event>`, in milliseconds.
 pub fn p95(world: &World, host: &str, event: &str, input: &str, runs: usize) -> Setup<f64> {
     let mut took = Vec::with_capacity(runs);
     for _ in 0..runs {

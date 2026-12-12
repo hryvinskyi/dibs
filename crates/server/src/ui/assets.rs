@@ -60,7 +60,7 @@ mod tests {
             content_type("main.js"),
             Some("text/javascript; charset=utf-8")
         );
-        assert_eq!(content_type("dibs.css"), Some("text/css; charset=utf-8"));
+        assert_eq!(content_type("yw.css"), Some("text/css; charset=utf-8"));
         assert_eq!(content_type("x.woff2"), Some("font/woff2"));
         assert_eq!(content_type("notes.txt"), None);
         assert_eq!(content_type("js"), None);
@@ -70,7 +70,7 @@ mod tests {
     fn the_bundle_holds_the_entry_point_the_stylesheet_and_the_fonts() {
         let names: Vec<&str> = BUNDLE.iter().map(|(name, _)| *name).collect();
         assert!(names.contains(&"main.js"), "{names:?}");
-        assert!(names.contains(&"dibs.css"), "{names:?}");
+        assert!(names.contains(&"yw.css"), "{names:?}");
         assert!(
             names.contains(&"IBMPlexSans-Regular-Latin1.woff2"),
             "{names:?}"

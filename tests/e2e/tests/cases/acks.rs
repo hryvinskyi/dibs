@@ -1,5 +1,5 @@
 //! A message that asks to be acknowledged, sent, acknowledged and seen acknowledged across the
-//! built binaries: the sender's `dibs send --ack`, the recipient's brief and `dibs ack`, and the
+//! built binaries: the sender's `yw send --ack`, the recipient's brief and `yw ack`, and the
 //! sender's view of the thread.
 
 use crate::harness::Team;

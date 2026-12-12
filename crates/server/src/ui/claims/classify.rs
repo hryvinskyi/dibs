@@ -5,15 +5,15 @@
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_app::records::ItemRecord;
-use dibs_domain::claim::Claim;
-use dibs_domain::item::ItemStatus;
-use dibs_domain::repo::RepoId;
+use yw_app::records::ItemRecord;
+use yw_domain::claim::Claim;
+use yw_domain::item::ItemStatus;
+use yw_domain::repo::RepoId;
 
 /// How long a claim may be held before it counts as held over a week.
 const A_WEEK: Duration = Duration::days(7);
 
-/// Whether the item's ticket is finished: closed in its tracker, or done in dibs. No status name of
+/// Whether the item's ticket is finished: closed in its tracker, or done in yw. No status name of
 /// a tracker counts.
 pub fn finished(item: &ItemRecord) -> bool {
     item.closed || item.status == ItemStatus::Done
@@ -87,12 +87,12 @@ mod tests {
 
     use time::macros::datetime;
 
-    use dibs_domain::handover::ClaimKind;
-    use dibs_domain::ids::{ItemId, MemberId, SessionId};
-    use dibs_domain::item::{ExternalRef, ItemRepository, Title};
-    use dibs_domain::radar::{BranchName, BranchSource, RecordedBranch};
-    use dibs_domain::review::{ClaimState, PrRef, Review};
-    use dibs_domain::session::HostName;
+    use yw_domain::handover::ClaimKind;
+    use yw_domain::ids::{ItemId, MemberId, SessionId};
+    use yw_domain::item::{ExternalRef, ItemRepository, Title};
+    use yw_domain::radar::{BranchName, BranchSource, RecordedBranch};
+    use yw_domain::review::{ClaimState, PrRef, Review};
+    use yw_domain::session::HostName;
 
     use super::*;
 

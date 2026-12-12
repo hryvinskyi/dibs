@@ -12,9 +12,9 @@ use axum::extract::{ConnectInfo, FromRequestParts, MatchedPath};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, Method, header};
 
-use dibs_app::token::SecretToken;
-use dibs_app::{Actor, AppError};
-use dibs_domain::integration::CallKind;
+use yw_app::token::SecretToken;
+use yw_app::{Actor, AppError};
+use yw_domain::integration::CallKind;
 
 use crate::error::ApiError;
 use crate::http::AppState;
@@ -121,7 +121,7 @@ mod tests {
 
     use super::*;
 
-    const TOKEN: &str = "dibs_abcdefgh0123456789ABCDEFGHIJKLMNOP_-xyz";
+    const TOKEN: &str = "yw_abcdefgh0123456789ABCDEFGHIJKLMNOP_-xyz";
 
     fn with(value: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -146,7 +146,7 @@ mod tests {
             TOKEN.to_owned(),
             format!("Basic {TOKEN}"),
             "Bearer".to_owned(),
-            "Bearer dibs_short".to_owned(),
+            "Bearer yw_short".to_owned(),
             "Bearer not-a-token-at-all-but-long-enough-to-pass".to_owned(),
         ] {
             assert!(bearer(&with(&value)).is_none(), "{value}");

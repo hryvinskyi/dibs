@@ -5,17 +5,17 @@
 
 use std::collections::BTreeSet;
 
-use dibs_domain::event::EventKind;
-use dibs_domain::ids::{ItemId, ThreadId};
-use dibs_domain::item::Priority;
-use dibs_domain::member::Role;
-use dibs_domain::message::Importance;
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::radar::{
+use yw_domain::event::EventKind;
+use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::item::Priority;
+use yw_domain::member::Role;
+use yw_domain::message::Importance;
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::radar::{
     BranchName, BranchSource, CommitSha, FootprintBase, MergeMark, NotStored, OverlapKind,
 };
-use dibs_domain::repo::RepoId;
-use dibs_domain::review::PrRef;
+use yw_domain::repo::RepoId;
+use yw_domain::review::PrRef;
 
 use super::*;
 use crate::use_cases::testing::{
@@ -169,7 +169,7 @@ async fn stored_footprints(env: &Env) -> usize {
     tx.footprints(env.project).await.unwrap().len()
 }
 
-/// One message dibs wrote to a holder about an overlap or a moved base.
+/// One message yw wrote to a holder about an overlap or a moved base.
 #[derive(Debug)]
 struct Told {
     /// The conversation it is in.
@@ -333,7 +333,7 @@ async fn a_footprint_is_stored_for_the_live_claims_branch_only_and_a_repeat_chan
 
 /// A heartbeat of `who` reporting an edit outside every area, which keeps their target claim live.
 async fn edited_outside_every_area(env: &Env, who: &Person) {
-    let edits = dibs_domain::edit::ReportedEdits::new(BTreeSet::new(), true).unwrap();
+    let edits = yw_domain::edit::ReportedEdits::new(BTreeSet::new(), true).unwrap();
     let outcome = Heartbeat::new(&env.deps)
         .execute_reporting(&who.actor, who.session, None, None, Some(&edits))
         .await
@@ -1063,7 +1063,7 @@ async fn two_sessions_of_one_machine_on_two_branches_never_move_each_others_clai
             .unwrap();
     }
     let mut tx = env.deps.store.begin().await.unwrap();
-    let branch_of = |claim: Option<dibs_domain::claim::Claim>| {
+    let branch_of = |claim: Option<yw_domain::claim::Claim>| {
         claim.and_then(|claim| claim.branch(&repo()).map(ToString::to_string))
     };
     assert_eq!(
@@ -1157,7 +1157,7 @@ async fn a_takeover_clears_the_previous_holders_footprints_and_overlaps() {
                 item: bobs,
                 session: env.alice.session,
                 areas: Vec::new(),
-                reason: Some(dibs_domain::message::Body::parse("bob is away this week").unwrap()),
+                reason: Some(yw_domain::message::Body::parse("bob is away this week").unwrap()),
                 kind: None,
             },
         )
@@ -1526,15 +1526,13 @@ async fn each_holder_is_told_an_overlap_in_their_own_claims_conversation_and_nev
         alice_told[0].text
     );
     assert!(
-        alice_told[0].text.contains("write to bob (dibs send bob)"),
+        alice_told[0].text.contains("write to bob (yw send bob)"),
         "{}",
         alice_told[0].text
     );
     assert!(
         bob_told[0].text.contains("(alice, on alice/1-x)")
-            && bob_told[0]
-                .text
-                .contains("write to alice (dibs send alice)"),
+            && bob_told[0].text.contains("write to alice (yw send alice)"),
         "{}",
         bob_told[0].text
     );
@@ -1924,7 +1922,7 @@ async fn a_tie_goes_to_the_arbiters_and_both_holders_are_told_they_were_asked() 
     assert!(escalations[0].raised_by_dibs, "alice asked nothing");
     assert_eq!(escalations[0].ties, BTreeSet::from([[alices, bobs]]));
     assert!(env.kinds_after(0).await.contains(&EventKind::Escalated(
-        dibs_domain::event::Escalated {
+        yw_domain::event::Escalated {
             subject: EscalationSubject::Item(alices),
             by: env.alice.actor.member,
             by_dibs: true,
@@ -1943,17 +1941,17 @@ async fn a_tie_goes_to_the_arbiters_and_both_holders_are_told_they_were_asked() 
         .unwrap();
     assert_eq!(
         escalation.thread.record.subject.to_string(),
-        "Escalated by dibs: work item gh:acme/widgets#1 \"Work on gh:acme/widgets#1\""
+        "Escalated by yw: work item gh:acme/widgets#1 \"Work on gh:acme/widgets#1\""
     );
     assert!(
         escalation.thread.author.is_dibs(),
-        "dibs starts it in nobody's name: {:?}",
+        "yw starts it in nobody's name: {:?}",
         escalation.thread.author
     );
     let message = &escalation.messages[0];
     let why = message.record.body.to_string();
     assert!(
-        why.starts_with("dibs raised this itself; nobody asked: "),
+        why.starts_with("yw raised this itself; nobody asked: "),
         "{why}"
     );
     for named in [
@@ -1981,7 +1979,7 @@ async fn a_tie_goes_to_the_arbiters_and_both_holders_are_told_they_were_asked() 
         let notice = the_notice(&env, who).await;
         assert!(
             notice.ends_with(
-                "The order rule cannot decide which lands first: both are at work, their work items have the same priority and their claims were made at the same time. dibs asked the project's arbiters."
+                "The order rule cannot decide which lands first: both are at work, their work items have the same priority and their claims were made at the same time. yw asked the project's arbiters."
             ),
             "{notice}"
         );
@@ -2042,14 +2040,14 @@ async fn a_tie_no_arbiter_receives_is_left_to_the_holders_to_agree() {
     let alices_notice = the_notice(&env, &env.alice).await;
     assert!(
         alices_notice.ends_with(
-            "No arbiter can be asked, so write to bob (dibs send bob) and agree on the order."
+            "No arbiter can be asked, so write to bob (yw send bob) and agree on the order."
         ),
         "{alices_notice}"
     );
     let bobs_notice = the_notice(&env, &env.bob).await;
     assert!(
         bobs_notice.ends_with(
-            "No arbiter can be asked, so write to alice (dibs send alice) and agree on the order."
+            "No arbiter can be asked, so write to alice (yw send alice) and agree on the order."
         ),
         "{bobs_notice}"
     );
@@ -2077,13 +2075,13 @@ async fn a_tie_whose_only_arbiter_holds_one_of_its_claims_is_left_to_the_holders
     let alices_notice = the_notice(&env, &env.alice).await;
     assert!(
         alices_notice.ends_with(
-            "No arbiter can be asked, so write to bob (dibs send bob) and agree on the order."
+            "No arbiter can be asked, so write to bob (yw send bob) and agree on the order."
         ),
         "{alices_notice}"
     );
 }
 
-/// What dibs wrote in the conversation after its first message, without the note on quoted titles.
+/// What yw wrote in the conversation after its first message, without the note on quoted titles.
 async fn added(env: &Env, reader: &Person, thread: ThreadId) -> Vec<(String, Importance)> {
     ReadThread::new(&env.deps)
         .execute(&reader.actor, thread)
@@ -2140,7 +2138,7 @@ async fn a_second_tie_on_the_same_item_is_added_to_its_escalation_and_its_new_ho
         "gh:acme/widgets#1 \"Work on gh:acme/widgets#1\"",
         "gh:acme/widgets#3 \"Work on gh:acme/widgets#3\"",
         "change the same files: default:b.rs",
-        "erin does not read this conversation: write the answer to them as well (dibs send erin)",
+        "erin does not read this conversation: write the answer to them as well (yw send erin)",
     ] {
         assert!(text.contains(named), "{named}: {text}");
     }
@@ -2160,7 +2158,7 @@ async fn a_second_tie_on_the_same_item_is_added_to_its_escalation_and_its_new_ho
     let erins_notice = the_notice(&env, &erin).await;
     assert!(
         erins_notice.ends_with(
-            "dibs asked the project's arbiters in an escalation you do not read, and asked them to write their answer to you."
+            "yw asked the project's arbiters in an escalation you do not read, and asked them to write their answer to you."
         ),
         "{erins_notice}"
     );
@@ -2169,7 +2167,7 @@ async fn a_second_tie_on_the_same_item_is_added_to_its_escalation_and_its_new_ho
     let second = alices[1].text.lines().next().unwrap_or_default();
     assert!(
         second.contains("gh:acme/widgets#3")
-            && second.ends_with("dibs asked the project's arbiters."),
+            && second.ends_with("yw asked the project's arbiters."),
         "alice reads the escalation the pair was added to: {second}"
     );
 }
@@ -2218,7 +2216,7 @@ async fn a_tie_whose_item_is_already_escalated_is_added_to_that_escalation() {
     for who in [&env.alice, &env.bob] {
         let notice = the_notice(&env, who).await;
         assert!(
-            notice.ends_with("dibs asked the project's arbiters."),
+            notice.ends_with("yw asked the project's arbiters."),
             "{notice}"
         );
     }
@@ -2271,7 +2269,7 @@ async fn a_tie_one_of_whose_holders_arbitrates_the_escalation_that_stands_is_lef
     );
     let agree = |other: &str| {
         format!(
-            "An escalation about one of these work items already stands and one of you is among its arbiters, so write to {other} (dibs send {other}) and agree on the order."
+            "An escalation about one of these work items already stands and one of you is among its arbiters, so write to {other} (yw send {other}) and agree on the order."
         )
     };
     let erins_notice = the_notice(&env, &erin).await;
@@ -2364,7 +2362,7 @@ async fn a_pair_tied_ordered_and_tied_again_is_put_to_the_arbiters_once() {
     for who in [&env.alice, &env.bob] {
         let last = changed(&env, who).await.pop().unwrap_or_default();
         assert!(
-            last.ends_with("dibs already asked the project's arbiters about these two claims."),
+            last.ends_with("yw already asked the project's arbiters about these two claims."),
             "{last}"
         );
     }
@@ -2403,9 +2401,9 @@ fn side(n: u64, holder: &str, branches: &[&str]) -> Side {
         item: ItemName {
             id: ItemId(n),
             external_ref: Some(
-                dibs_domain::item::ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap(),
+                yw_domain::item::ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap(),
             ),
-            title: dibs_domain::item::Title::parse("Refund rounding").unwrap(),
+            title: yw_domain::item::Title::parse("Refund rounding").unwrap(),
             link: None,
         },
         holder: holder.parse().unwrap(),
@@ -2484,11 +2482,11 @@ fn a_tie_says_why_the_rule_cannot_decide_and_who_decides() {
     );
     assert!(
         asked.ends_with(
-            "change the same files: default:config/app.yaml. The order rule cannot decide which lands first: both are in review, their work items have the same priority and their claims were made at the same time. dibs asked the project's arbiters."
+            "change the same files: default:config/app.yaml. The order rule cannot decide which lands first: both are in review, their work items have the same priority and their claims were made at the same time. yw asked the project's arbiters."
         ),
         "{asked}"
     );
-    assert!(!asked.contains("dibs send"), "{asked}");
+    assert!(!asked.contains("yw send"), "{asked}");
     let elsewhere = wording(
         &overlap,
         &alice,
@@ -2500,7 +2498,7 @@ fn a_tie_says_why_the_rule_cannot_decide_and_who_decides() {
     );
     assert!(
         elsewhere.ends_with(
-            "claims were made at the same time. dibs asked the project's arbiters in an escalation you do not read, and asked them to write their answer to you."
+            "claims were made at the same time. yw asked the project's arbiters in an escalation you do not read, and asked them to write their answer to you."
         ),
         "{elsewhere}"
     );
@@ -2515,7 +2513,7 @@ fn a_tie_says_why_the_rule_cannot_decide_and_who_decides() {
     );
     assert!(
         agree.ends_with(
-            "both are at work, their work items have the same priority and their claims were made at the same time. No arbiter can be asked, so write to bob (dibs send bob) and agree on the order."
+            "both are at work, their work items have the same priority and their claims were made at the same time. No arbiter can be asked, so write to bob (yw send bob) and agree on the order."
         ),
         "{agree}"
     );
@@ -2533,15 +2531,15 @@ fn a_tie_says_why_the_rule_cannot_decide_and_who_decides() {
     for (settling, ending) in [
         (
             TieSettling::AskedBefore { reads: true },
-            "claims were made at the same time. dibs already asked the project's arbiters about these two claims.",
+            "claims were made at the same time. yw already asked the project's arbiters about these two claims.",
         ),
         (
             TieSettling::AskedBefore { reads: false },
-            "claims were made at the same time. dibs already asked the project's arbiters about these two claims, in an escalation you do not read.",
+            "claims were made at the same time. yw already asked the project's arbiters about these two claims, in an escalation you do not read.",
         ),
         (
             TieSettling::HolderArbitrates,
-            "claims were made at the same time. An escalation about one of these work items already stands and one of you is among its arbiters, so write to bob (dibs send bob) and agree on the order.",
+            "claims were made at the same time. An escalation about one of these work items already stands and one of you is among its arbiters, so write to bob (yw send bob) and agree on the order.",
         ),
     ] {
         let text = tied(settling);
@@ -2579,7 +2577,7 @@ fn a_contract_message_keeps_its_sentence_and_asks_the_second_to_build_on_the_fir
     let tied = wording(&overlap, &alice, &[&bob], ARBITERS_ASKED);
     assert!(
         tied.contains("meet at a published contract")
-            && tied.ends_with("dibs asked the project's arbiters."),
+            && tied.ends_with("yw asked the project's arbiters."),
         "{tied}"
     );
     for text in [&first, &second, &tied] {
@@ -2597,7 +2595,7 @@ fn a_collision_with_no_order_yet_asks_its_holders_to_agree() {
     );
     assert!(
         text.ends_with(
-            "default:config/app.yaml. Write to bob (dibs send bob) to agree which lands first."
+            "default:config/app.yaml. Write to bob (yw send bob) to agree which lands first."
         ),
         "{text}"
     );
@@ -2651,7 +2649,7 @@ fn an_order_that_changed_says_who_lands_first_now_and_what_to_do() {
     );
     assert_eq!(
         reordered_wording(&SAME_FILE_WORDS, &overlap, &[&bob], ARBITERS_ASKED),
-        "The order changed: the order rule cannot decide whether yours or work item gh:acme/widgets#2 lands first: both are at work, their work items have the same priority and their claims were made at the same time. dibs asked the project's arbiters."
+        "The order changed: the order rule cannot decide whether yours or work item gh:acme/widgets#2 lands first: both are at work, their work items have the same priority and their claims were made at the same time. yw asked the project's arbiters."
     );
 }
 

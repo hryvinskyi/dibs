@@ -2,12 +2,12 @@
 
 use time::OffsetDateTime;
 
-use dibs_domain::claim::Claim;
-use dibs_domain::event::EventKind;
-use dibs_domain::handover::{AreaMove, WithdrawReason, Withdrawal};
-use dibs_domain::item::ItemStatus;
-use dibs_domain::message::Importance;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::claim::Claim;
+use yw_domain::event::EventKind;
+use yw_domain::handover::{AreaMove, WithdrawReason, Withdrawal};
+use yw_domain::item::ItemStatus;
+use yw_domain::message::Importance;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::error::AppError;
 use crate::named::{ItemName, Names};

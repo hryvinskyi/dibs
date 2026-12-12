@@ -5,13 +5,13 @@
 
 use time::OffsetDateTime;
 
-use dibs_app::named::NamedMessage;
-use dibs_app::records::ItemRecord;
-use dibs_app::use_cases::{RecipientAck, ThreadView};
-use dibs_domain::ids::MemberId;
-use dibs_domain::item::ItemRepository;
-use dibs_domain::message::{BodyError, Importance};
-use dibs_domain::repo::RepoId;
+use yw_app::named::NamedMessage;
+use yw_app::records::ItemRecord;
+use yw_app::use_cases::{RecipientAck, ThreadView};
+use yw_domain::ids::MemberId;
+use yw_domain::item::ItemRepository;
+use yw_domain::message::{BodyError, Importance};
+use yw_domain::repo::RepoId;
 
 use crate::error::ApiError;
 use crate::http::AppState;
@@ -32,8 +32,8 @@ pub(crate) struct Conversation {
     pub(crate) importance: Importance,
     /// The messages, oldest first.
     pub(crate) messages: Vec<MessageRow>,
-    /// The handle of the member the thread's author is, on whose behalf what dibs writes in it
-    /// speaks; empty for a thread dibs started.
+    /// The handle of the member the thread's author is, on whose behalf what yw writes in it
+    /// speaks; empty for a thread yw started.
     pub(crate) sender: String,
     /// Why the draft was not sent, when there is one.
     pub(crate) problem: Option<ReplyProblem>,
@@ -90,7 +90,7 @@ impl AckBlock {
 pub(crate) struct MessageRow {
     /// Its id.
     pub(crate) id: u64,
-    /// The member who wrote it; `None` when dibs did.
+    /// The member who wrote it; `None` when yw did.
     pub(crate) person: Option<PersonView>,
     /// The label of the session it was written from.
     pub(crate) label: String,
@@ -100,7 +100,7 @@ pub(crate) struct MessageRow {
     pub(crate) at: Moment,
     /// Whether the viewer wrote it.
     pub(crate) mine: bool,
-    /// Whether dibs wrote it, in the project's name.
+    /// Whether yw wrote it, in the project's name.
     pub(crate) system: bool,
     /// Its importance.
     pub(crate) importance: Importance,

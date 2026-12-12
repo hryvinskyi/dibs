@@ -6,11 +6,11 @@
 
 use std::collections::BTreeSet;
 
-use dibs_app::named::ItemName;
-use dibs_app::records::ItemRecord;
-use dibs_app::use_cases::{NamedNotReady, StatusView};
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::{ItemKey, ItemRepository};
+use yw_app::named::ItemName;
+use yw_app::records::ItemRecord;
+use yw_app::use_cases::{NamedNotReady, StatusView};
+use yw_domain::ids::ItemId;
+use yw_domain::item::{ItemKey, ItemRepository};
 
 use crate::ui::claims::classify::finished;
 use crate::ui::links::{AreaView, LinkContext, LinkedPiece, LinkedText, PersonView, TicketView};
@@ -209,13 +209,13 @@ fn ticket_of(item: &ItemName, links: &LinkContext) -> TicketView {
 
 impl Command {
     /// The command that claims the item named `key`, whose ticket is `ticket`, with the areas
-    /// `areas`: `dibs claim` and the key — the full reference, or the bare id when there is none —
+    /// `areas`: `yw claim` and the key — the full reference, or the bare id when there is none —
     /// then `--area repo:name` for each area, every argument quoted for a shell when it needs to
     /// be. The key leads where the ticket's name leads, and each area to its page.
     pub(crate) fn of(key: &ItemKey, ticket: &TicketView, areas: &[AreaView]) -> Self {
         let mut pieces = vec![
             LinkedPiece {
-                text: "dibs claim ".to_owned(),
+                text: "yw claim ".to_owned(),
                 link: None,
             },
             LinkedPiece {
@@ -261,18 +261,18 @@ fn shell_word(word: &str) -> String {
 mod tests {
     use std::sync::Arc;
 
-    use dibs_app::named::NamedItem;
-    use dibs_app::use_cases::{ExcludedEntry, ReadyEntry, ReadyView};
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::forge::ForgeRegistry;
-    use dibs_domain::handle::Handle;
-    use dibs_domain::hot_rule::HotRuleRegistry;
-    use dibs_domain::ids::MemberId;
-    use dibs_domain::item::{ExternalRef, Priority, Title};
-    use dibs_domain::ref_scheme::RefSchemeRegistry;
-    use dibs_domain::repo::RepoId;
-    use dibs_domain::settings::{ProjectSettings, SettingsDocument};
     use time::OffsetDateTime;
+    use yw_app::named::NamedItem;
+    use yw_app::use_cases::{ExcludedEntry, ReadyEntry, ReadyView};
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::forge::ForgeRegistry;
+    use yw_domain::handle::Handle;
+    use yw_domain::hot_rule::HotRuleRegistry;
+    use yw_domain::ids::MemberId;
+    use yw_domain::item::{ExternalRef, Priority, Title};
+    use yw_domain::ref_scheme::RefSchemeRegistry;
+    use yw_domain::repo::RepoId;
+    use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
     use super::*;
     use crate::ui::links::Place;
@@ -492,7 +492,7 @@ mod tests {
         let with = Command::of(&key, &ticket, &areas);
         assert_eq!(
             with.text,
-            "dibs claim gh:acme/widgets#42 --area api:billing --area web:search"
+            "yw claim gh:acme/widgets#42 --area api:billing --area web:search"
         );
         assert_eq!(read(&with), with.text);
         let links: Vec<(&str, Option<&str>)> = with
@@ -509,7 +509,7 @@ mod tests {
         assert_eq!(
             links,
             [
-                ("dibs claim ", None),
+                ("yw claim ", None),
                 ("gh:acme/widgets#42", Some(ticket.main.href.as_str())),
                 (" --area ", None),
                 ("api:billing", Some("/ui/areas/api:billing")),
@@ -519,7 +519,7 @@ mod tests {
         );
         assert_eq!(
             Command::of(&key, &ticket, &[]).text,
-            "dibs claim gh:acme/widgets#42"
+            "yw claim gh:acme/widgets#42"
         );
     }
 
@@ -530,9 +530,9 @@ mod tests {
         let key = ItemKey::Local(ItemId(7));
         let areas = [AreaView::of(&area("api:billing"))];
         let with = Command::of(&key, &ticket, &areas);
-        assert_eq!(with.text, "dibs claim 7 --area api:billing");
+        assert_eq!(with.text, "yw claim 7 --area api:billing");
         assert_eq!(read(&with), with.text);
-        assert_eq!(Command::of(&key, &ticket, &[]).text, "dibs claim 7");
+        assert_eq!(Command::of(&key, &ticket, &[]).text, "yw claim 7");
         assert_eq!(ticket.label, "#7", "the ticket is still shown as #7");
     }
 
@@ -542,7 +542,7 @@ mod tests {
         let hostile = external("x:$(touch pwned)");
         let ticket = TicketView::of(ItemId(7), Some(&hostile), &none);
         let with = Command::of(&ItemKey::External(hostile), &ticket, &[]);
-        assert_eq!(with.text, "dibs claim 'x:$(touch pwned)'");
+        assert_eq!(with.text, "yw claim 'x:$(touch pwned)'");
         assert_eq!(read(&with), with.text);
     }
 
@@ -559,7 +559,7 @@ mod tests {
         assert_eq!(view.priority, 2);
         assert_eq!(
             view.command.text,
-            "dibs claim gh:acme/widgets#7 --area api:billing"
+            "yw claim gh:acme/widgets#7 --area api:billing"
         );
         assert!(matches!(
             &view.readiness,

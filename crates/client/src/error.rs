@@ -12,23 +12,23 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::{ExternalRef, ItemStatus};
-use dibs_domain::repo::RemoteUrl;
+use yw_domain::area::QualifiedArea;
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
+use yw_domain::item::{ExternalRef, ItemStatus};
+use yw_domain::repo::RemoteUrl;
 
 /// Why a call did not give its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ClientError {
     /// The server could not be reached: no connection, a broken one, a TLS failure.
-    #[error("the dibs server at {server} could not be reached")]
+    #[error("the yw server at {server} could not be reached")]
     Network {
         /// The server.
         server: String,
     },
     /// The server did not answer within the client's time limit.
-    #[error("the dibs server at {server} did not answer in time")]
+    #[error("the yw server at {server} did not answer in time")]
     Timeout {
         /// The server.
         server: String,
@@ -71,7 +71,7 @@ pub enum ClientError {
     /// The server is older than this client and has no route for what was asked: a route newer
     /// servers added was answered `404` with the sentence a server gives a path it does not serve.
     #[error(
-        "the dibs server at {server} is older than this client and does not serve this request; its admin can update it"
+        "the yw server at {server} is older than this client and does not serve this request; its admin can update it"
     )]
     ServerTooOld {
         /// The server.
@@ -79,7 +79,7 @@ pub enum ClientError {
     },
     /// An answer this client does not understand.
     #[error(
-        "the dibs server at {server} gave an answer this client does not understand (HTTP {status})"
+        "the yw server at {server} gave an answer this client does not understand (HTTP {status})"
     )]
     Unexpected {
         /// The server.
@@ -159,7 +159,7 @@ impl ClientError {
     }
 }
 
-/// The sentence every dibs server answers a path it has no route for with, under the code
+/// The sentence every yw server answers a path it has no route for with, under the code
 /// `not_found`.
 const NO_ROUTE: &str = "there is no such route";
 
@@ -315,7 +315,7 @@ mod tests {
     use super::*;
     use crate::api::Heartbeat;
 
-    const SERVER: &str = "https://dibs.example.com";
+    const SERVER: &str = "https://yw.example.com";
 
     fn response<'a>(status: u16, content_type: Option<&'a str>, body: &'a [u8]) -> Response<'a> {
         Response {

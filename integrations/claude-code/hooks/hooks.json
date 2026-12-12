@@ -1,11 +1,11 @@
 {
-  "description": "dibs: the brief at the start of a session, a check before each file edit and each shell command, heartbeats after tools run, a message a teammate wrote to you or a slot offered to you between tool calls and with your prompt, a note of when a turn ends, so that a message pushed while the session waits is not pushed while it works, and the worktrees your sessions and subagents ask for, lent from your machine's pool and let go of when a subagent or the session ends.",
+  "description": "yw: the brief at the start of a session, a check before each file edit and each shell command, heartbeats after tools run, a message a teammate wrote to you or a slot offered to you between tool calls and with your prompt, a note of when a turn ends, so that a message pushed while the session waits is not pushed while it works, and the worktrees your sessions and subagents ask for, lent from your machine's pool and let go of when a subagent or the session ends.",
   "hooks": {
     "PostToolUse": [
       {
         "hooks": [
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" post-tool-use",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" post-tool-use",
             "onFailure": "continue",
             "timeout": 5,
             "type": "command"
@@ -17,7 +17,7 @@
       {
         "hooks": [
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" pre-tool-use",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" pre-tool-use",
             "onFailure": "continue",
             "timeout": 5,
             "type": "command"
@@ -30,7 +30,7 @@
       {
         "hooks": [
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" session-end",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" session-end",
             "onFailure": "continue",
             "timeout": 5,
             "type": "command"
@@ -42,13 +42,13 @@
       {
         "hooks": [
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" session-start",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" session-start",
             "onFailure": "continue",
             "timeout": 5,
             "type": "command"
           },
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" check-binary",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" check-binary",
             "onFailure": "continue",
             "timeout": 5,
             "type": "command"
@@ -60,7 +60,7 @@
       {
         "hooks": [
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" stop",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" stop",
             "onFailure": "continue",
             "timeout": 5,
             "type": "command"
@@ -72,7 +72,7 @@
       {
         "hooks": [
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" subagent-stop",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" subagent-stop",
             "onFailure": "continue",
             "timeout": 5,
             "type": "command"
@@ -84,7 +84,7 @@
       {
         "hooks": [
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" user-prompt-submit",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" user-prompt-submit",
             "onFailure": "continue",
             "timeout": 5,
             "type": "command"
@@ -96,7 +96,7 @@
       {
         "hooks": [
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" worktree-create",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" worktree-create",
             "timeout": 900,
             "type": "command"
           }
@@ -107,7 +107,7 @@
       {
         "hooks": [
           {
-            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/dibs-hook\" worktree-remove",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/yw-hook\" worktree-remove",
             "onFailure": "continue",
             "timeout": 5,
             "type": "command"

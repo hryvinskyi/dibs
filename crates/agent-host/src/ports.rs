@@ -8,23 +8,23 @@ use std::time::Duration;
 use thiserror::Error;
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::delivery::DeliverySubject;
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::{Note, Recipe};
-use dibs_domain::ids::{ItemId, MessageId, SessionId, ThreadId};
-use dibs_domain::item::{ExternalRef, Priority, Title};
-use dibs_domain::message::{Importance, Subject};
-use dibs_domain::paths::RelPath;
-use dibs_domain::push::GitFacts;
-use dibs_domain::radar::BranchName;
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::{RefusalId, ReportDay, Tally};
-use dibs_domain::review::PrRef;
-use dibs_domain::session::HostName;
-use dibs_domain::settings::ProjectSettings;
-use dibs_domain::slot::{Liveness, Purpose, SlotName};
-use dibs_domain::worktree::{AgentKey, WorktreeName};
+use yw_domain::area::QualifiedArea;
+use yw_domain::delivery::DeliverySubject;
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::{Note, Recipe};
+use yw_domain::ids::{ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::item::{ExternalRef, Priority, Title};
+use yw_domain::message::{Importance, Subject};
+use yw_domain::paths::RelPath;
+use yw_domain::push::GitFacts;
+use yw_domain::radar::BranchName;
+use yw_domain::repo::RepoId;
+use yw_domain::report::{RefusalId, ReportDay, Tally};
+use yw_domain::review::PrRef;
+use yw_domain::session::HostName;
+use yw_domain::settings::ProjectSettings;
+use yw_domain::slot::{Liveness, Purpose, SlotName};
+use yw_domain::worktree::{AgentKey, WorktreeName};
 
 use crate::adapter::{HostId, OwnWorktrees};
 use crate::event::{SessionKey, WorktreeLabel};
@@ -34,7 +34,7 @@ use crate::upkeep::Due;
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum PortError {
     /// The server could not be reached, was too slow, failed itself, or answered something this
-    /// dibs does not understand. The sentence is for the person and names no internal detail.
+    /// yw does not understand. The sentence is for the person and names no internal detail.
     #[error("{0}")]
     Unavailable(String),
     /// Anything else: a missing token, a configuration that cannot be used, a refusal. The
@@ -61,7 +61,7 @@ pub struct KnownSettings {
     pub settings: ProjectSettings,
 }
 
-/// A release of dibs newer than the one running, which the project's server recommends.
+/// A release of yw newer than the one running, which the project's server recommends.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewerRelease {
     /// The version running.
@@ -211,8 +211,10 @@ pub struct StatusView {
 pub struct UnackedLine {
     /// The message.
     pub message: MessageId,
-    /// Who wrote it.
+    /// Who wrote it: a member's handle, or `dibs`.
     pub sender: Handle,
+    /// Whether yw wrote it, in the project's name; the brief then names yw as its sender.
+    pub from_dibs: bool,
     /// The subject of its conversation.
     pub subject: Subject,
     /// How much it asks for the member's attention.
@@ -227,7 +229,7 @@ pub struct InboxView {
     pub unread_from_people: u64,
     /// Those conversations, newest activity first.
     pub people: Vec<UnreadLine>,
-    /// How many conversations have messages dibs wrote that the member has not read.
+    /// How many conversations have messages yw wrote that the member has not read.
     pub unread_from_dibs: u64,
     /// The messages that ask the member for an acknowledgement they have not given, newest first.
     pub unacked: Vec<UnackedLine>,
@@ -272,7 +274,7 @@ pub struct GrantAskLine {
     pub holder_item: ItemId,
     /// That item's reference in an outside tracker, when it has one.
     pub holder_reference: Option<ExternalRef>,
-    /// Whether dibs leaves it to the member and never grants it on their behalf, because a revoke
+    /// Whether yw leaves it to the member and never grants it on their behalf, because a revoke
     /// of theirs stands against it.
     pub left_to_holder: bool,
 }
@@ -288,7 +290,7 @@ pub struct PendingMessage {
     pub item: Option<ItemId>,
     /// Who wrote it: a member's handle, or `dibs`.
     pub sender: Handle,
-    /// Whether dibs wrote it, in the project's name; it may quote a member's words.
+    /// Whether yw wrote it, in the project's name; it may quote a member's words.
     pub from_dibs: bool,
     /// The subject of its thread.
     pub subject: Subject,
@@ -818,7 +820,7 @@ pub trait Workspace {
     fn worktree_pool_refused(&self) -> Option<String>;
 
     /// What the person should change in the checkout's configuration file, a sentence: tables it
-    /// holds that dibs never reads from it, and where they belong. `None` when there is nothing to
+    /// holds that yw never reads from it, and where they belong. `None` when there is nothing to
     /// change. Read from this machine alone.
     fn config_advice(&self) -> Option<String>;
 }
@@ -858,7 +860,7 @@ pub trait LocalCache {
     /// The settings and the member, as last fetched.
     ///
     /// # Errors
-    /// [`PortError::Refused`] when the cached settings use something this dibs does not know.
+    /// [`PortError::Refused`] when the cached settings use something this yw does not know.
     fn settings(&self) -> Result<Option<Cached<KnownSettings>>, PortError>;
 
     /// The status as last fetched.

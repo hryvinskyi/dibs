@@ -4,15 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{% block title %}{% endblock %} · {{ shell.project }} · dibs</title>
-<link rel="stylesheet" href="/ui/static/{{ shell.assets }}/dibs.css">
+<title>{% block title %}{% endblock %} · {{ shell.project }} · Yardwright</title>
+<link rel="stylesheet" href="/ui/static/{{ shell.assets }}/yw.css">
 <script type="module" src="/ui/static/{{ shell.assets }}/main.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="app" data-screen="{{ shell.screen.name() }}" data-stream-url="/ui/events/stream" data-session-url="/ui/session" data-login-url="/ui/login" data-after="{{ shell.after }}" data-changed-kinds="{{ shell.changed_kinds }}">
 <aside id="rail" class="rail" data-region="rail" aria-label="Project">
-  <div class="brand"><span><a href="/ui/"><b>dibs</b></a> <span>{{ shell.project }}</span></span><button class="btn btn--small" type="button" data-rail-toggle aria-controls="rail" aria-expanded="false" hidden>Menu</button></div>
+  <div class="brand"><span><a href="/ui/"><b>Yardwright</b></a> <span>{{ shell.project }}</span></span><button class="btn btn--small" type="button" data-rail-toggle aria-controls="rail" aria-expanded="false" hidden>Menu</button></div>
   <form data-search method="get" action="/ui/search" role="search"><input class="searchbtn" name="q" type="search" aria-label="Search everything" placeholder="Search everything"><kbd data-kbd-mac="⌘K" data-kbd-other="Ctrl K">⌘K</kbd></form>
   <nav class="nav" aria-label="Main"><ul>
     {% for entry in shell.rail.nav %}<li><a href="{{ entry.screen.path() }}"{% if entry.current %} aria-current="page"{% endif %}>{{ entry.screen.label() }}{% match entry.count %}{% when Some(crate::ui::shell::NavCount::Plain(n)) %}<span class="k">{{ n }}</span>{% when Some(crate::ui::shell::NavCount::Held(n)) %}<span class="k">{{ n }} held</span>{% when Some(crate::ui::shell::NavCount::Unread(n)) %}<span class="k{% if *n > 0 %} k--hot{% endif %}">{{ n }}</span><span class="visually-hidden">unread</span>{% when Some(crate::ui::shell::NavCount::Waiting(n)) %}<span class="k{% if *n > 0 %} k--hot{% endif %}">{{ n }}</span><span class="visually-hidden">waiting</span>{% when None %}{% endmatch %}</a></li>

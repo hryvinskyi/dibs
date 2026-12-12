@@ -98,8 +98,8 @@ mod tests {
     #[test]
     fn the_lock_file_sits_beside_the_database() {
         assert_eq!(
-            DatabaseHold::lock_path(Path::new("/data/dibs.db")),
-            PathBuf::from("/data/dibs.db.lock")
+            DatabaseHold::lock_path(Path::new("/data/yw.db")),
+            PathBuf::from("/data/yw.db.lock")
         );
     }
 }

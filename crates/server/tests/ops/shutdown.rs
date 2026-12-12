@@ -3,10 +3,10 @@ use std::net::TcpStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dibs_app::use_cases::ItemQuery;
-use dibs_server::adapters::BroadcastNotifier;
-use dibs_server::serve::use_cases;
-use dibs_store_sqlite::SqliteStore;
+use yw_app::use_cases::ItemQuery;
+use yw_server::adapters::BroadcastNotifier;
+use yw_server::serve::use_cases;
+use yw_store_sqlite::SqliteStore;
 
 use crate::support::{Place, Server, init, status_of, wal};
 

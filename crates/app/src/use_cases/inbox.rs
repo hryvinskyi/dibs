@@ -5,18 +5,18 @@ use std::sync::Arc;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::delivery::DeliverySubject;
-use dibs_domain::grant::AskedGrant;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, MessageId, ThreadId};
-use dibs_domain::message::{Recipients, handed_to_sessions, speaks_for};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::ProjectSettings;
-use dibs_domain::wide::ask_awaits;
+use yw_domain::area::QualifiedArea;
+use yw_domain::delivery::DeliverySubject;
+use yw_domain::grant::AskedGrant;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, MessageId, ThreadId};
+use yw_domain::message::{Recipients, handed_to_sessions, speaks_for};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::ProjectSettings;
+use yw_domain::wide::ask_awaits;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::slot::SlotName;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::slot::SlotName;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -64,17 +64,17 @@ pub struct InboxView {
     /// activity first, read or not: `unread_only` never leaves one out.
     pub awaiting_ack: Vec<NamedSummary>,
     /// How many of the threads the caller may read have unread messages from people and from
-    /// dibs, whatever `unread_only` leaves out of `threads`.
+    /// yw, whatever `unread_only` leaves out of `threads`.
     pub unread_conversations: UnreadConversations,
 }
 
 /// How many conversations have messages the reader has not read, by who wrote them: a member, or
-/// dibs. A conversation with unread messages of both is counted in both.
+/// yw. A conversation with unread messages of both is counted in both.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct UnreadConversations {
     /// The conversations with unread messages a member wrote.
     pub from_people: u64,
-    /// The conversations with unread messages dibs wrote.
+    /// The conversations with unread messages yw wrote.
     pub from_dibs: u64,
 }
 
@@ -108,7 +108,7 @@ pub struct PendingGrantAsk {
     pub holder_item: ItemName,
     /// When it was asked.
     pub asked_at: OffsetDateTime,
-    /// Whether dibs left it to the caller for good and no longer decides it on their behalf,
+    /// Whether yw left it to the caller for good and no longer decides it on their behalf,
     /// because a revoke of their grant to the asker in the area stands.
     pub left_to_holder: bool,
 }
@@ -312,10 +312,10 @@ impl Inbox {
 /// within [`DELIVERABLE_FOR`], reaching the actor, and either awaiting their acknowledgement or
 /// unread and handed to sessions by what it is ([`handed_to_sessions`]: a member's message in a
 /// thread addressed to members at any importance, any other only when raised) — leaving out every
-/// announcement of a wide claim that has ended or that dibs acknowledged on its holder's behalf, and
+/// announcement of a wide claim that has ended or that yw acknowledged on its holder's behalf, and
 /// every message already delivered to one of their sessions. Only the threads that may hold such a message are opened: one with a raised message
 /// the actor has not read, or one addressed to members with unread messages a member wrote, so the
-/// notices dibs wrote at normal importance cost nothing however many are unread, even in a thread
+/// notices yw wrote at normal importance cost nothing however many are unread, even in a thread
 /// whose raised messages were all read. A message awaiting the actor's acknowledgement is found
 /// through what awaits it, read or not, and needs no thread opened.
 async fn deliverable(
@@ -411,16 +411,16 @@ fn may_hand_over(summary: &ThreadSummary) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::message::{Body, SessionLabel, Subject};
+    use yw_domain::handle::Handle;
+    use yw_domain::message::{Body, SessionLabel, Subject};
 
     use super::*;
     use crate::use_cases::testing::Env;
-    use dibs_domain::message::Importance;
+    use yw_domain::message::Importance;
 
     use crate::actor::Actor;
     use crate::use_cases::{AckMessage, Addressees, MarkRead, StartThread, StartThreadInput};
-    use dibs_domain::ids::ThreadId;
+    use yw_domain::ids::ThreadId;
 
     fn input(to: Addressees, subject: &str) -> StartThreadInput {
         StartThreadInput {
@@ -509,14 +509,14 @@ mod tests {
         );
     }
 
-    /// Stores a conversation dibs started for alice about nothing, with one message of its own.
+    /// Stores a conversation yw started for alice about nothing, with one message of its own.
     async fn notice_to_alice(env: &Env, id: u64) {
         let thread = ThreadRecord {
             id: ThreadId(id),
             subject: Subject::parse(&format!("Notice {id}")).unwrap(),
             item: None,
-            author: dibs_domain::message::Author::System,
-            recipients: dibs_domain::message::Recipients::Members(
+            author: yw_domain::message::Author::System,
+            recipients: yw_domain::message::Recipients::Members(
                 [env.alice.actor.member].into_iter().collect(),
             ),
             created_at: env.now(),
@@ -524,7 +524,7 @@ mod tests {
         let message = MessageRecord {
             id: MessageId(id),
             thread: thread.id,
-            author: dibs_domain::message::Author::System,
+            author: yw_domain::message::Author::System,
             label: SessionLabel::parse("dibs").unwrap(),
             body: Body::parse("Something happened to your claim.").unwrap(),
             importance: Importance::Normal,
@@ -538,7 +538,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_inbox_counts_the_conversations_unread_from_people_apart_from_those_from_dibs() {
+    async fn the_inbox_counts_the_conversations_unread_from_people_apart_from_those_from_yw() {
         let env = Env::new().await;
         let start = StartThread::new(&env.deps);
         let to_alice = || Addressees::Members(vec![Handle::parse("alice").unwrap()]);
@@ -593,7 +593,7 @@ mod tests {
         assert_eq!(
             bobs.unread_conversations,
             UnreadConversations::default(),
-            "bob may read none of dibs's notices to alice, and wrote the rest"
+            "bob may read none of yw's notices to alice, and wrote the rest"
         );
     }
 
@@ -800,7 +800,7 @@ mod tests {
         assert_eq!(
             deliverable_ids(&env, &env.alice.actor).await,
             [raised_to_everyone, reply, to_alice],
-            "a normal message to the whole project and dibs's normal notice wait for the brief; \
+            "a normal message to the whole project and yw's normal notice wait for the brief; \
              a reply in a conversation she started reaches her as its author"
         );
         crate::use_cases::ClaimDelivery::new(&env.deps)
@@ -824,7 +824,7 @@ mod tests {
         );
     }
 
-    /// Writes a message of dibs to bob in the conversation `thread`, starting it when it is new.
+    /// Writes a message of yw to bob in the conversation `thread`, starting it when it is new.
     async fn notice_to_bob(env: &Env, thread: ThreadId, id: u64, importance: Importance) {
         let mut tx = env.deps.store.begin().await.unwrap();
         if tx.thread(env.project, thread).await.unwrap().is_none() {
@@ -832,8 +832,8 @@ mod tests {
                 id: thread,
                 subject: Subject::parse("Your claim on billing").unwrap(),
                 item: None,
-                author: dibs_domain::message::Author::System,
-                recipients: dibs_domain::message::Recipients::Members(
+                author: yw_domain::message::Author::System,
+                recipients: yw_domain::message::Recipients::Members(
                     [env.bob.actor.member].into_iter().collect(),
                 ),
                 created_at: env.now(),
@@ -843,7 +843,7 @@ mod tests {
         let message = MessageRecord {
             id: MessageId(id),
             thread,
-            author: dibs_domain::message::Author::System,
+            author: yw_domain::message::Author::System,
             label: SessionLabel::parse("dibs").unwrap(),
             body: Body::parse("Something happened to your claim.").unwrap(),
             importance,
@@ -892,7 +892,7 @@ mod tests {
     async fn an_ended_wide_claims_announcement_is_neither_delivered_nor_awaited_and_grants_nothing()
     {
         use crate::use_cases::{ClaimItem, ClaimItemInput, Release, Unacked, WideInput};
-        use dibs_domain::wide::WideReason;
+        use yw_domain::wide::WideReason;
 
         let env = Env::new().await;
         let held = env.item("gh:acme/widgets#1").await;
@@ -984,8 +984,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_announcement_dibs_acknowledged_for_its_holder_is_neither_delivered_nor_awaited() {
-        use dibs_domain::grant::GrantDecision;
+    async fn an_announcement_yw_acknowledged_for_its_holder_is_neither_delivered_nor_awaited() {
+        use yw_domain::grant::GrantDecision;
 
         let env = Env::new().await;
         let (announced, _) = env.announce_billing_to_alice().await;
@@ -1009,7 +1009,7 @@ mod tests {
             .unwrap();
         assert!(
             !acked.announcement_ended,
-            "the wide claim still stands: only dibs answered its announcement"
+            "the wide claim still stands: only yw answered its announcement"
         );
     }
 

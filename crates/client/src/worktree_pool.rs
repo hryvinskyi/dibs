@@ -2,13 +2,13 @@
 //! the mark of each worktree of it that was prepared.
 //!
 //! Both live in the repository's git directories, never in a work tree. The settings are the
-//! `[worktrees]` table of `dibs/worktrees.toml` in the repository's common directory (`.git/` of an
+//! `[worktrees]` table of `yw/worktrees.toml` in the repository's common directory (`.git/` of an
 //! ordinary clone): where the worktrees live, how many there are and which commands of the project
 //! prepare, reset and stop one. Those commands run on the machine of whoever reads the file, so the
 //! file is one no branch can carry — git never tracks, pulls or checks out what lies in its own
 //! directory — and a command in it is only ever the member's own. A worktree of the pool is marked
-//! prepared by `dibs/pool-worktree.toml` in its own git directory (`.git/worktrees/<id>/`), whose
-//! `[pool_worktree]` table names the checkout that lends it and its name, so nothing dibs writes
+//! prepared by `yw/pool-worktree.toml` in its own git directory (`.git/worktrees/<id>/`), whose
+//! `[pool_worktree]` table names the checkout that lends it and its name, so nothing yw writes
 //! about a worktree lies in its tree.
 
 use std::fs;
@@ -19,18 +19,18 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use time::Duration;
 
-use dibs_domain::settings::parse_duration;
-use dibs_domain::worktree::{PoolId, PoolIdError, WorktreeName};
+use yw_domain::settings::parse_duration;
+use yw_domain::worktree::{PoolId, PoolIdError, WorktreeName};
 
 use crate::checkout::{CheckoutError, lexical};
 use crate::git_dirs::GitDirs;
 use crate::paths::{plain, resolved};
 
 /// Where a repository's pool settings live, from its common directory.
-pub const SETTINGS_FILE: &str = "dibs/worktrees.toml";
+pub const SETTINGS_FILE: &str = "yw/worktrees.toml";
 
 /// Where a pool worktree's mark lives, from its own git directory.
-pub const MARKER_FILE: &str = "dibs/pool-worktree.toml";
+pub const MARKER_FILE: &str = "yw/pool-worktree.toml";
 
 /// The pool of worktrees a checkout lends: `<prefix>1` to `<prefix><count>` under `root`, and the
 /// project's commands that prepare a missing one, reset a reused one and stop the environment of
@@ -287,7 +287,7 @@ pub fn write_marker(dirs: &GitDirs, mark: &PoolWorktree) -> io::Result<()> {
         },
     };
     let text = toml::to_string(&file).map_err(io::Error::other)?;
-    let mut temp = tempfile::Builder::new().prefix(".dibs-").tempfile_in(dir)?;
+    let mut temp = tempfile::Builder::new().prefix(".yw-").tempfile_in(dir)?;
     temp.write_all(text.as_bytes())?;
     temp.persist(&path).map_err(|error| error.error)?;
     Ok(())
@@ -317,7 +317,7 @@ mod tests {
 
     fn parse(text: &str) -> Result<Option<WorktreeSettings>, CheckoutError> {
         parse_settings(
-            Path::new("/home/alice/widgets/.git/dibs/worktrees.toml"),
+            Path::new("/home/alice/widgets/.git/yw/worktrees.toml"),
             text,
             Path::new("/home/alice/widgets"),
         )
@@ -361,7 +361,7 @@ mod tests {
         for (text, needle) in [
             (format!("{POOL}size = 4\n"), "size"),
             (
-                format!("server = \"https://dibs.example.com\"\n{POOL}"),
+                format!("server = \"https://yw.example.com\"\n{POOL}"),
                 "server",
             ),
             (POOL.replace("count = 3", "count = 0"), "count is 1 to 32"),
@@ -399,9 +399,9 @@ mod tests {
         assert_eq!(read_settings(&dirs, &checkout).unwrap(), None);
         assert_eq!(
             settings_file(&dirs),
-            checkout.join(".git/dibs/worktrees.toml")
+            checkout.join(".git/yw/worktrees.toml")
         );
-        fs::create_dir_all(checkout.join(".git/dibs")).unwrap();
+        fs::create_dir_all(checkout.join(".git/yw")).unwrap();
         fs::write(settings_file(&dirs), POOL).unwrap();
         let pool = read_settings(&dirs, &checkout).unwrap().unwrap();
         assert_eq!(pool.root, dir.path().join("widgets-worktrees"));
@@ -420,7 +420,7 @@ mod tests {
         write_marker(&dirs, &mark).unwrap();
         write_marker(&dirs, &mark).unwrap();
         assert_eq!(read_marker(&dirs), Some(mark));
-        assert!(worktree.join(".git/dibs/pool-worktree.toml").is_file());
+        assert!(worktree.join(".git/yw/pool-worktree.toml").is_file());
         let text = fs::read_to_string(marker_file(&dirs)).unwrap();
         assert!(text.contains("[pool_worktree]"), "{text}");
         fs::write(
@@ -447,7 +447,7 @@ mod tests {
         assert_eq!(
             settings_file(&dirs).to_string_lossy(),
             ordinary
-                .join(r"widgets\.git\dibs\worktrees.toml")
+                .join(r"widgets\.git\yw\worktrees.toml")
                 .to_string_lossy()
         );
 
@@ -460,9 +460,9 @@ mod tests {
         write_marker(&dirs, &mark).unwrap();
         assert!(
             ordinary
-                .join(r"worktree2\.git\dibs\pool-worktree.toml")
+                .join(r"worktree2\.git\yw\pool-worktree.toml")
                 .is_file(),
-            "the mark lies in the git directory's dibs directory"
+            "the mark lies in the git directory's yw directory"
         );
         assert_eq!(read_marker(&dirs), Some(mark));
     }

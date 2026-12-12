@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dibs_domain::project::ProjectSlug;
+use yw_domain::project::ProjectSlug;
 
 use crate::authority::Operator;
 use crate::dependencies::Dependencies;
@@ -40,8 +40,8 @@ impl OperateProject {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::member::Role;
+    use yw_domain::handle::Handle;
+    use yw_domain::member::Role;
 
     use super::*;
     use crate::use_cases::testing::{Env, new_member};

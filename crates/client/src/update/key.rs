@@ -86,7 +86,7 @@ mod tests {
         let (ours, text) = pair();
         let key = TrustedKey::parse(&text);
         let verifier = key.verifier().unwrap();
-        let data = b"abc  dibs-1.0.0-x86_64-unknown-linux-gnu.tar.gz\n";
+        let data = b"abc  yw-1.0.0-x86_64-unknown-linux-gnu.tar.gz\n";
         verifier.verify(data, &sign(&ours, data)).unwrap();
         let (other, _) = pair();
         for (signature, what) in [

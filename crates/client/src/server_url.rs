@@ -1,4 +1,4 @@
-//! The address of a dibs server, in one normalised form so that one server has one spelling in the
+//! The address of a yw server, in one normalised form so that one server has one spelling in the
 //! credentials file and in every cache key.
 
 use std::fmt;
@@ -19,7 +19,7 @@ pub struct ServerUrl(String);
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ServerUrlError {
     /// The text is no absolute URL.
-    #[error("'{text}' is not a server address; write it as https://dibs.example.com")]
+    #[error("'{text}' is not a server address; write it as https://yw.example.com")]
     Malformed {
         /// The text as given.
         text: String,
@@ -132,29 +132,29 @@ mod tests {
     #[test]
     fn every_spelling_of_one_server_normalises_to_one_form() {
         for text in [
-            "https://dibs.example.com",
-            "https://dibs.example.com/",
-            "HTTPS://Dibs.Example.COM",
-            "https://dibs.example.com:443/",
-            "  https://dibs.example.com  ",
+            "https://yw.example.com",
+            "https://yw.example.com/",
+            "HTTPS://YW.Example.COM",
+            "https://yw.example.com:443/",
+            "  https://yw.example.com  ",
         ] {
             assert_eq!(
                 ServerUrl::parse(text).unwrap().as_str(),
-                "https://dibs.example.com",
+                "https://yw.example.com",
                 "{text:?}"
             );
         }
         assert_eq!(
-            ServerUrl::parse("https://example.com:8443/dibs/")
+            ServerUrl::parse("https://example.com:8443/yw/")
                 .unwrap()
                 .as_str(),
-            "https://example.com:8443/dibs"
+            "https://example.com:8443/yw"
         );
         assert_eq!(
-            ServerUrl::parse("https://example.com/dibs")
+            ServerUrl::parse("https://example.com/yw")
                 .unwrap()
                 .route("/v1/me"),
-            "https://example.com/dibs/v1/me"
+            "https://example.com/yw/v1/me"
         );
     }
 
@@ -168,7 +168,7 @@ mod tests {
             assert!(ServerUrl::parse(text).is_ok(), "{text}");
         }
         assert!(matches!(
-            ServerUrl::parse("http://dibs.example.com"),
+            ServerUrl::parse("http://yw.example.com"),
             Err(ServerUrlError::Insecure { .. })
         ));
     }
@@ -176,7 +176,7 @@ mod tests {
     #[test]
     fn anything_else_is_refused() {
         for (text, expected) in [
-            ("dibs.example.com", "Malformed"),
+            ("yw.example.com", "Malformed"),
             ("", "Malformed"),
             ("ftp://example.com", "Scheme"),
             ("https://alice@example.com", "Extra"),

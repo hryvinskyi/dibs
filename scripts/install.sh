@@ -1,19 +1,19 @@
 #!/bin/sh
-# Installs the dibs command line from a release: picks the archive for this machine, checks it
-# against the release's SHA256SUMS, and puts `dibs` in ~/.local/bin. When minisign is installed, it
+# Installs the yw command line from a release: picks the archive for this machine, checks it
+# against the release's SHA256SUMS, and puts `yw` in ~/.local/bin. When minisign is installed, it
 # first checks that SHA256SUMS carries the release key's signature (SHA256SUMS.minisig).
 #
-#   curl -fsSL https://github.com/hryvinskyi/dibs/releases/latest/download/install.sh | sh
-#   curl -fsSL https://github.com/hryvinskyi/dibs/releases/latest/download/install.sh | sh -s -- --version 1.2.3
+#   curl -fsSL https://github.com/hryvinskyi/yardwright/releases/latest/download/install.sh | sh
+#   curl -fsSL https://github.com/hryvinskyi/yardwright/releases/latest/download/install.sh | sh -s -- --version 1.2.3
 #
 # Options:
 #   --version <v>   the release to install (1.2.3 or v1.2.3); the latest when absent
 #   -h, --help      this text
 #
 # Environment:
-#   DIBS_INSTALL_DIR   where `dibs` goes (default: $HOME/.local/bin)
-#   DIBS_RELEASE_URL   where releases are downloaded from, laid out as GitHub lays them out
-#                      (default: https://github.com/hryvinskyi/dibs/releases)
+#   YW_INSTALL_DIR   where `yw` goes (default: $HOME/.local/bin)
+#   YW_RELEASE_URL   where releases are downloaded from, laid out as GitHub lays them out
+#                    (default: https://github.com/hryvinskyi/yardwright/releases)
 #
 # Nothing is installed unless the archive's checksum matches the release's SHA256SUMS, and, with
 # minisign on the PATH, unless that file's signature verifies against the release key below.
@@ -21,14 +21,14 @@ set -eu
 
 # The public release key, the second line of keys/release.pub, written in when a release is built.
 # Anything but a minisign public key here means the script cannot verify signatures.
-release_key='@DIBS_RELEASE_KEY@'
+release_key='@YW_RELEASE_KEY@'
 
-release_url="${DIBS_RELEASE_URL:-https://github.com/hryvinskyi/dibs/releases}"
+release_url="${YW_RELEASE_URL:-https://github.com/hryvinskyi/yardwright/releases}"
 version=""
 
 say() { printf '%s\n' "$*"; }
 die() {
-  printf 'dibs install: %s\n' "$*" >&2
+  printf 'yw install: %s\n' "$*" >&2
   exit 1
 }
 
@@ -36,7 +36,7 @@ usage() {
   cat <<'TEXT'
 Usage: install.sh [--version <v>]
 
-Installs the dibs command line from a release into $DIBS_INSTALL_DIR, or ~/.local/bin.
+Installs the yw command line from a release into $YW_INSTALL_DIR, or ~/.local/bin.
 The archive is checked against the release's SHA256SUMS first.
 
   --version <v>   the release to install (1.2.3 or v1.2.3); the latest when absent
@@ -79,14 +79,14 @@ detect_target() {
       case "$machine" in
         arm64 | aarch64) target="aarch64-apple-darwin" ;;
         x86_64) target="x86_64-apple-darwin" ;;
-        *) die "there is no dibs release for $os on $machine." ;;
+        *) die "there is no yw release for $os on $machine." ;;
       esac
       ;;
     Linux)
       case "$machine" in
         x86_64 | amd64) target="x86_64-unknown-linux-gnu" ;;
         aarch64 | arm64) target="aarch64-unknown-linux-gnu" ;;
-        *) die "there is no dibs release for $os on $machine." ;;
+        *) die "there is no yw release for $os on $machine." ;;
       esac
       if ldd --version 2>&1 | grep -qi musl; then
         die "the Linux releases need glibc, and this system uses musl."
@@ -96,7 +96,7 @@ detect_target() {
       die "on Windows, install with install.ps1 from the same release, in PowerShell."
       ;;
     *)
-      die "there is no dibs release for $os on $machine."
+      die "there is no yw release for $os on $machine."
       ;;
   esac
 }
@@ -174,8 +174,8 @@ latest_version() {
   while read -r _ name; do
     name="${name#\*}"
     case "$name" in
-      dibs-*-"$target".tar.gz)
-        found="${name#dibs-}"
+      yw-*-"$target".tar.gz)
+        found="${name#yw-}"
         printf '%s\n' "${found%-"$target".tar.gz}"
         return 0
         ;;
@@ -186,8 +186,8 @@ latest_version() {
 
 detect_target
 
-install_dir="${DIBS_INSTALL_DIR:-${HOME:?HOME is not set; set DIBS_INSTALL_DIR to where dibs should go}/.local/bin}"
-work="$(mktemp -d "${TMPDIR:-/tmp}/dibs-install.XXXXXX")" || die "could not make a temporary directory."
+install_dir="${YW_INSTALL_DIR:-${HOME:?HOME is not set; set YW_INSTALL_DIR to where yw should go}/.local/bin}"
+work="$(mktemp -d "${TMPDIR:-/tmp}/yw-install.XXXXXX")" || die "could not make a temporary directory."
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -198,9 +198,9 @@ if [ -z "$version" ]; then
 fi
 
 base="$release_url/download/v$version"
-archive="dibs-$version-$target.tar.gz"
+archive="yw-$version-$target.tar.gz"
 
-say "Installing dibs $version for $target."
+say "Installing yw $version for $target."
 fetch "$base/SHA256SUMS" "$work/SHA256SUMS"
 verify_signature "$work/SHA256SUMS" "$base"
 expected="$(listed_hash "$work/SHA256SUMS" "$archive")" ||
@@ -213,17 +213,17 @@ fi
 
 mkdir "$work/unpacked"
 tar -xzf "$work/$archive" -C "$work/unpacked" || die "could not unpack $archive."
-binary="$work/unpacked/dibs-$version-$target/dibs"
-[ -f "$binary" ] || die "$archive holds no dibs binary."
+binary="$work/unpacked/yw-$version-$target/yw"
+[ -f "$binary" ] || die "$archive holds no yw binary."
 
 mkdir -p "$install_dir" || die "could not create $install_dir."
-cp "$binary" "$install_dir/.dibs.new.$$" || die "could not write into $install_dir."
-chmod 755 "$install_dir/.dibs.new.$$"
-mv -f "$install_dir/.dibs.new.$$" "$install_dir/dibs"
+cp "$binary" "$install_dir/.yw.new.$$" || die "could not write into $install_dir."
+chmod 755 "$install_dir/.yw.new.$$"
+mv -f "$install_dir/.yw.new.$$" "$install_dir/yw"
 
-say "Installed $install_dir/dibs."
+say "Installed $install_dir/yw."
 case ":${PATH:-}:" in
   *":$install_dir:"*) ;;
   *) say "$install_dir is not on your PATH; add it to your shell's profile." ;;
 esac
-say "Next: dibs login --server <url>, inside a checkout that has a .dibs.toml."
+say "Next: yw login --server <url>, inside a checkout that has a .yw.toml."

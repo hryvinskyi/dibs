@@ -9,8 +9,8 @@ use std::path::PathBuf;
 
 use semver::Version;
 
-use dibs_client::update::release::DEFAULT_RELEASES;
-use dibs_client::update::{Platform, TrustedKey};
+use yw_client::update::release::DEFAULT_RELEASES;
+use yw_client::update::{Platform, TrustedKey};
 
 use crate::failure::Failure;
 
@@ -18,10 +18,10 @@ use crate::failure::Failure;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The target triple this binary was built for.
-pub const TARGET: &str = env!("DIBS_TARGET");
+pub const TARGET: &str = env!("YW_TARGET");
 
 /// The variable that names where releases are downloaded from, laid out as the releases are.
-pub const RELEASES_VAR: &str = "DIBS_RELEASE_URL";
+pub const RELEASES_VAR: &str = "YW_RELEASE_URL";
 
 /// The release key, as `keys/release.pub` held it when this binary was built.
 const RELEASE_KEY: &str = include_str!("../../../keys/release.pub");
@@ -29,15 +29,15 @@ const RELEASE_KEY: &str = include_str!("../../../keys/release.pub");
 /// What the background sync does with a newer release the server recommends.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackgroundUpdate {
-    /// Installs it, as `dibs self-update` would.
+    /// Installs it, as `yw self-update` would.
     Install,
-    /// Only remembers it, so the brief tells the person to run `dibs self-update`.
+    /// Only remembers it, so the brief tells the person to run `yw self-update`.
     NotifyOnly,
 }
 
 /// On Windows the detached sync keeps the output pipe of the hook that started it open for as long
 /// as it runs, so a download there would hold the host waiting on that hook; the background only
-/// tells, and `dibs self-update` in a terminal installs.
+/// tells, and `yw self-update` in a terminal installs.
 #[cfg(windows)]
 pub const BACKGROUND_UPDATE: BackgroundUpdate = BackgroundUpdate::NotifyOnly;
 
@@ -53,7 +53,7 @@ pub fn installed() -> Result<Version, Failure> {
     Version::parse(VERSION).map_err(|_| {
         Failure::config(
             "no_version",
-            "This build of dibs names no release version, so it cannot update itself.",
+            "This build of yw names no release version, so it cannot update itself.",
         )
     })
 }
@@ -68,7 +68,7 @@ pub fn platform() -> Platform {
     Platform::new(TARGET)
 }
 
-/// Where releases are downloaded from: `DIBS_RELEASE_URL`, else the public repository's releases.
+/// Where releases are downloaded from: `YW_RELEASE_URL`, else the public repository's releases.
 pub fn releases_url(env: &HashMap<String, String>) -> String {
     env.get(RELEASES_VAR)
         .filter(|value| !value.trim().is_empty())
@@ -87,7 +87,7 @@ pub fn running_binary() -> Result<PathBuf, Failure> {
             tracing::debug!(error = %error, "the running binary could not be found");
             Failure::config(
                 "no_binary",
-                "dibs could not find the file it runs from, so it cannot update itself.",
+                "yw could not find the file it runs from, so it cannot update itself.",
             )
         })
 }

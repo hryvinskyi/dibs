@@ -15,7 +15,7 @@ use crate::event::HostEvent;
 use crate::outcome::GuardOutcome;
 use crate::push::McpExtension;
 
-/// A host's id: the name `dibs hook <host> <event>` takes and the agent label its sessions report.
+/// A host's id: the name `yw hook <host> <event>` takes and the agent label its sessions report.
 /// It is 1 to 32 characters of lowercase ASCII letters, digits and `-`, starting with a letter or
 /// digit; the conformance kit checks that.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -105,7 +105,7 @@ pub struct WorktreeTerms {
 }
 
 impl WorktreeTerms {
-    /// The timeout dibs's integrations give the hook that answers a wanted worktree: long enough to
+    /// The timeout yw's integrations give the hook that answers a wanted worktree: long enough to
     /// wait for a worktree to be freed and to reset it. `cargo xtask integrations` writes it into
     /// the hook configuration of every integration that declares where it goes, so the two cannot
     /// drift.
@@ -125,18 +125,18 @@ impl WorktreeTerms {
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ParseError {
     /// The host has no event of this name, or none the guard listens to.
-    #[error("the event '{0}' is not one this host sends to dibs")]
+    #[error("the event '{0}' is not one this host sends to yw")]
     UnknownEvent(String),
     /// The input is not in the host's format.
     #[error("the hook input could not be read: {0}")]
     Malformed(String),
-    /// The input is in a version of the format this dibs does not read.
-    #[error("the hook input uses protocol {0}, which this dibs does not read; update dibs")]
+    /// The input is in a version of the format this yw does not read.
+    #[error("the hook input uses protocol {0}, which this yw does not read; update yw")]
     UnsupportedProtocol(u64),
 }
 
 /// Something on this machine that shows a host's integration is installed, checked by
-/// `dibs doctor`. The adapter names it; the command line looks.
+/// `yw doctor`. The adapter names it; the command line looks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Probe {
     /// A program on the `PATH`.
@@ -164,7 +164,7 @@ pub trait HostAdapter: Send + Sync {
     fn capabilities(&self) -> Capabilities;
 
     /// Reads the host's input for the event named `event` (the name the host's hook
-    /// configuration passes to `dibs hook <host> <event>`).
+    /// configuration passes to `yw hook <host> <event>`).
     ///
     /// # Errors
     /// [`ParseError`] when the event is not one of the host's or the input is not in its format.

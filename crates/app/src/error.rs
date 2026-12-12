@@ -2,29 +2,29 @@
 
 use thiserror::Error;
 
-use dibs_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
-use dibs_domain::delivery::DeliveryRefused;
-use dibs_domain::dependency::DependencyRefused;
-use dibs_domain::edit::EditCheckRefused;
-use dibs_domain::escalation::EscalationRefused;
-use dibs_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
-use dibs_domain::import::BatchRefused;
-use dibs_domain::item::{CreateRefused, ItemStatus};
-use dibs_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
-use dibs_domain::notify::{AddressError, ConfirmRefused};
-use dibs_domain::repo::RepoId;
-use dibs_domain::review::{DropRefused, ReviewRefused};
-use dibs_domain::settings::{AreaLookupError, SettingsError};
-use dibs_domain::slot::{BeatRefused, SlotRefused};
-use dibs_domain::wide::WideScopeError;
-use dibs_domain::worktree::WorktreeRefused;
+use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
+use yw_domain::delivery::DeliveryRefused;
+use yw_domain::dependency::DependencyRefused;
+use yw_domain::edit::EditCheckRefused;
+use yw_domain::escalation::EscalationRefused;
+use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::import::BatchRefused;
+use yw_domain::item::{CreateRefused, ItemStatus};
+use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
+use yw_domain::notify::{AddressError, ConfirmRefused};
+use yw_domain::repo::RepoId;
+use yw_domain::review::{DropRefused, ReviewRefused};
+use yw_domain::settings::{AreaLookupError, SettingsError};
+use yw_domain::slot::{BeatRefused, SlotRefused};
+use yw_domain::wide::WideScopeError;
+use yw_domain::worktree::WorktreeRefused;
 
 use crate::named::Refusal;
 use crate::ports::StoreError;
 use crate::token::TokenPrefix;
-use dibs_domain::project::ProjectSlug;
+use yw_domain::project::ProjectSlug;
 
 /// What a request named that does not exist in the caller's project. A record of another project is
 /// reported the same way, so the answer never confirms that it exists.
@@ -217,7 +217,7 @@ pub enum AppError {
     )]
     ChannelUnavailable,
     /// The channel did not take the confirmation code sent to the address.
-    #[error("dibs could not reach that address; check it and set the channel again")]
+    #[error("yw could not reach that address; check it and set the channel again")]
     ChannelUnreachable,
     /// The address is not one of that kind of channel; the error names the rule it breaks.
     #[error(transparent)]
@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn a_worktree_refusal_has_a_code_of_its_own() {
-        let name = dibs_domain::worktree::WorktreeName::parse("worktree1").unwrap();
+        let name = yw_domain::worktree::WorktreeName::parse("worktree1").unwrap();
         let cases = [
             (WorktreeRefused::NoNames, "worktree_names_invalid"),
             (

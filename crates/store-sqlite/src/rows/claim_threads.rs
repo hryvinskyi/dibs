@@ -1,13 +1,13 @@
-//! Which conversation dibs keeps with each claim's holder about that claim.
+//! Which conversation yw keeps with each claim's holder about that claim.
 
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{ClaimThreadRows, StoreResult};
-use dibs_app::records::ClaimThread;
-use dibs_domain::claim::ClaimInstance;
-use dibs_domain::ids::{ItemId, MemberId, ProjectId, ThreadId};
+use yw_app::ports::{ClaimThreadRows, StoreResult};
+use yw_app::records::ClaimThread;
+use yw_domain::claim::ClaimInstance;
+use yw_domain::ids::{ItemId, MemberId, ProjectId, ThreadId};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, nanos, opt_nanos};

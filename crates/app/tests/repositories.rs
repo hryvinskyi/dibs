@@ -8,28 +8,28 @@ mod repositories {
 
     use time::OffsetDateTime;
 
-    use dibs_app::Actor;
-    use dibs_app::fakes::Fakes;
-    use dibs_app::use_cases::{
+    use yw_app::Actor;
+    use yw_app::fakes::Fakes;
+    use yw_app::use_cases::{
         ClaimItemInput, CreateItemInput, CreateMemberInput, EditCheckInput, InitProjectInput,
         NewMember, RegisterSessionInput, UseCases,
     };
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::claim::ClaimOutcome;
-    use dibs_domain::edit::Verdict;
-    use dibs_domain::event::EventKind;
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::{ItemId, SessionId};
-    use dibs_domain::item::{ExternalRef, ItemRepository, Title};
-    use dibs_domain::member::DisplayName;
-    use dibs_domain::member::Role;
-    use dibs_domain::message::SessionLabel;
-    use dibs_domain::paths::RepoPath;
-    use dibs_domain::project::ProjectSlug;
-    use dibs_domain::repo::RepoId;
-    use dibs_domain::session::AgentLabel;
-    use dibs_domain::session::HostName;
-    use dibs_domain::settings::SettingsDocument;
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::claim::ClaimOutcome;
+    use yw_domain::edit::Verdict;
+    use yw_domain::event::EventKind;
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::{ItemId, SessionId};
+    use yw_domain::item::{ExternalRef, ItemRepository, Title};
+    use yw_domain::member::DisplayName;
+    use yw_domain::member::Role;
+    use yw_domain::message::SessionLabel;
+    use yw_domain::paths::RepoPath;
+    use yw_domain::project::ProjectSlug;
+    use yw_domain::repo::RepoId;
+    use yw_domain::session::AgentLabel;
+    use yw_domain::session::HostName;
+    use yw_domain::settings::SettingsDocument;
 
     const SETTINGS: &str = r#"{
         "repos": [
@@ -318,7 +318,7 @@ mod repositories {
             .list_events
             .execute(
                 &project.importer,
-                dibs_app::use_cases::EventCursor::Start,
+                yw_app::use_cases::EventCursor::Start,
                 100,
             )
             .await

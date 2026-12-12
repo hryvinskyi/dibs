@@ -1,11 +1,11 @@
-//! `dibs sync`: what a hook leaves to the background, done now — the heartbeat when it is due,
+//! `yw sync`: what a hook leaves to the background, done now — the heartbeat when it is due,
 //! the settings, status and inbox caches refreshed when they are old, the signs of life left in
 //! the worktrees of the project's pools on this machine sent when one is newer than the last
 //! sending a minute ago or more, and, with a fresh inbox, the deliveries it owes claimed for the
 //! session of a host that can show them.
 //!
 //! With `--update`, and at most once a day, it also asks the server which client it recommends and,
-//! when that is newer than this one, installs it as `dibs self-update` would — after the sync lock
+//! when that is newer than this one, installs it as `yw self-update` would — after the sync lock
 //! is let go, so the download keeps no hook's sync waiting — where the platform lets the background
 //! install ([`release::BACKGROUND_UPDATE`]); elsewhere it only remembers the version for the brief. The check is made even while the server
 //! counts as unreachable, as that is how a client the server no longer serves learns what to
@@ -50,19 +50,19 @@ use std::time::Duration as StdDuration;
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use dibs_agent_host::delivery;
-use dibs_agent_host::ports::{ClaimedDelivery as GuardClaim, LocalCache, Pending, SessionRef};
-use dibs_agent_host::timing::HookTimings;
-use dibs_agent_host::upkeep::{DEFAULT_HEARTBEAT, Due, Freshness, HEARTBEAT_KEPT, circuit_open};
-use dibs_agent_host::{HostId, SessionKey};
-use dibs_client::Client;
-use dibs_client::api::OnBranch;
-use dibs_client::branch::current_branch;
-use dibs_client::checkout::Checkout;
-use dibs_client::update::{Updated, Wanted};
-use dibs_domain::report::{DayReport, MachineId};
-use dibs_domain::session::CheckoutToken;
 use semver::Version;
+use yw_agent_host::delivery;
+use yw_agent_host::ports::{ClaimedDelivery as GuardClaim, LocalCache, Pending, SessionRef};
+use yw_agent_host::timing::HookTimings;
+use yw_agent_host::upkeep::{DEFAULT_HEARTBEAT, Due, Freshness, HEARTBEAT_KEPT, circuit_open};
+use yw_agent_host::{HostId, SessionKey};
+use yw_client::Client;
+use yw_client::api::OnBranch;
+use yw_client::branch::current_branch;
+use yw_client::checkout::Checkout;
+use yw_client::update::{Updated, Wanted};
+use yw_domain::report::{DayReport, MachineId};
+use yw_domain::session::CheckoutToken;
 
 use crate::cli::SyncArgs;
 use crate::commands::self_update;
@@ -83,7 +83,7 @@ use crate::hosts;
 use crate::release::{self, BackgroundUpdate};
 
 /// How long a sync run from the command line waits for the project's sync lock, so a person's
-/// `dibs sync` stays quick.
+/// `yw sync` stays quick.
 const LOCK_PATIENCE: StdDuration = StdDuration::from_secs(1);
 
 /// What a sync did.
@@ -107,7 +107,7 @@ struct Synced {
     update: Option<String>,
 }
 
-/// Runs `dibs sync`.
+/// Runs `yw sync`.
 ///
 /// # Errors
 /// A configuration [`Failure`] outside a checkout or without a token; an unreachable one when the
@@ -130,7 +130,7 @@ async fn sync_now(args: SyncArgs, ctx: &Context) -> Result<(), Failure> {
     let Some(checkout) = ctx.checkout()? else {
         return Err(Failure::config(
             "no_checkout",
-            "No .dibs.toml was found here or above in this repository; run dibs sync inside a checkout.",
+            "No .yw.toml was found here or above in this repository; run yw sync inside a checkout.",
         ));
     };
     let remote = Remote::new(&checkout, &ctx.locations()?, ctx.env());
@@ -145,7 +145,7 @@ async fn sync_now(args: SyncArgs, ctx: &Context) -> Result<(), Failure> {
         say(
             &args,
             ctx,
-            "Another dibs sync is running for this project; it does the work.",
+            "Another yw sync is running for this project; it does the work.",
         );
         return Ok(());
     };
@@ -291,28 +291,28 @@ async fn recommended(remote: &Remote, now: OffsetDateTime) -> Option<Version> {
     versions.latest_client.filter(|latest| *latest > installed)
 }
 
-/// Installs the recommended version as `dibs self-update --version` would, where the platform lets
+/// Installs the recommended version as `yw self-update --version` would, where the platform lets
 /// the background install, and says what came of it.
 async fn install_recommended(latest: Version, policy: BackgroundUpdate, ctx: &Context) -> String {
     if policy == BackgroundUpdate::NotifyOnly {
         return notify_only(&latest);
     }
     match self_update::install(Wanted::Exactly(latest.clone()), ctx).await {
-        Ok(Updated::Installed { from, to }) => format!("Updated dibs from {from} to {to}."),
-        Ok(Updated::Current(version)) => format!("dibs {version} is installed."),
+        Ok(Updated::Installed { from, to }) => format!("Updated yw from {from} to {to}."),
+        Ok(Updated::Current(version)) => format!("yw {version} is installed."),
         Err(failure) => {
             tracing::debug!(
                 code = failure.code,
                 "the recommended version was not installed"
             );
-            format!("dibs {latest} was not installed: {}", failure.message)
+            format!("yw {latest} was not installed: {}", failure.message)
         }
     }
 }
 
 /// What the background says of a recommended version it does not install.
 fn notify_only(latest: &Version) -> String {
-    format!("dibs {latest} is recommended; run dibs self-update in a terminal to install it.")
+    format!("yw {latest} is recommended; run yw self-update in a terminal to install it.")
 }
 
 /// The checkout a sync runs in, what the guard remembers of its project, the token the checkout
@@ -533,7 +533,7 @@ const fn reports_only(args: &SyncArgs) -> bool {
 }
 
 /// The session the heartbeat is for: the host's session the command names, or this machine's
-/// command-line session when it names none. A host this dibs does not link, or a session id no
+/// command-line session when it names none. A host this yw does not link, or a session id no
 /// host could have sent, has no session to keep alive.
 fn session(args: &SyncArgs) -> Option<SessionRef> {
     let (Some(host), Some(key)) = (args.host.as_deref(), args.session.as_deref()) else {
@@ -624,7 +624,7 @@ mod tests {
             HashMap::new(),
             dir.path().to_path_buf(),
             Printer::new(false, false),
-            dibs_client::ClientOptions::default(),
+            yw_client::ClientOptions::default(),
         );
         let runtime = tokio::runtime::Builder::new_current_thread()
             .build()
@@ -635,7 +635,7 @@ mod tests {
             &ctx,
         ));
         assert_eq!(said, notify_only(&Version::new(9, 0, 0)));
-        assert!(said.contains("run dibs self-update"), "{said}");
+        assert!(said.contains("run yw self-update"), "{said}");
         assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
     }
 }

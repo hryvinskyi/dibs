@@ -1,9 +1,9 @@
-//! `dibs hook <host> <event>`: the guard answering one hook of an agent host.
+//! `yw hook <host> <event>`: the guard answering one hook of an agent host.
 //!
 //! It always ends the way the host's adapter says "no objection" unless the guard denies, and it
 //! never exits with status `2`: an unknown host or event, input it cannot read, a command line
 //! clap refuses, a checkout or credential that cannot be used — each is an answer of no objection
-//! with a notice. `DIBS_OFF` makes every answer a silent no objection without any network call;
+//! with a notice. `YW_OFF` makes every answer a silent no objection without any network call;
 //! the session is counted, on this machine, as one that ran switched off, and the run is left out
 //! of the hook timings. A worktree a host wants or gives back is answered switched off or not, as
 //! the guard says; a wanted worktree's answer is the directory, or a refusal on standard error and
@@ -17,9 +17,9 @@ use std::time::Instant;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_agent_host::{Guard, HookRequest};
-use dibs_client::host_process::HostProcesses;
-use dibs_client::locations::Locations;
+use yw_agent_host::{Guard, HookRequest};
+use yw_client::host_process::HostProcesses;
+use yw_client::locations::Locations;
 
 use crate::guard::workspace::ClientWorkspaces;
 use crate::guard::{OFF_VAR, SystemClock, switched_off, timing};
@@ -82,9 +82,9 @@ pub fn hook(host: &str, event: &str, env: &HashMap<String, String>, started: Ins
 /// after the host started a new one in the process it already runs.
 fn remember_host_process(
     env: &HashMap<String, String>,
-    registry: &dibs_agent_host::HostRegistry,
+    registry: &yw_agent_host::HostRegistry,
     host: &str,
-    session: &dibs_agent_host::SessionKey,
+    session: &yw_agent_host::SessionKey,
 ) {
     let Some(pid) = registry
         .get(host)
@@ -115,7 +115,7 @@ fn exit_status(exit: u8) -> u8 {
 fn record(
     env: &HashMap<String, String>,
     host: &str,
-    kind: dibs_agent_host::EventKind,
+    kind: yw_agent_host::EventKind,
     started: Instant,
 ) {
     let Ok(locations) = Locations::from_env(&|name| env.get(name).cloned()) else {
@@ -159,7 +159,7 @@ mod tests {
     fn a_hook_is_recognised_whatever_else_the_line_holds() {
         assert_eq!(
             hook_words(&args(&[
-                "dibs",
+                "yw",
                 "--json",
                 "hook",
                 "neutral",
@@ -169,10 +169,10 @@ mod tests {
             Some(("neutral".to_owned(), "after-tool".to_owned()))
         );
         assert_eq!(
-            hook_words(&args(&["dibs", "hook"])),
+            hook_words(&args(&["yw", "hook"])),
             Some((String::new(), String::new()))
         );
-        assert_eq!(hook_words(&args(&["dibs", "claim", "hook"])), None);
+        assert_eq!(hook_words(&args(&["yw", "claim", "hook"])), None);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! dibs deciding requests for grants on the holder's behalf over the in-memory store: at the ask,
+//! yw deciding requests for grants on the holder's behalf over the in-memory store: at the ask,
 //! when the holder's claim is in review, the area idle on it or untouched by its branch; in the
 //! sweep, once the project's `grant_after` has passed; and never again for a request it settled,
 //! a request whose claim ended, or after a revoke between the same two claims. Wide claims'
@@ -7,14 +7,14 @@
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::event::{EventKind, GrantEnd, GrantRevoked, Granted, WideGrantedByAck};
-use dibs_domain::grant::{AskedGrant, GrantBlock, GrantDecision};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, MessageId, ThreadId};
-use dibs_domain::member::Role;
-use dibs_domain::message::{Author, Body, Importance, SessionLabel};
-use dibs_domain::review::PrRef;
-use dibs_domain::wide::{WideAsk, WideReason};
+use yw_domain::event::{EventKind, GrantEnd, GrantRevoked, Granted, WideGrantedByAck};
+use yw_domain::grant::{AskedGrant, GrantBlock, GrantDecision};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, MessageId, ThreadId};
+use yw_domain::member::Role;
+use yw_domain::message::{Author, Body, Importance, SessionLabel};
+use yw_domain::review::PrRef;
+use yw_domain::wide::{WideAsk, WideReason};
 
 use super::*;
 use crate::records::GrantRecord;
@@ -67,14 +67,14 @@ fn waiting(asked: GrantAsked) -> ThreadId {
     }
 }
 
-/// The grant dibs gave at the ask.
+/// The grant yw gave at the ask.
 fn given_at_once(asked: GrantAsked) -> GrantedByDibs {
     match asked {
         GrantAsked::Granted {
             by_dibs: Some(given),
             ..
         } => given,
-        other => panic!("not granted by dibs: {other:?}"),
+        other => panic!("not granted by yw: {other:?}"),
     }
 }
 
@@ -89,7 +89,7 @@ async fn grants(env: &Env) -> Vec<GrantRecord> {
     tx.grants(env.project).await.unwrap()
 }
 
-/// The requests dibs still decides on their holders' behalf: not settled, not left to their
+/// The requests yw still decides on their holders' behalf: not settled, not left to their
 /// holders.
 async fn unsettled(env: &Env) -> Vec<(AskedGrant, OffsetDateTime)> {
     let mut tx = env.deps.store.begin().await.unwrap();
@@ -137,8 +137,8 @@ async fn review(env: &Env, who: &Person, item: ItemId) {
 /// `who`'s claim on `item` working on `branch` in the checkout `digit`, and the footprint of that
 /// branch an integration reports, with `paths` as the paths it changes.
 async fn footprint_of(env: &Env, who: &Person, item: ItemId, branch: &str, paths: &[&str]) {
-    use dibs_domain::paths::RelPath;
-    use dibs_domain::radar::{BranchName, CommitSha, FootprintBase};
+    use yw_domain::paths::RelPath;
+    use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
 
     Heartbeat::new(&env.deps)
         .execute(
@@ -175,7 +175,7 @@ async fn footprint_of(env: &Env, who: &Person, item: ItemId, branch: &str, paths
 /// A heartbeat of the person's session reporting an edit outside every area: it keeps their claim
 /// live and moves no area's clock.
 async fn alive(env: &Env, who: &Person) {
-    use dibs_domain::edit::ReportedEdits;
+    use yw_domain::edit::ReportedEdits;
 
     let outside = ReportedEdits::new(Default::default(), true).unwrap();
     Heartbeat::new(&env.deps)
@@ -222,7 +222,7 @@ async fn held() -> (Env, ItemId, ItemId) {
     (env, alices, bobs)
 }
 
-/// Checks the one grant dibs gave on alice's behalf to bob for `bobs`, recorded with `asked_at`,
+/// Checks the one grant yw gave on alice's behalf to bob for `bobs`, recorded with `asked_at`,
 /// when bob asked for it; that both read why in the request's conversation, and that bob is told
 /// in his claim's.
 async fn granted_on_alices_behalf(
@@ -263,13 +263,13 @@ async fn granted_on_alices_behalf(
         assert_eq!(*author, Author::System);
         assert!(
             reply.starts_with(&format!(
-                "Granted by dibs: bob may edit default:billing for work item gh:acme/widgets#2 \"Work on gh:acme/widgets#2\", on alice's behalf, because {why}."
+                "Granted by yw: bob may edit default:billing for work item gh:acme/widgets#2 \"Work on gh:acme/widgets#2\", on alice's behalf, because {why}."
             )),
             "{reply}"
         );
         assert!(
             reply.contains(&format!(
-                "To undo it, alice or an admin revokes grant {id} (dibs revoke-grant {id}, or DELETE /v1/grants/{id}).",
+                "To undo it, alice or an admin revokes grant {id} (yw revoke-grant {id}, or DELETE /v1/grants/{id}).",
                 id = grant.id
             )),
             "{reply}"
@@ -288,18 +288,15 @@ async fn granted_on_alices_behalf(
     let (_, told) = notice.last().unwrap();
     assert!(
         told.starts_with(&format!(
-            "dibs granted you default:billing for your work item gh:acme/widgets#2 (\"Work on gh:acme/widgets#2\") on alice's behalf, because {why}. You may edit there now"
+            "yw granted you default:billing for your work item gh:acme/widgets#2 (\"Work on gh:acme/widgets#2\") on alice's behalf, because {why}. You may edit there now"
         )),
         "{told}"
     );
     assert!(
-        told.contains("unless alice or an admin revokes it. To write to alice: dibs send alice."),
+        told.contains("unless alice or an admin revokes it. To write to alice: yw send alice."),
         "{told}"
     );
-    assert!(
-        unsettled(env).await.is_empty(),
-        "dibs decides a request once"
-    );
+    assert!(unsettled(env).await.is_empty(), "yw decides a request once");
     grant.clone()
 }
 
@@ -468,7 +465,7 @@ async fn a_request_a_revoke_stands_against_is_left_to_the_holder_and_never_judge
     };
     assert!(
         unsettled(&env).await.is_empty(),
-        "dibs leaves the new request to alice and stops deciding it"
+        "yw leaves the new request to alice and stops deciding it"
     );
     let inbox = Inbox::new(&env.deps)
         .execute(&env.alice.actor, InboxQuery::default())
@@ -498,7 +495,7 @@ async fn a_request_a_revoke_stands_against_is_left_to_the_holder_and_never_judge
     assert_eq!(*author, Author::Member(env.bob.actor.member));
     assert!(
         text.contains(
-            "A revoke of your grant to bob in default:billing stands while both claims last, so dibs leaves this request to you to grant or answer: it does not grant it on your behalf."
+            "A revoke of your grant to bob in default:billing stands while both claims last, so yw leaves this request to you to grant or answer: it does not grant it on your behalf."
         ),
         "{text}"
     );
@@ -536,7 +533,7 @@ async fn a_request_a_revoke_stands_against_is_left_to_the_holder_and_never_judge
     );
     drop(tx);
     let replies = conversation(&env, &env.alice, thread).await;
-    assert_eq!(replies.len(), 1, "dibs wrote nothing in it: {replies:?}");
+    assert_eq!(replies.len(), 1, "yw wrote nothing in it: {replies:?}");
 }
 
 #[tokio::test]
@@ -561,7 +558,7 @@ async fn the_sweep_leaves_a_request_a_revoke_stands_against_to_the_holder_once()
             holder: env.alice.actor.member,
             holder_item: alices,
             holder_claimed_at: claimed_at(alices),
-            area: dibs_domain::area::QualifiedArea::parse("default:billing").unwrap(),
+            area: yw_domain::area::QualifiedArea::parse("default:billing").unwrap(),
             revoked_at: env.now(),
         },
     )
@@ -591,7 +588,7 @@ async fn the_sweep_leaves_a_request_a_revoke_stands_against_to_the_holder_once()
     assert_eq!(
         conversation(&env, &env.alice, thread).await.len(),
         1,
-        "dibs wrote nothing in it"
+        "yw wrote nothing in it"
     );
 }
 
@@ -899,7 +896,7 @@ async fn announced_to_alice(paths: &[&str]) -> (Env, ItemId, ItemId, Announced) 
     (env, alices, bobs, announced)
 }
 
-/// Why dibs acknowledged the announcement `message` carries on its holder's behalf, if it did.
+/// Why yw acknowledged the announcement `message` carries on its holder's behalf, if it did.
 async fn acked_by_dibs(env: &Env, message: MessageId) -> Option<GrantDecision> {
     let mut tx = env.deps.store.begin().await.unwrap();
     tx.wide_ask(env.project, message)
@@ -916,7 +913,7 @@ async fn open_announcements(env: &Env) -> Vec<WideAsk> {
 
 /// Checks that bob holds alice's grants in billing and search for `bobs`, each decided by
 /// `because`, each with a `wide_granted_by_ack` naming it, and that both read in the
-/// announcement's conversation that dibs acknowledged it, why, and how to undo the grants.
+/// announcement's conversation that yw acknowledged it, why, and how to undo the grants.
 async fn acknowledged_on_alices_behalf(
     env: &Env,
     bobs: ItemId,
@@ -965,14 +962,14 @@ async fn acknowledged_on_alices_behalf(
         assert_eq!(*author, Author::System);
         assert!(
             reply.starts_with(&format!(
-                "Acknowledged by dibs on alice's behalf, because {why}. bob may edit there for work item gh:acme/widgets#2 \"Work on gh:acme/widgets#2\": grant {} in default:billing, grant {} in default:search.",
+                "Acknowledged by yw on alice's behalf, because {why}. bob may edit there for work item gh:acme/widgets#2 \"Work on gh:acme/widgets#2\": grant {} in default:billing, grant {} in default:search.",
                 stored[0].id, stored[1].id
             )),
             "{reply}"
         );
         assert!(
             reply.contains(&format!(
-                "To undo a grant, alice or an admin revokes it (dibs revoke-grant {id}, or DELETE /v1/grants/{id}).",
+                "To undo a grant, alice or an admin revokes it (yw revoke-grant {id}, or DELETE /v1/grants/{id}).",
                 id = stored[0].id
             )),
             "{reply}"
@@ -1013,7 +1010,7 @@ async fn an_announcement_is_acknowledged_at_once_when_the_holders_branch_touches
     assert_eq!(
         standing,
         [(true, Some(GrantDecision::Untouched)); 2],
-        "the status says dibs decided each area, and why"
+        "the status says yw decided each area, and why"
     );
 
     let renewed = alice_claims(&env, alices, &["billing", "search"]).await;
@@ -1034,11 +1031,7 @@ async fn an_announcement_is_acknowledged_at_once_when_the_holders_branch_touches
         open_announcements(&env).await.is_empty(),
         "nothing is announced again"
     );
-    assert_eq!(
-        sweep(&env).await.acknowledged,
-        0,
-        "dibs acknowledges it once"
-    );
+    assert_eq!(sweep(&env).await.acknowledged, 0, "yw acknowledges it once");
 }
 
 #[tokio::test]
@@ -1056,11 +1049,7 @@ async fn an_announcement_with_a_touched_area_waits_and_the_sweep_acknowledges_it
     acknowledged_on_alices_behalf(&env, bobs, announced.thread, GrantDecision::Waited).await;
     assert!(open_announcements(&env).await.is_empty());
     env.advance(Duration::minutes(10));
-    assert_eq!(
-        sweep(&env).await.acknowledged,
-        0,
-        "dibs acknowledges it once"
-    );
+    assert_eq!(sweep(&env).await.acknowledged, 0, "yw acknowledges it once");
     assert_eq!(grants(&env).await.len(), 2);
 }
 
@@ -1082,7 +1071,7 @@ async fn an_announcement_to_a_holder_in_review_is_acknowledged_at_once() {
 }
 
 #[tokio::test]
-async fn a_holder_who_acknowledges_before_the_delay_leaves_dibs_nothing_to_do() {
+async fn a_holder_who_acknowledges_before_the_delay_leaves_yw_nothing_to_do() {
     let (env, _, _, announced) = announced_to_alice(&["packages/search/index.rs"]).await;
     let acked = AckMessage::new(&env.deps)
         .execute(&env.alice.actor, announced.ask.message)
@@ -1105,7 +1094,7 @@ async fn a_holder_who_acknowledges_before_the_delay_leaves_dibs_nothing_to_do() 
 }
 
 #[tokio::test]
-async fn an_announcement_dibs_acknowledged_is_not_delivered_as_awaiting_an_acknowledgement() {
+async fn an_announcement_yw_acknowledged_is_not_delivered_as_awaiting_an_acknowledgement() {
     let (env, _, _, announced) = announced_to_alice(&["README.md"]).await;
 
     let inbox = Inbox::new(&env.deps)
@@ -1140,7 +1129,7 @@ async fn an_announcement_dibs_acknowledged_is_not_delivered_as_awaiting_an_ackno
 }
 
 #[tokio::test]
-async fn revoking_a_grant_of_dibs_acknowledgement_neither_brings_it_back_nor_announces_again() {
+async fn revoking_a_grant_of_yw_acknowledgement_neither_brings_it_back_nor_announces_again() {
     let (env, alices, bobs, announced) = announced_to_alice(&["README.md"]).await;
     let given = grants(&env).await;
     let billing = given
@@ -1161,7 +1150,7 @@ async fn revoking_a_grant_of_dibs_acknowledgement_neither_brings_it_back_nor_ann
     assert_eq!(
         acked_by_dibs(&env, announced.ask.message).await,
         Some(GrantDecision::Untouched),
-        "still acknowledged by dibs"
+        "still acknowledged by yw"
     );
     let renewed = alice_claims(&env, alices, &["billing", "search"]).await;
     assert!(
@@ -1193,7 +1182,7 @@ async fn revoking_a_grant_the_holders_own_acknowledgement_gave_is_not_announced_
     assert_eq!(grants(&env).await.len(), 1);
 }
 
-/// The announcements dibs still judges on their holders' behalf: not settled, not left to their
+/// The announcements yw still judges on their holders' behalf: not settled, not left to their
 /// holders.
 async fn judged(env: &Env) -> Vec<WideAsk> {
     let mut tx = env.deps.store.begin().await.unwrap();
@@ -1232,7 +1221,7 @@ async fn an_announcement_whose_holder_gave_back_every_area_is_settled_and_stays_
 
     assert_eq!(acked_by_dibs(&env, announced.ask.message).await, None);
     assert!(grants(&env).await.is_empty());
-    assert!(judged(&env).await.is_empty(), "dibs stops judging it");
+    assert!(judged(&env).await.is_empty(), "yw stops judging it");
     let open = open_announcements(&env).await;
     assert_eq!(
         open.iter().map(|ask| ask.message).collect::<Vec<_>>(),
@@ -1287,7 +1276,7 @@ async fn an_announcement_a_revoke_stands_against_is_left_to_the_holder_by_the_sw
     assert!(grants(&env).await.is_empty());
     assert!(
         judged(&env).await.is_empty(),
-        "left to alice for good, so dibs stops judging it"
+        "left to alice for good, so yw stops judging it"
     );
     assert_eq!(
         open_announcements(&env)
@@ -1298,7 +1287,7 @@ async fn an_announcement_a_revoke_stands_against_is_left_to_the_holder_by_the_sw
         [announced.ask.message],
         "alice may still acknowledge it"
     );
-    let left = "Left to alice by dibs: a revoke of alice's grant to bob in default:billing stands while both claims last, so dibs leaves this announcement to alice to acknowledge or answer.";
+    let left = "Left to alice by yw: a revoke of alice's grant to bob in default:billing stands while both claims last, so yw leaves this announcement to alice to acknowledge or answer.";
     for who in [&env.alice, &env.bob] {
         let messages = conversation(&env, who, announced.thread).await;
         let [_, (author, reply)] = &messages[..] else {
@@ -1313,12 +1302,12 @@ async fn an_announcement_a_revoke_stands_against_is_left_to_the_holder_by_the_sw
     assert_eq!(
         conversation(&env, &env.alice, announced.thread).await.len(),
         2,
-        "dibs says it once"
+        "yw says it once"
     );
 }
 
 #[tokio::test]
-async fn a_holder_whose_dibs_acknowledged_grants_ended_is_announced_to_again_when_claiming_anew() {
+async fn a_holder_whose_yw_acknowledged_grants_ended_is_announced_to_again_when_claiming_anew() {
     let (env, alices, _, first) = announced_to_alice(&["README.md"]).await;
     assert_eq!(first.ask.acked_by_dibs, Some(GrantDecision::Untouched));
     release(&env, &env.alice, alices).await;
@@ -1337,7 +1326,7 @@ async fn a_holder_whose_dibs_acknowledged_grants_ended_is_announced_to_again_whe
     assert_ne!(again.message, first.ask.message);
     assert_eq!(
         again.acked_by_dibs, None,
-        "judged afresh: nothing lets dibs yet"
+        "judged afresh: nothing lets yw yet"
     );
     assert_eq!(
         judged(&env)
@@ -1379,7 +1368,7 @@ async fn a_holder_whose_announcement_was_settled_is_announced_to_again_when_clai
             .map(|ask| ask.message)
             .collect::<Vec<_>>(),
         [open[1]],
-        "dibs judges the new one"
+        "yw judges the new one"
     );
 }
 
@@ -1444,7 +1433,7 @@ async fn a_request_left_to_the_holder_is_settled_once_their_claim_ends_and_not_s
     let quiet = env.events().await.len();
     let again = sweep(&env).await;
     assert_eq!((again.granted, again.settled), (0, 0));
-    assert!(grants(&env).await.is_empty(), "dibs never grants it");
+    assert!(grants(&env).await.is_empty(), "yw never grants it");
     assert_eq!(env.events().await.len(), quiet);
 }
 
@@ -1524,7 +1513,7 @@ async fn an_announcement_left_to_the_holder_is_settled_once_they_give_its_areas_
     );
     assert!(
         judged(&env).await.iter().any(|ask| ask.message == open[1]),
-        "dibs judges the new one"
+        "yw judges the new one"
     );
 }
 
@@ -1722,7 +1711,7 @@ async fn an_announcement_left_to_the_holder_is_settled_once_the_revoke_no_longer
             .await
             .iter()
             .any(|ask| ask.message == new.message),
-        "dibs judges the new one"
+        "yw judges the new one"
     );
 }
 
@@ -1751,7 +1740,7 @@ async fn a_request_left_to_the_holder_with_no_revoke_recorded_stays_left() {
     assert_eq!(
         (swept.granted, swept.settled, swept.left_to_holders),
         (0, 0, 0),
-        "with no revoke recorded, nothing tells dibs it outlived one"
+        "with no revoke recorded, nothing tells yw it outlived one"
     );
     let mut tx = env.deps.store.begin().await.unwrap();
     let listed = tx.unsettled_asked_grants(env.project).await.unwrap();

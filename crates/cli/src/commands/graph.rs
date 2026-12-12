@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use dibs_client::api::{DependencyChange, ExcludedItem, Item, NotReady, ReadyItem, ReadyList};
+use yw_client::api::{DependencyChange, ExcludedItem, Item, NotReady, ReadyItem, ReadyList};
 
 use crate::cli::{DepArgs, DepCommand};
 use crate::context::Context;
@@ -123,7 +123,7 @@ fn ready_line(entry: &ReadyItem) -> String {
         let _ = write!(line, " — likely areas {}", areas.join(", "));
     }
     if let Some(holder) = &entry.stale_holder {
-        let _ = write!(line, "; {holder}'s claim on it went stale (dibs takeover)");
+        let _ = write!(line, "; {holder}'s claim on it went stale (yw takeover)");
     }
     line
 }
@@ -180,7 +180,7 @@ mod tests {
             text,
             "Ready to pick up, soonest first:\n\
              \x20 P0 gh:acme/web#1 Work 1 — likely areas api:search\n\
-             \x20 P2 #2 Work 2; carol's claim on it went stale (dibs takeover)\n\
+             \x20 P2 #2 Work 2; carol's claim on it went stale (yw takeover)\n\
              Not ready:\n\
              \x20 P1 gh:acme/web#3 Work 3 — blocked by gh:acme/web#1; api:billing is held by alice for #9\n\
              \x20 P1 #5 Work 5\n"

@@ -11,19 +11,19 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use dibs_app::named::{EndedClaim, NamedClaim};
-use dibs_app::use_cases::{
+use yw_app::named::{EndedClaim, NamedClaim};
+use yw_app::use_cases::{
     Announced, ClaimItemInput, NarrowClaimInput, PendingNote, TakeOverInput, WideInput, WideNote,
 };
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::ClaimOutcome;
-use dibs_domain::grant::GrantDecision;
-use dibs_domain::handle::Handle;
-use dibs_domain::handover::ClaimKind;
-use dibs_domain::ids::{ItemId, MessageId, ThreadId};
-use dibs_domain::message::Body;
-use dibs_domain::radar::BranchName;
-use dibs_domain::wide::WideReason;
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::ClaimOutcome;
+use yw_domain::grant::GrantDecision;
+use yw_domain::handle::Handle;
+use yw_domain::handover::ClaimKind;
+use yw_domain::ids::{ItemId, MessageId, ThreadId};
+use yw_domain::message::Body;
+use yw_domain::radar::BranchName;
+use yw_domain::wide::WideReason;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -71,7 +71,7 @@ struct AnnouncedView {
     message_id: MessageId,
     /// Its thread.
     thread_id: ThreadId,
-    /// Why dibs acknowledged it on the holder's behalf as it was sent (`untouched`, `idle`,
+    /// Why yw acknowledged it on the holder's behalf as it was sent (`untouched`, `idle`,
     /// `in_review`, `waited`); `null` while it waits for the holder.
     acked_by_dibs: Option<GrantDecision>,
 }
@@ -159,7 +159,7 @@ impl PendingNoteView {
 /// names them: `repo:area`, or a bare name exactly one repository declares. A blocked item is
 /// claimed all the same; `blocked_by` names what it waits for. With `wide: {areas, reason}` the
 /// claim is wide: it holds none of those areas, and each holder of one is sent an announcement to
-/// acknowledge, which `announced` lists, with `acked_by_dibs` naming why dibs acknowledged one on
+/// acknowledge, which `announced` lists, with `acked_by_dibs` naming why yw acknowledged one on
 /// its holder's behalf at once; a renewal adds to the scope it had. `kind` is `feature`
 /// (the default) or `debt`, for a new claim; a renewal keeps the kind it has. A feature claim over
 /// an area other members hold only under debt claims waits for it, which `pending` lists; a
@@ -338,7 +338,7 @@ fn kind_in_body(text: Option<&str>) -> Result<Option<ClaimKind>, ApiError> {
 }
 
 /// Takes over another member's stale claim; the previous holder is sent `reason` in a thread about
-/// the item. `reason` is optional: absent, empty or only whitespace, dibs writes the standing
+/// the item. `reason` is optional: absent, empty or only whitespace, yw writes the standing
 /// reason instead, which says how long the claim showed no sign of work. `kind` names the new
 /// claim's kind; without it, the previous claim's kind carries on.
 ///

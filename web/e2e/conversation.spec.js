@@ -9,7 +9,7 @@
  * that arrives live becomes a link
  * without a reload while a half-written reply stays in the form; a recipient acknowledges an urgent
  * message, and one that arrives live; the author sees an acknowledgement arrive; an escalation
- * reads as from dibs and leaves Now's Arbitrate card once acknowledged; a token the server does not
+ * reads as from yw and leaves Now's Arbitrate card once acknowledged; a token the server does not
  * know is refused at sign-in; and the policy watch fails a page that breaks the policy.
  */
 
@@ -21,7 +21,7 @@ import {
   postMessage,
   startThread,
   widgetsSettings,
-} from './dibs-api.js';
+} from './yw-api.js';
 import { watchPolicy } from './csp-watch.js';
 import { expect, test } from './fixtures.js';
 import { expectSameDocument, markDocument } from './same-document.js';
@@ -72,21 +72,21 @@ function changed(page) {
 
 test('a reply posts, and a message posted meanwhile appears live over the one event stream', async ({
   page,
-  dibs,
+  yw,
 }) => {
   const openStreams = watchStreams(page);
-  const threadId = await startThread(dibs.url, dibs.adminToken, {
+  const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
     body: 'May I touch round.rs?',
   });
 
-  await signIn(page, dibs.url, dibs.memberToken);
+  await signIn(page, yw.url, yw.memberToken);
   await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Inbox/ }).click();
-  await page.waitForURL(`${dibs.url}/ui/inbox`, { waitUntil: 'load' });
+  await page.waitForURL(`${yw.url}/ui/inbox`, { waitUntil: 'load' });
   await markDocument(page);
   await page.locator('[data-region="list"]').getByRole('link', { name: 'Rounding rules' }).click();
-  await expect(page).toHaveURL(`${dibs.url}/ui/inbox/${threadId}`);
+  await expect(page).toHaveURL(`${yw.url}/ui/inbox/${threadId}`);
   await expect(page.locator('[data-inspector-heading]')).toHaveText('Rounding rules');
   await expect(messages(page).getByText('May I touch round.rs?')).toBeVisible();
   await expectSameDocument(page);
@@ -98,7 +98,7 @@ test('a reply posts, and a message posted meanwhile appears live over the one ev
   await expect(messages(page).locator('.msg--mine')).toHaveCount(1);
 
   await markDocument(page);
-  await postMessage(dibs.url, dibs.adminToken, threadId, 'Thanks, shipping it today.');
+  await postMessage(yw.url, yw.adminToken, threadId, 'Thanks, shipping it today.');
   await expect(messages(page).getByText('Thanks, shipping it today.')).toBeVisible();
   await expect(page.locator('[data-live-pill]')).toBeVisible();
   await expect(changed(page)).toBeHidden();
@@ -108,24 +108,24 @@ test('a reply posts, and a message posted meanwhile appears live over the one ev
 
 test('a message posted while a conversation opens in place shows once it is open, and only once', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  const threadId = await startThread(dibs.url, dibs.adminToken, {
+  const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
     body: 'May I touch round.rs?',
   });
 
-  await signIn(page, dibs.url, dibs.memberToken);
-  await page.goto(`${dibs.url}/ui/inbox`);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox`);
   await markDocument(page);
-  const address = `${dibs.url}/ui/inbox/${threadId}`;
+  const address = `${yw.url}/ui/inbox/${threadId}`;
   // The server renders the conversation before the message is posted, and its answer reaches the
   // page only after the page's stream has delivered the message to the screen.
   await page.route(address, async (route) => {
     const rendered = await route.fetch();
     const screenSawIt = page.waitForRequest((request) => new URL(request.url()).pathname === '/ui/inbox');
-    await postMessage(dibs.url, dibs.adminToken, threadId, 'Posted while it opened.');
+    await postMessage(yw.url, yw.adminToken, threadId, 'Posted while it opened.');
     await screenSawIt;
     await route.fulfill({ response: rendered });
   });
@@ -141,16 +141,16 @@ test('a message posted while a conversation opens in place shows once it is open
 
 test('opening an unread conversation in place counts it read on the rail and in the list at once', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  await startThread(dibs.url, dibs.adminToken, {
+  await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
     body: 'May I touch round.rs?',
   });
 
-  await signIn(page, dibs.url, dibs.memberToken);
-  await page.goto(`${dibs.url}/ui/inbox`);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox`);
   const inboxCount = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /^Inbox/ }).locator('.k');
   const peopleCount = page.getByRole('navigation', { name: 'Conversations' }).getByRole('link', { name: /^People/ });
   const row = page.locator('[data-region="list"] [data-row]').filter({ hasText: 'Rounding rules' });
@@ -174,9 +174,9 @@ const LONGEST_REPLY = 16_384;
 
 test('a message arriving on the page of a refused reply is rendered without a GET of the address posted to', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  const threadId = await startThread(dibs.url, dibs.adminToken, {
+  const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
     body: 'Which ticket holds the rounding?',
@@ -190,20 +190,20 @@ test('a message arriving on the page of a refused reply is rendered without a GE
     }
   });
 
-  await signIn(page, dibs.url, dibs.memberToken);
-  await page.goto(`${dibs.url}/ui/inbox/${threadId}`);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${threadId}`);
   const reply = page.getByRole('textbox', { name: 'Message' });
   await reply.fill('x'.repeat(LONGEST_REPLY + 1));
   const sent = page.waitForResponse((response) => new URL(response.url()).pathname === postedTo);
   await page.getByRole('button', { name: 'Send' }).click();
   expect((await sent).status()).toBe(422);
-  await expect(page).toHaveURL(`${dibs.url}${postedTo}`);
+  await expect(page).toHaveURL(`${yw.url}${postedTo}`);
   await markDocument(page);
 
   const rendered = page.waitForResponse(
     (response) => response.request().method() === 'GET' && new URL(response.url()).pathname === `/ui/inbox/${threadId}`,
   );
-  const messageId = await postMessage(dibs.url, dibs.adminToken, threadId, 'It is gh:acme/widgets#7, see there.');
+  const messageId = await postMessage(yw.url, yw.adminToken, threadId, 'It is gh:acme/widgets#7, see there.');
   const live = page.locator(`#m-${messageId}`);
   await expect(live.locator('.msg__body')).toHaveText('It is gh:acme/widgets#7, see there.');
   expect((await rendered).status()).toBe(200);
@@ -218,21 +218,21 @@ test('a message arriving on the page of a refused reply is rendered without a GE
 
 test('a reference in a message that arrives live becomes a link, and a half-written reply stays', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  const threadId = await startThread(dibs.url, dibs.adminToken, {
+  const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
     body: 'Which ticket holds the rounding?',
   });
 
-  await signIn(page, dibs.url, dibs.memberToken);
-  await page.goto(`${dibs.url}/ui/inbox/${threadId}`);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${threadId}`);
   const reply = page.getByRole('textbox', { name: 'Message' });
   await reply.fill('Half a sent');
   await markDocument(page);
 
-  const messageId = await postMessage(dibs.url, dibs.adminToken, threadId, 'It is gh:acme/widgets#7, see there.');
+  const messageId = await postMessage(yw.url, yw.adminToken, threadId, 'It is gh:acme/widgets#7, see there.');
   const live = page.locator(`#m-${messageId}`);
   await expect(live.locator('.msg__body')).toHaveText('It is gh:acme/widgets#7, see there.');
   await expect(live.getByRole('link', { name: 'gh:acme/widgets#7' })).toHaveAttribute(
@@ -244,8 +244,8 @@ test('a reference in a message that arrives live becomes a link, and a half-writ
   await expectSameDocument(page);
 });
 
-test('a recipient acknowledges an urgent message, and one that arrives live', async ({ page, dibs }) => {
-  const threadId = await startThread(dibs.url, dibs.adminToken, {
+test('a recipient acknowledges an urgent message, and one that arrives live', async ({ page, yw }) => {
+  const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Staging is down',
     to: ['bob'],
     body: 'Do not deploy until I say so.',
@@ -253,12 +253,12 @@ test('a recipient acknowledges an urgent message, and one that arrives live', as
     ack_required: true,
   });
 
-  await signIn(page, dibs.url, dibs.memberToken);
-  await page.goto(`${dibs.url}/ui/inbox`);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox`);
   const row = page.locator('[data-region="list"] [data-row]').filter({ hasText: 'Staging is down' });
   await expect(row.getByText('urgent', { exact: true })).toBeVisible();
   await row.getByRole('link', { name: 'Staging is down' }).click();
-  await expect(page).toHaveURL(`${dibs.url}/ui/inbox/${threadId}`);
+  await expect(page).toHaveURL(`${yw.url}/ui/inbox/${threadId}`);
   const inspector = page.locator('[data-region="inspector"]');
   await expect(inspector.locator('.insp__top').getByText('urgent', { exact: true })).toBeVisible();
 
@@ -269,7 +269,7 @@ test('a recipient acknowledges an urgent message, and one that arrives live', as
   await expect(acks.locator('[data-ack-member="bob"]')).toHaveText(/bob \(you\) acked \S+$/);
   await expect(inspector.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
 
-  const liveId = await postMessage(dibs.url, dibs.adminToken, threadId, 'Still down; confirm you are holding.', {
+  const liveId = await postMessage(yw.url, yw.adminToken, threadId, 'Still down; confirm you are holding.', {
     importance: 'high',
     ack_required: true,
   });
@@ -280,79 +280,79 @@ test('a recipient acknowledges an urgent message, and one that arrives live', as
   await expect(page.locator(`#m-${liveId} [data-ack-member="bob"]`)).toHaveText(/bob \(you\) acked \S+$/);
 });
 
-test("the author sees a recipient's acknowledgement arrive without a reload", async ({ page, dibs }) => {
-  const threadId = await startThread(dibs.url, dibs.adminToken, {
+test("the author sees a recipient's acknowledgement arrive without a reload", async ({ page, yw }) => {
+  const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Freeze the release branch',
     to: ['bob'],
     body: 'Cutting the release at noon.',
   });
-  const messageId = await postMessage(dibs.url, dibs.adminToken, threadId, 'No merges until I say so.', {
+  const messageId = await postMessage(yw.url, yw.adminToken, threadId, 'No merges until I say so.', {
     ack_required: true,
   });
 
-  await signIn(page, dibs.url, dibs.adminToken);
-  await page.goto(`${dibs.url}/ui/inbox/${threadId}`);
+  await signIn(page, yw.url, yw.adminToken);
+  await page.goto(`${yw.url}/ui/inbox/${threadId}`);
   const asked = page.locator(`#m-${messageId}`);
   const bob = asked.getByRole('list', { name: 'Acknowledgements' }).locator('[data-ack-member="bob"]');
   await expect(bob).toHaveText(/bob waiting$/);
   await expect(asked.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0);
   await markDocument(page);
 
-  await ackMessage(dibs.url, dibs.memberToken, messageId);
+  await ackMessage(yw.url, yw.memberToken, messageId);
   await expect(bob).toHaveText(/^✓ bob acked \S+$/);
   await expect(bob.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d{2}-\d{2}T/);
   await expectSameDocument(page);
 });
 
-test("an escalation reads from dibs and leaves Now's Arbitrate card once the arbiter acknowledges it", async ({
+test("an escalation reads from yw and leaves Now's Arbitrate card once the arbiter acknowledges it", async ({
   page,
-  dibs,
+  yw,
 }) => {
-  await applySettings(dibs.url, dibs.adminToken, widgetsSettings());
-  const [itemId] = await importItems(dibs.url, dibs.adminToken, [{ ref: 'gh:acme/widgets#5', title: 'Shared rates' }]);
+  await applySettings(yw.url, yw.adminToken, widgetsSettings());
+  const [itemId] = await importItems(yw.url, yw.adminToken, [{ ref: 'gh:acme/widgets#5', title: 'Shared rates' }]);
   if (itemId === undefined) {
     throw new Error('the import created no item');
   }
   const { threadId, messageId } = await escalateItem(
-    dibs.url,
-    dibs.adminToken,
+    yw.url,
+    yw.adminToken,
     itemId,
     'Two agents keep undoing each other in the rate table.',
   );
 
-  await signIn(page, dibs.url, dibs.memberToken);
+  await signIn(page, yw.url, yw.memberToken);
   const card = page.locator('article.need').filter({ hasText: 'Arbitrate' });
   await expect(card).toBeVisible();
   await card.locator(`a[href="/ui/inbox/${threadId}"]`).first().click();
-  await expect(page).toHaveURL(`${dibs.url}/ui/inbox/${threadId}`);
+  await expect(page).toHaveURL(`${yw.url}/ui/inbox/${threadId}`);
 
   const notice = page.locator(`#m-${messageId}`);
   await expect(notice).toHaveClass(/\bmsg--system\b/);
-  await expect(notice.locator('.msg__head')).toContainText('from dibs');
+  await expect(notice.locator('.msg__head')).toContainText('from yw');
   await expect(notice.locator('.msg__head .mono')).toHaveCount(0);
   await expect(notice.locator('.msg__body')).toContainText('alice asks the arbiters of this project (bob)');
   await expect(notice.getByText('urgent', { exact: true })).toBeVisible();
   await notice.getByRole('button', { name: 'Acknowledge' }).click();
   await expect(page.locator(`#m-${messageId} [data-ack-member="bob"]`)).toHaveText(/bob \(you\) acked \S+$/);
 
-  await page.goto(`${dibs.url}/ui/`);
+  await page.goto(`${yw.url}/ui/`);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await expect(card).toHaveCount(0);
 });
 
-test('a token the server does not know is refused on the login page', async ({ page, dibs }) => {
-  await page.goto(`${dibs.url}/ui/login`);
-  await page.getByLabel('Paste your token').fill('dibs_not-a-token-of-this-server-0123456789');
+test('a token the server does not know is refused on the login page', async ({ page, yw }) => {
+  await page.goto(`${yw.url}/ui/login`);
+  await page.getByLabel('Paste your token').fill('yw_not-a-token-of-this-server-0123456789');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('alert')).toContainText("That token wasn't recognised");
-  await expect(page).toHaveURL(`${dibs.url}/ui/login`);
+  await expect(page).toHaveURL(`${yw.url}/ui/login`);
 });
 
-test('the policy watch sees a script the policy forbids', async ({ browser, dibs }) => {
+test('the policy watch sees a script the policy forbids', async ({ browser, yw }) => {
   const page = await browser.newPage();
   try {
     const policy = await watchPolicy(page);
-    await page.goto(`${dibs.url}/ui/login`);
+    await page.goto(`${yw.url}/ui/login`);
     await page.evaluate(() => {
       const script = document.createElement('script');
       script.textContent = 'document.title = "ran"';
@@ -367,15 +367,15 @@ test('the policy watch sees a script the policy forbids', async ({ browser, dibs
 
 test('a conversation opened in place after a resync with no event since opens without reloading the page', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  await startThread(dibs.url, dibs.adminToken, {
+  await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
     body: 'May I touch round.rs?',
   });
 
-  await signIn(page, dibs.url, dibs.memberToken);
+  await signIn(page, yw.url, yw.memberToken);
   let streams = 0;
   page.on('request', (request) => {
     if (new URL(request.url()).pathname === '/ui/events/stream') {
@@ -402,7 +402,7 @@ test('a conversation opened in place after a resync with no event since opens wi
     },
     { times: 1 },
   );
-  await page.goto(`${dibs.url}/ui/inbox`);
+  await page.goto(`${yw.url}/ui/inbox`);
   await expect.poll(() => streams).toBeGreaterThanOrEqual(2);
   await markDocument(page);
 

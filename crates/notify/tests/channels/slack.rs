@@ -1,10 +1,10 @@
 //! The Slack channel: the message it posts and how it reports each answer.
 
-use dibs_app::ports::{ChannelSender, FailureReason, SendFailure};
-use dibs_domain::notify::{ChannelAddress, ChannelKind, SendFailureKind};
-use dibs_fake_endpoints::{FakeHttp, HttpAnswer, base_url, silent, unreachable};
-use dibs_notify::{Secret, SlackSender};
 use serde_json::Value;
+use yw_app::ports::{ChannelSender, FailureReason, SendFailure};
+use yw_domain::notify::{ChannelAddress, ChannelKind, SendFailureKind};
+use yw_fake_endpoints::{FakeHttp, HttpAnswer, base_url, silent, unreachable};
+use yw_notify::{Secret, SlackSender};
 
 use crate::support::{BASE, PATH, notice, notice_of, within_request_limit};
 

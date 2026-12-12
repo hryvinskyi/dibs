@@ -15,9 +15,9 @@ if [ "$#" -ne 3 ]; then
 fi
 
 key="$(sed -n '2p' "$1" | tr -cd 'A-Za-z0-9+/=')"
-if ! grep -q "@DIBS_RELEASE_KEY@" "$2"; then
+if ! grep -q "@YW_RELEASE_KEY@" "$2"; then
   echo "$2 has no place for the release key." >&2
   exit 1
 fi
-sed "s|@DIBS_RELEASE_KEY@|$key|" "$2" >"$3"
+sed "s|@YW_RELEASE_KEY@|$key|" "$2" >"$3"
 chmod 755 "$3"

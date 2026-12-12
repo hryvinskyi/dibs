@@ -237,7 +237,7 @@ fn orders_are_counted_by_the_rule_that_decided_and_a_replaced_one_as_changed() {
 }
 
 #[test]
-fn escalations_dibs_raised_on_its_own_are_counted_apart_and_among_all() {
+fn escalations_yw_raised_on_its_own_are_counted_apart_and_among_all() {
     let stats = of(&[escalated(1, true), escalated(2, false), escalated(3, true)]);
     assert_eq!((stats.escalations, stats.escalations_by_dibs), (3, 2));
 }

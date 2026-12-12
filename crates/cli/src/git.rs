@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use dibs_client::branch::Head;
-use dibs_domain::push::GitFacts;
-use dibs_domain::repo::RemoteUrl;
+use yw_client::branch::Head;
+use yw_domain::push::GitFacts;
+use yw_domain::repo::RemoteUrl;
 
 use crate::failure::Failure;
 

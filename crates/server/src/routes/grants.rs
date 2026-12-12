@@ -1,6 +1,6 @@
 //! `POST /v1/grants`, `DELETE /v1/grants/{id}` and `POST /v1/grant-requests`: a holder letting
 //! another member edit inside an area they hold, its grantor or an admin withdrawing it, and a
-//! member asking the holder for it, which dibs may grant on the holder's behalf.
+//! member asking the holder for it, which yw may grant on the holder's behalf.
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection};
@@ -9,11 +9,11 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use dibs_app::use_cases::{AskGrantInput, GrantAsked, GrantInput};
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::grant::GrantDecision;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{GrantId, ThreadId};
+use yw_app::use_cases::{AskGrantInput, GrantAsked, GrantInput};
+use yw_domain::area::QualifiedArea;
+use yw_domain::grant::GrantDecision;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{GrantId, ThreadId};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -75,8 +75,8 @@ struct RevokedAnswer {
     grant: GrantView,
 }
 
-/// Withdraws a grant. Its grantor may, and so may an admin of the project for any grant, one dibs
-/// gave on the holder's behalf included. dibs then never gives the same member that area on the
+/// Withdraws a grant. Its grantor may, and so may an admin of the project for any grant, one yw
+/// gave on the holder's behalf included. yw then never gives the same member that area on the
 /// grantor's behalf again while both claims last.
 ///
 /// # Errors
@@ -115,17 +115,17 @@ struct AskAnswer {
     holder: Option<Handle>,
     /// The item of the holder's claim that holds the area; `null` as `holder` is.
     holder_item: Option<ItemNameView>,
-    /// The conversation that asks the holder: set when `asked`, and when dibs granted the request
+    /// The conversation that asks the holder: set when `asked`, and when yw granted the request
     /// on the holder's behalf; `null` otherwise.
     thread_id: Option<ThreadId>,
-    /// The grant dibs gave on the holder's behalf as it was asked; `null` otherwise, a grant the
+    /// The grant yw gave on the holder's behalf as it was asked; `null` otherwise, a grant the
     /// holder had given already included.
     grant_id: Option<GrantId>,
-    /// Why dibs gave that grant (`untouched`, `in_review`, `idle`, `waited`); `null` as
+    /// Why yw gave that grant (`untouched`, `in_review`, `idle`, `waited`); `null` as
     /// `grant_id` is.
     decided: Option<GrantDecision>,
-    /// Whether dibs left the request to the holder for good, when `asked`: a revoke of the
-    /// holder's grant to the caller in the area stands, so dibs never grants it on the holder's
+    /// Whether yw left the request to the holder for good, when `asked`: a revoke of the
+    /// holder's grant to the caller in the area stands, so yw never grants it on the holder's
     /// behalf. `false` for every other outcome.
     left_to_holder: bool,
     /// The caller's item.
@@ -135,9 +135,9 @@ struct AskAnswer {
 }
 
 /// Asks whoever holds `area` through a live claim for a grant there, for the caller's live claim
-/// on `item`: dibs decides the request on the holder's behalf, then starts a conversation about
+/// on `item`: yw decides the request on the holder's behalf, then starts a conversation about
 /// the holder's item, addressed to the holder alone, whose first message says what came of it.
-/// When dibs grants at once, that message is `normal` and counts toward no limit, and the answer
+/// When yw grants at once, that message is `normal` and counts toward no limit, and the answer
 /// is `201` with `outcome: "granted"`, the conversation, `grant_id` and `decided`. Otherwise the
 /// first message (`high`) says how to give the grant, and the answer is `201` with
 /// `outcome: "asked"` and `left_to_holder` saying whether a revoke of the holder's leaves the

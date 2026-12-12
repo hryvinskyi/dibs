@@ -24,7 +24,7 @@ jobs:
         id: version
         run: |
           version="${GITHUB_REF_NAME#v}"
-          built="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "dibs") | .version')"
+          built="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "yw") | .version')"
           if [ "$version" != "$built" ]; then
             echo "::error::The tag $GITHUB_REF_NAME names version $version, but the workspace builds $built."
             exit 1
@@ -77,7 +77,7 @@ jobs:
           cache-to: type=gha,mode=max
 
   binaries:
-    name: dibs (${{ matrix.target }})
+    name: yw (${{ matrix.target }})
     needs: plan
     runs-on: ${{ matrix.os }}
     strategy:
@@ -102,33 +102,33 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - name: Build
-        run: cargo build --release --locked -p dibs --target "$TARGET"
+        run: cargo build --release --locked -p yw --target "$TARGET"
         shell: bash
       - name: The binary reports the version of the tag
         if: matrix.runs_here
         shell: bash
         run: |
-          reported="$(./target/$TARGET/release/dibs --version)"
+          reported="$(./target/$TARGET/release/yw --version)"
           echo "$reported"
-          [ "$reported" = "dibs $VERSION" ]
+          [ "$reported" = "yw $VERSION" ]
       - name: Package a tarball
         if: runner.os != 'Windows'
         run: |
-          name="dibs-$VERSION-$TARGET"
+          name="yw-$VERSION-$TARGET"
           mkdir -p "dist/$name"
-          cp "target/$TARGET/release/dibs" LICENSE README.md "dist/$name/"
+          cp "target/$TARGET/release/yw" LICENSE README.md "dist/$name/"
           tar -czf "dist/$name.tar.gz" -C dist "$name"
       - name: Package a zip
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $name = "dibs-$env:VERSION-$env:TARGET"
+          $name = "yw-$env:VERSION-$env:TARGET"
           New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
-          Copy-Item "target/$env:TARGET/release/dibs.exe", LICENSE, README.md -Destination "dist/$name"
+          Copy-Item "target/$env:TARGET/release/yw.exe", LICENSE, README.md -Destination "dist/$name"
           Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
       - uses: actions/upload-artifact@v7
         with:
-          name: dibs-${{ matrix.target }}
+          name: yw-${{ matrix.target }}
           path: |
             dist/*.tar.gz
             dist/*.zip
@@ -146,7 +146,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: dibs-*
+          pattern: yw-*
           path: release
           merge-multiple: true
       - name: The install scripts, the POSIX one with the release key written in
@@ -155,14 +155,14 @@ jobs:
           cp scripts/install.ps1 release/
       - name: Checksums of the archives
         working-directory: release
-        run: sha256sum dibs-*.tar.gz dibs-*.zip > SHA256SUMS
+        run: sha256sum yw-*.tar.gz yw-*.zip > SHA256SUMS
       - name: Sign the checksums with the release key
         working-directory: release
         env:
           SIGNING_KEY: ${{ secrets.DIBS_RELEASE_SIGNING_KEY }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          # dibs self-update installs nothing whose SHA256SUMS this signature does not cover.
+          # yw self-update installs nothing whose SHA256SUMS this signature does not cover.
           if [ -z "$SIGNING_KEY" ]; then
             echo "::error::The repository secret DIBS_RELEASE_SIGNING_KEY is not set; a release is never published unsigned."
             exit 1
@@ -171,7 +171,7 @@ jobs:
           sudo apt-get install -y -qq minisign
           key="$RUNNER_TEMP/release.key"
           (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$key")
-          minisign -S -s "$key" -m SHA256SUMS -x SHA256SUMS.minisig -t "dibs $VERSION SHA256SUMS"
+          minisign -S -s "$key" -m SHA256SUMS -x SHA256SUMS.minisig -t "yw $VERSION SHA256SUMS"
           rm -f "$key"
       - name: The signature verifies against the key the binaries trust
         working-directory: release

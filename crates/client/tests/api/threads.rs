@@ -4,12 +4,12 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 
-use dibs_client::api::{
+use yw_client::api::{
     InboxRequest, NewItem, NoSessionAtWork, PostMessage, ReadTogether, Recipients, StartThread,
     UnreadConversations,
 };
-use dibs_domain::event::EventKind;
-use dibs_domain::message::Importance;
+use yw_domain::event::EventKind;
+use yw_domain::message::Importance;
 
 use crate::support::{World, run};
 
@@ -147,7 +147,7 @@ fn a_send_names_whom_no_session_will_show_it_and_messages_are_read_together() {
                 .unwrap()
                 .newly_read,
             0,
-            "dibs wrote nothing"
+            "yw wrote nothing"
         );
         assert_eq!(
             bob.mark_read_together(ReadTogether::Item(item))
@@ -159,7 +159,7 @@ fn a_send_names_whom_no_session_will_show_it_and_messages_are_read_together() {
         let inbox = bob.inbox(UNREAD).await.unwrap();
         assert_eq!(inbox.threads.len(), 1, "the conversation about no item");
         let unknown = bob
-            .mark_read_together(ReadTogether::Item(dibs_domain::ids::ItemId(9999)))
+            .mark_read_together(ReadTogether::Item(yw_domain::ids::ItemId(9999)))
             .await
             .unwrap_err();
         assert_eq!(unknown.code(), "not_found");
@@ -259,9 +259,10 @@ fn the_stream_delivers_a_message_as_it_is_posted() {
             .await
             .unwrap();
         let mut seen = Vec::new();
-        while !seen.iter().any(|event: &dibs_client::api::Event| {
-            matches!(event.kind, EventKind::MessagePosted(_))
-        }) {
+        while !seen
+            .iter()
+            .any(|event: &yw_client::api::Event| matches!(event.kind, EventKind::MessagePosted(_)))
+        {
             let event = tokio::time::timeout(Duration::from_secs(10), stream.next())
                 .await
                 .unwrap()
@@ -283,7 +284,7 @@ fn the_stream_delivers_a_message_as_it_is_posted() {
 #[test]
 fn a_stream_refused_its_token_ends_with_the_refusal() {
     let world = World::new();
-    let stranger = crate::support::client(&world.server.url(), "dibs_not_a_member_token_at_all_x");
+    let stranger = crate::support::client(&world.server.url(), "yw_not_a_member_token_at_all_x");
     run(async {
         let mut stream = Box::pin(stranger.events_stream(None));
         let first = tokio::time::timeout(Duration::from_secs(10), stream.next())

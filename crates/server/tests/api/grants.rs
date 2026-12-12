@@ -1,4 +1,4 @@
-//! dibs granting a request on the holder's behalf through the router: at the ask, when the
+//! yw granting a request on the holder's behalf through the router: at the ask, when the
 //! holder's claim is in review, and in the sweep once the project's `grant_after` has passed; and
 //! an admin revoking any grant, which sticks.
 
@@ -6,7 +6,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Answer, Person, World, two_repositories};
 
@@ -99,7 +99,7 @@ async fn a_request_to_a_claim_in_review_is_granted_at_once_and_an_admin_revokes_
     assert_eq!(asked.body["holder"], "bob");
     assert_eq!(asked.body["holder_item"]["id"], team.bob_item);
     assert_eq!(asked.body["decided"], "in_review");
-    let grant = asked.body["grant_id"].as_u64().expect("dibs gave a grant");
+    let grant = asked.body["grant_id"].as_u64().expect("yw gave a grant");
     let thread = asked.body["thread_id"]
         .as_u64()
         .expect("the request's conversation");
@@ -113,7 +113,7 @@ async fn a_request_to_a_claim_in_review_is_granted_at_once_and_an_admin_revokes_
         first["body"]
             .as_str()
             .unwrap()
-            .contains("dibs granted it at once on your behalf"),
+            .contains("yw granted it at once on your behalf"),
         "{first}"
     );
     for who in [&team.bob, &team.carol] {
@@ -123,14 +123,14 @@ async fn a_request_to_a_claim_in_review_is_granted_at_once_and_an_admin_revokes_
         let text = reply["body"].as_str().unwrap();
         assert!(
             text.starts_with(&format!(
-                "Granted by dibs: carol may edit api:billing for work item #{} \"Search\", on bob's behalf, because the claim holding the area is in review.",
+                "Granted by yw: carol may edit api:billing for work item #{} \"Search\", on bob's behalf, because the claim holding the area is in review.",
                 team.carol_item
             )),
             "{text}"
         );
         assert!(
             text.contains(&format!(
-                "dibs revoke-grant {grant}, or DELETE /v1/grants/{grant}"
+                "yw revoke-grant {grant}, or DELETE /v1/grants/{grant}"
             )),
             "{text}"
         );
@@ -244,7 +244,7 @@ async fn the_sweep_grants_a_request_once_the_grant_delay_has_passed() {
 }
 
 #[tokio::test]
-async fn a_grant_dibs_gives_at_the_ask_records_when_it_was_asked_and_a_holders_own_records_none() {
+async fn a_grant_yw_gives_at_the_ask_records_when_it_was_asked_and_a_holders_own_records_none() {
     let team = Team::new().await;
     team.review().await;
 
@@ -303,9 +303,7 @@ async fn a_request_a_revoke_stands_against_is_left_to_the_holder_and_the_sweep_w
     let team = Team::new().await;
     team.review().await;
     let granted = team.ask().await;
-    let grant = granted.body["grant_id"]
-        .as_u64()
-        .expect("dibs gave a grant");
+    let grant = granted.body["grant_id"].as_u64().expect("yw gave a grant");
     let revoked = team
         .world
         .call(
@@ -333,7 +331,7 @@ async fn a_request_a_revoke_stands_against_is_left_to_the_holder_and_the_sweep_w
     let text = asking["body"].as_str().unwrap();
     assert!(
         text.contains(
-            "A revoke of your grant to carol in api:billing stands while both claims last, so dibs leaves this request to you to grant or answer: it does not grant it on your behalf."
+            "A revoke of your grant to carol in api:billing stands while both claims last, so yw leaves this request to you to grant or answer: it does not grant it on your behalf."
         ),
         "{text}"
     );
@@ -368,7 +366,7 @@ async fn a_request_a_revoke_stands_against_is_left_to_the_holder_and_the_sweep_w
 }
 
 #[tokio::test]
-async fn a_grant_dibs_gives_at_the_ask_records_when_an_earlier_request_it_settles_was_asked() {
+async fn a_grant_yw_gives_at_the_ask_records_when_an_earlier_request_it_settles_was_asked() {
     let team = Team::new().await;
     let waiting = team.ask().await;
     assert_eq!(waiting.status, StatusCode::CREATED, "{}", waiting.body);

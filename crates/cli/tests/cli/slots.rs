@@ -1,5 +1,5 @@
 //! Slots through the command line: taking, waiting for an offer, releasing, leaving, the list, the
-//! verdict of a settings file, a takeover and an admin's forced release, and `dibs slot run` with
+//! verdict of a settings file, a takeover and an admin's forced release, and `yw slot run` with
 //! a command that fails, one ended by a signal, an interruption passed to the command, and a hold
 //! taken over while the command runs.
 
@@ -10,15 +10,15 @@ use std::time::{Duration as StdDuration, Instant};
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_client::server_url::ServerUrl;
-use dibs_client::token::Token;
-use dibs_client::{Client, ClientOptions};
-use dibs_test_server::two_repositories;
+use yw_client::server_url::ServerUrl;
+use yw_client::token::Token;
+use yw_client::{Client, ClientOptions};
+use yw_test_server::two_repositories;
 
 use crate::support::{API_REMOTE, Setup, json, status, text, write};
 
 /// The setup with two slots: `deploy:prod`, freezing `api`'s `main`, and `migrate`, which runs
-/// only inside `dibs slot run`.
+/// only inside `yw slot run`.
 fn setup() -> Setup {
     let setup = Setup::new();
     let mut settings = two_repositories();
@@ -69,8 +69,8 @@ fn released(setup: &Setup) -> Vec<Value> {
 fn a_take_queues_the_second_member_who_waits_for_the_offer_and_takes_it() {
     let setup = setup();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let alice = |args: &[&str]| setup.dibs(&setup.alice, &api).args(args).output().unwrap();
-    let bob = |args: &[&str]| setup.dibs(&setup.bob, &api).args(args).output().unwrap();
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
+    let bob = |args: &[&str]| setup.yw(&setup.bob, &api).args(args).output().unwrap();
 
     let taken = alice(&["slot", "take", "deploy:prod", "--purpose", "ship 2.4"]);
     assert_eq!(status(&taken), 0);
@@ -156,7 +156,7 @@ fn a_wait_longer_than_nine_minutes_and_a_bad_until_run_are_refused_before_any_ca
     let setup = setup();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let long = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args([
             "slot",
             "take",
@@ -170,7 +170,7 @@ fn a_wait_longer_than_nine_minutes_and_a_bad_until_run_are_refused_before_any_ca
         .unwrap();
     assert_eq!(status(&long), 2);
     let bad = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args([
             "slot",
             "take",
@@ -184,7 +184,7 @@ fn a_wait_longer_than_nine_minutes_and_a_bad_until_run_are_refused_before_any_ca
         .unwrap();
     assert_eq!(status(&bad), 2);
     let until = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args([
             "slot",
             "take",
@@ -217,10 +217,10 @@ fn slot_test_prints_the_verdict_of_a_settings_file_without_a_server() {
          commands = [{ matches = '^make migrate' }]\n",
     );
     let test = |line: &str| {
-        let output = std::process::Command::new(env!("CARGO_BIN_EXE_dibs"))
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_yw"))
             .current_dir(&dir)
-            .env("DIBS_CONFIG_DIR", dir.join("none"))
-            .env("DIBS_STATE_DIR", dir.join("none"))
+            .env("YW_CONFIG_DIR", dir.join("none"))
+            .env("YW_STATE_DIR", dir.join("none"))
             .args(["--json", "slot", "test", "slots.toml", "--", line])
             .output()
             .unwrap();
@@ -245,7 +245,7 @@ fn slot_test_prints_the_verdict_of_a_settings_file_without_a_server() {
         test("git push origin feature")["frozen_while_held"],
         json!([])
     );
-    let invalid = std::process::Command::new(env!("CARGO_BIN_EXE_dibs"))
+    let invalid = std::process::Command::new(env!("CARGO_BIN_EXE_yw"))
         .current_dir(&dir)
         .args(["slot", "test", "missing.toml", "--", "ls"])
         .output()
@@ -258,7 +258,7 @@ fn slot_run_releases_with_the_commands_exit_status_and_exits_with_it() {
     let setup = setup();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let ran = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["slot", "run", "migrate", "--purpose", "invoices", "--"])
         .args(shell("echo migrating; exit 3"))
         .output()
@@ -277,7 +277,7 @@ fn slot_run_releases_with_the_commands_exit_status_and_exits_with_it() {
     assert_eq!(payloads[0]["exit"], json!({"code": 3}));
 
     let fine = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["slot", "run", "migrate", "--purpose", "invoices", "--"])
         .args(shell("exit 0"))
         .output()
@@ -291,14 +291,14 @@ fn slot_run_does_not_run_the_command_while_another_member_holds_the_slot() {
     let setup = setup();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let taken = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["slot", "take", "migrate", "--purpose", "first"])
         .output()
         .unwrap();
     assert_eq!(status(&taken), 0);
     let marker = setup.elsewhere().join("ran");
     let ran = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["slot", "run", "migrate", "--purpose", "second", "--"])
         .args(shell(&format!("touch '{}'", marker.display())))
         .output()
@@ -335,7 +335,7 @@ fn slot_run_keeps_running_when_its_hold_is_taken_over_and_releases_nothing() {
     let started = Instant::now();
     loop {
         let list = setup
-            .dibs(&setup.bob, &api)
+            .yw(&setup.bob, &api)
             .args(["--json", "slot", "list"])
             .output()
             .unwrap();
@@ -352,7 +352,7 @@ fn slot_run_keeps_running_when_its_hold_is_taken_over_and_releases_nothing() {
     loop {
         setup.server.advance(Duration::minutes(3));
         let taken = setup
-            .dibs(&setup.bob, &api)
+            .yw(&setup.bob, &api)
             .args([
                 "slot",
                 "takeover",
@@ -402,7 +402,7 @@ fn slot_run_keeps_running_when_its_hold_is_taken_over_and_releases_nothing() {
     assert!(!err.contains("Released"), "{err}");
     assert!(released(&setup).is_empty(), "nothing released");
     let list = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["--json", "slot", "list"])
         .output()
         .unwrap();
@@ -414,13 +414,13 @@ fn an_admin_forces_a_release_through_the_command_line() {
     let setup = setup();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let taken = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["slot", "take", "deploy:prod", "--purpose", "deploy"])
         .output()
         .unwrap();
     assert_eq!(status(&taken), 0);
     let refused = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args([
             "admin",
             "slot",
@@ -433,7 +433,7 @@ fn an_admin_forces_a_release_through_the_command_line() {
         .unwrap();
     assert_eq!(status(&refused), 1);
     let forced = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args([
             "admin",
             "slot",
@@ -463,7 +463,7 @@ mod signals {
         let setup = setup();
         let api = setup.checkout("api", Some("api"), API_REMOTE);
         let ran = setup
-            .dibs(&setup.alice, &api)
+            .yw(&setup.alice, &api)
             .args(["slot", "run", "migrate", "--purpose", "invoices", "--"])
             .args(shell("kill -TERM $$"))
             .output()
@@ -473,7 +473,7 @@ mod signals {
         assert_eq!(released(&setup)[0]["exit"], json!({"signal": "SIGTERM"}));
     }
 
-    /// Starts `dibs slot run` over a shell that writes `ready` once it runs, says `stopping` and
+    /// Starts `yw slot run` over a shell that writes `ready` once it runs, says `stopping` and
     /// exits 0 on `SIGTERM`, says `interrupted` and exits 0 on `SIGINT`, and otherwise ends by itself
     /// once `gate` exists, saying `finished`. Answers once the command runs.
     fn run_until_gate(

@@ -7,9 +7,9 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_app::ports::Clock;
-use dibs_domain::member::Role;
-use dibs_server::config::NotifyConfig;
+use yw_app::ports::Clock;
+use yw_domain::member::Role;
+use yw_server::config::NotifyConfig;
 
 use crate::support::{BOT_NAME, Endpoints, PUBLIC_URL, Person, World, assert_error, code_in};
 

@@ -4,12 +4,12 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{AskedGrantRows, StoreResult};
-use dibs_app::records::AskedGrantRecord;
-use dibs_domain::area::{AreaName, QualifiedArea};
-use dibs_domain::grant::{AskedGrant, GrantAsk};
-use dibs_domain::ids::{ItemId, MemberId, MessageId, ProjectId};
-use dibs_domain::repo::RepoId;
+use yw_app::ports::{AskedGrantRows, StoreResult};
+use yw_app::records::AskedGrantRecord;
+use yw_domain::area::{AreaName, QualifiedArea};
+use yw_domain::grant::{AskedGrant, GrantAsk};
+use yw_domain::ids::{ItemId, MemberId, MessageId, ProjectId};
+use yw_domain::repo::RepoId;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, nanos};

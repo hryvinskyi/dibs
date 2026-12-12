@@ -6,11 +6,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::notify::{
+use yw_domain::notify::{
     CONFIRM_FOR, ChannelAddress, ChannelKind, ConfirmCode, ConfirmRefused, PendingConfirm,
     confirm_text, decide_confirm,
 };
-use dibs_domain::project::ProjectSlug;
+use yw_domain::project::ProjectSlug;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -24,7 +24,7 @@ use crate::token::{TokenHash, confirm_code};
 use crate::work::Work;
 
 /// How long after a code was drawn for a kind of channel the next one may be asked for, whatever
-/// became of the channel in between, so that a member cannot have dibs send codes to an address
+/// became of the channel in between, so that a member cannot have yw send codes to an address
 /// without end.
 pub const CODE_RESEND_AFTER: Duration = Duration::minutes(1);
 
@@ -49,7 +49,7 @@ pub enum ChannelStanding {
         /// When the code stops being valid.
         expires_at: OffsetDateTime,
     },
-    /// dibs tells the member through it.
+    /// yw tells the member through it.
     Confirmed {
         /// The address.
         address: ChannelAddress,

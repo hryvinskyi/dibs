@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
-use dibs_domain::claim::decide_release;
-use dibs_domain::event::{self, EventKind};
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::ItemStatus;
+use yw_domain::claim::decide_release;
+use yw_domain::event::{self, EventKind};
+use yw_domain::ids::ItemId;
+use yw_domain::item::ItemStatus;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -87,10 +87,10 @@ impl Release {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::event::{GrantEnd, GrantRevoked};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::paths::RepoPath;
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::event::{GrantEnd, GrantRevoked};
+    use yw_domain::handle::Handle;
+    use yw_domain::paths::RepoPath;
 
     use super::*;
     use crate::error::AppError;

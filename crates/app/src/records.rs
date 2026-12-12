@@ -5,32 +5,32 @@ use std::collections::BTreeSet;
 
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::ClaimInstance;
-use dibs_domain::escalation::EscalationSubject;
-use dibs_domain::grant::{AskedGrant, Grant, GrantDecision};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::ClaimInstance;
+use yw_domain::escalation::EscalationSubject;
+use yw_domain::grant::{AskedGrant, Grant, GrantDecision};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{
     BatchId, EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId,
     ThreadId,
 };
-use dibs_domain::import::KnownItem;
-use dibs_domain::item::{
+use yw_domain::import::KnownItem;
+use yw_domain::item::{
     ClaimOpening, ExternalRef, ItemMeta, ItemRepository, ItemShut, ItemStatus, Priority, SourceId,
     SourceStatus, Title, claim_opening,
 };
-use dibs_domain::member::Role;
-use dibs_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
-use dibs_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
-use dibs_domain::ready::Candidate;
-use dibs_domain::session::HostName;
-use dibs_domain::wide::WideAsk;
+use yw_domain::member::Role;
+use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
+use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
+use yw_domain::ready::Candidate;
+use yw_domain::session::HostName;
+use yw_domain::wide::WideAsk;
 
 use crate::token::{TokenHash, TokenPrefix};
-use dibs_domain::member::DisplayName;
-use dibs_domain::member::ExternalLogin;
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::session::AgentLabel;
+use yw_domain::member::DisplayName;
+use yw_domain::member::ExternalLogin;
+use yw_domain::project::ProjectSlug;
+use yw_domain::session::AgentLabel;
 
 /// A record found without knowing its project beforehand, together with the project it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -282,30 +282,30 @@ pub struct GrantRecord {
     pub grant: Grant,
     /// When.
     pub created_at: OffsetDateTime,
-    /// Who decided it: the holder, or dibs on the holder's behalf and why.
+    /// Who decided it: the holder, or yw on the holder's behalf and why.
     pub decided: GrantDecision,
 }
 
-/// A stored request for a grant, with whether dibs left it to its holder.
+/// A stored request for a grant, with whether yw left it to its holder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AskedGrantRecord {
     /// The request.
     pub asked: AskedGrant,
-    /// Whether dibs left it to its holder for good and no longer decides it on their behalf: a
+    /// Whether yw left it to its holder for good and no longer decides it on their behalf: a
     /// revoke between its asker and its holder in its area sticks, or its holder answered it before
-    /// dibs decided requests on holders' behalf. The holder still decides it, and it is settled
+    /// yw decided requests on holders' behalf. The holder still decides it, and it is settled
     /// once it closes as any other.
     pub left_to_holder: bool,
 }
 
-/// A stored announcement of a wide claim, with whether dibs left it to its holder.
+/// A stored announcement of a wide claim, with whether yw left it to its holder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WideAskRecord {
     /// The announcement.
     pub ask: WideAsk,
-    /// Whether dibs left it to its holder for good and never acknowledges it on their behalf: a
+    /// Whether yw left it to its holder for good and never acknowledges it on their behalf: a
     /// revoke between the wide claim's member and its holder in one of its areas sticks, or its
-    /// holder answered it before dibs acknowledged announcements on holders' behalf. The holder
+    /// holder answered it before yw acknowledged announcements on holders' behalf. The holder
     /// may still acknowledge it, and it is settled once it closes as any other.
     pub left_to_holder: bool,
 }
@@ -319,7 +319,7 @@ pub struct ThreadRecord {
     pub subject: Subject,
     /// The work item it is about, if any.
     pub item: Option<ItemId>,
-    /// Who started it: a member, or dibs.
+    /// Who started it: a member, or yw.
     pub author: Author,
     /// Whom it is addressed to.
     pub recipients: Recipients,
@@ -327,7 +327,7 @@ pub struct ThreadRecord {
     pub created_at: OffsetDateTime,
 }
 
-/// The conversation dibs keeps with the holder of one claim about that claim: at most one per
+/// The conversation yw keeps with the holder of one claim about that claim: at most one per
 /// claim, and one claim per conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClaimThread {
@@ -335,7 +335,7 @@ pub struct ClaimThread {
     pub thread: ThreadId,
     /// The claim it is about.
     pub claim: ClaimInstance,
-    /// When dibs last told the holder, in this conversation, that the base moved under the claim's
+    /// When yw last told the holder, in this conversation, that the base moved under the claim's
     /// work; `None` while it never did.
     pub base_moved_told_at: Option<OffsetDateTime>,
 }
@@ -347,7 +347,7 @@ pub struct MessageRecord {
     pub id: MessageId,
     /// The thread.
     pub thread: ThreadId,
-    /// Who wrote it: a member, or dibs.
+    /// Who wrote it: a member, or yw.
     pub author: Author,
     /// The label of the session it was written from.
     pub label: SessionLabel,
@@ -382,12 +382,12 @@ pub struct ThreadSummary {
     pub unread: u64,
     /// How many of the unread ones a member wrote.
     pub unread_from_people: u64,
-    /// How many of the unread ones dibs wrote. What dibs wrote in a thread started in the
+    /// How many of the unread ones yw wrote. What yw wrote in a thread started in the
     /// reader's name is the reader's own, and so never unread.
     pub unread_from_dibs: u64,
     /// How many of its messages members wrote, read or not, the reader's own included.
     pub from_people: u64,
-    /// How many of its messages dibs wrote, read or not, in whoever's name.
+    /// How many of its messages yw wrote, read or not, in whoever's name.
     pub from_dibs: u64,
     /// The member who wrote its newest message from people, the reader included, when a member
     /// wrote one.
@@ -407,12 +407,12 @@ pub struct ThreadSummary {
 pub enum WrittenBy {
     /// Every message, whoever wrote it.
     Anyone,
-    /// Only what dibs wrote.
+    /// Only what yw wrote.
     Dibs,
 }
 
 impl WrittenBy {
-    /// Whether only what dibs wrote is covered.
+    /// Whether only what yw wrote is covered.
     pub const fn dibs_only(self) -> bool {
         matches!(self, Self::Dibs)
     }
@@ -445,18 +445,18 @@ pub struct UiSessionRecord {
 /// An escalation: the message that asked the arbiters, what it is about, and whom it asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EscalationRecord {
-    /// The message, written by dibs, that asks for an acknowledgement.
+    /// The message, written by yw, that asks for an acknowledgement.
     pub message: MessageId,
     /// Its thread.
     pub thread: ThreadId,
     /// What it is about.
     pub subject: EscalationSubject,
-    /// The member who escalated; for one dibs raised on its own, the member it is recorded for,
+    /// The member who escalated; for one yw raised on its own, the member it is recorded for,
     /// one of its parties, who asked nothing.
     pub by: MemberId,
-    /// Whether dibs raised it on its own, nobody having asked.
+    /// Whether yw raised it on its own, nobody having asked.
     pub raised_by_dibs: bool,
-    /// The pairs of colliding claims the order rule ties that dibs put to its arbiters, each by
+    /// The pairs of colliding claims the order rule ties that yw put to its arbiters, each by
     /// its two work items, the lower first. A pair is put to one escalation once.
     pub ties: BTreeSet<[ItemId; 2]>,
     /// The arbiters it reached; one of them acknowledging it settles it.
@@ -465,7 +465,7 @@ pub struct EscalationRecord {
     pub created_at: OffsetDateTime,
 }
 
-/// A member's channel of one kind, which they confirm with a code before dibs tells them anything
+/// A member's channel of one kind, which they confirm with a code before yw tells them anything
 /// there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelRecord {
@@ -494,7 +494,7 @@ pub enum ChannelState {
         /// How many wrong codes were entered for it.
         tries_used: u32,
     },
-    /// Confirmed: dibs tells the member through it.
+    /// Confirmed: yw tells the member through it.
     Confirmed {
         /// The confirmed address.
         address: ChannelAddress,
@@ -508,7 +508,7 @@ pub enum ChannelState {
         address: ChannelAddress,
         /// When it broke.
         at: OffsetDateTime,
-        /// Why, as a short category dibs wrote, never the channel's own text.
+        /// Why, as a short category yw wrote, never the channel's own text.
         reason: String,
     },
 }
@@ -593,7 +593,7 @@ pub enum SendState {
     Failed {
         /// When.
         at: OffsetDateTime,
-        /// Why, as a short category dibs wrote (`timeout`, `http 503`, `refused address`), never
+        /// Why, as a short category yw wrote (`timeout`, `http 503`, `refused address`), never
         /// the channel's own text.
         reason: String,
     },

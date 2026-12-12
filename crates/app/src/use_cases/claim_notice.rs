@@ -1,14 +1,14 @@
-//! What dibs writes to the holder of one claim about that claim: every such message goes into the
-//! claim's own conversation, which dibs starts at the first one.
+//! What yw writes to the holder of one claim about that claim: every such message goes into the
+//! claim's own conversation, which yw starts at the first one.
 
 #[cfg(test)]
 mod tests;
 
 use time::OffsetDateTime;
 
-use dibs_domain::claim::Claim;
-use dibs_domain::ids::{MessageId, ThreadId};
-use dibs_domain::message::{Author, Body, Importance, Recipients, Subject};
+use yw_domain::claim::Claim;
+use yw_domain::ids::{MessageId, ThreadId};
+use yw_domain::message::{Author, Body, Importance, Recipients, Subject};
 
 use crate::error::AppError;
 use crate::named::ItemName;
@@ -17,12 +17,12 @@ use crate::records::ClaimThread;
 use crate::use_cases::writing::{Posted, SystemPost, SystemReply, fit_subject};
 use crate::work::Work;
 
-/// A message dibs writes to a claim's holder about that claim. It goes into the claim's
-/// conversation: addressed to the holder alone, filed under the claim's item, started by dibs in
-/// nobody's name. When dibs never wrote about the claim, or the conversation it started is gone
+/// A message yw writes to a claim's holder about that claim. It goes into the claim's
+/// conversation: addressed to the holder alone, filed under the claim's item, started by yw in
+/// nobody's name. When yw never wrote about the claim, or the conversation it started is gone
 /// (deleted by an admin or pruned), the message starts a new one and the claim is linked to it.
 /// A renewal keeps the claim and so its conversation; a take-over or a new claim on the same item
-/// is another claim, with a conversation of its own. The message is written by dibs under the
+/// is another claim, with a conversation of its own. The message is written by yw under the
 /// label `dibs` and asks no acknowledgement.
 pub(crate) struct ClaimNotice<'a> {
     /// The claim it is about, as it was when the message was written; it may have ended since.
@@ -100,8 +100,8 @@ impl ClaimNotice<'_> {
     }
 }
 
-/// The claim's link to its conversation, with when a moved base was last told in it, when dibs
-/// started one and it still exists; `None` when dibs never wrote about the claim or the
+/// The claim's link to its conversation, with when a moved base was last told in it, when yw
+/// started one and it still exists; `None` when yw never wrote about the claim or the
 /// conversation is gone.
 pub(crate) async fn claim_link(
     work: &mut Work,

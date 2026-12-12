@@ -78,7 +78,7 @@ impl fmt::Display for NotifySubject {
     }
 }
 
-/// What dibs stores about one message, from the point of view of one member, that decides whether
+/// What yw stores about one message, from the point of view of one member, that decides whether
 /// they are told about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MessageFacts {
@@ -87,9 +87,9 @@ pub struct MessageFacts {
     /// When it was posted.
     pub posted_at: OffsetDateTime,
     /// Whether it reaches the member. A message never reaches the member it speaks for, so what
-    /// they wrote, or dibs wrote on their behalf, never reaches them.
+    /// they wrote, or yw wrote on their behalf, never reaches them.
     pub reaches_member: bool,
-    /// Whether dibs wrote it rather than a member.
+    /// Whether yw wrote it rather than a member.
     pub written_by_dibs: bool,
     /// Whether it was shown to the member: delivered to one of their sessions, read by them, or
     /// acknowledged by them. This is not the inbox's list of what to deliver, which keeps pressing
@@ -106,7 +106,7 @@ pub struct MessageFacts {
 }
 
 /// The least importance of a message that is told about: high for a member's, urgent for what
-/// dibs wrote, since dibs writes many high notices that the inbox answers well enough.
+/// yw wrote, since yw writes many high notices that the inbox answers well enough.
 const fn least_told(written_by_dibs: bool) -> Importance {
     if written_by_dibs {
         Importance::Urgent
@@ -116,7 +116,7 @@ const fn least_told(written_by_dibs: bool) -> Importance {
 }
 
 /// Whether a member is told about a message at `now`. They are when it is raised — high or urgent
-/// from a member, urgent from dibs — reaches them, was not shown to them, carries no request for a
+/// from a member, urgent from yw — reaches them, was not shown to them, carries no request for a
 /// grant, is not the message of an escalation that has them as arbiter, was posted at or after
 /// they first confirmed a channel, and is at least [`NOTIFY_AFTER`] and at most
 /// [`NOTIFY_LOOKBACK`] old.
@@ -147,7 +147,7 @@ pub fn message_notification_withdrawn(
     facts.shown || !facts.reaches_member || !member_present || waited_too_long(created_at, now)
 }
 
-/// What dibs stores about one escalation, from the point of view of one member, that decides
+/// What yw stores about one escalation, from the point of view of one member, that decides
 /// whether they are told about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EscalationFacts {

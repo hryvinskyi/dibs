@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ids::ProjectId;
-use dibs_domain::report::MachineId;
-use dibs_domain::worktree::PoolKey;
+use yw_domain::ids::ProjectId;
+use yw_domain::report::MachineId;
+use yw_domain::worktree::PoolKey;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;

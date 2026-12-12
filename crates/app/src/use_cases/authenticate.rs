@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dibs_domain::integration::{CallKind, call_due, signals_integration};
+use yw_domain::integration::{CallKind, call_due, signals_integration};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -89,7 +89,7 @@ pub(crate) async fn authenticate_in(
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::member::Role;
+    use yw_domain::member::Role;
 
     use super::*;
     use crate::token::TokenPrefix;
@@ -183,8 +183,8 @@ mod tests {
     async fn every_bad_token_is_refused_alike() {
         let env = Env::new().await;
         let authenticate = Authenticate::new(&env.deps);
-        let unknown = format!("dibs_{}", "q".repeat(43));
-        for text in ["", "not a token", "dibs_short", unknown.as_str()] {
+        let unknown = format!("yw_{}", "q".repeat(43));
+        for text in ["", "not a token", "yw_short", unknown.as_str()] {
             let error = authenticate.execute(text).await.unwrap_err();
             assert!(matches!(error, AppError::Unauthorized), "{text:?}");
         }

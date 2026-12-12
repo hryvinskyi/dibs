@@ -5,9 +5,9 @@ use std::path::Path;
 
 use serde::Serialize;
 
-use dibs_agent_host::adapter::HostReply;
-use dibs_agent_host::outcome::GuardOutcome;
-use dibs_agent_host::text::Text;
+use yw_agent_host::adapter::HostReply;
+use yw_agent_host::outcome::GuardOutcome;
+use yw_agent_host::text::Text;
 
 use crate::event::{HookEvent, ReplyShape};
 
@@ -55,7 +55,7 @@ impl<'a> Specific<'a> {
 }
 
 /// The reply carrying `outcome` for `event`, in the shape Claude Code reads for it; `None` when
-/// the event is not one Claude Code sends to dibs. Such a reply is a JSON object carrying only what
+/// the event is not one Claude Code sends to yw. Such a reply is a JSON object carrying only what
 /// every event accepts: the line for the person.
 pub fn render(event: Option<HookEvent>, outcome: &GuardOutcome) -> HostReply {
     match event.map_or(ReplyShape::Json, |event| event.reply) {

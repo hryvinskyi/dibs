@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use dibs_client::api::Me;
-use dibs_domain::radar::BranchName;
+use yw_client::api::Me;
+use yw_domain::radar::BranchName;
 
 use crate::commands::check::{Governed, settings_of};
 use crate::context::Connection;

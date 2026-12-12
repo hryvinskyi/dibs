@@ -33,10 +33,10 @@ struct ToolServer {
 
 impl ToolServer {
     fn start(person: &Person, cwd: &Path, host: &Pushing) -> (Self, Value) {
-        let mut command = person.dibs(cwd);
+        let mut command = person.yw(cwd);
         command
             .args(["mcp", "--host", &host.id])
-            .env("DIBS_PUSH_TO_IDLE", "1");
+            .env("YW_PUSH_TO_IDLE", "1");
         if let Some(var) = &host.session_var {
             command.env(var, AGENT_SESSION);
         }
@@ -161,7 +161,7 @@ fn pushing_host(person: &Person, cwd: &Path) -> Pushing {
 fn turn_ends(person: &Person, cwd: &Path, host: &Pushing) {
     let input = json!({"session_id": AGENT_SESSION, "cwd": cwd});
     let mut hook = person
-        .dibs(cwd)
+        .yw(cwd)
         .args(["hook", &host.id, "stop"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -190,7 +190,7 @@ fn a_message_about_the_item_a_waiting_session_works_on_wakes_it_once() {
     );
     let claimed = agent.request(
         "tools/call",
-        json!({"name": "dibs_claim", "arguments": {"key": "gh:acme/widgets#42", "areas": ["billing"]}}),
+        json!({"name": "yw_claim", "arguments": {"key": "gh:acme/widgets#42", "areas": ["billing"]}}),
     );
     assert_ne!(claimed["result"]["isError"], true, "{claimed}");
     turn_ends(&team.bob, &work, &host);
@@ -243,11 +243,11 @@ fn a_message_about_the_item_a_waiting_session_works_on_wakes_it_once() {
     assert!(text.contains("quoted as data"), "{text}");
 }
 
-/// The reply of `dibs hook neutral after-tool` on the main thread of `session`.
+/// The reply of `yw hook neutral after-tool` on the main thread of `session`.
 fn after_tool(person: &Person, cwd: &Path, session: &str) -> Value {
     let input = json!({"protocol": 1, "session": session, "cwd": cwd, "thread": "main"});
     let mut hook = person
-        .dibs(cwd)
+        .yw(cwd)
         .args(["hook", "neutral", "after-tool"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

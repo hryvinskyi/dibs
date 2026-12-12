@@ -9,24 +9,24 @@ mod concurrency {
 
     use time::{Duration, OffsetDateTime};
 
-    use dibs_app::fakes::Fakes;
-    use dibs_app::named::Refusal;
-    use dibs_app::use_cases::{
+    use yw_app::fakes::Fakes;
+    use yw_app::named::Refusal;
+    use yw_app::use_cases::{
         ClaimItemInput, ClaimMade, CreateItemInput, CreateMemberInput, InitProjectInput, NewMember,
         RegisterSessionInput, TakeOverInput, UseCases,
     };
-    use dibs_app::{Actor, AppError};
-    use dibs_domain::claim::{ClaimOutcome, ClaimRefused, TakeoverRefused};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::{ItemId, MemberId, SessionId};
-    use dibs_domain::item::{ExternalRef, Title};
-    use dibs_domain::member::DisplayName;
-    use dibs_domain::member::Role;
-    use dibs_domain::message::{Body, SessionLabel};
-    use dibs_domain::project::ProjectSlug;
-    use dibs_domain::session::AgentLabel;
-    use dibs_domain::session::HostName;
-    use dibs_domain::settings::SettingsDocument;
+    use yw_app::{Actor, AppError};
+    use yw_domain::claim::{ClaimOutcome, ClaimRefused, TakeoverRefused};
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::{ItemId, MemberId, SessionId};
+    use yw_domain::item::{ExternalRef, Title};
+    use yw_domain::member::DisplayName;
+    use yw_domain::member::Role;
+    use yw_domain::message::{Body, SessionLabel};
+    use yw_domain::project::ProjectSlug;
+    use yw_domain::session::AgentLabel;
+    use yw_domain::session::HostName;
+    use yw_domain::settings::SettingsDocument;
 
     const RACERS: usize = 32;
 

@@ -92,7 +92,7 @@ mod tests {
                 &env.alice.actor,
                 CreateMemberInput {
                     member: crate::use_cases::testing::new_member("carol"),
-                    role: dibs_domain::member::Role::Member,
+                    role: yw_domain::member::Role::Member,
                 },
             )
             .await
@@ -129,7 +129,7 @@ mod tests {
                 &env.alice.actor,
                 CreateMemberInput {
                     member: crate::use_cases::testing::new_member("mirror"),
-                    role: dibs_domain::member::Role::Importer,
+                    role: yw_domain::member::Role::Importer,
                 },
             )
             .await
@@ -151,7 +151,7 @@ mod tests {
                 &env.alice.actor,
                 CreateMemberInput {
                     member: crate::use_cases::testing::new_member("carol"),
-                    role: dibs_domain::member::Role::Member,
+                    role: yw_domain::member::Role::Member,
                 },
             )
             .await

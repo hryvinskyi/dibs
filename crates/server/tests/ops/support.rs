@@ -1,4 +1,4 @@
-//! The `dibs-server` binary run as an operator runs it: its commands against a database file in a
+//! The `yw-server` binary run as an operator runs it: its commands against a database file in a
 //! temporary directory, and the server spawned on an ephemeral port, its JSON log read line by line.
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -12,7 +12,7 @@ use serde_json::Value;
 use tempfile::TempDir;
 
 /// The binary under test.
-pub const BINARY: &str = env!("CARGO_BIN_EXE_dibs-server");
+pub const BINARY: &str = env!("CARGO_BIN_EXE_yw-server");
 
 /// A temporary directory with a database file and a snapshot directory in it.
 pub struct Place {
@@ -29,7 +29,7 @@ impl Place {
 
     /// The database file.
     pub fn database(&self) -> PathBuf {
-        self.dir.path().join("dibs.db")
+        self.dir.path().join("yw.db")
     }
 
     /// The snapshot directory.
@@ -68,10 +68,7 @@ pub struct Ran {
 /// environment but `env`.
 pub fn run(database: &Path, args: &[&str], env: &[(&str, &Path)]) -> Ran {
     let mut command = Command::new(BINARY);
-    command
-        .env_clear()
-        .env("DIBS_DATABASE", database)
-        .args(args);
+    command.env_clear().env("YW_DATABASE", database).args(args);
     for (var, value) in env {
         command.env(var, value);
     }
@@ -106,7 +103,7 @@ pub fn init(database: &Path) -> String {
 /// The token a command printed: standard output holds it and nothing else.
 pub fn token_of(ran: &Ran) -> String {
     let token = ran.stdout.trim_end_matches('\n');
-    assert!(token.starts_with("dibs_"), "{ran:?}");
+    assert!(token.starts_with("yw_"), "{ran:?}");
     assert!(!token.contains('\n'), "{ran:?}");
     assert!(!ran.stderr.contains(token), "the token is printed once");
     token.to_owned()
@@ -126,8 +123,8 @@ impl Server {
         let mut command = Command::new(BINARY);
         command
             .env_clear()
-            .env("DIBS_DATABASE", database)
-            .env("DIBS_LISTEN", "127.0.0.1:0")
+            .env("YW_DATABASE", database)
+            .env("YW_LISTEN", "127.0.0.1:0")
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
         for (var, value) in env {

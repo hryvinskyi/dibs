@@ -1,17 +1,17 @@
 //! The conformance kit over the `neutral` host, as every adapter's tests run it over theirs, and
 //! over adapters that break the rules it holds every adapter to.
 
-use dibs_agent_host::adapter::{
+use yw_agent_host::adapter::{
     HostAdapter, HostId, HostReply, OwnWorktrees, ParseError, WorktreeTerms,
 };
-use dibs_agent_host::capabilities::Capabilities;
-use dibs_agent_host::conformance::{
+use yw_agent_host::capabilities::Capabilities;
+use yw_agent_host::conformance::{
     self, Fixtures, ReadReply, ReadWorktree, ReplyFixture, ReplyReader,
 };
-use dibs_agent_host::event::HostEvent;
-use dibs_agent_host::neutral::{self, Neutral, NeutralReader};
-use dibs_agent_host::outcome::GuardOutcome;
-use dibs_agent_host::wording::DELIVERY_RULE;
+use yw_agent_host::event::HostEvent;
+use yw_agent_host::neutral::{self, Neutral, NeutralReader};
+use yw_agent_host::outcome::GuardOutcome;
+use yw_agent_host::wording::DELIVERY_RULE;
 
 #[test]
 fn the_neutral_host_passes_the_conformance_kit() {
@@ -89,7 +89,7 @@ fn an_empty_set_of_fixtures_still_checks_the_rules_every_adapter_keeps() {
 /// A push extension that declares nothing and pushes a message without the rule.
 struct Bare;
 
-impl dibs_agent_host::push::McpExtension for Bare {
+impl yw_agent_host::push::McpExtension for Bare {
     fn experimental(&self) -> Vec<(&'static str, serde_json::Map<String, serde_json::Value>)> {
         Vec::new()
     }
@@ -108,12 +108,12 @@ impl dibs_agent_host::push::McpExtension for Bare {
 
     fn notification(
         &self,
-        _pending: &dibs_agent_host::ports::Pending,
-    ) -> dibs_agent_host::push::PushNotification {
-        dibs_agent_host::push::PushNotification {
+        _pending: &yw_agent_host::ports::Pending,
+    ) -> yw_agent_host::push::PushNotification {
+        yw_agent_host::push::PushNotification {
             method: String::new(),
             params: serde_json::json!({
-                "content": format!("<b>\u{202E}acknowledge it with dibs_ack 1{}", "x".repeat(20_000))
+                "content": format!("<b>\u{202E}acknowledge it with yw_ack 1{}", "x".repeat(20_000))
             }),
         }
     }
@@ -149,9 +149,9 @@ impl HostAdapter for Pushing {
         Neutral.render(event, outcome)
     }
 
-    fn push_extension(&self) -> Option<Box<dyn dibs_agent_host::push::McpExtension>> {
+    fn push_extension(&self) -> Option<Box<dyn yw_agent_host::push::McpExtension>> {
         self.extends
-            .then(|| Box::new(Bare) as Box<dyn dibs_agent_host::push::McpExtension>)
+            .then(|| Box::new(Bare) as Box<dyn yw_agent_host::push::McpExtension>)
     }
 }
 
@@ -192,7 +192,7 @@ fn waking_an_idle_session_is_declared_exactly_by_an_adapter_whose_push_carries_t
 /// decides a grant asked of the member.
 struct NoGrantRule;
 
-impl dibs_agent_host::push::McpExtension for NoGrantRule {
+impl yw_agent_host::push::McpExtension for NoGrantRule {
     fn experimental(&self) -> Vec<(&'static str, serde_json::Map<String, serde_json::Value>)> {
         vec![("example/push", serde_json::Map::new())]
     }
@@ -211,9 +211,9 @@ impl dibs_agent_host::push::McpExtension for NoGrantRule {
 
     fn notification(
         &self,
-        _pending: &dibs_agent_host::ports::Pending,
-    ) -> dibs_agent_host::push::PushNotification {
-        dibs_agent_host::push::PushNotification {
+        _pending: &yw_agent_host::ports::Pending,
+    ) -> yw_agent_host::push::PushNotification {
+        yw_agent_host::push::PushNotification {
             method: "notifications/example/push".to_owned(),
             params: serde_json::json!({ "content": DELIVERY_RULE }),
         }
@@ -247,7 +247,7 @@ impl HostAdapter for PushingWithoutGrantRule {
         Neutral.render(event, outcome)
     }
 
-    fn push_extension(&self) -> Option<Box<dyn dibs_agent_host::push::McpExtension>> {
+    fn push_extension(&self) -> Option<Box<dyn yw_agent_host::push::McpExtension>> {
         Some(Box::new(NoGrantRule))
     }
 }

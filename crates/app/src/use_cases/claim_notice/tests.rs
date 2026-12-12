@@ -1,15 +1,15 @@
-//! A claim's conversation over the in-memory store: everything dibs writes about one claim lands in
+//! A claim's conversation over the in-memory store: everything yw writes about one claim lands in
 //! one conversation addressed to its holder alone, and another claim on the same item, by a
 //! take-over or after the first ended, has a conversation of its own.
 
 use time::Duration;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, ThreadId};
-use dibs_domain::import::{ImportBatch, Listing, ReportedItem};
-use dibs_domain::item::{ExternalRef, Priority, SourceId, Title};
-use dibs_domain::message::{Author, Body, Importance, Recipients};
-use dibs_domain::review::PrRef;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::import::{ImportBatch, Listing, ReportedItem};
+use yw_domain::item::{ExternalRef, Priority, SourceId, Title};
+use yw_domain::message::{Author, Body, Importance, Recipients};
+use yw_domain::review::PrRef;
 
 use super::*;
 use crate::records::{MessageRecord, ThreadRecord};
@@ -90,7 +90,7 @@ async fn closed(env: &Env, pr: &str) {
         .unwrap();
 }
 
-/// `who` records a pull request on their claim and an integration reports it closed, so dibs
+/// `who` records a pull request on their claim and an integration reports it closed, so yw
 /// tells them the claim is back from review.
 async fn back_from_review(env: &Env, who: &Person, item: ItemId, pr: &str) {
     review(env, who, item, pr).await;
@@ -153,11 +153,11 @@ async fn own(env: &Env, who: &Person) -> Vec<ThreadId> {
     threads
 }
 
-/// Asserts that the conversation is a claim's: on the item, started by dibs, addressed to `holder`
-/// alone, every message of it written by dibs under its label.
+/// Asserts that the conversation is a claim's: on the item, started by yw, addressed to `holder`
+/// alone, every message of it written by yw under its label.
 fn assert_claims(thread: &ThreadRecord, messages: &[MessageRecord], item: ItemId, holder: &Person) {
     assert_eq!(thread.item, Some(item), "filed under the claim's item");
-    assert_eq!(thread.author, Author::System, "started by dibs");
+    assert_eq!(thread.author, Author::System, "started by yw");
     assert_eq!(
         thread.recipients,
         Recipients::Members([holder.actor.member].into()),
@@ -278,7 +278,7 @@ async fn a_takeover_is_told_in_the_previous_claims_conversation_and_the_new_clai
 }
 
 #[tokio::test]
-async fn a_takeover_of_a_claim_dibs_never_wrote_about_starts_its_conversation() {
+async fn a_takeover_of_a_claim_yw_never_wrote_about_starts_its_conversation() {
     let env = Env::new().await;
     let item = env.item("gh:acme/widgets#42").await;
     claim(&env, &env.bob, item, &[]).await;
@@ -357,7 +357,7 @@ async fn an_admin_ending_a_claim_tells_its_holder_in_its_conversation() {
     assert!(
         told.body
             .as_str()
-            .contains("claim it again (dibs claim gh:acme/widgets#42)"),
+            .contains("claim it again (yw claim gh:acme/widgets#42)"),
         "{}",
         told.body.as_str()
     );
@@ -394,7 +394,7 @@ async fn a_grant_lands_in_the_grantees_claim_conversation() {
         "{granted}"
     );
     assert!(
-        granted.contains("To write to alice: dibs send alice."),
+        granted.contains("To write to alice: yw send alice."),
         "{granted}"
     );
     assert_eq!(messages[1].importance, Importance::High);

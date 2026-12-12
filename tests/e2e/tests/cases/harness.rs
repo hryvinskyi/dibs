@@ -1,4 +1,4 @@
-//! The harness: the built `dibs-server` and `dibs` binaries, run as separate processes against a
+//! The harness: the built `yw-server` and `yw` binaries, run as separate processes against a
 //! temporary database on an ephemeral port, with people who each have a home of their own.
 //!
 //! Every variable a child reads is set on the child, whose environment starts empty: nothing of
@@ -18,7 +18,7 @@ use tempfile::TempDir;
 
 /// The paths of the two built binaries.
 struct Binaries {
-    dibs: PathBuf,
+    yw: PathBuf,
     server: PathBuf,
 }
 
@@ -37,9 +37,9 @@ fn binaries() -> &'static Binaries {
                 "build",
                 "--quiet",
                 "-p",
-                "dibs",
+                "yw",
                 "-p",
-                "dibs-server",
+                "yw-server",
                 "--target-dir",
             ])
             .arg(target_dir);
@@ -57,8 +57,8 @@ fn binaries() -> &'static Binaries {
         let executable =
             |name: &str| profile_dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         Binaries {
-            dibs: executable("dibs"),
-            server: executable("dibs-server"),
+            yw: executable("yw"),
+            server: executable("yw-server"),
         }
     })
 }
@@ -103,7 +103,7 @@ fn clean(program: &Path, home: &Path) -> Command {
     command
 }
 
-/// A running `dibs-server` on a temporary database, killed when it is dropped.
+/// A running `yw-server` on a temporary database, killed when it is dropped.
 pub struct Server {
     child: Child,
     url: String,
@@ -113,12 +113,12 @@ pub struct Server {
 }
 
 impl Server {
-    /// Creates the project `project` with its admin `admin` (`dibs-server admin init`), then
+    /// Creates the project `project` with its admin `admin` (`yw-server admin init`), then
     /// serves it on an ephemeral port on the loopback address. Returns the server and the admin's
     /// token.
     pub fn start(project: &str, admin: &str) -> (Self, String) {
         let scratch = tempfile::tempdir().unwrap();
-        let database = scratch.path().join("dibs.db");
+        let database = scratch.path().join("yw.db");
         let init = Self::admin_command(scratch.path(), &database)
             .args([
                 "admin",
@@ -136,7 +136,7 @@ impl Server {
         let token = token_of(&init);
 
         let mut child = Self::admin_command(scratch.path(), &database)
-            .env("DIBS_LISTEN", "127.0.0.1:0")
+            .env("YW_LISTEN", "127.0.0.1:0")
             .arg("serve")
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -169,10 +169,10 @@ impl Server {
         (server, token)
     }
 
-    /// `dibs-server` for the database, in the server's scratch directory.
+    /// `yw-server` for the database, in the server's scratch directory.
     fn admin_command(scratch: &Path, database: &Path) -> Command {
         let mut command = clean(&binaries().server, scratch);
-        command.env("DIBS_DATABASE", database).current_dir(scratch);
+        command.env("YW_DATABASE", database).current_dir(scratch);
         command
     }
 
@@ -186,12 +186,12 @@ impl Server {
         &self.project
     }
 
-    /// Adds a member with `dibs-server admin member add` and returns their token.
+    /// Adds a member with `yw-server admin member add` and returns their token.
     pub fn add_member(&self, handle: &str) -> String {
         self.add_member_as(handle, "member")
     }
 
-    /// Adds a member of `role` (`admin`, `member` or `importer`) with `dibs-server admin member
+    /// Adds a member of `role` (`admin`, `member` or `importer`) with `yw-server admin member
     /// add --role` and returns their token.
     pub fn add_member_as(&self, handle: &str, role: &str) -> String {
         let output = Self::admin_command(self.scratch.path(), &self.database)
@@ -271,12 +271,12 @@ impl Drop for Server {
     }
 }
 
-/// The token a `dibs-server` admin command printed: standard output holds it alone.
+/// The token a `yw-server` admin command printed: standard output holds it alone.
 fn token_of(output: &Output) -> String {
     let out = text(&output.stdout);
     let token = out.trim();
     assert!(
-        token.starts_with("dibs_") && !token.contains(char::is_whitespace),
+        token.starts_with("yw_") && !token.contains(char::is_whitespace),
         "standard output is not a token alone: {out:?}"
     );
     token.to_owned()
@@ -289,7 +289,7 @@ pub struct Person {
 }
 
 impl Person {
-    /// Signs `handle` in with `dibs login` from a directory outside every checkout. The person's
+    /// Signs `handle` in with `yw login` from a directory outside every checkout. The person's
     /// directories are under `root/homes/<handle>`.
     pub fn sign_in(server: &Server, root: &Path, handle: &str, token: &str) -> Self {
         let person = Self {
@@ -298,7 +298,7 @@ impl Person {
         };
         fs::create_dir_all(&person.home).unwrap();
         let mut login = person
-            .dibs(&person.home)
+            .yw(&person.home)
             .args(["login", "--server", server.url()])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -315,43 +315,43 @@ impl Person {
         person
     }
 
-    /// `dibs` as this person in `cwd`.
-    pub fn dibs(&self, cwd: &Path) -> Command {
-        let mut command = clean(&binaries().dibs, &self.home);
+    /// `yw` as this person in `cwd`.
+    pub fn yw(&self, cwd: &Path) -> Command {
+        let mut command = clean(&binaries().yw, &self.home);
         command
             .current_dir(cwd)
-            .env("DIBS_CONFIG_DIR", self.home.join("config"))
-            .env("DIBS_STATE_DIR", self.home.join("state"));
+            .env("YW_CONFIG_DIR", self.home.join("config"))
+            .env("YW_STATE_DIR", self.home.join("state"));
         command
     }
 
-    /// Runs `dibs args…` in `cwd` and returns what it printed.
+    /// Runs `yw args…` in `cwd` and returns what it printed.
     pub fn run(&self, cwd: &Path, args: &[&str]) -> Output {
-        self.dibs(cwd).args(args).output().unwrap()
+        self.yw(cwd).args(args).output().unwrap()
     }
 
-    /// Runs `dibs args…` in `cwd`, which must succeed, and returns its standard output.
+    /// Runs `yw args…` in `cwd`, which must succeed, and returns its standard output.
     pub fn ok(&self, cwd: &Path, args: &[&str]) -> String {
         let out = self.run(cwd, args);
         assert!(
             out.status.success(),
-            "{} dibs {args:?}: {}",
+            "{} yw {args:?}: {}",
             self.handle,
             text(&out.stderr)
         );
         text(&out.stdout)
     }
 
-    /// Runs `dibs args… --json` in `cwd` and parses the one JSON document it printed, success or
+    /// Runs `yw args… --json` in `cwd` and parses the one JSON document it printed, success or
     /// refusal alike. The exit code comes with it.
     pub fn json(&self, cwd: &Path, args: &[&str]) -> (Option<i32>, Value) {
-        let out = self.dibs(cwd).args(args).arg("--json").output().unwrap();
+        let out = self.yw(cwd).args(args).arg("--json").output().unwrap();
         let value = serde_json::from_slice(&out.stdout)
             .unwrap_or_else(|_| panic!("not JSON: {}", text(&out.stdout)));
         (out.status.code(), value)
     }
 
-    /// The reply of `dibs hook neutral before-tool` for an edit of `paths` (relative to `cwd`) in
+    /// The reply of `yw hook neutral before-tool` for an edit of `paths` (relative to `cwd`) in
     /// `cwd`, by an agent session `session` of this person.
     pub fn before_edit(&self, cwd: &Path, session: &str, paths: &[&str]) -> Value {
         self.before_tool(
@@ -361,7 +361,7 @@ impl Person {
         )
     }
 
-    /// `dibs hook neutral before-tool` for a shell command in `cwd`, as an agent host would call
+    /// `yw hook neutral before-tool` for a shell command in `cwd`, as an agent host would call
     /// it; answers the reply.
     pub fn before_shell(&self, cwd: &Path, session: &str, command: &str) -> Value {
         self.before_tool(
@@ -380,7 +380,7 @@ impl Person {
             "tool": tool,
         });
         let mut hook = self
-            .dibs(cwd)
+            .yw(cwd)
             .args(["hook", "neutral", "before-tool"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -410,7 +410,7 @@ pub fn apply_settings(admin: &Person, dir: &Path, settings: &str) {
     );
 }
 
-/// A git checkout at `dir` whose `origin` is `remote`, with the `.dibs.toml` of the project (and
+/// A git checkout at `dir` whose `origin` is `remote`, with the `.yw.toml` of the project (and
 /// of `repo`, when the project lists several), and one commit.
 pub fn checkout(dir: &Path, server: &Server, repo: Option<&str>, remote: &str) -> PathBuf {
     fs::create_dir_all(dir).unwrap();
@@ -431,7 +431,7 @@ pub fn checkout(dir: &Path, server: &Server, repo: Option<&str>, remote: &str) -
     if let Some(repo) = repo {
         config.push_str(&format!("repo = \"{repo}\"\n"));
     }
-    fs::write(dir.join(".dibs.toml"), config).unwrap();
+    fs::write(dir.join(".yw.toml"), config).unwrap();
     fs::write(dir.join("README.md"), "hello\n").unwrap();
     git(dir, &["add", "-A"]);
     git(dir, &["commit", "-q", "-m", "start"]);
@@ -473,29 +473,29 @@ fn pool_commands(log: &Path) -> [(&'static str, String); 3] {
         (
             "prepare",
             format!(
-                "echo \"prepare $DIBS_WORKTREE_NAME\" >> '{log}'\n\
-                 if [ ! -e \"$DIBS_WORKTREE_PATH/.git\" ]; then\n\
-                 git -C \"$DIBS_CHECKOUT\" worktree add -q --detach \"$DIBS_WORKTREE_PATH\" \"$DIBS_WORKTREE_BASE\" || exit 6\n\
+                "echo \"prepare $YW_WORKTREE_NAME\" >> '{log}'\n\
+                 if [ ! -e \"$YW_WORKTREE_PATH/.git\" ]; then\n\
+                 git -C \"$YW_CHECKOUT\" worktree add -q --detach \"$YW_WORKTREE_PATH\" \"$YW_WORKTREE_BASE\" || exit 6\n\
                  fi\n"
             ),
         ),
         (
             "reset",
             format!(
-                "echo \"reset $DIBS_WORKTREE_NAME\" >> '{log}'\n\
-                 cd \"$DIBS_WORKTREE_PATH\" && git checkout -q --detach \"$DIBS_WORKTREE_BASE\" && git clean -ffdq\n"
+                "echo \"reset $YW_WORKTREE_NAME\" >> '{log}'\n\
+                 cd \"$YW_WORKTREE_PATH\" && git checkout -q --detach \"$YW_WORKTREE_BASE\" && git clean -ffdq\n"
             ),
         ),
         (
             "idle",
-            format!("echo \"idle $DIBS_WORKTREE_NAME\" >> '{log}'\n"),
+            format!("echo \"idle $YW_WORKTREE_NAME\" >> '{log}'\n"),
         ),
     ]
 }
 
 /// A git checkout at `dir`, like [`checkout`], that lends `count` worktrees from the directory
 /// beside it and stops a free one after `idle_after`, the pool declared in its git directory. Its
-/// `.dibs.toml` is kept out of git, so that its worktrees are governed by the checkout's file and
+/// `.yw.toml` is kept out of git, so that its worktrees are governed by the checkout's file and
 /// a worktree made from it holds only what an agent wrote.
 pub fn pool_checkout(
     dir: &Path,
@@ -505,10 +505,10 @@ pub fn pool_checkout(
     idle_after: &str,
 ) -> Pool {
     checkout(dir, server, None, remote);
-    git(dir, &["rm", "-q", "--cached", ".dibs.toml"]);
+    git(dir, &["rm", "-q", "--cached", ".yw.toml"]);
     let exclude = dir.join(".git/info/exclude");
     let mut excluded = fs::read_to_string(&exclude).unwrap_or_default();
-    excluded.push_str("\n.dibs.toml\n");
+    excluded.push_str("\n.yw.toml\n");
     fs::write(&exclude, excluded).unwrap();
     git(dir, &["commit", "-q", "-m", "keep the configuration local"]);
 
@@ -525,8 +525,8 @@ pub fn pool_checkout(
         fs::write(&file, script).unwrap();
         table.push_str(&format!("{step} = \"sh '{}'\"\n", in_toml_string(&file)));
     }
-    fs::create_dir_all(dir.join(".git/dibs")).unwrap();
-    fs::write(dir.join(".git/dibs/worktrees.toml"), table).unwrap();
+    fs::create_dir_all(dir.join(".git/yw")).unwrap();
+    fs::write(dir.join(".git/yw/worktrees.toml"), table).unwrap();
     let root = dir.with_file_name(format!(
         "{}-worktrees",
         dir.file_name().unwrap().to_string_lossy()
@@ -620,7 +620,7 @@ fn the_profile_is_the_target_directory_it_was_built_under_in_either_layout() {
     );
     assert_eq!(
         profile_of(
-            Path::new("/work/target/ci/build/dibs-e2e/1a2b/out/e2e-1a2b"),
+            Path::new("/work/target/ci/build/yw-e2e/1a2b/out/e2e-1a2b"),
             target
         ),
         "ci"

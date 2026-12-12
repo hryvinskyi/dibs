@@ -65,7 +65,7 @@ export function mount(root, deps) {
   try {
     config = parseThreadConfig(root.dataset);
   } catch (error) {
-    console.error('dibs: the thread page is missing its configuration', error);
+    console.error('yw: the thread page is missing its configuration', error);
     return () => {};
   }
   const list = find(root, '[data-messages]', HTMLElement);
@@ -82,7 +82,7 @@ export function mount(root, deps) {
     pillText === null ||
     notice === null
   ) {
-    console.error('dibs: the thread page is missing a part the live view needs');
+    console.error('yw: the thread page is missing a part the live view needs');
     return () => {};
   }
   mounted.add(root);

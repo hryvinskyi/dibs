@@ -4,16 +4,16 @@
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::event::{EventKind, WorktreeReleaseCause, WorktreeReleased, WorktreeTaken};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::message::{Author, Body};
-use dibs_domain::radar::{BranchName, BranchSource, BranchSourceKind, WorktreeRef};
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::MachineId;
-use dibs_domain::session::HostName;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{
+use yw_domain::event::{EventKind, WorktreeReleaseCause, WorktreeReleased, WorktreeTaken};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::message::{Author, Body};
+use yw_domain::radar::{BranchName, BranchSource, BranchSourceKind, WorktreeRef};
+use yw_domain::repo::RepoId;
+use yw_domain::report::MachineId;
+use yw_domain::session::HostName;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{
     AgentKey, HoldItem, Holder, HolderKind, KeptHold, PoolId, WorktreeHolder, WorktreeName,
 };
 
@@ -124,7 +124,7 @@ impl<'a> Ask<'a> {
         &self,
         env: &Env,
         beats: Vec<WorktreeBeatInput>,
-    ) -> Result<dibs_domain::worktree::Beaten, AppError> {
+    ) -> Result<yw_domain::worktree::Beaten, AppError> {
         self.beat_of(env, Some(RepoId::implicit()), beats).await
     }
 
@@ -134,7 +134,7 @@ impl<'a> Ask<'a> {
         env: &Env,
         repo: Option<RepoId>,
         beats: Vec<WorktreeBeatInput>,
-    ) -> Result<dibs_domain::worktree::Beaten, AppError> {
+    ) -> Result<yw_domain::worktree::Beaten, AppError> {
         BeatWorktrees::new(&env.deps)
             .execute(
                 self.actor,
@@ -1335,7 +1335,7 @@ async fn edit_in(
                 session,
                 paths: paths
                     .iter()
-                    .map(|path| dibs_domain::paths::RepoPath::parse(path).unwrap())
+                    .map(|path| yw_domain::paths::RepoPath::parse(path).unwrap())
                     .collect(),
                 reserve,
                 checkout: Some(in_checkout('a', Some(branch))),
@@ -1353,7 +1353,7 @@ async fn edit_in(
 /// The item alice's hold of `worktree` in the pool the tests take from names, and how it came to
 /// it; a free worktree's is unknown.
 async fn hold_item(env: &Env, worktree: &str) -> HoldItem {
-    let key = dibs_domain::worktree::PoolKey {
+    let key = yw_domain::worktree::PoolKey {
         member: env.alice.actor.member,
         machine: machine(LAPTOP),
         pool: pool_id(CHECKOUT),
@@ -1576,7 +1576,7 @@ async fn a_learned_item_is_learned_again_and_the_worktrees_branch_follows_it() {
             &env.alice.actor,
             crate::use_cases::StartReviewInput {
                 item: totals,
-                pr: dibs_domain::review::PrRef::parse("acme/widgets#11").unwrap(),
+                pr: yw_domain::review::PrRef::parse("acme/widgets#11").unwrap(),
                 more: false,
                 head: None,
             },

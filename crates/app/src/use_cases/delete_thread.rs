@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use dibs_domain::event::{EventKind, ThreadDeleted};
-use dibs_domain::ids::ThreadId;
+use yw_domain::event::{EventKind, ThreadDeleted};
+use yw_domain::ids::ThreadId;
 
 use crate::authority::AdminAuthority;
 use crate::dependencies::Dependencies;
@@ -72,8 +72,8 @@ impl DeleteThread {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
+    use yw_domain::handle::Handle;
+    use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 
     use super::*;
     use crate::use_cases::testing::Env;

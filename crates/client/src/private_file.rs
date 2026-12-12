@@ -96,7 +96,7 @@ pub fn write(path: &Path, text: &str, principal: &Principal) -> Result<(), Priva
         .ok_or_else(|| io_error(io::Error::from(io::ErrorKind::InvalidInput)))?;
     platform::create_dir(dir, principal).map_err(io_error)?;
     let mut temp = tempfile::Builder::new()
-        .prefix(".dibs-")
+        .prefix(".yw-")
         .tempfile_in(dir)
         .map_err(io_error)?;
     platform::restrict(temp.path(), principal).map_err(io_error)?;
@@ -218,7 +218,7 @@ mod platform {
         };
         let exposed = || PrivateFileError::Exposed {
             path: path.to_path_buf(),
-            fix: "remove it and sign in again with dibs login".to_owned(),
+            fix: "remove it and sign in again with yw login".to_owned(),
         };
         let user = user_sid(principal).map_err(read_error)?;
         let descriptor = GetNamedSecurityInfo(

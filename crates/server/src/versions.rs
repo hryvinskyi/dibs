@@ -1,8 +1,8 @@
-//! Which `dibs` clients the server serves, and which release it recommends.
+//! Which `yw` clients the server serves, and which release it recommends.
 //!
-//! A client names its version in its `User-Agent` (`dibs/<semver>`). A request of the API from a
+//! A client names its version in its `User-Agent` (`yw/<semver>`). A request of the API from a
 //! client older than the oldest one accepted is answered `426 Upgrade Required`, with one sentence
-//! saying how to update, before anything else reads it. A request that names no `dibs` version —
+//! saying how to update, before anything else reads it. A request that names no `yw` version —
 //! a browser, a probe, another tool — is not judged. `/v1/version` is never refused, so a client
 //! too old for everything else can still learn what to update to.
 //!
@@ -22,13 +22,13 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use semver::Version;
 
-use dibs_domain::settings::{ProjectSettings, SettingsDocument};
-use dibs_domain::slot::BranchPattern;
+use yw_domain::settings::{ProjectSettings, SettingsDocument};
+use yw_domain::slot::BranchPattern;
 
 use crate::error::ApiError;
 
 /// Where the latest release can be installed from by hand.
-pub const INSTALL_URL: &str = "https://github.com/hryvinskyi/dibs#install";
+pub const INSTALL_URL: &str = "https://github.com/hryvinskyi/yardwright#install";
 
 /// The route that tells clients which versions the server accepts and recommends.
 pub const VERSION_ROUTE: &str = "/v1/version";
@@ -52,8 +52,8 @@ pub const CLAIM_ENDINGS_SINCE: Version = Version::new(0, 1, 11);
 /// nothing.
 pub const RECIPES_SINCE: Version = Version::new(0, 1, 11);
 
-/// What the caller's client can read, from the `dibs/<semver>` of its `User-Agent`: everything for
-/// a current client and for any caller that names no `dibs` version.
+/// What the caller's client can read, from the `yw/<semver>` of its `User-Agent`: everything for
+/// a current client and for any caller that names no `yw` version.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientReads {
     protected_tags: bool,
@@ -78,7 +78,7 @@ impl ClientReads {
         }
     }
 
-    /// The settings as this client can read them: for a `dibs` client older than
+    /// The settings as this client can read them: for a `yw` client older than
     /// [`RECIPES_SINCE`], without the hot rules' recipes; older than [`CLAIM_ENDINGS_SINCE`], with
     /// the settings by which the server ends claims, takes areas from them or grants edits in them
     /// on its own left at their defaults, so the document leaves them out; older than
@@ -184,7 +184,7 @@ impl ClientVersions {
                 StatusCode::UPGRADE_REQUIRED,
                 "client_too_old",
                 &format!(
-                    "this server serves dibs {min} or newer and this dibs is {client}; update it with dibs self-update, or install {target} or newer from {INSTALL_URL}"
+                    "this server serves yw {min} or newer and this yw is {client}; update it with yw self-update, or install {target} or newer from {INSTALL_URL}"
                 ),
             )
             .with_detail("min_client", min.to_string()),
@@ -192,10 +192,10 @@ impl ClientVersions {
     }
 }
 
-/// The version a `User-Agent` of the form `dibs/<semver>` names, followed by nothing or by a space
+/// The version a `User-Agent` of the form `yw/<semver>` names, followed by nothing or by a space
 /// and more; `None` for any other agent.
 pub fn client_version(user_agent: &str) -> Option<Version> {
-    let rest = user_agent.trim().strip_prefix("dibs/")?;
+    let rest = user_agent.trim().strip_prefix("yw/")?;
     let version = rest.split_whitespace().next()?;
     Version::parse(version).ok()
 }
@@ -233,19 +233,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_dibs_agent_names_a_version() {
-        assert_eq!(client_version("dibs/0.3.1"), Some(version("0.3.1")));
+    fn only_a_yw_agent_names_a_version() {
+        assert_eq!(client_version("yw/0.3.1"), Some(version("0.3.1")));
         assert_eq!(
-            client_version("dibs/1.2.0-rc.1 (x86_64-unknown-linux-gnu)"),
+            client_version("yw/1.2.0-rc.1 (x86_64-unknown-linux-gnu)"),
             Some(version("1.2.0-rc.1"))
         );
-        for other in [
-            "curl/8.5.0",
-            "dibs/",
-            "dibs/one",
-            "Mozilla/5.0 dibs/0.3.1",
-            "",
-        ] {
+        for other in ["curl/8.5.0", "yw/", "yw/one", "Mozilla/5.0 yw/0.3.1", ""] {
             assert_eq!(client_version(other), None, "{other}");
         }
     }
@@ -253,37 +247,32 @@ mod tests {
     #[test]
     fn a_client_below_the_oldest_served_is_refused_with_how_to_update() {
         let gate = versions(Some("0.4.0"), Some("0.5.2"));
-        let refusal = gate.refusal(Some("dibs/0.3.9")).unwrap();
+        let refusal = gate.refusal(Some("yw/0.3.9")).unwrap();
         assert_eq!(refusal.status(), StatusCode::UPGRADE_REQUIRED);
         assert_eq!(refusal.code(), "client_too_old");
         let message = refusal.message();
         assert!(message.contains("0.4.0 or newer"), "{message}");
-        assert!(message.contains("this dibs is 0.3.9"), "{message}");
-        assert!(message.contains("dibs self-update"), "{message}");
+        assert!(message.contains("this yw is 0.3.9"), "{message}");
+        assert!(message.contains("yw self-update"), "{message}");
         assert!(message.contains("install 0.5.2 or newer"), "{message}");
         assert!(message.ends_with('.'), "{message}");
         assert!(
             versions(Some("0.4.0"), None)
-                .refusal(Some("dibs/0.4.0-rc.1"))
+                .refusal(Some("yw/0.4.0-rc.1"))
                 .is_some(),
             "a pre-release of the oldest version served is older than it"
         );
     }
 
     #[test]
-    fn a_client_at_or_above_the_oldest_served_or_no_dibs_at_all_passes() {
+    fn a_client_at_or_above_the_oldest_served_or_no_yw_at_all_passes() {
         let gate = versions(Some("0.4.0"), None);
-        for agent in [
-            Some("dibs/0.4.0"),
-            Some("dibs/1.0.0"),
-            Some("curl/8.5.0"),
-            None,
-        ] {
+        for agent in [Some("yw/0.4.0"), Some("yw/1.0.0"), Some("curl/8.5.0"), None] {
             assert!(gate.refusal(agent).is_none(), "{agent:?}");
         }
         assert!(
             ClientVersions::default()
-                .refusal(Some("dibs/0.0.1"))
+                .refusal(Some("yw/0.0.1"))
                 .is_none(),
             "without a minimum every client is served"
         );
@@ -300,17 +289,17 @@ mod tests {
                 reads.recipes,
             )
         };
-        assert_eq!(reads(Some("dibs/0.1.0")), (false, false, false, false));
-        assert_eq!(reads(Some("dibs/0.1.1")), (true, false, false, false));
-        assert_eq!(reads(Some("dibs/0.1.1-rc.3")), (true, false, false, false));
-        assert_eq!(reads(Some("dibs/0.1.2-rc.1")), (true, true, false, false));
-        assert_eq!(reads(Some("dibs/0.1.10")), (true, true, false, false));
-        assert_eq!(reads(Some("dibs/0.1.11-rc.1")), (true, true, true, true));
+        assert_eq!(reads(Some("yw/0.1.0")), (false, false, false, false));
+        assert_eq!(reads(Some("yw/0.1.1")), (true, false, false, false));
+        assert_eq!(reads(Some("yw/0.1.1-rc.3")), (true, false, false, false));
+        assert_eq!(reads(Some("yw/0.1.2-rc.1")), (true, true, false, false));
+        assert_eq!(reads(Some("yw/0.1.10")), (true, true, false, false));
+        assert_eq!(reads(Some("yw/0.1.11-rc.1")), (true, true, true, true));
         for agent in [
-            Some("dibs/0.1.11"),
-            Some("dibs/0.2.0 (aarch64-apple-darwin)"),
+            Some("yw/0.1.11"),
+            Some("yw/0.2.0 (aarch64-apple-darwin)"),
             Some("curl/8.5.0"),
-            Some("dibs/"),
+            Some("yw/"),
             None,
         ] {
             assert_eq!(reads(agent), (true, true, true, true), "{agent:?}");
@@ -322,11 +311,9 @@ mod tests {
                 "hot":[{"paths":["**/*.lock"],"kind":"regenerate","recipe":"make lock"}]}"#,
         )
         .unwrap();
-        let settings = ProjectSettings::parse(
-            &document,
-            &dibs_domain::hot_rule::HotRuleRegistry::standard(),
-        )
-        .unwrap();
+        let settings =
+            ProjectSettings::parse(&document, &yw_domain::hot_rule::HotRuleRegistry::standard())
+                .unwrap();
         let endings = |agent: Option<&str>| {
             let document = ClientReads::of(agent).settings(&settings);
             (
@@ -338,13 +325,13 @@ mod tests {
             )
         };
         assert_eq!(
-            endings(Some("dibs/0.1.10")),
+            endings(Some("yw/0.1.10")),
             (None, None, Vec::new(), None, None),
             "a client older than the claim endings and the recipes is served the settings without them"
         );
         for agent in [
-            Some("dibs/0.1.11"),
-            Some("dibs/0.1.11-rc.1"),
+            Some("yw/0.1.11"),
+            Some("yw/0.1.11-rc.1"),
             Some("curl/8.5.0"),
             None,
         ] {

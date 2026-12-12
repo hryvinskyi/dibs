@@ -1,4 +1,4 @@
-//! The client side of dibs: the typed HTTP client of its API, a checkout's `.dibs.toml`, the
+//! The client side of yw: the typed HTTP client of its API, a checkout's `.yw.toml`, the
 //! branch it is on and the pool of worktrees its git directory declares, the member's credentials,
 //! what the client remembers on this machine between runs, and the verified replacement of the
 //! installed binary by a newer release.

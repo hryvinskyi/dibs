@@ -23,9 +23,9 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, watch};
 use tokio::time::{Interval, MissedTickBehavior};
 
-use dibs_app::use_cases::{EventCursor, FollowPage, UseCases};
-use dibs_app::{Actor, AppError};
-use dibs_domain::ids::{EventId, MemberId, ProjectId};
+use yw_app::use_cases::{EventCursor, FollowPage, UseCases};
+use yw_app::{Actor, AppError};
+use yw_domain::ids::{EventId, MemberId, ProjectId};
 
 use crate::adapters::{BroadcastNotifier, Wakeup};
 use crate::error::ApiError;
@@ -425,9 +425,9 @@ impl Follower {
 
 #[cfg(test)]
 mod tests {
-    use dibs_app::token::TokenHash;
-    use dibs_domain::ids::{MemberId, ProjectId};
-    use dibs_domain::member::Role;
+    use yw_app::token::TokenHash;
+    use yw_domain::ids::{MemberId, ProjectId};
+    use yw_domain::member::Role;
 
     use super::*;
 

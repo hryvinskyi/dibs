@@ -16,22 +16,22 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use tower::ServiceExt;
 
-use dibs_app::fakes::Fakes;
-use dibs_app::ports::PublicUrl;
-use dibs_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
-use dibs_app::{Actor, Dependencies};
-use dibs_domain::handle::Handle;
-use dibs_domain::member::{DisplayName, Role};
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::settings::SettingsDocument;
-use dibs_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
-use dibs_notify::{Secret, SmtpSecurity, SmtpSettings};
-use dibs_server::adapters::BroadcastNotifier;
-use dibs_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
-use dibs_server::http::{HttpOptions, router};
-use dibs_server::notify::notify_parts;
-use dibs_server::stream::{EventStreams, Shutdown, StreamOptions};
-use dibs_store_sqlite::SqliteStore;
+use yw_app::fakes::Fakes;
+use yw_app::ports::PublicUrl;
+use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
+use yw_app::{Actor, Dependencies};
+use yw_domain::handle::Handle;
+use yw_domain::member::{DisplayName, Role};
+use yw_domain::project::ProjectSlug;
+use yw_domain::settings::SettingsDocument;
+use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
+use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
+use yw_server::adapters::BroadcastNotifier;
+use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
+use yw_server::http::{HttpOptions, router};
+use yw_server::notify::notify_parts;
+use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
+use yw_store_sqlite::SqliteStore;
 
 /// When every test starts.
 pub const START: OffsetDateTime = datetime!(2026-03-02 09:00:00 UTC);
@@ -40,10 +40,10 @@ pub const START: OffsetDateTime = datetime!(2026-03-02 09:00:00 UTC);
 pub const PEER: &str = "203.0.113.10:50000";
 
 /// The address every notice of a world with channels links below.
-pub const PUBLIC_URL: &str = "https://dibs.example.com";
+pub const PUBLIC_URL: &str = "https://yw.example.com";
 
 /// The username of the Telegram bot of a world with channels.
-pub const BOT_NAME: &str = "acme_dibs_bot";
+pub const BOT_NAME: &str = "acme_yw_bot";
 
 /// Stand-ins for the Slack and Telegram APIs and for a mail server, which a world's channels are
 /// pointed at. Slack answers every call with success; Telegram answers every call with success and
@@ -85,7 +85,7 @@ impl Endpoints {
                 port: self.smtp.port(),
                 security: SmtpSecurity::None,
                 login: None,
-                from: "dibs <dibs@example.com>".to_owned(),
+                from: "yw <yw@example.com>".to_owned(),
             }),
         }
     }
@@ -143,7 +143,7 @@ impl Endpoints {
     }
 }
 
-/// The confirmation code a text of dibs carries: its one word of ten letters and digits of the
+/// The confirmation code a text of yw carries: its one word of ten letters and digits of the
 /// code's alphabet.
 pub fn code_in(text: &str) -> String {
     let codes: Vec<&str> = text
@@ -152,7 +152,7 @@ pub fn code_in(text: &str) -> String {
             word.len() == 10
                 && word
                     .bytes()
-                    .all(|byte| dibs_domain::notify::CODE_ALPHABET.contains(&byte))
+                    .all(|byte| yw_domain::notify::CODE_ALPHABET.contains(&byte))
         })
         .collect();
     assert_eq!(codes.len(), 1, "{text}");
@@ -235,11 +235,7 @@ impl World {
             tokens: fakes.tokens.clone(),
             ..options
         };
-        let store = Arc::new(
-            SqliteStore::open(&dir.path().join("dibs.db"))
-                .await
-                .unwrap(),
-        );
+        let store = Arc::new(SqliteStore::open(&dir.path().join("yw.db")).await.unwrap());
         let notifier = Arc::new(BroadcastNotifier::new(64));
         let notify = notify_parts(notify).unwrap();
         let deps = Dependencies {

@@ -3,14 +3,14 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::{Narrowed, decide_narrow};
-use dibs_domain::event::{ClaimNarrowed, EventKind};
-use dibs_domain::handle::Handle;
-use dibs_domain::handover::{AreaMove, Withdrawal};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::ItemId;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::{Narrowed, decide_narrow};
+use yw_domain::event::{ClaimNarrowed, EventKind};
+use yw_domain::handle::Handle;
+use yw_domain::handover::{AreaMove, Withdrawal};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ItemId;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;

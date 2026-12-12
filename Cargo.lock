@@ -775,218 +775,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dibs"
-version = "0.1.12"
-dependencies = [
- "assert_cmd",
- "clap",
- "criterion",
- "dibs-agent-host",
- "dibs-client",
- "dibs-domain",
- "dibs-host-claude-code",
- "dibs-test-server",
- "futures-util",
- "gethostname",
- "minisign",
- "nix",
- "rand",
- "rmcp",
- "rpassword",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.11.1",
- "tempfile",
- "time",
- "tokio",
- "toml",
- "tracing",
- "tracing-subscriber",
- "url",
-]
-
-[[package]]
-name = "dibs-agent-host"
-version = "0.1.12"
-dependencies = [
- "dibs-agent-host",
- "dibs-domain",
- "serde",
- "serde_json",
- "thiserror",
- "time",
- "unicode-general-category",
-]
-
-[[package]]
-name = "dibs-app"
-version = "0.1.12"
-dependencies = [
- "async-lock",
- "async-trait",
- "dibs-app",
- "dibs-domain",
- "serde_json",
- "thiserror",
- "time",
- "tokio",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "dibs-client"
-version = "0.1.12"
-dependencies = [
- "apple-native-keyring-store",
- "dbus-secret-service-keyring-store",
- "dibs-domain",
- "dibs-test-server",
- "dirs",
- "flate2",
- "futures-util",
- "keyring-core",
- "minisign",
- "minisign-verify",
- "reqwest",
- "ring",
- "rustls",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tar",
- "tempfile",
- "thiserror",
- "time",
- "tokio",
- "toml",
- "tracing",
- "url",
- "windows-native-keyring-store",
- "windows-permissions",
- "zip",
-]
-
-[[package]]
-name = "dibs-domain"
-version = "0.1.12"
-dependencies = [
- "globset",
- "regex",
- "serde",
- "serde_json",
- "thiserror",
- "time",
-]
-
-[[package]]
-name = "dibs-e2e"
-version = "0.1.12"
-dependencies = [
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "dibs-fake-endpoints"
-version = "0.1.12"
-
-[[package]]
-name = "dibs-host-claude-code"
-version = "0.1.12"
-dependencies = [
- "dibs-agent-host",
- "dibs-domain",
- "serde",
- "serde_json",
- "time",
-]
-
-[[package]]
-name = "dibs-notify"
-version = "0.1.12"
-dependencies = [
- "async-trait",
- "dibs-app",
- "dibs-domain",
- "dibs-fake-endpoints",
- "lettre",
- "reqwest",
- "rustls",
- "serde",
- "serde_json",
- "thiserror",
- "time",
- "tokio",
-]
-
-[[package]]
-name = "dibs-server"
-version = "0.1.12"
-dependencies = [
- "askama",
- "axum",
- "clap",
- "dibs-app",
- "dibs-domain",
- "dibs-fake-endpoints",
- "dibs-notify",
- "dibs-store-sqlite",
- "futures-util",
- "http-body-util",
- "lru",
- "rand",
- "semver",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror",
- "time",
- "tokio",
- "tower",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "dibs-store-sqlite"
-version = "0.1.12"
-dependencies = [
- "async-trait",
- "dibs-app",
- "dibs-domain",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "thiserror",
- "time",
- "tokio",
-]
-
-[[package]]
-name = "dibs-test-server"
-version = "0.1.12"
-dependencies = [
- "axum",
- "dibs-app",
- "dibs-domain",
- "dibs-fake-endpoints",
- "dibs-notify",
- "dibs-server",
- "dibs-store-sqlite",
- "semver",
- "serde_json",
- "tempfile",
- "time",
- "tokio",
-]
-
-[[package]]
 name = "difflib"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4048,12 +3836,12 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 name = "xtask"
 version = "0.1.12"
 dependencies = [
- "dibs-agent-host",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror",
  "toml",
+ "yw-agent-host",
 ]
 
 [[package]]
@@ -4077,6 +3865,218 @@ dependencies = [
  "quote",
  "syn 3.0.9",
  "synstructure",
+]
+
+[[package]]
+name = "yw"
+version = "0.1.12"
+dependencies = [
+ "assert_cmd",
+ "clap",
+ "criterion",
+ "futures-util",
+ "gethostname",
+ "minisign",
+ "nix",
+ "rand",
+ "rmcp",
+ "rpassword",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "tempfile",
+ "time",
+ "tokio",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "yw-agent-host",
+ "yw-client",
+ "yw-domain",
+ "yw-host-claude-code",
+ "yw-test-server",
+]
+
+[[package]]
+name = "yw-agent-host"
+version = "0.1.12"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "unicode-general-category",
+ "yw-agent-host",
+ "yw-domain",
+]
+
+[[package]]
+name = "yw-app"
+version = "0.1.12"
+dependencies = [
+ "async-lock",
+ "async-trait",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "yw-app",
+ "yw-domain",
+]
+
+[[package]]
+name = "yw-client"
+version = "0.1.12"
+dependencies = [
+ "apple-native-keyring-store",
+ "dbus-secret-service-keyring-store",
+ "dirs",
+ "flate2",
+ "futures-util",
+ "keyring-core",
+ "minisign",
+ "minisign-verify",
+ "reqwest",
+ "ring",
+ "rustls",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "toml",
+ "tracing",
+ "url",
+ "windows-native-keyring-store",
+ "windows-permissions",
+ "yw-domain",
+ "yw-test-server",
+ "zip",
+]
+
+[[package]]
+name = "yw-domain"
+version = "0.1.12"
+dependencies = [
+ "globset",
+ "regex",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+]
+
+[[package]]
+name = "yw-e2e"
+version = "0.1.12"
+dependencies = [
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "yw-fake-endpoints"
+version = "0.1.12"
+
+[[package]]
+name = "yw-host-claude-code"
+version = "0.1.12"
+dependencies = [
+ "serde",
+ "serde_json",
+ "time",
+ "yw-agent-host",
+ "yw-domain",
+]
+
+[[package]]
+name = "yw-notify"
+version = "0.1.12"
+dependencies = [
+ "async-trait",
+ "lettre",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "time",
+ "tokio",
+ "yw-app",
+ "yw-domain",
+ "yw-fake-endpoints",
+]
+
+[[package]]
+name = "yw-server"
+version = "0.1.12"
+dependencies = [
+ "askama",
+ "axum",
+ "clap",
+ "futures-util",
+ "http-body-util",
+ "lru",
+ "rand",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+ "yw-app",
+ "yw-domain",
+ "yw-fake-endpoints",
+ "yw-notify",
+ "yw-store-sqlite",
+]
+
+[[package]]
+name = "yw-store-sqlite"
+version = "0.1.12"
+dependencies = [
+ "async-trait",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "yw-app",
+ "yw-domain",
+]
+
+[[package]]
+name = "yw-test-server"
+version = "0.1.12"
+dependencies = [
+ "axum",
+ "semver",
+ "serde_json",
+ "tempfile",
+ "time",
+ "tokio",
+ "yw-app",
+ "yw-domain",
+ "yw-fake-endpoints",
+ "yw-notify",
+ "yw-server",
+ "yw-store-sqlite",
 ]
 
 [[package]]

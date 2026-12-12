@@ -1,6 +1,6 @@
 [package]
-name = "dibs-fake-endpoints"
-description = "Stand-ins for the HTTP and SMTP endpoints dibs sends to, for tests"
+name = "yw-fake-endpoints"
+description = "Stand-ins for the HTTP and SMTP endpoints yw sends to, for tests"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

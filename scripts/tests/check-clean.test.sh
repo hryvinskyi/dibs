@@ -99,15 +99,22 @@ check "a word is matched literally, not as a pattern" 0 run "$repo" "$scratch/re
 seed "$repo" b.txt "q.z"
 check "a literal word with pattern characters is found in a diff" 1 run "$repo" "$scratch/regex-words.txt"
 
+# Each source below is given the word; the source after it in the order, where one is set,
+# holds a word the repository lacks, so a source read out of order passes the repository.
 repo="$(new_repo envlist)"
 seed "$repo" a.txt "$word"
-check "the list can come from DIBS_DENYLIST" 1 env DIBS_DENYLIST="$word" bash -c 'cd "$1" && "$2"' _ "$repo" "$script"
+check "the list comes from YW_DENYLIST before DIBS_DENYLIST" 1 env YW_DENYLIST="$word" DIBS_DENYLIST="qwyxv" bash -c 'cd "$1" && "$2"' _ "$repo" "$script"
+check "the list comes from DIBS_DENYLIST when YW_DENYLIST is unset" 1 env DIBS_DENYLIST="$word" bash -c 'cd "$1" && "$2"' _ "$repo" "$script"
 
 repo="$(new_repo defaultlist)"
 seed "$repo" a.txt "$word"
-mkdir -p "$XDG_CONFIG_HOME/dibs-dev"
+mkdir -p "$XDG_CONFIG_HOME/yw-dev" "$XDG_CONFIG_HOME/dibs-dev"
+printf '%s\n' "$word" >"$XDG_CONFIG_HOME/yw-dev/denylist"
+printf 'qwyxv\n' >"$XDG_CONFIG_HOME/dibs-dev/denylist"
+check "the list comes from the yw-dev config file before the dibs-dev one" 1 run "$repo"
+rm -rf "$XDG_CONFIG_HOME/yw-dev"
 printf '%s\n' "$word" >"$XDG_CONFIG_HOME/dibs-dev/denylist"
-check "the list can come from the per-user config file" 1 run "$repo"
+check "the list comes from the dibs-dev config file when there is no yw-dev one" 1 run "$repo"
 rm -rf "$XDG_CONFIG_HOME/dibs-dev"
 
 repo="$(new_repo nolist)"

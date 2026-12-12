@@ -10,27 +10,27 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use tracing::instrument::WithSubscriber;
 
-use dibs_app::Dependencies;
-use dibs_app::actor::Actor;
-use dibs_app::fakes::FixedClock;
-use dibs_app::ports::Store;
-use dibs_app::use_cases::{
+use yw_app::Dependencies;
+use yw_app::actor::Actor;
+use yw_app::fakes::FixedClock;
+use yw_app::ports::Store;
+use yw_app::use_cases::{
     Addressees, InitProject, InitProjectInput, NewMember, StartThread, StartThreadInput, UseCases,
 };
-use dibs_domain::event::EventKind;
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::ProjectId;
-use dibs_domain::member::DisplayName;
-use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::SettingsDocument;
-use dibs_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds};
-use dibs_server::notify::notify_parts;
-use dibs_server::retention::run_retention;
-use dibs_server::stream::Shutdown;
-use dibs_store_sqlite::SqliteStore;
+use yw_domain::event::EventKind;
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ProjectId;
+use yw_domain::member::DisplayName;
+use yw_domain::message::{Body, Importance, SessionLabel, Subject};
+use yw_domain::project::ProjectSlug;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::SettingsDocument;
+use yw_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds};
+use yw_server::notify::notify_parts;
+use yw_server::retention::run_retention;
+use yw_server::stream::Shutdown;
+use yw_store_sqlite::SqliteStore;
 
 use crate::support::Place;
 

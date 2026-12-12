@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ids::SessionId;
-use dibs_domain::message::SessionLabel;
-use dibs_domain::session::HostName;
+use yw_domain::ids::SessionId;
+use yw_domain::message::SessionLabel;
+use yw_domain::session::HostName;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -12,7 +12,7 @@ use crate::error::AppError;
 use crate::ports::{Clock, IdGen, Store};
 use crate::records::SessionRecord;
 use crate::work::Work;
-use dibs_domain::session::AgentLabel;
+use yw_domain::session::AgentLabel;
 
 /// The session as it describes itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,7 +123,7 @@ mod tests {
             env.events()
                 .await
                 .iter()
-                .all(|e| !matches!(e.kind, dibs_domain::event::EventKind::Claimed(_)))
+                .all(|e| !matches!(e.kind, yw_domain::event::EventKind::Claimed(_)))
         );
     }
 

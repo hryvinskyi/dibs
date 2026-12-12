@@ -36,7 +36,7 @@ pub struct SettingsDocument {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub free_areas_at: Vec<String>,
     /// How long a request for a grant, or a wide claim's announcement, waits for the holder of the
-    /// area before dibs grants it on the holder's behalf when nothing else lets it grant sooner
+    /// area before yw grants it on the holder's behalf when nothing else lets it grant sooner
     /// (`10m`; 1 minute to 1 day; default 10 minutes).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grant_after: Option<String>,
@@ -52,7 +52,7 @@ pub struct SettingsDocument {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit_policy: Option<EditPolicy>,
     /// How many high or urgent messages one member may write within an hour (1 to 1000; default
-    /// 10). What dibs itself writes is not counted.
+    /// 10). What yw itself writes is not counted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raised_per_hour: Option<u32>,
     /// The areas of the project's only repository.
@@ -103,7 +103,7 @@ pub struct SlotDocument {
     /// The commands that need the slot, first match wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<CommandDocument>,
-    /// Whether its commands run only inside `dibs slot run`.
+    /// Whether its commands run only inside `yw slot run`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub run_only: bool,
     /// The group of slots it excludes, one hold across the group at a time.

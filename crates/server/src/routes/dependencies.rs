@@ -8,8 +8,8 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use dibs_app::use_cases::{DependencyChange, DependencyInput};
-use dibs_domain::ids::ItemId;
+use yw_app::use_cases::{DependencyChange, DependencyInput};
+use yw_domain::ids::ItemId;
 
 use crate::auth::Authed;
 use crate::error::ApiError;

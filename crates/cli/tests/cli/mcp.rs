@@ -1,4 +1,4 @@
-//! `dibs mcp` as a child process against the real server router: the JSON-RPC handshake and tool
+//! `yw mcp` as a child process against the real server router: the JSON-RPC handshake and tool
 //! list over standard input and output, tool calls whose answers are the client's JSON, a refusal
 //! that comes back as a tool error naming the holder, and a server that cannot be reached.
 
@@ -17,35 +17,35 @@ const WAIT: Duration = Duration::from_secs(30);
 
 /// The tools the server offers, by name.
 const TOOLS: [&str; 29] = [
-    "dibs_ack",
-    "dibs_ask_grant",
-    "dibs_check",
-    "dibs_claim",
-    "dibs_done",
-    "dibs_escalate",
-    "dibs_feedback",
-    "dibs_grant",
-    "dibs_inbox",
-    "dibs_items",
-    "dibs_narrow",
-    "dibs_new",
-    "dibs_notify",
-    "dibs_read",
-    "dibs_ready",
-    "dibs_release",
-    "dibs_review",
-    "dibs_revoke_grant",
-    "dibs_send",
-    "dibs_slot_leave",
-    "dibs_slot_release",
-    "dibs_slot_take",
-    "dibs_slots",
-    "dibs_status",
-    "dibs_takeover",
-    "dibs_thread",
-    "dibs_worktree_release",
-    "dibs_worktree_take",
-    "dibs_worktrees",
+    "yw_ack",
+    "yw_ask_grant",
+    "yw_check",
+    "yw_claim",
+    "yw_done",
+    "yw_escalate",
+    "yw_feedback",
+    "yw_grant",
+    "yw_inbox",
+    "yw_items",
+    "yw_narrow",
+    "yw_new",
+    "yw_notify",
+    "yw_read",
+    "yw_ready",
+    "yw_release",
+    "yw_review",
+    "yw_revoke_grant",
+    "yw_send",
+    "yw_slot_leave",
+    "yw_slot_release",
+    "yw_slot_take",
+    "yw_slots",
+    "yw_status",
+    "yw_takeover",
+    "yw_thread",
+    "yw_worktree_release",
+    "yw_worktree_take",
+    "yw_worktrees",
 ];
 
 /// What a tool call answered.
@@ -69,7 +69,7 @@ impl Reply {
     }
 }
 
-/// A running `dibs mcp` that has been through the handshake.
+/// A running `yw mcp` that has been through the handshake.
 pub(crate) struct Mcp {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -79,7 +79,7 @@ pub(crate) struct Mcp {
 }
 
 impl Mcp {
-    /// Starts `dibs mcp` as `handle` in `cwd` and performs the handshake.
+    /// Starts `yw mcp` as `handle` in `cwd` and performs the handshake.
     pub(crate) fn start(setup: &Setup, handle: &str, cwd: &Path) -> Self {
         Self::spawn(setup.process_as(handle, cwd))
     }
@@ -203,7 +203,7 @@ fn the_handshake_names_the_server_and_lists_every_tool_with_a_schema() {
     let mut mcp = Mcp::start(&setup, "alice", &api);
 
     let init = &mcp.handshake["result"];
-    assert_eq!(init["serverInfo"]["name"], "dibs");
+    assert_eq!(init["serverInfo"]["name"], "yw");
     assert!(init["protocolVersion"].is_string());
     assert!(init["capabilities"]["tools"].is_object());
 
@@ -229,15 +229,15 @@ fn the_handshake_names_the_server_and_lists_every_tool_with_a_schema() {
             .unwrap()
             .clone()
     };
-    assert_eq!(schema("dibs_claim")["required"], json!(["key"]));
-    assert!(schema("dibs_claim")["properties"]["areas"].is_object());
-    assert!(schema("dibs_claim")["properties"]["branch"].is_object());
-    assert!(schema("dibs_review")["properties"]["head"].is_object());
-    assert_eq!(schema("dibs_new")["required"], json!(["ref", "title"]));
-    assert_eq!(schema("dibs_check")["required"], json!(["paths"]));
-    assert_eq!(schema("dibs_send")["required"], json!(["body"]));
-    assert_eq!(schema("dibs_status")["type"], "object");
-    assert_eq!(schema("dibs_notify")["required"], json!(["action"]));
+    assert_eq!(schema("yw_claim")["required"], json!(["key"]));
+    assert!(schema("yw_claim")["properties"]["areas"].is_object());
+    assert!(schema("yw_claim")["properties"]["branch"].is_object());
+    assert!(schema("yw_review")["properties"]["head"].is_object());
+    assert_eq!(schema("yw_new")["required"], json!(["ref", "title"]));
+    assert_eq!(schema("yw_check")["required"], json!(["paths"]));
+    assert_eq!(schema("yw_send")["required"], json!(["body"]));
+    assert_eq!(schema("yw_status")["type"], "object");
+    assert_eq!(schema("yw_notify")["required"], json!(["action"]));
 }
 
 #[test]
@@ -247,14 +247,14 @@ fn a_claim_is_taken_in_the_members_name_and_the_command_line_sees_it() {
     let mut mcp = Mcp::start(&setup, "alice", &api);
 
     let created = mcp.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#7", "title": "Fix billing rounding"}),
     );
     assert_eq!(created.ok()["created"], true);
     let id = created.ok()["item"]["id"].as_u64().unwrap();
 
     let claimed = mcp.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#7", "areas": ["billing"]}),
     );
     let answer = claimed.ok();
@@ -265,34 +265,34 @@ fn a_claim_is_taken_in_the_members_name_and_the_command_line_sees_it() {
     assert_eq!(&as_text, answer, "the text carries the same JSON");
 
     let renewed = mcp.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": id, "areas": ["billing", "search"]}),
     );
     assert_eq!(renewed.ok()["outcome"], "renewed");
 
     let from_cli = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["items", "--mine"])
         .output()
         .unwrap();
     assert_eq!(status(&from_cli), 0);
     assert!(text(&from_cli.stdout).contains("gh:acme/api#7 Fix billing rounding [claimed]"));
 
-    let mine = mcp.tool("dibs_items", json!({"mine": true, "status": "claimed"}));
+    let mine = mcp.tool("yw_items", json!({"mine": true, "status": "claimed"}));
     assert_eq!(mine.ok()["items"].as_array().unwrap().len(), 1);
-    let open = mcp.tool("dibs_items", json!({"status": "open"}));
+    let open = mcp.tool("yw_items", json!({"status": "open"}));
     assert!(open.ok()["items"].as_array().unwrap().is_empty());
 
-    let state = mcp.tool("dibs_status", json!({}));
+    let state = mcp.tool("yw_status", json!({}));
     assert_eq!(state.ok()["live"].as_array().unwrap().len(), 1);
 
-    let released = mcp.tool("dibs_release", json!({"key": "gh:acme/api#7"}));
+    let released = mcp.tool("yw_release", json!({"key": "gh:acme/api#7"}));
     assert_eq!(released.ok()["claim"]["item"], id);
-    let reclaimed = mcp.tool("dibs_claim", json!({"key": id}));
+    let reclaimed = mcp.tool("yw_claim", json!({"key": id}));
     assert_eq!(reclaimed.ok()["outcome"], "new");
-    let done = mcp.tool("dibs_done", json!({"key": id}));
+    let done = mcp.tool("yw_done", json!({"key": id}));
     assert_eq!(done.ok()["claim"]["holder"], "alice");
-    let finished = mcp.tool("dibs_items", json!({"status": "done"}));
+    let finished = mcp.tool("yw_items", json!({"status": "done"}));
     assert_eq!(finished.ok()["items"].as_array().unwrap().len(), 1);
 }
 
@@ -303,38 +303,38 @@ fn a_claim_goes_to_review_through_a_tool_and_another_members_edit_waits_for_the_
     let mut alice = Mcp::start(&setup, "alice", &api);
     let mut bob = Mcp::start(&setup, "bob", &api);
     alice.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#7", "title": "Fix billing rounding"}),
     );
     alice.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#7", "areas": ["billing"]}),
     );
     let reviewed = alice.tool(
-        "dibs_review",
+        "yw_review",
         json!({"key": "gh:acme/api#7", "pr": "acme/api#12", "more": true}),
     );
     let answer = reviewed.ok();
     assert_eq!(answer["claim"]["state"], "in_review");
     assert_eq!(answer["claim"]["review"]["prs"], json!(["acme/api#12"]));
     assert_eq!(answer["claim"]["review"]["more"], true);
-    let held = bob.tool("dibs_check", json!({"paths": ["src/billing/round.rs"]}));
+    let held = bob.tool("yw_check", json!({"paths": ["src/billing/round.rs"]}));
     let verdict = &held.ok()["verdicts"][0];
     assert_eq!(verdict["verdict"], "held_by", "{verdict}");
     assert_eq!(verdict["reason"], "in_review");
     assert_eq!(verdict["prs"], json!(["acme/api#12"]));
     let malformed = alice.tool(
-        "dibs_review",
+        "yw_review",
         json!({"key": "gh:acme/api#7", "pr": "acme/api"}),
     );
     assert!(malformed.error().contains("pr"), "{}", malformed.text);
     let not_mine = bob.tool(
-        "dibs_review",
+        "yw_review",
         json!({"key": "gh:acme/api#7", "pr": "acme/api#13"}),
     );
     assert!(not_mine.error().contains("alice"), "{}", not_mine.text);
     let dropped = alice.tool(
-        "dibs_review",
+        "yw_review",
         json!({"key": "gh:acme/api#7", "pr": "acme/api#12", "drop": true}),
     );
     assert_eq!(dropped.ok()["claim"]["state"], "working");
@@ -346,35 +346,35 @@ fn a_claim_names_its_branch_through_a_tool_and_a_review_gives_its_head() {
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let mut alice = Mcp::start(&setup, "alice", &api);
     alice.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#42", "title": "Refunds"}),
     );
 
     let named = alice.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#42", "areas": ["billing"], "branch": "bob/42-refunds"}),
     );
     let claim = &named.ok()["claim"];
     assert_eq!(claim["branches"], json!({"api": "bob/42-refunds"}));
     assert_eq!(claim["branch_sources"], json!({"api": "named"}));
     let web = alice.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#42", "branch": "acme/web:bob/42-refunds-ui"}),
     );
     assert_eq!(web.ok()["claim"]["branch_sources"]["web"], "named");
     let empty = alice.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#42", "branch": "api:"}),
     );
     assert!(empty.error().contains("`branch`"), "{}", empty.text);
 
     let dropping = alice.tool(
-        "dibs_review",
+        "yw_review",
         json!({"key": "gh:acme/api#42", "pr": "acme/api#12", "drop": true, "head": "bob/42"}),
     );
     assert!(dropping.error().contains("`head`"), "{}", dropping.text);
     let reviewed = alice.tool(
-        "dibs_review",
+        "yw_review",
         json!({"key": "gh:acme/api#42", "pr": "acme/api#12", "head": "refs/heads/bob/42-v2"}),
     );
     let claim = &reviewed.ok()["claim"];
@@ -390,28 +390,28 @@ fn a_held_claim_is_a_tool_error_naming_the_holder() {
     let mut alice = Mcp::start(&setup, "alice", &api);
     let mut bob = Mcp::start(&setup, "bob", &api);
     alice.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#1", "title": "Billing"}),
     );
     bob.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#2", "title": "More billing"}),
     );
     alice
         .tool(
-            "dibs_claim",
+            "yw_claim",
             json!({"key": "gh:acme/api#1", "areas": ["billing"]}),
         )
         .ok();
 
-    let item_held = bob.tool("dibs_claim", json!({"key": "gh:acme/api#1"}));
+    let item_held = bob.tool("yw_claim", json!({"key": "gh:acme/api#1"}));
     assert!(item_held.error().contains("alice"), "{}", item_held.text);
     assert!(item_held.error().ends_with('.'));
     let code = item_held.structured["error"]["code"].as_str().unwrap();
     assert!(code.contains("held"), "{code}");
 
     let area_held = bob.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#2", "areas": ["billing"]}),
     );
     assert!(area_held.error().contains("alice"), "{}", area_held.text);
@@ -426,12 +426,12 @@ fn a_held_claim_is_a_tool_error_naming_the_holder() {
     assert_eq!(details["area"], "api:billing");
 
     let not_stale = bob.tool(
-        "dibs_takeover",
+        "yw_takeover",
         json!({"key": "gh:acme/api#1", "reason": "You went quiet."}),
     );
     assert!(not_stale.error().contains("alice"), "{}", not_stale.text);
 
-    let unknown = bob.tool("dibs_claim", json!({"key": "gh:acme/api#99"}));
+    let unknown = bob.tool("yw_claim", json!({"key": "gh:acme/api#99"}));
     assert!(
         unknown.error().contains("gh:acme/api#99"),
         "{}",
@@ -444,16 +444,10 @@ fn the_ready_list_is_a_tool_and_a_claim_answer_names_its_blockers() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let mut alice = Mcp::start(&setup, "alice", &api);
-    alice.tool(
-        "dibs_new",
-        json!({"ref": "gh:acme/api#1", "title": "Waits"}),
-    );
-    alice.tool(
-        "dibs_new",
-        json!({"ref": "gh:acme/api#2", "title": "Blocks"}),
-    );
+    alice.tool("yw_new", json!({"ref": "gh:acme/api#1", "title": "Waits"}));
+    alice.tool("yw_new", json!({"ref": "gh:acme/api#2", "title": "Blocks"}));
     let added = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args([
             "dep",
             "add",
@@ -465,7 +459,7 @@ fn the_ready_list_is_a_tool_and_a_claim_answer_names_its_blockers() {
         .unwrap();
     assert_eq!(status(&added), 0, "{}", text(&added.stderr));
 
-    let ready = alice.tool("dibs_ready", json!({}));
+    let ready = alice.tool("yw_ready", json!({}));
     let answer = ready.ok();
     assert_eq!(answer["ready"][0]["item"]["ref"], "gh:acme/api#2");
     assert_eq!(
@@ -474,7 +468,7 @@ fn the_ready_list_is_a_tool_and_a_claim_answer_names_its_blockers() {
     );
     assert_eq!(answer["excluded"][0]["reasons"][0]["reason"], "blocked_by");
 
-    let claimed = alice.tool("dibs_claim", json!({"key": "gh:acme/api#1"}));
+    let claimed = alice.tool("yw_claim", json!({"key": "gh:acme/api#1"}));
     assert_eq!(claimed.ok()["outcome"], "new");
     assert_eq!(claimed.ok()["blocked_by"][0]["ref"], "gh:acme/api#2");
 }
@@ -486,19 +480,19 @@ fn a_check_answers_a_verdict_per_path_and_changes_nothing() {
     let mut alice = Mcp::start(&setup, "alice", &api);
     let mut bob = Mcp::start(&setup, "bob", &api);
     alice.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#1", "title": "Billing"}),
     );
     alice
         .tool(
-            "dibs_claim",
+            "yw_claim",
             json!({"key": "gh:acme/api#1", "areas": ["billing"]}),
         )
         .ok();
     let absolute = api.join("src/billing/a.rs").display().to_string();
 
     let theirs = bob.tool(
-        "dibs_check",
+        "yw_check",
         json!({"paths": ["src/billing/a.rs", "README.md", "src/search/b.rs"]}),
     );
     let verdicts = theirs.ok()["verdicts"].as_array().unwrap();
@@ -509,21 +503,21 @@ fn a_check_answers_a_verdict_per_path_and_changes_nothing() {
     assert_eq!(verdicts[1]["verdict"], "allowed");
     assert_eq!(verdicts[2]["verdict"], "needs_claim");
 
-    let mine = alice.tool("dibs_check", json!({"paths": [absolute]}));
+    let mine = alice.tool("yw_check", json!({"paths": [absolute]}));
     assert_eq!(mine.ok()["verdicts"][0]["verdict"], "allowed");
 
     let nested = api.join("src");
     std::fs::create_dir_all(&nested).unwrap();
     let from_below =
-        Mcp::start(&setup, "alice", &nested).tool("dibs_check", json!({"paths": ["billing/a.rs"]}));
+        Mcp::start(&setup, "alice", &nested).tool("yw_check", json!({"paths": ["billing/a.rs"]}));
     assert_eq!(from_below.ok()["verdicts"][0]["path"], "src/billing/a.rs");
 
-    let outside = bob.tool("dibs_check", json!({"paths": ["../elsewhere/file.rs"]}));
+    let outside = bob.tool("yw_check", json!({"paths": ["../elsewhere/file.rs"]}));
     assert!(outside.error().ends_with('.'), "{}", outside.text);
-    let none = bob.tool("dibs_check", json!({"paths": []}));
+    let none = bob.tool("yw_check", json!({"paths": []}));
     assert!(none.error().starts_with("`paths`: "), "{}", none.text);
 
-    let after = bob.tool("dibs_status", json!({}));
+    let after = bob.tool("yw_status", json!({}));
     assert_eq!(after.ok()["live"].as_array().unwrap().len(), 1);
 }
 
@@ -534,12 +528,12 @@ fn messages_are_sent_read_and_answered_under_the_sessions_label() {
     let mut alice = Mcp::start(&setup, "alice", &api);
     let mut bob = Mcp::start(&setup, "bob", &api);
     alice.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#7", "title": "Billing"}),
     );
 
     let sent = alice.tool(
-        "dibs_send",
+        "yw_send",
         json!({
             "to": ["bob"], "subject": "Billing rates", "body": "Line one\nLine two",
             "item": "gh:acme/api#7"
@@ -550,28 +544,28 @@ fn messages_are_sent_read_and_answered_under_the_sessions_label() {
     assert!(label.ends_with(&format!("/mcp-{}", alice.pid())), "{label}");
     assert!(sent.ok()["thread"]["item"].is_u64());
 
-    let inbox = bob.tool("dibs_inbox", json!({"unread": true}));
+    let inbox = bob.tool("yw_inbox", json!({"unread": true}));
     let threads = inbox.ok()["threads"].as_array().unwrap();
     assert_eq!(threads.len(), 1);
     assert_eq!(threads[0]["unread"], 1);
     assert_eq!(threads[0]["thread"]["subject"], "Billing rates");
 
-    let shown = bob.tool("dibs_thread", json!({"thread": thread}));
+    let shown = bob.tool("yw_thread", json!({"thread": thread}));
     assert_eq!(shown.ok()["messages"][0]["body"], "Line one\nLine two");
-    let still_unread = bob.tool("dibs_inbox", json!({"unread": true}));
+    let still_unread = bob.tool("yw_inbox", json!({"unread": true}));
     assert_eq!(still_unread.ok()["threads"].as_array().unwrap().len(), 1);
 
-    let answered = bob.tool("dibs_send", json!({"thread": thread, "body": "Thanks."}));
+    let answered = bob.tool("yw_send", json!({"thread": thread, "body": "Thanks."}));
     let label = answered.ok()["message"]["label"].as_str().unwrap();
     assert!(label.ends_with(&format!("/mcp-{}", bob.pid())), "{label}");
 
-    let read = bob.tool("dibs_read", json!({"thread": thread}));
+    let read = bob.tool("yw_read", json!({"thread": thread}));
     assert_eq!(read.ok()["newly_read"], 1);
-    let none = bob.tool("dibs_inbox", json!({"unread": true}));
+    let none = bob.tool("yw_inbox", json!({"unread": true}));
     assert!(none.ok()["threads"].as_array().unwrap().is_empty());
 
     let from_cli = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["inbox", "--unread"])
         .output()
         .unwrap();
@@ -582,7 +576,7 @@ fn messages_are_sent_read_and_answered_under_the_sessions_label() {
     );
 
     let everyone = alice.tool(
-        "dibs_send",
+        "yw_send",
         json!({"project": true, "subject": "Freeze", "body": "Merge freeze on Friday."}),
     );
     assert_eq!(everyone.ok()["thread"]["to_project"], true);
@@ -596,7 +590,7 @@ fn feedback_through_the_tools_names_a_refusal_or_the_area_of_a_conflict() {
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let mut bob = Mcp::start(&setup, "bob", &api);
     let conflict = bob.tool(
-        "dibs_feedback",
+        "yw_feedback",
         json!({"kind": "conflict", "path": "src/billing/rates.rs", "reason": "rebased over alice's change"}),
     );
     assert_eq!(
@@ -606,7 +600,7 @@ fn feedback_through_the_tools_names_a_refusal_or_the_area_of_a_conflict() {
         conflict.text
     );
     let refusal = bob.tool(
-        "dibs_feedback",
+        "yw_feedback",
         json!({"kind": "false_refusal", "refusal": "r-7f3a", "reason": "billing was free"}),
     );
     assert_eq!(
@@ -614,7 +608,7 @@ fn feedback_through_the_tools_names_a_refusal_or_the_area_of_a_conflict() {
         json!({"kind": "false_refusal", "refusal": "r-7f3a", "tally": null}),
         "a refusal this machine never showed has no kind"
     );
-    let wrong = bob.tool("dibs_feedback", json!({"kind": "praise", "reason": "nice"}));
+    let wrong = bob.tool("yw_feedback", json!({"kind": "praise", "reason": "nice"}));
     assert!(wrong.error().contains("`kind`"), "{}", wrong.text);
     let log = setup.server.request_log().join("\n");
     assert!(
@@ -624,9 +618,9 @@ fn feedback_through_the_tools_names_a_refusal_or_the_area_of_a_conflict() {
 }
 
 #[test]
-fn an_escalation_through_the_tools_reaches_the_arbiter_from_dibs_and_counts_toward_no_limit() {
+fn an_escalation_through_the_tools_reaches_the_arbiter_from_yw_and_counts_toward_no_limit() {
     let setup = Setup::new();
-    let mut settings = dibs_test_server::two_repositories();
+    let mut settings = yw_test_server::two_repositories();
     settings["arbiters"] = json!(["alice"]);
     settings["raised_per_hour"] = json!(1);
     setup.server.settings(&setup.alice, settings).unwrap();
@@ -634,21 +628,18 @@ fn an_escalation_through_the_tools_reaches_the_arbiter_from_dibs_and_counts_towa
     let mut alice = Mcp::start(&setup, "alice", &api);
     let mut bob = Mcp::start(&setup, "bob", &api);
     let urgent = bob.tool(
-        "dibs_send",
+        "yw_send",
         json!({"to": ["alice"], "subject": "Rates", "body": "Now?", "importance": "urgent"}),
     );
     assert!(!urgent.is_error, "{}", urgent.text);
     let item = bob
-        .tool(
-            "dibs_new",
-            json!({"ref": "gh:acme/api#78", "title": "Rates"}),
-        )
+        .tool("yw_new", json!({"ref": "gh:acme/api#78", "title": "Rates"}))
         .ok()["item"]["id"]
         .as_u64()
         .unwrap();
     let other = bob
         .tool(
-            "dibs_new",
+            "yw_new",
             json!({"ref": "gh:acme/api#79", "title": "Search"}),
         )
         .ok()["item"]["id"]
@@ -656,7 +647,7 @@ fn an_escalation_through_the_tools_reaches_the_arbiter_from_dibs_and_counts_towa
         .unwrap();
     for subject in [item, other] {
         let sent = bob.tool(
-            "dibs_escalate",
+            "yw_escalate",
             json!({"item": subject, "reason": "our agents keep undoing each other"}),
         );
         assert_eq!(
@@ -667,7 +658,7 @@ fn an_escalation_through_the_tools_reaches_the_arbiter_from_dibs_and_counts_towa
         );
     }
     let again = bob.tool(
-        "dibs_escalate",
+        "yw_escalate",
         json!({"item": item, "reason": "still undoing each other"}),
     );
     assert!(
@@ -678,18 +669,18 @@ fn an_escalation_through_the_tools_reaches_the_arbiter_from_dibs_and_counts_towa
         again.error()
     );
     let both = bob.tool(
-        "dibs_escalate",
+        "yw_escalate",
         json!({"item": item, "slot": "deploy:prod", "reason": "?"}),
     );
     assert!(both.error().starts_with("`item`: "), "{}", both.error());
 
-    let inbox = alice.tool("dibs_inbox", json!({"unacked": true}));
+    let inbox = alice.tool("yw_inbox", json!({"unacked": true}));
     let unacked = inbox.ok()["unacked"].as_array().unwrap().clone();
     assert_eq!(unacked.len(), 2);
     assert_eq!(unacked[0]["message"]["author"], "dibs");
     assert_eq!(unacked[0]["message"]["system"], true);
     assert_eq!(unacked[0]["message"]["importance"], "urgent");
-    let status = alice.tool("dibs_status", json!({}));
+    let status = alice.tool("yw_status", json!({}));
     assert_eq!(status.ok()["escalations"].as_array().unwrap().len(), 2);
 }
 
@@ -708,13 +699,13 @@ fn a_member_lists_sets_confirms_and_removes_a_channel_through_the_tool() {
             .clone()
     };
 
-    let none = alice.tool("dibs_notify", json!({"action": "list"}));
+    let none = alice.tool("yw_notify", json!({"action": "list"}));
     assert_eq!(none.ok()["channels"].as_array().unwrap().len(), 3);
     assert_eq!(email_of(&none)["state"], "none");
     assert_eq!(email_of(&none)["offered"], true);
 
     let set = alice.tool(
-        "dibs_notify",
+        "yw_notify",
         json!({"action": "set", "channel": "email", "address": "alice@example.com"}),
     );
     assert_eq!(set.ok()["state"], "pending");
@@ -723,26 +714,23 @@ fn a_member_lists_sets_confirms_and_removes_a_channel_through_the_tool() {
         "a code sent to an address is never in the answer: {}",
         set.text
     );
-    let waiting = email_of(&alice.tool("dibs_notify", json!({"action": "list"})));
+    let waiting = email_of(&alice.tool("yw_notify", json!({"action": "list"})));
     assert_eq!(waiting["state"], "pending");
     assert_eq!(waiting["address"], "alice@example.com");
 
     let code = code_in(&setup.server.mails()[0].data);
-    let confirmed = alice.tool("dibs_notify", json!({"action": "confirm", "code": code}));
+    let confirmed = alice.tool("yw_notify", json!({"action": "confirm", "code": code}));
     assert_eq!(
         confirmed.ok(),
         &json!({"kind": "email", "state": "confirmed"})
     );
 
-    let removed = alice.tool(
-        "dibs_notify",
-        json!({"action": "remove", "channel": "email"}),
-    );
+    let removed = alice.tool("yw_notify", json!({"action": "remove", "channel": "email"}));
     assert_eq!(removed.ok(), &json!({"kind": "email", "state": "none"}));
-    let gone = email_of(&alice.tool("dibs_notify", json!({"action": "list"})));
+    let gone = email_of(&alice.tool("yw_notify", json!({"action": "list"})));
     assert_eq!(gone["state"], "none");
 
-    let missing = alice.tool("dibs_notify", json!({"action": "set"}));
+    let missing = alice.tool("yw_notify", json!({"action": "set"}));
     assert!(
         missing.error().starts_with("`channel`: "),
         "{}",
@@ -757,7 +745,7 @@ fn an_urgent_message_is_acked_through_the_tools_once() {
     let mut alice = Mcp::start(&setup, "alice", &api);
     let mut bob = Mcp::start(&setup, "bob", &api);
     let sent = alice.tool(
-        "dibs_send",
+        "yw_send",
         json!({
             "to": ["bob"], "subject": "Staging is down", "body": "Do not deploy.",
             "importance": "urgent", "ack_required": true
@@ -768,7 +756,7 @@ fn an_urgent_message_is_acked_through_the_tools_once() {
     let thread = sent.ok()["thread"]["id"].as_u64().unwrap();
     let message = sent.ok()["message"]["id"].as_u64().unwrap();
 
-    let reply = bob.tool("dibs_send", json!({"thread": thread, "body": "Holding."}));
+    let reply = bob.tool("yw_send", json!({"thread": thread, "body": "Holding."}));
     assert_eq!(
         reply.ok()["message"]["importance"],
         "normal",
@@ -776,23 +764,23 @@ fn an_urgent_message_is_acked_through_the_tools_once() {
     );
     assert_eq!(reply.ok()["message"]["ack_required"], false);
 
-    let inbox = bob.tool("dibs_inbox", json!({"unacked": true}));
+    let inbox = bob.tool("yw_inbox", json!({"unacked": true}));
     assert_eq!(inbox.ok()["unacked"][0]["message"]["id"], message);
     assert_eq!(inbox.ok()["threads"][0]["awaiting_ack"], 1);
-    let shown = bob.tool("dibs_thread", json!({"thread": thread}));
+    let shown = bob.tool("yw_thread", json!({"thread": thread}));
     assert_eq!(
         shown.ok()["messages"][0]["acks"],
         json!([{"member": "bob", "acked_at": null}])
     );
 
-    let acked = bob.tool("dibs_ack", json!({"message": message}));
+    let acked = bob.tool("yw_ack", json!({"message": message}));
     assert_eq!(acked.ok()["ack"]["member"], "bob");
     assert_eq!(acked.ok()["ack"]["thread"], thread);
     assert_eq!(acked.ok()["created"], true);
-    let again = bob.tool("dibs_ack", json!({"message": message}));
+    let again = bob.tool("yw_ack", json!({"message": message}));
     assert_eq!(again.ok()["created"], false, "a retry is no tool error");
     assert_eq!(again.ok()["ack"]["at"], acked.ok()["ack"]["at"]);
-    let by_author = alice.tool("dibs_ack", json!({"message": message}));
+    let by_author = alice.tool("yw_ack", json!({"message": message}));
     assert!(
         by_author
             .error()
@@ -800,14 +788,14 @@ fn an_urgent_message_is_acked_through_the_tools_once() {
         "{}",
         by_author.error()
     );
-    let zero = bob.tool("dibs_ack", json!({"message": 0}));
+    let zero = bob.tool("yw_ack", json!({"message": 0}));
     assert!(zero.error().starts_with("`message`: "), "{}", zero.error());
     let loud = alice.tool(
-        "dibs_send",
+        "yw_send",
         json!({"thread": thread, "body": "x", "importance": "loud"}),
     );
     assert!(loud.is_error);
-    let left = bob.tool("dibs_inbox", json!({"unacked": true}));
+    let left = bob.tool("yw_inbox", json!({"unacked": true}));
     assert_eq!(left.ok()["unacked"], json!([]));
 }
 
@@ -818,25 +806,25 @@ fn an_edit_refused_by_a_held_area_asks_its_holder_for_a_grant_through_the_tools(
     let mut alice = Mcp::start(&setup, "alice", &api);
     let mut bob = Mcp::start(&setup, "bob", &api);
     alice.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#1", "title": "Invoices"}),
     );
     bob.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#2", "title": "Refunds"}),
     );
     alice
         .tool(
-            "dibs_claim",
+            "yw_claim",
             json!({"key": "gh:acme/api#1", "areas": ["billing"]}),
         )
         .ok();
-    bob.tool("dibs_claim", json!({"key": "gh:acme/api#2"})).ok();
-    let held = bob.tool("dibs_check", json!({"paths": ["src/billing/a.rs"]}));
+    bob.tool("yw_claim", json!({"key": "gh:acme/api#2"})).ok();
+    let held = bob.tool("yw_check", json!({"paths": ["src/billing/a.rs"]}));
     assert_eq!(held.ok()["verdicts"][0]["verdict"], "held_by");
 
     let asked = bob.tool(
-        "dibs_ask_grant",
+        "yw_ask_grant",
         json!({"key": "gh:acme/api#2", "area": "billing"}),
     );
     let answer = asked.ok();
@@ -847,7 +835,7 @@ fn an_edit_refused_by_a_held_area_asks_its_holder_for_a_grant_through_the_tools(
     assert_eq!(answer["area"], "api:billing");
     let thread = answer["thread_id"].as_u64().unwrap();
 
-    let read = alice.tool("dibs_thread", json!({"thread": thread}));
+    let read = alice.tool("yw_thread", json!({"thread": thread}));
     let detail = read.ok();
     assert_eq!(detail["thread"]["author"], "bob");
     assert_eq!(detail["thread"]["to"], json!(["alice"]));
@@ -855,26 +843,26 @@ fn an_edit_refused_by_a_held_area_asks_its_holder_for_a_grant_through_the_tools(
     assert_eq!(message["importance"], "high");
     let body = message["body"].as_str().unwrap();
     assert!(
-        body.contains("dibs grant gh:acme/api#2 --area api:billing --to bob"),
+        body.contains("yw grant gh:acme/api#2 --area api:billing --to bob"),
         "{body}"
     );
     alice
         .tool(
-            "dibs_grant",
+            "yw_grant",
             json!({"key": "gh:acme/api#2", "area": "api:billing", "to": "bob"}),
         )
         .ok();
     let again = bob.tool(
-        "dibs_ask_grant",
+        "yw_ask_grant",
         json!({"key": "gh:acme/api#2", "area": "billing"}),
     );
     assert_eq!(again.ok()["outcome"], "granted");
     assert_eq!(again.ok()["thread_id"], serde_json::Value::Null);
-    let granted = bob.tool("dibs_check", json!({"paths": ["src/billing/a.rs"]}));
+    let granted = bob.tool("yw_check", json!({"paths": ["src/billing/a.rs"]}));
     assert_eq!(granted.ok()["verdicts"][0]["verdict"], "granted");
 
     let not_mine = bob.tool(
-        "dibs_ask_grant",
+        "yw_ask_grant",
         json!({"key": "gh:acme/api#1", "area": "billing"}),
     );
     assert!(
@@ -884,7 +872,7 @@ fn an_edit_refused_by_a_held_area_asks_its_holder_for_a_grant_through_the_tools(
     );
     assert_eq!(not_mine.structured["error"]["code"], "grantee_has_no_claim");
     let bad_key = bob.tool(
-        "dibs_ask_grant",
+        "yw_ask_grant",
         json!({"key": "not a key", "area": "billing"}),
     );
     assert!(bad_key.error().starts_with("`key`: "), "{}", bad_key.text);
@@ -896,7 +884,7 @@ fn input_that_cannot_be_used_is_a_tool_error_that_says_what_to_change() {
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let mut mcp = Mcp::start(&setup, "alice", &api);
 
-    let bad_key = mcp.tool("dibs_claim", json!({"key": "not a key"}));
+    let bad_key = mcp.tool("yw_claim", json!({"key": "not a key"}));
     assert!(
         bad_key
             .error()
@@ -904,25 +892,22 @@ fn input_that_cannot_be_used_is_a_tool_error_that_says_what_to_change() {
         "{}",
         bad_key.text
     );
-    let no_recipient = mcp.tool("dibs_send", json!({"subject": "s", "body": "b"}));
+    let no_recipient = mcp.tool("yw_send", json!({"subject": "s", "body": "b"}));
     assert!(
         no_recipient.error().starts_with("`to`: "),
         "{}",
         no_recipient.text
     );
-    let mixed = mcp.tool(
-        "dibs_send",
-        json!({"thread": 3, "subject": "s", "body": "b"}),
-    );
+    let mixed = mcp.tool("yw_send", json!({"thread": 3, "subject": "s", "body": "b"}));
     assert!(mixed.error().starts_with("`thread`: "), "{}", mixed.text);
-    let bad_reason = mcp.tool("dibs_takeover", json!({"key": 1, "reason": "a\u{0}b"}));
+    let bad_reason = mcp.tool("yw_takeover", json!({"key": 1, "reason": "a\u{0}b"}));
     assert!(
         bad_reason.error().starts_with("`reason`: "),
         "{}",
         bad_reason.text
     );
     let bad_grantee = mcp.tool(
-        "dibs_grant",
+        "yw_grant",
         json!({"key": 1, "area": "api:billing", "to": "Not A Handle"}),
     );
     assert!(
@@ -931,26 +916,23 @@ fn input_that_cannot_be_used_is_a_tool_error_that_says_what_to_change() {
         bad_grantee.text
     );
 
-    let misspelt = mcp.tool("dibs_claim", json!({"key": 1, "area": ["billing"]}));
+    let misspelt = mcp.tool("yw_claim", json!({"key": 1, "area": ["billing"]}));
     assert!(misspelt.error().contains("area"), "{}", misspelt.text);
-    let wrong_type = mcp.tool("dibs_inbox", json!({"unread": "yes"}));
+    let wrong_type = mcp.tool("yw_inbox", json!({"unread": "yes"}));
     assert!(wrong_type.is_error);
 
-    let unknown = mcp.request(
-        "tools/call",
-        json!({"name": "dibs_nothing", "arguments": {}}),
-    );
+    let unknown = mcp.request("tools/call", json!({"name": "yw_nothing", "arguments": {}}));
     assert!(unknown["error"].is_object() || unknown["result"]["isError"] == true);
 }
 
 #[test]
 fn a_server_that_cannot_be_reached_is_one_plain_sentence_and_the_tools_still_list() {
     let setup = Setup::new();
-    let url = dibs_test_server::unreachable().unwrap();
+    let url = yw_test_server::unreachable().unwrap();
     let dir = setup.root.path().join("offline");
     make_checkout(&dir, &url, "acme", Some("api"), API_REMOTE);
     let mut command = setup.process_as("bob", &dir);
-    command.env("DIBS_TOKEN", &setup.bob.token);
+    command.env("YW_TOKEN", &setup.bob.token);
     let mut mcp = Mcp::spawn(command);
 
     let listed = mcp.request("tools/list", json!({}));
@@ -959,10 +941,10 @@ fn a_server_that_cannot_be_reached_is_one_plain_sentence_and_the_tools_still_lis
         TOOLS.len()
     );
     for (tool, arguments) in [
-        ("dibs_status", json!({})),
-        ("dibs_claim", json!({"key": 1})),
+        ("yw_status", json!({})),
+        ("yw_claim", json!({"key": 1})),
         (
-            "dibs_send",
+            "yw_send",
             json!({"to": ["alice"], "subject": "s", "body": "b"}),
         ),
     ] {
@@ -986,12 +968,12 @@ fn a_server_that_goes_away_mid_session_is_met_the_same_way_and_a_session_ends_wi
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let mut mcp = Mcp::start(&setup, "alice", &api);
-    assert!(!mcp.tool("dibs_status", json!({})).is_error);
+    assert!(!mcp.tool("yw_status", json!({})).is_error);
 
     let Setup { server, .. } = setup;
     drop(server);
 
-    let reply = mcp.tool("dibs_items", json!({}));
+    let reply = mcp.tool("yw_items", json!({}));
     assert!(
         reply.error().contains("cannot be reached"),
         "{}",
@@ -1008,21 +990,21 @@ fn a_wide_claim_through_the_tools_is_announced_and_its_acknowledgement_grants() 
     let mut alice = Mcp::start(&setup, "alice", &api);
     let mut bob = Mcp::start(&setup, "bob", &api);
     alice.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#1", "title": "Invoices"}),
     );
     bob.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#2", "title": "Upgrade"}),
     );
     alice
         .tool(
-            "dibs_claim",
+            "yw_claim",
             json!({"key": "gh:acme/api#1", "areas": ["billing"]}),
         )
         .ok();
     let wide = bob.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#2",
                "wide": {"areas": ["billing", "search"], "reason": "Upgrade the HTTP client"}}),
     );
@@ -1032,17 +1014,17 @@ fn a_wide_claim_through_the_tools_is_announced_and_its_acknowledgement_grants() 
     assert_eq!(made["announced"][0]["to"], "alice");
     let message = made["announced"][0]["message_id"].as_u64().unwrap();
 
-    let held = bob.tool("dibs_check", json!({"paths": ["src/billing/a.rs"]}));
+    let held = bob.tool("yw_check", json!({"paths": ["src/billing/a.rs"]}));
     assert_eq!(held.ok()["verdicts"][0]["reason"], "awaiting_ack");
 
-    let acked = alice.tool("dibs_ack", json!({"message": message}));
+    let acked = alice.tool("yw_ack", json!({"message": message}));
     assert_eq!(acked.ok()["granted"][0]["to"], "bob");
     assert_eq!(acked.ok()["granted"][0]["area"], "api:billing");
-    let granted = bob.tool("dibs_check", json!({"paths": ["src/billing/a.rs"]}));
+    let granted = bob.tool("yw_check", json!({"paths": ["src/billing/a.rs"]}));
     assert_eq!(granted.ok()["verdicts"][0]["verdict"], "granted");
 
     let overlap = alice.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#1", "wide": {"areas": ["search"], "reason": "Rename"}}),
     );
     assert!(
@@ -1051,7 +1033,7 @@ fn a_wide_claim_through_the_tools_is_announced_and_its_acknowledgement_grants() 
         overlap.text
     );
     let blank = alice.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#1", "wide": {"areas": ["web:checkout"], "reason": " "}}),
     );
     assert!(
@@ -1064,7 +1046,7 @@ fn a_wide_claim_through_the_tools_is_announced_and_its_acknowledgement_grants() 
 #[test]
 fn a_slot_taken_through_the_tools_is_the_members_and_a_second_member_waits_for_it() {
     let setup = Setup::new();
-    let mut settings = dibs_test_server::two_repositories();
+    let mut settings = yw_test_server::two_repositories();
     settings["slots"] = json!([{"name": "deploy:prod", "max_hold": "30m"}]);
     setup.server.settings(&setup.alice, settings).unwrap();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
@@ -1072,13 +1054,13 @@ fn a_slot_taken_through_the_tools_is_the_members_and_a_second_member_waits_for_i
     let mut bob = Mcp::start(&setup, "bob", &api);
 
     let taken = alice.tool(
-        "dibs_slot_take",
+        "yw_slot_take",
         json!({"slot": "deploy:prod", "purpose": "ship 2.4"}),
     );
     assert_eq!(taken.ok()["outcome"], "taken");
     assert_eq!(taken.ok()["slot"]["hold"]["holder"], "alice");
     let renewed = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args([
             "--json",
             "slot",
@@ -1100,33 +1082,33 @@ fn a_slot_taken_through_the_tools_is_the_members_and_a_second_member_waits_for_i
     );
 
     let queued = bob.tool(
-        "dibs_slot_take",
+        "yw_slot_take",
         json!({"slot": "deploy:prod", "purpose": "hotfix"}),
     );
     assert_eq!(queued.ok()["outcome"], "queued");
     assert_eq!(queued.ok()["position"], 1);
     let too_long = bob.tool(
-        "dibs_slot_take",
+        "yw_slot_take",
         json!({"slot": "deploy:prod", "purpose": "hotfix", "wait_seconds": 600}),
     );
     assert!(too_long.error().contains("540"), "{}", too_long.text);
-    let listed = bob.tool("dibs_slots", json!({}));
+    let listed = bob.tool("yw_slots", json!({}));
     assert_eq!(listed.ok()["slots"][0]["queue"][0]["member"], "bob");
 
-    let released = alice.tool("dibs_slot_release", json!({"slot": "deploy:prod"}));
+    let released = alice.tool("yw_slot_release", json!({"slot": "deploy:prod"}));
     assert_eq!(released.ok()["slot"]["offer"]["member"], "bob");
     let mine = bob.tool(
-        "dibs_slot_take",
+        "yw_slot_take",
         json!({"slot": "deploy:prod", "purpose": "hotfix", "wait_seconds": 5}),
     );
     assert_eq!(mine.ok()["outcome"], "taken");
-    let not_waiting = alice.tool("dibs_slot_leave", json!({"slot": "deploy:prod"}));
+    let not_waiting = alice.tool("yw_slot_leave", json!({"slot": "deploy:prod"}));
     assert!(
         not_waiting.error().contains("not waiting"),
         "{}",
         not_waiting.text
     );
-    let unknown = alice.tool("dibs_slot_release", json!({"slot": "Bad Name"}));
+    let unknown = alice.tool("yw_slot_release", json!({"slot": "Bad Name"}));
     assert!(unknown.error().contains("`slot`"), "{}", unknown.text);
 }
 
@@ -1137,45 +1119,45 @@ fn a_debt_claim_through_the_tools_hands_its_area_over_by_narrowing() {
     let mut alice = Mcp::start(&setup, "alice", &api);
     let mut bob = Mcp::start(&setup, "bob", &api);
     alice.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#7", "title": "Tidy billing"}),
     );
     bob.tool(
-        "dibs_new",
+        "yw_new",
         json!({"ref": "gh:acme/api#42", "title": "Currency"}),
     );
     let debt = alice.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#7", "areas": ["billing"], "debt": true}),
     );
     assert_eq!(debt.ok()["claim"]["kind"], "debt");
     let waiting = bob.tool(
-        "dibs_claim",
+        "yw_claim",
         json!({"key": "gh:acme/api#42", "areas": ["billing"]}),
     );
     let made = waiting.ok();
     assert_eq!(made["pending"][0]["area"], "api:billing");
     assert_eq!(made["pending"][0]["holder"], "alice");
-    let held = bob.tool("dibs_check", json!({"paths": ["src/billing/a.rs"]}));
+    let held = bob.tool("yw_check", json!({"paths": ["src/billing/a.rs"]}));
     assert_eq!(held.ok()["verdicts"][0]["reason"], "awaiting_handover");
 
     let narrowed = alice.tool(
-        "dibs_narrow",
+        "yw_narrow",
         json!({"key": "gh:acme/api#7", "areas": ["billing"]}),
     );
     let answer = narrowed.ok();
     assert_eq!(answer["areas"], json!(["api:billing"]));
     assert_eq!(answer["handed_over"][0]["holder"], "bob");
-    let free = bob.tool("dibs_check", json!({"paths": ["src/billing/a.rs"]}));
+    let free = bob.tool("yw_check", json!({"paths": ["src/billing/a.rs"]}));
     assert_eq!(free.ok()["verdicts"][0]["verdict"], "allowed");
     let not_theirs = bob.tool(
-        "dibs_narrow",
+        "yw_narrow",
         json!({"key": "gh:acme/api#7", "areas": ["billing"]}),
     );
     assert!(not_theirs.is_error, "{}", not_theirs.text);
     setup.server.advance(time::Duration::hours(2));
     let taken = bob.tool(
-        "dibs_takeover",
+        "yw_takeover",
         json!({"key": "gh:acme/api#7", "reason": "alice is away", "kind": "feature"}),
     );
     assert_eq!(taken.ok()["claim"]["kind"], "feature");

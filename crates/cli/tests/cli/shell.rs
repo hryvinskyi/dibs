@@ -1,4 +1,4 @@
-//! The command check of `dibs hook neutral before-tool` on a shell command: a slot another member
+//! The command check of `yw hook neutral before-tool` on a shell command: a slot another member
 //! holds denies naming them, the member's own hold lets it through, a line no slot governs is
 //! answered without the server, a server that cannot be reached lets it through with a notice, and
 //! the command line itself never reaches the server.
@@ -8,7 +8,7 @@ use std::process::Output;
 
 use serde_json::{Value, json};
 
-use dibs_test_server::{two_repositories, unreachable};
+use yw_test_server::{two_repositories, unreachable};
 
 use crate::support::{API_REMOTE, Setup, json, make_checkout, status};
 
@@ -37,7 +37,7 @@ fn shell(cwd: &Path, command: &str) -> String {
 
 fn before(setup: &Setup, handle: &str, cwd: &Path, command: &str) -> Value {
     let out: Output = setup
-        .dibs_as(handle, cwd)
+        .yw_as(handle, cwd)
         .args(["hook", "neutral", "before-tool"])
         .write_stdin(shell(cwd, command))
         .output()
@@ -48,7 +48,7 @@ fn before(setup: &Setup, handle: &str, cwd: &Path, command: &str) -> Value {
 
 fn take(setup: &Setup, handle: &str, cwd: &Path) {
     let out = setup
-        .dibs_as(handle, cwd)
+        .yw_as(handle, cwd)
         .args([
             "slot",
             "take",
@@ -79,7 +79,7 @@ fn a_command_another_member_holds_the_slot_of_is_denied_naming_them_and_the_line
         "needs the slot deploy:prod",
         "alice holds it",
         "migrating invoices",
-        "dibs_slot_take deploy:prod",
+        "yw_slot_take deploy:prod",
     ] {
         assert!(reason.contains(part), "{part}: {reason}");
     }
@@ -172,8 +172,8 @@ fn an_unreachable_server_lets_the_command_through_with_a_notice() {
         API_REMOTE,
     );
     let out = setup
-        .dibs_as("bob", &away)
-        .env("DIBS_TOKEN", &setup.bob.token)
+        .yw_as("bob", &away)
+        .env("YW_TOKEN", &setup.bob.token)
         .args(["hook", "neutral", "before-tool"])
         .write_stdin(shell(&away, "./deploy.sh prod"))
         .output()
@@ -199,7 +199,7 @@ fn a_push_to_a_protected_branch_is_denied_without_a_call_and_its_pusher_passes()
     assert_eq!(answer["decision"], "deny", "{answer}");
     let reason = answer["reason"].as_str().unwrap();
     assert!(reason.contains("only alice may push to"), "{reason}");
-    assert!(reason.contains("dibs_review"), "{reason}");
+    assert!(reason.contains("yw_review"), "{reason}");
     let asked: Vec<String> = setup.server.request_paths()[before_count..]
         .iter()
         .filter(|path| path.starts_with("/v1/slots") || path.starts_with("/v1/edit-check"))
@@ -302,7 +302,7 @@ fn reftable_checkout(setup: &Setup, name: &str) -> std::path::PathBuf {
     git(&["config", "commit.gpgsign", "false"]);
     git(&["remote", "add", "origin", API_REMOTE]);
     std::fs::write(
-        dir.join(".dibs.toml"),
+        dir.join(".yw.toml"),
         format!(
             "server = \"{}\"\nproject = \"acme\"\nrepo = \"api\"\n",
             setup.server.url()

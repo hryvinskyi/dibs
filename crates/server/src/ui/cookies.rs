@@ -62,10 +62,10 @@ mod tests {
 
     #[test]
     fn a_set_cookie_carries_every_flag_and_a_cleared_one_ends_now() {
-        let set = set("dibs_ui", "dibs_abc", 43_200).unwrap();
+        let set = set("dibs_ui", "yw_abc", 43_200).unwrap();
         assert_eq!(
             set,
-            "dibs_ui=dibs_abc; Path=/ui; Max-Age=43200; HttpOnly; Secure; SameSite=Strict"
+            "dibs_ui=yw_abc; Path=/ui; Max-Age=43200; HttpOnly; Secure; SameSite=Strict"
         );
         assert_eq!(
             clear("dibs_ui").unwrap(),

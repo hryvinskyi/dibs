@@ -1,4 +1,4 @@
-//! Stand-ins for the endpoints dibs sends to, each on an ephemeral port of the loopback address,
+//! Stand-ins for the endpoints yw sends to, each on an ephemeral port of the loopback address,
 //! for tests: an HTTP endpoint that records every request and answers from a script, a minimal
 //! SMTP endpoint that records every mail and can refuse a command, one that accepts connections and
 //! never answers, and an address nothing listens on.

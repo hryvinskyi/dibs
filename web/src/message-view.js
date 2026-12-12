@@ -21,10 +21,10 @@ import { ackAction, offersAck, showsImportance } from './message-marks.js';
  * @typedef {object} MessageView
  * @property {string} anchor its element's `id`
  * @property {boolean} mine whether the person reading the page wrote it
- * @property {boolean} system whether dibs wrote it
+ * @property {boolean} system whether yw wrote it
  * @property {string} author the name it is shown under
  * @property {string | null} session the label of the session it was written from; `null` for what
- *   dibs wrote, which names no session
+ *   yw wrote, which names no session
  * @property {string} body plain text
  * @property {import('./events.js').Importance | null} badge the raised importance it is shown with
  * @property {boolean} asksAck whether it asks its recipients to acknowledge it

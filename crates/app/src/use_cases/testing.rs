@@ -3,16 +3,16 @@
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::event::{Event, EventKind};
-use dibs_domain::grant::GrantDecision;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, MessageId, ProjectId, SessionId, ThreadId};
-use dibs_domain::item::{ExternalRef, Title};
-use dibs_domain::member::Role;
-use dibs_domain::message::SessionLabel;
-use dibs_domain::session::HostName;
-use dibs_domain::settings::SettingsDocument;
-use dibs_domain::wide::WideReason;
+use yw_domain::event::{Event, EventKind};
+use yw_domain::grant::GrantDecision;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, MessageId, ProjectId, SessionId, ThreadId};
+use yw_domain::item::{ExternalRef, Title};
+use yw_domain::member::Role;
+use yw_domain::message::SessionLabel;
+use yw_domain::session::HostName;
+use yw_domain::settings::SettingsDocument;
+use yw_domain::wide::WideReason;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -22,9 +22,9 @@ use crate::use_cases::{
     CreateMember, CreateMemberInput, InitProject, InitProjectInput, NewMember, RegisterSession,
     RegisterSessionInput, WideInput,
 };
-use dibs_domain::member::DisplayName;
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::session::AgentLabel;
+use yw_domain::member::DisplayName;
+use yw_domain::project::ProjectSlug;
+use yw_domain::session::AgentLabel;
 
 /// The instant every test starts at.
 pub(crate) const START: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
@@ -232,7 +232,7 @@ impl Env {
         (message.id, message.thread)
     }
 
-    /// Records that dibs acknowledged the announcement the message carries on its holder's behalf.
+    /// Records that yw acknowledged the announcement the message carries on its holder's behalf.
     pub(crate) async fn ack_for_holder(&self, message: MessageId, because: GrantDecision) {
         let mut tx = self.deps.store.begin().await.unwrap();
         tx.mark_wide_ask_acked_by_dibs(self.project, message, self.now(), because)
@@ -266,8 +266,8 @@ pub(crate) async fn session(
 
 /// The checkout a test names by `digit`: its token is the digit 32 times, so two digits are two
 /// checkouts.
-pub(crate) fn checkout(digit: char) -> dibs_domain::session::CheckoutToken {
-    dibs_domain::session::CheckoutToken::parse(&digit.to_string().repeat(32)).unwrap()
+pub(crate) fn checkout(digit: char) -> yw_domain::session::CheckoutToken {
+    yw_domain::session::CheckoutToken::parse(&digit.to_string().repeat(32)).unwrap()
 }
 
 /// The checkout `digit`, on `branch` of the project's one repository; on no branch when `branch`
@@ -276,8 +276,8 @@ pub(crate) fn in_checkout(digit: char, branch: Option<&str>) -> crate::use_cases
     crate::use_cases::FromCheckout {
         token: checkout(digit),
         branch: branch.map(|name| crate::use_cases::OnBranch {
-            repo: dibs_domain::repo::RepoId::implicit(),
-            branch: dibs_domain::radar::BranchName::parse(name).unwrap(),
+            repo: yw_domain::repo::RepoId::implicit(),
+            branch: yw_domain::radar::BranchName::parse(name).unwrap(),
         }),
     }
 }

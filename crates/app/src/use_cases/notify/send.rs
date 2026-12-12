@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::ids::{BatchId, NotificationId, ProjectId};
-use dibs_domain::notify::{
+use yw_domain::ids::{BatchId, NotificationId, ProjectId};
+use yw_domain::notify::{
     Batch, ChannelAddress, NoticeText, SEND_LEASE, SendNext, after_failure, decide_batch, notice,
 };
 

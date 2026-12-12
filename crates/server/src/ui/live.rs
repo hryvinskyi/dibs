@@ -9,8 +9,8 @@ use axum::response::{IntoResponse, Response};
 
 use serde::Deserialize;
 
-use dibs_app::use_cases::EventCursor;
-use dibs_app::{Actor, AppError};
+use yw_app::use_cases::EventCursor;
+use yw_app::{Actor, AppError};
 
 use crate::error::ApiError;
 use crate::fields::event_cursor;

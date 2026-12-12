@@ -1,5 +1,5 @@
 //! The `neutral` host: its native format is the guard's own, as JSON, so a host that runs plugins
-//! in-process needs no adapter of its own, only a small shim that calls `dibs hook neutral
+//! in-process needs no adapter of its own, only a small shim that calls `yw hook neutral
 //! <event>` and acts on the reply.
 //!
 //! Protocol 1. The event is the command's argument: `session-started`, `before-tool`,
@@ -470,10 +470,10 @@ pub fn fixtures() -> crate::conformance::Fixtures {
         ReplyFixture::outcome(GuardOutcome::context("the brief"))
             .allows()
             .carries_context("the brief"),
-        ReplyFixture::outcome(GuardOutcome::context("dibs delivers, while you work:"))
+        ReplyFixture::outcome(GuardOutcome::context("yw delivers, while you work:"))
             .on("after-tool")
             .allows()
-            .carries_context("dibs delivers, while you work:"),
+            .carries_context("yw delivers, while you work:"),
         ReplyFixture::outcome(GuardOutcome::Deny {
             reason: Text::new("This command needs the slot deploy:prod"),
         })

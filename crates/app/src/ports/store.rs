@@ -24,30 +24,30 @@ use async_trait::async_trait;
 use thiserror::Error;
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::{Claim, ClaimInstance};
-use dibs_domain::delivery::{Delivery, DeliverySubject};
-use dibs_domain::dependency::Dependency;
-use dibs_domain::event::{Event, EventKind};
-use dibs_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::{Claim, ClaimInstance};
+use yw_domain::delivery::{Delivery, DeliverySubject};
+use yw_domain::dependency::Dependency;
+use yw_domain::event::{Event, EventKind};
+use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{
     EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId, ThreadId,
 };
-use dibs_domain::item::{ExternalRef, ItemStatus};
-use dibs_domain::message::{Ack, SessionLabel};
-use dibs_domain::notify::{ChannelKind, NotifySubject};
-use dibs_domain::paths::RelPath;
-use dibs_domain::radar::{Footprint, FootprintDigest, FootprintEntry, Overlap, OverlapKey};
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::{DayCounts, HookReport, MachineId, ReportDay};
-use dibs_domain::reservation::SharedPath;
-use dibs_domain::review::PrRef;
-use dibs_domain::session::SessionCheckout;
-use dibs_domain::settings::SettingsDocument;
-use dibs_domain::slot::SlotBoard;
-use dibs_domain::wide::WideAsk;
-use dibs_domain::worktree::{PoolKey, WorktreePool};
+use yw_domain::item::{ExternalRef, ItemStatus};
+use yw_domain::message::{Ack, SessionLabel};
+use yw_domain::notify::{ChannelKind, NotifySubject};
+use yw_domain::paths::RelPath;
+use yw_domain::radar::{Footprint, FootprintDigest, FootprintEntry, Overlap, OverlapKey};
+use yw_domain::repo::RepoId;
+use yw_domain::report::{DayCounts, HookReport, MachineId, ReportDay};
+use yw_domain::reservation::SharedPath;
+use yw_domain::review::PrRef;
+use yw_domain::session::SessionCheckout;
+use yw_domain::settings::SettingsDocument;
+use yw_domain::slot::SlotBoard;
+use yw_domain::wide::WideAsk;
+use yw_domain::worktree::{PoolKey, WorktreePool};
 
 use crate::records::{
     AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
@@ -57,7 +57,7 @@ use crate::records::{
     UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
-use dibs_domain::project::ProjectSlug;
+use yw_domain::project::ProjectSlug;
 
 /// Why the store failed. The text is for logs; people are told only that the request failed.
 #[derive(Debug, Error)]
@@ -496,7 +496,7 @@ pub trait ThreadRows: Send {
     /// thread that does not exist removes nothing.
     async fn delete_thread(&mut self, project: ProjectId, thread: ThreadId) -> StoreResult<u64>;
     /// Records every message of the thread that does not speak for `reader` as read by them;
-    /// answers how many were not before. A member's own messages, and what dibs wrote on their
+    /// answers how many were not before. A member's own messages, and what yw wrote on their
     /// behalf, are never unread, so they are never counted.
     async fn mark_read(
         &mut self,
@@ -518,12 +518,12 @@ pub trait ThreadRows: Send {
     ) -> StoreResult<u64>;
 }
 
-/// Which conversation dibs keeps with each claim's holder about that claim. The link names the
+/// Which conversation yw keeps with each claim's holder about that claim. The link names the
 /// claim by its item, member and start, so it outlives the claim it names (an ending or a take-over
 /// removes the claim first), and it goes with its conversation ([`ThreadRows::delete_thread`]).
 #[async_trait]
 pub trait ClaimThreadRows: Send {
-    /// The conversation of the claim, with when a moved base was last told in it, if dibs started
+    /// The conversation of the claim, with when a moved base was last told in it, if yw started
     /// one and it still exists.
     async fn claim_thread(
         &mut self,
@@ -576,7 +576,7 @@ pub trait AckRows: Send {
 /// The announcements wide claims sent to the holders of their areas.
 #[async_trait]
 pub trait WideAskRows: Send {
-    /// Stores an announcement, which dibs has not acknowledged yet: one whose `acked_by_dibs` is set
+    /// Stores an announcement, which yw has not acknowledged yet: one whose `acked_by_dibs` is set
     /// fails with [`StoreError::Backend`]. A second one for the same message fails with
     /// [`StoreError::Duplicate`].
     async fn insert_wide_ask(&mut self, project: ProjectId, ask: &WideAsk) -> StoreResult<()>;
@@ -586,23 +586,23 @@ pub trait WideAskRows: Send {
         project: ProjectId,
         message: MessageId,
     ) -> StoreResult<Option<WideAsk>>;
-    /// Every announcement that neither its holder nor dibs on their behalf has acknowledged yet,
-    /// ordered by message, including those dibs left to their holders or settled: the holder may
+    /// Every announcement that neither its holder nor yw on their behalf has acknowledged yet,
+    /// ordered by message, including those yw left to their holders or settled: the holder may
     /// still acknowledge them.
     async fn open_wide_asks(&mut self, project: ProjectId) -> StoreResult<Vec<WideAsk>>;
-    /// The announcements of [`WideAskRows::open_wide_asks`] that still wait for dibs or their
-    /// holder — not settled — ordered by message. One dibs left to its holder is listed, since it
-    /// waits for them; one dibs settled is not, although its holder may still acknowledge it.
+    /// The announcements of [`WideAskRows::open_wide_asks`] that still wait for yw or their
+    /// holder — not settled — ordered by message. One yw left to its holder is listed, since it
+    /// waits for them; one yw settled is not, although its holder may still acknowledge it.
     async fn waiting_wide_asks(&mut self, project: ProjectId) -> StoreResult<Vec<WideAsk>>;
     /// The announcements of [`WideAskRows::open_wide_asks`] not settled yet, ordered by message,
-    /// each with whether dibs left it to its holder and when it was sent: the `created_at` of the
-    /// message that carries it. dibs judges on their holders' behalf those not left to them; one
+    /// each with whether yw left it to its holder and when it was sent: the `created_at` of the
+    /// message that carries it. yw judges on their holders' behalf those not left to them; one
     /// left to its holder is only settled once it closes.
     async fn open_wide_asks_with_time(
         &mut self,
         project: ProjectId,
     ) -> StoreResult<Vec<(WideAskRecord, OffsetDateTime)>>;
-    /// Leaves the announcement the message carries to its holder for good: dibs never acknowledges
+    /// Leaves the announcement the message carries to its holder for good: yw never acknowledges
     /// it on their behalf ([`WideAskRows::open_wide_asks_with_time`] marks it), and it stays open
     /// for the holder to acknowledge. Leaving one again changes nothing, and a message that carries
     /// none is left alone.
@@ -611,18 +611,18 @@ pub trait WideAskRows: Send {
         project: ProjectId,
         message: MessageId,
     ) -> StoreResult<()>;
-    /// Settles the announcement the message carries at `at`, because it closed: dibs stops judging
+    /// Settles the announcement the message carries at `at`, because it closed: yw stops judging
     /// it ([`WideAskRows::open_wide_asks_with_time`] leaves it out) and never acknowledges it, and
     /// it stays open for the holder to acknowledge. One settled already keeps its first time, one
-    /// dibs acknowledged is not settled, and a message that carries none is left alone.
+    /// yw acknowledged is not settled, and a message that carries none is left alone.
     async fn settle_wide_ask(
         &mut self,
         project: ProjectId,
         message: MessageId,
         at: OffsetDateTime,
     ) -> StoreResult<()>;
-    /// Records that dibs acknowledged the announcement the message carries on its holder's behalf,
-    /// at `at`, because of `because`. An announcement dibs already acknowledged keeps its first
+    /// Records that yw acknowledged the announcement the message carries on its holder's behalf,
+    /// at `at`, because of `because`. An announcement yw already acknowledged keeps its first
     /// acknowledgement, a settled one is not acknowledged, and a message that carries none is left
     /// alone. `because` is never
     /// [`GrantDecision::Holder`], which the store refuses as [`StoreError::Backend`].
@@ -645,7 +645,7 @@ pub trait AskedGrantRows: Send {
         asked: &AskedGrant,
     ) -> StoreResult<()>;
     /// Every unsettled request put to `holder` that they have not answered — they wrote no message
-    /// in the conversation it started — ordered by message, each with whether dibs left it to them;
+    /// in the conversation it started — ordered by message, each with whether yw left it to them;
     /// one left to them is listed as any other, since they still decide it. Whether one still
     /// waits for their decision is decided by the caller.
     async fn unanswered_asked_grants(
@@ -654,14 +654,14 @@ pub trait AskedGrantRows: Send {
         holder: MemberId,
     ) -> StoreResult<Vec<AskedGrantRecord>>;
     /// Every request of the project not settled yet, whether or not its holder answered, each with
-    /// whether dibs left it to its holder and when it was asked: the `created_at` of the message
-    /// that asked. Ordered by message. dibs decides on their holders' behalf those not left to
+    /// whether yw left it to its holder and when it was asked: the `created_at` of the message
+    /// that asked. Ordered by message. yw decides on their holders' behalf those not left to
     /// them; one left to its holder is only settled once it closes.
     async fn unsettled_asked_grants(
         &mut self,
         project: ProjectId,
     ) -> StoreResult<Vec<(AskedGrantRecord, OffsetDateTime)>>;
-    /// Leaves the request the message asked to its holder for good: dibs never grants it on their
+    /// Leaves the request the message asked to its holder for good: yw never grants it on their
     /// behalf ([`AskedGrantRows::unsettled_asked_grants`] marks it), and it is still listed for the
     /// holder ([`AskedGrantRows::unanswered_asked_grants`]) until settled. Leaving one again changes
     /// nothing, and a message that asked none is left alone.
@@ -670,7 +670,7 @@ pub trait AskedGrantRows: Send {
         project: ProjectId,
         message: MessageId,
     ) -> StoreResult<()>;
-    /// Settles the request the message asked, at `at`, so that dibs never decides it again. A
+    /// Settles the request the message asked, at `at`, so that yw never decides it again. A
     /// request settled already keeps its first time, and a message that asked none is left alone.
     async fn settle_asked_grant(
         &mut self,
@@ -769,7 +769,7 @@ pub trait RaisedRows: Send {
     ) -> StoreResult<Vec<OffsetDateTime>>;
 }
 
-/// What dibs tells members outside their sessions: their channels, the notifications it made for
+/// What yw tells members outside their sessions: their channels, the notifications it made for
 /// them, and the sends of each notification on each channel, with the reads that decide what is
 /// told and what is sent.
 ///
@@ -816,7 +816,7 @@ pub trait NotifyRows: Send {
         kind: ChannelKind,
     ) -> StoreResult<bool>;
 
-    /// Removes every channel of the member, and when dibs last drew a code for each kind of theirs;
+    /// Removes every channel of the member, and when yw last drew a code for each kind of theirs;
     /// answers how many channels.
     async fn delete_channels_of(
         &mut self,
@@ -824,7 +824,7 @@ pub trait NotifyRows: Send {
         member: MemberId,
     ) -> StoreResult<u64>;
 
-    /// When dibs last drew a code for the member's channel of this kind, if it ever did. The
+    /// When yw last drew a code for the member's channel of this kind, if it ever did. The
     /// moment is kept apart from the channel: nothing done to the channel, its removal included,
     /// changes it; only [`NotifyRows::delete_channels_of`] and [`NotifyRows::forget_code_drawn`]
     /// remove it.
@@ -835,7 +835,7 @@ pub trait NotifyRows: Send {
         kind: ChannelKind,
     ) -> StoreResult<Option<OffsetDateTime>>;
 
-    /// Records that dibs drew a code for the member's channel of this kind at `at`, in place of
+    /// Records that yw drew a code for the member's channel of this kind at `at`, in place of
     /// the moment before.
     async fn record_code_drawn(
         &mut self,
@@ -845,7 +845,7 @@ pub trait NotifyRows: Send {
         at: OffsetDateTime,
     ) -> StoreResult<()>;
 
-    /// Removes when dibs last drew a code for the member's channel of this kind; answers whether
+    /// Removes when yw last drew a code for the member's channel of this kind; answers whether
     /// that was recorded.
     async fn forget_code_drawn(
         &mut self,

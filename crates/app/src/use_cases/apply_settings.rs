@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use dibs_domain::event::{EventKind, SettingsChanged};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::{ProjectSettings, SettingsDocument};
-use dibs_domain::slot::decide_slots_removed;
+use yw_domain::event::{EventKind, SettingsChanged};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::{ProjectSettings, SettingsDocument};
+use yw_domain::slot::decide_slots_removed;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;

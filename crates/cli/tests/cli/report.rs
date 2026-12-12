@@ -1,13 +1,13 @@
 //! What a member's machine counts and reports: refusals by kind with the id they are shown with,
 //! sessions run with the guard switched off, never a path or a command line, sent with a heartbeat
-//! of the background sync, a later command of the command line included, and `dibs feedback`.
+//! of the background sync, a later command of the command line included, and `yw feedback`.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use dibs_test_server::two_repositories;
+use yw_test_server::two_repositories;
 
 use crate::support::{API_REMOTE, Setup, json, status, text};
 
@@ -25,9 +25,9 @@ fn event(cwd: &Path, tool: Option<Value>) -> String {
 }
 
 fn hook(setup: &Setup, handle: &str, cwd: &Path, name: &str, stdin: String, off: bool) -> Value {
-    let mut command = setup.dibs_as(handle, cwd);
+    let mut command = setup.yw_as(handle, cwd);
     if off {
-        command.env("DIBS_OFF", "1");
+        command.env("YW_OFF", "1");
     }
     let out = command
         .args(["hook", "neutral", name])
@@ -85,8 +85,8 @@ fn switched_off_hooks_ask_nothing_and_a_later_command_reports_the_session_once()
     );
 
     let out = setup
-        .dibs_as("bob", &api)
-        .env("DIBS_OFF", "1")
+        .yw_as("bob", &api)
+        .env("YW_OFF", "1")
         .args(["status"])
         .output()
         .unwrap();
@@ -118,7 +118,7 @@ fn the_report_holds_kinds_and_counts_never_a_path_or_a_command_line() {
         vec!["new", "gh:acme/api#1", "--title", "Billing work"],
         vec!["claim", "gh:acme/api#1", "--area", "billing"],
     ] {
-        let out = setup.dibs_as("alice", &api).args(&args).output().unwrap();
+        let out = setup.yw_as("alice", &api).args(&args).output().unwrap();
         assert_eq!(status(&out), 0, "{args:?}: {}", text(&out.stderr));
     }
 
@@ -141,7 +141,7 @@ fn the_report_holds_kinds_and_counts_never_a_path_or_a_command_line() {
         .map(|word| word.trim_end_matches(';').to_owned())
         .unwrap();
     assert!(
-        reason.contains(&format!("dibs feedback false-refusal {id}")),
+        reason.contains(&format!("yw feedback false-refusal {id}")),
         "{reason}"
     );
     let edit = hook(
@@ -158,7 +158,7 @@ fn the_report_holds_kinds_and_counts_never_a_path_or_a_command_line() {
     assert_eq!(edit["decision"], "deny", "{edit}");
 
     let sync = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args(["sync", "--report"])
         .output()
         .unwrap();
@@ -178,7 +178,7 @@ fn the_report_holds_kinds_and_counts_never_a_path_or_a_command_line() {
     }
 
     let feedback = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args([
             "--json",
             "feedback",
@@ -195,7 +195,7 @@ fn the_report_holds_kinds_and_counts_never_a_path_or_a_command_line() {
         json!({"kind": "false_refusal", "refusal": id, "tally": "needs_slot"})
     );
     let conflict = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args([
             "feedback",
             "conflict",
@@ -245,7 +245,7 @@ fn switched_off_start(
 
     let mut child = setup
         .process_as(handle, cwd)
-        .env("DIBS_OFF", "1")
+        .env("YW_OFF", "1")
         .args(["hook", "neutral", "session-started"])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
@@ -296,7 +296,7 @@ fn hooks_running_at_once_wait_on_no_lock_and_lose_no_count() {
     drop(lock);
 
     let sync = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args(["sync", "--report", "--force"])
         .output()
         .unwrap();
@@ -333,7 +333,7 @@ fn a_day_the_server_does_not_take_stays_to_be_sent_and_the_session_stays_alive()
         vec!["new", "gh:acme/api#3", "--title", "Search work"],
         vec!["claim", "gh:acme/api#3"],
     ] {
-        let out = setup.dibs_as("bob", &api).args(&args).output().unwrap();
+        let out = setup.yw_as("bob", &api).args(&args).output().unwrap();
         assert_eq!(status(&out), 0, "{args:?}: {}", text(&out.stderr));
     }
     hook(
@@ -345,7 +345,7 @@ fn a_day_the_server_does_not_take_stays_to_be_sent_and_the_session_stays_alive()
         true,
     );
     let fold = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args(["sync", "--report"])
         .output()
         .unwrap();
@@ -355,7 +355,7 @@ fn a_day_the_server_does_not_take_stays_to_be_sent_and_the_session_stays_alive()
     file["days"]["2099-01-01"] = json!({"counts": {"held_by": 1, "kind_of_tomorrow": 2}});
     std::fs::write(&path, file.to_string()).unwrap();
     let sync = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args(["sync", "--report", "--force"])
         .output()
         .unwrap();
@@ -378,7 +378,7 @@ fn a_day_the_server_does_not_take_stays_to_be_sent_and_the_session_stays_alive()
     );
     assert_eq!(after["days"]["2099-01-01"]["counts"]["kind_of_tomorrow"], 2);
     let seen_after = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args(["--json", "status"])
         .output()
         .unwrap();

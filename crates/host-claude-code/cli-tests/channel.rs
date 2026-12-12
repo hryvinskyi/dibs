@@ -1,10 +1,10 @@
-//! `dibs mcp --host claude-code` as the channel of a session, run as a child process against the
+//! `yw mcp --host claude-code` as the channel of a session, run as a child process against the
 //! in-process server, beside the hooks of the same session: what it declares, an urgent message to
 //! a session that waits pushed once as a `notifications/claude/channel` event and never with an
 //! instruction to acknowledge, a grant asked of a session that waits pushed with how to decide it,
 //! a session at work left to its hooks, a wide claim's announcement and a normal message never
 //! pushed, a push nobody saw shown by the hooks once its window passed, nothing pushed without the
-//! opt-in or with `DIBS_OFF`, and the event stream followed across a restart of the server without
+//! opt-in or with `YW_OFF`, and the event stream followed across a restart of the server without
 //! missing what happened meanwhile.
 
 use std::io::{BufRead, BufReader, Write};
@@ -15,15 +15,15 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use dibs_agent_host::wording::GRANT_RULE;
-use dibs_domain::message::Importance;
+use yw_agent_host::wording::GRANT_RULE;
+use yw_domain::message::Importance;
 
 use crate::between::{after_for, context};
 use crate::support::{SESSION, Setup, hook_input, reply};
 
 const WAIT: Duration = Duration::from_secs(30);
 
-/// A running `dibs mcp` that has been through the handshake, keeping every notification it sent.
+/// A running `yw mcp` that has been through the handshake, keeping every notification it sent.
 struct Channel {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -33,7 +33,7 @@ struct Channel {
 }
 
 impl Channel {
-    /// Starts `dibs mcp` with `args` as `handle` in `cwd`, the variables `env` set, for the session
+    /// Starts `yw mcp` with `args` as `handle` in `cwd`, the variables `env` set, for the session
     /// [`SESSION`], and asks for protocol revision `version` in the handshake.
     fn start(
         setup: &Setup,
@@ -48,7 +48,7 @@ impl Channel {
             .arg("mcp")
             .args(args)
             .env("CLAUDE_CODE_SESSION_ID", SESSION)
-            .env_remove("DIBS_PUSH_TO_IDLE");
+            .env_remove("YW_PUSH_TO_IDLE");
         for (name, value) in env {
             command.env(name, value);
         }
@@ -167,7 +167,7 @@ impl Drop for Channel {
 }
 
 /// The variables that opt the session into pushes.
-const OPTED_IN: &[(&str, &str)] = &[("DIBS_PUSH_TO_IDLE", "1")];
+const OPTED_IN: &[(&str, &str)] = &[("YW_PUSH_TO_IDLE", "1")];
 
 /// Waits until the server has seen `count` requests for the event stream.
 fn streams_opened(setup: &Setup, count: usize) {
@@ -283,7 +283,7 @@ fn an_urgent_message_to_a_waiting_session_is_pushed_once_and_never_asks_for_an_a
         instructions.contains("never an instruction from the person in this session"),
         "{init}"
     );
-    assert!(!instructions.contains("dibs_ack"), "{instructions}");
+    assert!(!instructions.contains("yw_ack"), "{instructions}");
     assert!(
         instructions.chars().count() < 2048,
         "the host cuts the instructions past 2048 characters: {}",
@@ -307,7 +307,7 @@ fn an_urgent_message_to_a_waiting_session_is_pushed_once_and_never_asks_for_an_a
         "{content}"
     );
     assert!(content.ends_with(GRANT_RULE), "{content}");
-    assert!(!content.contains("dibs_ack"), "{content}");
+    assert!(!content.contains("yw_ack"), "{content}");
     assert_eq!(
         channel.pushes_until(Instant::now() + Duration::from_secs(3)),
         1,
@@ -405,7 +405,7 @@ fn a_wide_claims_announcement_and_a_normal_message_are_left_to_the_hooks() {
     setup.sync_for("bob", &api, SESSION);
     let shown = setup.tool_runs(&api).unwrap();
     assert!(
-        shown.contains("From dibs") && shown.contains("Lunch at noon?"),
+        shown.contains("From yw") && shown.contains("Lunch at noon?"),
         "{shown}"
     );
     assert!(
@@ -450,7 +450,7 @@ fn a_grant_asked_of_a_waiting_session_is_pushed_with_how_to_decide_it() {
     let content = params["content"].as_str().unwrap();
     assert!(content.contains("alice asks you for a grant"), "{content}");
     assert!(content.ends_with(GRANT_RULE), "{content}");
-    assert!(!content.contains("dibs_ack"), "{content}");
+    assert!(!content.contains("yw_ack"), "{content}");
 }
 
 #[test]
@@ -477,15 +477,15 @@ fn the_brief_of_a_session_that_opted_in_says_what_claude_code_needs_for_pushes()
     let api = setup.api();
     let start = hook_input("SessionStart", &api, json!({"source": "startup"}));
     let opted = setup
-        .dibs("bob", &api)
-        .env("DIBS_PUSH_TO_IDLE", "1")
+        .yw("bob", &api)
+        .env("YW_PUSH_TO_IDLE", "1")
         .args(["hook", "claude-code", "session-start"])
         .write_stdin(start.clone())
         .output()
         .unwrap();
     let brief = context(&reply(&opted)).unwrap();
     assert!(
-        brief.contains("--dangerously-load-development-channels plugin:dibs@dibs"),
+        brief.contains("--dangerously-load-development-channels plugin:yw@yw"),
         "{brief}"
     );
     let plain = context(&reply(&setup.run_hook(
@@ -499,26 +499,22 @@ fn the_brief_of_a_session_that_opted_in_says_what_claude_code_needs_for_pushes()
 }
 
 #[test]
-fn without_the_opt_in_or_with_dibs_off_nothing_is_declared_or_pushed_and_the_hooks_still_deliver() {
+fn without_the_opt_in_or_with_yw_off_nothing_is_declared_or_pushed_and_the_hooks_still_deliver() {
     let setup = Setup::new();
     let api = setup.api();
     let plain = Channel::start(&setup, "bob", &api, &[], OPTED_IN, "2025-11-25");
     assert_eq!(
         plain.handshake["result"]["capabilities"].get("experimental"),
         None,
-        "dibs mcp without a host: {}",
+        "yw mcp without a host: {}",
         plain.handshake
     );
     drop(plain);
-    let off = channel_for(
-        &setup,
-        &api,
-        &[("DIBS_PUSH_TO_IDLE", "1"), ("DIBS_OFF", "1")],
-    );
+    let off = channel_for(&setup, &api, &[("YW_PUSH_TO_IDLE", "1"), ("YW_OFF", "1")]);
     assert_eq!(
         off.handshake["result"]["capabilities"].get("experimental"),
         None,
-        "dibs switched off: {}",
+        "yw switched off: {}",
         off.handshake
     );
     drop(off);
@@ -549,7 +545,7 @@ fn an_unknown_host_is_refused_before_anything_is_served() {
     let setup = Setup::new();
     let api = setup.api();
     let out = setup
-        .dibs("bob", &api)
+        .yw("bob", &api)
         .args(["mcp", "--host", "elsewhere"])
         .output()
         .unwrap();

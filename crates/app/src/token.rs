@@ -6,10 +6,10 @@ use std::fmt;
 
 use thiserror::Error;
 
-use dibs_domain::notify::{CODE_LEN, ConfirmCode};
+use yw_domain::notify::{CODE_LEN, ConfirmCode};
 
 /// The marker every secret starts with, so secret scanners can recognise one.
-pub const SECRET_MARKER: &str = "dibs_";
+pub const SECRET_MARKER: &str = "yw_";
 
 const MIN_RANDOM_CHARS: usize = 32;
 const MAX_RANDOM_CHARS: usize = 128;
@@ -27,7 +27,7 @@ fn base64_char(value: u32) -> char {
     char::from(BASE64_URL[index])
 }
 
-/// A secret: `dibs_` followed by 32 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`.
+/// A secret: `yw_` followed by 32 to 128 characters of `A-Z`, `a-z`, `0-9`, `_` and `-`.
 ///
 /// It never prints: `Debug` shows `***` and there is no `Display`. The text is reached only through
 /// [`SecretToken::expose`], by the code that hands it to its owner.
@@ -38,7 +38,7 @@ pub struct SecretToken(String);
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SecretTokenError {
     /// The text does not have the shape of a secret.
-    #[error("a token is 'dibs_' followed by 32 to 128 letters, digits, '_' or '-'")]
+    #[error("a token is 'yw_' followed by 32 to 128 letters, digits, '_' or '-'")]
     Malformed,
 }
 
@@ -141,12 +141,12 @@ pub struct TokenPrefix(String);
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TokenPrefixError {
     /// The text is not 8 letters, digits, `_` or `-`.
-    #[error("a token prefix is the 8 characters after 'dibs_'")]
+    #[error("a token prefix is the 8 characters after 'yw_'")]
     Malformed,
 }
 
 impl TokenPrefix {
-    /// Parses a prefix as a person types it; a leading `dibs_` is accepted and dropped.
+    /// Parses a prefix as a person types it; a leading `yw_` is accepted and dropped.
     ///
     /// # Errors
     /// [`TokenPrefixError::Malformed`] when the text is not 8 such characters.
@@ -178,21 +178,21 @@ mod code_tests;
 mod tests {
     use super::*;
 
-    const GOOD: &str = "dibs_abcdefgh0123456789ABCDEFGHIJKLMNOP_-xyz";
+    const GOOD: &str = "yw_abcdefgh0123456789ABCDEFGHIJKLMNOP_-xyz";
 
     #[test]
     fn secret_shape_table() {
-        let longest = format!("dibs_{}", "a".repeat(128));
-        let too_long = format!("dibs_{}", "a".repeat(129));
-        let too_short = format!("dibs_{}", "a".repeat(31));
+        let longest = format!("yw_{}", "a".repeat(128));
+        let too_long = format!("yw_{}", "a".repeat(129));
+        let too_short = format!("yw_{}", "a".repeat(31));
         let cases: &[(&str, bool)] = &[
             (GOOD, true),
             (longest.as_str(), true),
             (too_long.as_str(), false),
             (too_short.as_str(), false),
             ("abcdefgh0123456789ABCDEFGHIJKLMNOP", false),
-            ("dibs_abcdefgh0123456789ABCDEFGHIJKLMNOP!", false),
-            ("dibs_abcdefgh 0123456789ABCDEFGHIJKLMNOP", false),
+            ("yw_abcdefgh0123456789ABCDEFGHIJKLMNOP!", false),
+            ("yw_abcdefgh 0123456789ABCDEFGHIJKLMNOP", false),
             ("", false),
         ];
         for (value, ok) in cases {
@@ -203,13 +203,13 @@ mod tests {
     #[test]
     fn a_secret_from_random_bits_is_base64_after_the_marker() {
         let zeros = SecretToken::from_random(&[0; 32]);
-        assert_eq!(zeros.expose(), format!("dibs_{}", "A".repeat(43)));
+        assert_eq!(zeros.expose(), format!("yw_{}", "A".repeat(43)));
         let ones = SecretToken::from_random(&[0xff; 32]);
-        assert_eq!(ones.expose(), format!("dibs_{}8", "_".repeat(42)));
+        assert_eq!(ones.expose(), format!("yw_{}8", "_".repeat(42)));
         let mut bits = [0u8; 32];
         bits[..3].copy_from_slice(&[0xfb, 0xef, 0xbe]);
         let mixed = SecretToken::from_random(&bits);
-        assert!(mixed.expose().starts_with("dibs_----"));
+        assert!(mixed.expose().starts_with("yw_----"));
         for token in [&zeros, &ones, &mixed] {
             assert_eq!(SecretToken::parse(token.expose()).as_ref(), Ok(token));
         }
@@ -227,7 +227,7 @@ mod tests {
         let token = SecretToken::parse(GOOD).unwrap();
         assert_eq!(token.prefix().as_str(), "abcdefgh");
         assert_eq!(TokenPrefix::parse("abcdefgh"), Ok(token.prefix()));
-        assert_eq!(TokenPrefix::parse("dibs_abcdefgh"), Ok(token.prefix()));
+        assert_eq!(TokenPrefix::parse("yw_abcdefgh"), Ok(token.prefix()));
         assert_eq!(
             TokenPrefix::parse("abcdefg"),
             Err(TokenPrefixError::Malformed)

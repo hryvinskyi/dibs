@@ -11,8 +11,8 @@ use assert_cmd::Command;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use dibs_domain::member::Role;
-use dibs_test_server::{Person, TestServer, two_repositories};
+use yw_domain::member::Role;
+use yw_test_server::{Person, TestServer, two_repositories};
 
 pub const API_REMOTE: &str = "https://github.com/acme/api.git";
 
@@ -35,7 +35,7 @@ pub struct Setup {
 }
 
 impl Setup {
-    /// The server and its people, both signed in through `dibs login`.
+    /// The server and its people, both signed in through `yw login`.
     pub fn new() -> Self {
         let server = TestServer::start().unwrap();
         let alice = server.project("acme", "alice").unwrap();
@@ -49,7 +49,7 @@ impl Setup {
         };
         for (handle, token) in [("alice", &alice.token), ("bob", &bob.token)] {
             let out = setup
-                .dibs(handle, &setup.elsewhere())
+                .yw(handle, &setup.elsewhere())
                 .args(["login", "--server", &setup.server.url()])
                 .write_stdin(format!("{token}\n"))
                 .output()
@@ -59,7 +59,7 @@ impl Setup {
         setup
     }
 
-    /// The person's home for dibs: `config/` and `state/`.
+    /// The person's home for yw: `config/` and `state/`.
     pub fn home(&self, handle: &str) -> PathBuf {
         self.root.path().join("homes").join(handle)
     }
@@ -71,10 +71,10 @@ impl Setup {
         dir
     }
 
-    /// `dibs` run as the person with this handle in `cwd`, its directories the person's own.
-    pub fn dibs(&self, handle: &str, cwd: &Path) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_dibs"));
-        self.as_person(handle, cwd, command.env_remove("DIBS_OFF"));
+    /// `yw` run as the person with this handle in `cwd`, its directories the person's own.
+    pub fn yw(&self, handle: &str, cwd: &Path) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_yw"));
+        self.as_person(handle, cwd, command.env_remove("YW_OFF"));
         command.timeout(Duration::from_secs(60));
         command
     }
@@ -84,25 +84,25 @@ impl Setup {
         let home = self.home(handle);
         command
             .current_dir(cwd)
-            .env("DIBS_CONFIG_DIR", home.join("config"))
-            .env("DIBS_STATE_DIR", home.join("state"))
-            .env_remove("DIBS_TOKEN")
-            .env_remove("DIBS_LOG")
+            .env("YW_CONFIG_DIR", home.join("config"))
+            .env("YW_STATE_DIR", home.join("state"))
+            .env_remove("YW_TOKEN")
+            .env_remove("YW_LOG")
             .env_remove(SESSION_VAR)
             .env_remove(PROCESS_VAR);
     }
 
-    /// `dibs` as a plain process whose standard streams the test wires itself.
+    /// `yw` as a plain process whose standard streams the test wires itself.
     pub fn process(&self, handle: &str, cwd: &Path) -> std::process::Command {
         let home = self.home(handle);
-        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_dibs"));
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_yw"));
         command
             .current_dir(cwd)
-            .env("DIBS_CONFIG_DIR", home.join("config"))
-            .env("DIBS_STATE_DIR", home.join("state"))
-            .env_remove("DIBS_TOKEN")
-            .env_remove("DIBS_LOG")
-            .env_remove("DIBS_OFF")
+            .env("YW_CONFIG_DIR", home.join("config"))
+            .env("YW_STATE_DIR", home.join("state"))
+            .env_remove("YW_TOKEN")
+            .env_remove("YW_LOG")
+            .env_remove("YW_OFF")
             .env_remove(SESSION_VAR)
             .env_remove(PROCESS_VAR);
         command
@@ -110,12 +110,12 @@ impl Setup {
 
     /// Runs a command as `handle` in `cwd` and expects it to succeed.
     pub fn ok(&self, handle: &str, cwd: &Path, args: &[&str]) -> Output {
-        let out = self.dibs(handle, cwd).args(args).output().unwrap();
+        let out = self.yw(handle, cwd).args(args).output().unwrap();
         assert!(out.status.success(), "{args:?}: {}", text(&out.stderr));
         out
     }
 
-    /// A git checkout at `root/<name>` with `origin` and a `.dibs.toml` naming `server`, the
+    /// A git checkout at `root/<name>` with `origin` and a `.yw.toml` naming `server`, the
     /// project and `repo`, one commit made.
     pub fn checkout_on(&self, name: &str, server: &str, repo: Option<&str>) -> PathBuf {
         let dir = self.root.path().join(name);
@@ -133,7 +133,7 @@ impl Setup {
         if let Some(repo) = repo {
             config.push_str(&format!("repo = \"{repo}\"\n"));
         }
-        fs::write(dir.join(".dibs.toml"), config).unwrap();
+        fs::write(dir.join(".yw.toml"), config).unwrap();
         fs::write(dir.join("README.md"), "hello\n").unwrap();
         git(&dir, &["add", "-A"]);
         git(&dir, &["commit", "-q", "-m", "start"]);
@@ -146,15 +146,15 @@ impl Setup {
     }
 
     /// A checkout `widgets` of `api` lending a pool of `count` worktrees beside it, declared in its
-    /// git directory, its `.dibs.toml` kept out of git so that only the checkout's file governs its
+    /// git directory, its `.yw.toml` kept out of git so that only the checkout's file governs its
     /// worktrees, and the scripts its pool's commands run: a preparation that adds the worktree, and
     /// a reset that checks out the base and cleans it.
     pub fn pool(&self, count: u8) -> PathBuf {
         let checkout = self.checkout_on("widgets", &self.server.url(), Some("api"));
-        git(&checkout, &["rm", "-q", "--cached", ".dibs.toml"]);
+        git(&checkout, &["rm", "-q", "--cached", ".yw.toml"]);
         let exclude = checkout.join(".git/info/exclude");
         let mut excluded = fs::read_to_string(&exclude).unwrap_or_default();
-        excluded.push_str("\n.dibs.toml\n.claude/\n");
+        excluded.push_str("\n.yw.toml\n.claude/\n");
         fs::write(&exclude, excluded).unwrap();
         git(
             &checkout,
@@ -170,8 +170,8 @@ impl Setup {
             in_toml_string(&kit.join("prepare.sh")),
             in_toml_string(&kit.join("reset.sh")),
         );
-        fs::create_dir_all(checkout.join(".git/dibs")).unwrap();
-        fs::write(checkout.join(".git/dibs/worktrees.toml"), table).unwrap();
+        fs::create_dir_all(checkout.join(".git/yw")).unwrap();
+        fs::write(checkout.join(".git/yw/worktrees.toml"), table).unwrap();
         checkout
     }
 
@@ -196,7 +196,7 @@ impl Setup {
         panic!("no pool state under {}", base.display());
     }
 
-    /// `dibs worktree list --json` as `handle` in `cwd`: the pool's worktrees, their holds and
+    /// `yw worktree list --json` as `handle` in `cwd`: the pool's worktrees, their holds and
     /// what this machine remembers of them.
     pub fn worktrees(&self, handle: &str, cwd: &Path) -> Vec<Value> {
         let out = self.ok(handle, cwd, &["worktree", "list", "--json"]);
@@ -207,14 +207,14 @@ impl Setup {
 
 /// The preparation of a pool worktree: a detached worktree of the checkout at the base.
 const PREPARE: &str = r#"#!/bin/sh
-if [ ! -e "$DIBS_WORKTREE_PATH/.git" ]; then
-  git -C "$DIBS_CHECKOUT" worktree add -q --detach "$DIBS_WORKTREE_PATH" "$DIBS_WORKTREE_BASE" || exit 6
+if [ ! -e "$YW_WORKTREE_PATH/.git" ]; then
+  git -C "$YW_CHECKOUT" worktree add -q --detach "$YW_WORKTREE_PATH" "$YW_WORKTREE_BASE" || exit 6
 fi
 "#;
 
 /// The reset of a pool worktree: the base checked out and everything git does not ignore cleaned.
 const RESET: &str = r#"#!/bin/sh
-cd "$DIBS_WORKTREE_PATH" && git checkout -q --detach "$DIBS_WORKTREE_BASE" && git clean -ffdq
+cd "$YW_WORKTREE_PATH" && git checkout -q --detach "$YW_WORKTREE_BASE" && git clean -ffdq
 "#;
 
 /// Runs git in `dir`; answers what it printed.

@@ -11,17 +11,17 @@ mod sqlite_file {
     use tempfile::TempDir;
     use time::OffsetDateTime;
 
-    use dibs_app::ports::{Store, StoreError};
-    use dibs_app::records::{MemberRecord, ProjectRecord};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::{MemberId, ProjectId};
-    use dibs_domain::member::{DisplayName, Role};
-    use dibs_domain::project::ProjectSlug;
-    use dibs_store_sqlite::{OpenError, POOL_SIZE, SqliteStore};
+    use yw_app::ports::{Store, StoreError};
+    use yw_app::records::{MemberRecord, ProjectRecord};
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::{MemberId, ProjectId};
+    use yw_domain::member::{DisplayName, Role};
+    use yw_domain::project::ProjectSlug;
+    use yw_store_sqlite::{OpenError, POOL_SIZE, SqliteStore};
 
     fn file() -> (TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("dibs.db");
+        let path = dir.path().join("yw.db");
         (dir, path)
     }
 

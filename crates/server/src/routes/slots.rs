@@ -12,14 +12,14 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use dibs_app::use_cases::{
+use yw_app::use_cases::{
     DeliveryAsk, ForceReleaseSlotInput, HoldMode, ReleaseSlotInput, RunFinishedInput,
     TakeOverSlotInput, TakeSlotInput, TookKind,
 };
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{RunId, ThreadId};
-use dibs_domain::message::Body;
-use dibs_domain::slot::{CommitSha, EndWord, Purpose, RunExit, SlotName, WorkflowName};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{RunId, ThreadId};
+use yw_domain::message::Body;
+use yw_domain::slot::{CommitSha, EndWord, Purpose, RunExit, SlotName, WorkflowName};
 
 use crate::auth::Authed;
 use crate::error::ApiError;

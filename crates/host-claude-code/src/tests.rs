@@ -7,13 +7,13 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use dibs_agent_host::adapter::{HostAdapter, HostReply, ParseError};
-use dibs_agent_host::conformance::{
+use yw_agent_host::adapter::{HostAdapter, HostReply, ParseError};
+use yw_agent_host::conformance::{
     self, EventFixture, Fixtures, ReadReply, ReadWorktree, ReplyFixture, ReplyReader,
 };
-use dibs_agent_host::event::{AgentKey, HostEvent, SessionKey, Thread, ToolCall, WorktreeLabel};
-use dibs_agent_host::outcome::GuardOutcome;
-use dibs_agent_host::text::Text;
+use yw_agent_host::event::{AgentKey, HostEvent, SessionKey, Thread, ToolCall, WorktreeLabel};
+use yw_agent_host::outcome::GuardOutcome;
+use yw_agent_host::text::Text;
 
 use crate::ClaudeCode;
 use crate::event::EVENTS;
@@ -313,7 +313,7 @@ fn fixtures() -> Fixtures {
         ),
         EventFixture::parses(
             "pre-tool-use",
-            &pre(tool("mcp__plugin_dibs_dibs__dibs_status", &json!({}))),
+            &pre(tool("mcp__plugin_yw_yw__yw_status", &json!({}))),
             before("/work/api", ToolCall::Other, Thread::Main),
         ),
         EventFixture::parses(
@@ -445,8 +445,7 @@ fn fixtures() -> Fixtures {
         ),
     ];
     events.extend(worktree_events());
-    let replies =
-        vec![
+    let replies = vec![
         ReplyFixture::outcome(GuardOutcome::silent())
             .on("pre-tool-use")
             .allows(),
@@ -469,18 +468,18 @@ fn fixtures() -> Fixtures {
             .on("user-prompt-submit")
             .allows()
             .carries_context("a message from alice"),
-        ReplyFixture::outcome(GuardOutcome::notice("dibs: the server is away."))
+        ReplyFixture::outcome(GuardOutcome::notice("yw: the server is away."))
             .on("pre-tool-use")
             .allows()
-            .carries_notice("dibs: the server is away."),
+            .carries_notice("yw: the server is away."),
         ReplyFixture::outcome(GuardOutcome::NoObjection {
             context: Some(Text::new("the brief, from the old cache")),
-            notice: Some(Text::new("dibs: the claims could not be refreshed.")),
+            notice: Some(Text::new("yw: the claims could not be refreshed.")),
         })
         .on("session-start")
         .allows()
         .carries_context("the brief, from the old cache")
-        .carries_notice("dibs: the claims could not be refreshed."),
+        .carries_notice("yw: the claims could not be refreshed."),
         ReplyFixture::outcome(GuardOutcome::Deny {
             reason: Text::new("src/billing/a.rs is in the area api:billing, which alice holds."),
         })
@@ -493,32 +492,32 @@ fn fixtures() -> Fixtures {
         .denies("This command needs the slot deploy:prod; alice holds it."),
         ReplyFixture::outcome(GuardOutcome::NoObjection {
             context: Some(Text::new(
-                "dibs delivers, while you work: a message from alice",
+                "yw delivers, while you work: a message from alice",
             )),
-            notice: Some(Text::new("dibs: the server could not be reached.")),
+            notice: Some(Text::new("yw: the server could not be reached.")),
         })
         .on("user-prompt-submit")
         .allows()
-        .carries_context("dibs delivers, while you work: a message from alice")
-        .carries_notice("dibs: the server could not be reached."),
+        .carries_context("yw delivers, while you work: a message from alice")
+        .carries_notice("yw: the server could not be reached."),
         ReplyFixture::outcome(GuardOutcome::silent())
             .on("worktree-remove")
             .allows(),
         ReplyFixture::outcome(GuardOutcome::notice(
-            "dibs: the worktree /work/api/.claude/worktrees/fix-totals was kept: it has changes.",
+            "yw: the worktree /work/api/.claude/worktrees/fix-totals was kept: it has changes.",
         ))
         .on("worktree-remove")
         .allows()
         .carries_notice(
-            "dibs: the worktree /work/api/.claude/worktrees/fix-totals was kept: it has changes.",
+            "yw: the worktree /work/api/.claude/worktrees/fix-totals was kept: it has changes.",
         ),
         ReplyFixture::outcome(GuardOutcome::context("a message from alice"))
             .on("subagent-stop")
             .allows(),
-        ReplyFixture::outcome(GuardOutcome::notice("dibs: worktree2 could not be released."))
+        ReplyFixture::outcome(GuardOutcome::notice("yw: worktree2 could not be released."))
             .on("subagent-stop")
             .allows()
-            .carries_notice("dibs: worktree2 could not be released."),
+            .carries_notice("yw: worktree2 could not be released."),
         ReplyFixture::outcome(GuardOutcome::context("a message from alice"))
             .on("session-end")
             .allows(),
@@ -618,7 +617,7 @@ fn a_refusal_is_the_only_decision_ever_written() {
     let outcomes = [
         GuardOutcome::silent(),
         GuardOutcome::context("a note"),
-        GuardOutcome::notice("dibs: away"),
+        GuardOutcome::notice("yw: away"),
     ];
     for event in EVENTS {
         for outcome in &outcomes {
@@ -661,9 +660,9 @@ fn no_objection_says_nothing_or_carries_its_text_without_a_decision() {
     assert_eq!(
         rendered(
             "post-tool-use",
-            &GuardOutcome::notice("dibs: the server\ncould not be reached.")
+            &GuardOutcome::notice("yw: the server\ncould not be reached.")
         ),
-        json!({"systemMessage": "dibs: the server could not be reached."})
+        json!({"systemMessage": "yw: the server could not be reached."})
     );
 }
 
@@ -674,10 +673,10 @@ fn an_event_claude_code_does_not_send_gets_only_the_line_for_the_person() {
             "before-tool",
             &GuardOutcome::NoObjection {
                 context: Some(Text::new("the brief")),
-                notice: Some(Text::new("dibs: the event is unknown.")),
+                notice: Some(Text::new("yw: the event is unknown.")),
             }
         ),
-        json!({"systemMessage": "dibs: the event is unknown."})
+        json!({"systemMessage": "yw: the event is unknown."})
     );
     assert_eq!(
         rendered(
@@ -736,13 +735,13 @@ fn a_worktree_is_its_directory_alone_on_standard_output_and_exit_0() {
     let reply = worktree_reply(&GuardOutcome::Worktree {
         path: PathBuf::from(POOL_WORKTREE),
         notice: Some(Text::new(
-            "dibs: worktree2 was reset;\nyour work is on a rescue branch.",
+            "yw: worktree2 was reset;\nyour work is on a rescue branch.",
         )),
     });
     assert_eq!(reply.stdout, format!("{POOL_WORKTREE}\n").into_bytes());
     assert_eq!(
         String::from_utf8(reply.stderr).unwrap(),
-        "dibs: worktree2 was reset; your work is on a rescue branch.\n",
+        "yw: worktree2 was reset; your work is on a rescue branch.\n",
         "the line for the person goes where Claude Code shows a hook's message"
     );
     assert_eq!(reply.exit, 0);
@@ -760,17 +759,17 @@ fn a_worktree_is_its_directory_alone_on_standard_output_and_exit_0() {
 fn a_refused_worktree_fails_the_creation_with_its_reason_on_standard_error() {
     for outcome in [
         GuardOutcome::NoWorktree {
-            reason: Text::new("dibs: every worktree of the pool is held:\nworktree1 by bob."),
+            reason: Text::new("yw: every worktree of the pool is held:\nworktree1 by bob."),
         },
         GuardOutcome::Deny {
-            reason: Text::new("dibs: every worktree of the pool is held:\nworktree1 by bob."),
+            reason: Text::new("yw: every worktree of the pool is held:\nworktree1 by bob."),
         },
     ] {
         let reply = worktree_reply(&outcome);
         assert_eq!(reply.stdout, Vec::<u8>::new(), "{outcome:?}");
         assert_eq!(
             String::from_utf8(reply.stderr).unwrap(),
-            "dibs: every worktree of the pool is held: worktree1 by bob.\n"
+            "yw: every worktree of the pool is held: worktree1 by bob.\n"
         );
         assert_eq!(reply.exit, 1, "a failed creation, never the block of 2");
     }
@@ -781,7 +780,7 @@ fn no_objection_to_a_wanted_worktree_names_no_directory() {
     assert_eq!(worktree_reply(&GuardOutcome::silent()), HostReply::empty());
     let reply = worktree_reply(&GuardOutcome::NoObjection {
         context: Some(Text::new("the brief")),
-        notice: Some(Text::new("dibs: the hook input could not be read.")),
+        notice: Some(Text::new("yw: the hook input could not be read.")),
     });
     assert_eq!(
         reply.stdout,
@@ -790,7 +789,7 @@ fn no_objection_to_a_wanted_worktree_names_no_directory() {
     );
     assert_eq!(
         String::from_utf8(reply.stderr).unwrap(),
-        "dibs: the hook input could not be read.\n"
+        "yw: the hook input could not be read.\n"
     );
     assert_eq!(
         reply.exit, 0,
@@ -805,19 +804,19 @@ fn a_worktree_answered_for_an_event_that_takes_no_directory_is_its_line_for_the_
             "before-tool",
             &GuardOutcome::Worktree {
                 path: PathBuf::from(POOL_WORKTREE),
-                notice: Some(Text::new("dibs: taken from the pool.")),
+                notice: Some(Text::new("yw: taken from the pool.")),
             }
         ),
-        json!({"systemMessage": "dibs: taken from the pool."})
+        json!({"systemMessage": "yw: taken from the pool."})
     );
     assert_eq!(
         rendered(
             "session-end",
             &GuardOutcome::NoWorktree {
-                reason: Text::new("dibs: every worktree is held.")
+                reason: Text::new("yw: every worktree is held.")
             }
         ),
-        json!({"systemMessage": "dibs: every worktree is held."})
+        json!({"systemMessage": "yw: every worktree is held."})
     );
 }
 
@@ -830,8 +829,8 @@ fn ends_and_a_worktree_given_back_carry_nothing_for_the_agent() {
             "{event}"
         );
         assert_eq!(
-            rendered(event, &GuardOutcome::notice("dibs: worktree2 is kept.")),
-            json!({"systemMessage": "dibs: worktree2 is kept."}),
+            rendered(event, &GuardOutcome::notice("yw: worktree2 is kept.")),
+            json!({"systemMessage": "yw: worktree2 is kept."}),
             "{event}"
         );
     }
@@ -884,9 +883,9 @@ fn the_end_of_a_turn_never_carries_text_for_the_agent_which_would_keep_the_turn_
             "stop",
             &GuardOutcome::NoObjection {
                 context: Some(Text::new("a message from alice")),
-                notice: Some(Text::new("dibs: the server cannot be reached.")),
+                notice: Some(Text::new("yw: the server cannot be reached.")),
             }
         ),
-        json!({"systemMessage": "dibs: the server cannot be reached."})
+        json!({"systemMessage": "yw: the server cannot be reached."})
     );
 }

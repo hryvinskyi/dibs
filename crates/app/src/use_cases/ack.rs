@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use dibs_domain::event::{Acked, EventKind};
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{MessageId, ThreadId};
-use dibs_domain::message::{Ack, AckOutcome, AckState, decide_ack};
-use dibs_domain::wide::ask_stands;
+use yw_domain::event::{Acked, EventKind};
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{MessageId, ThreadId};
+use yw_domain::message::{Ack, AckOutcome, AckState, decide_ack};
+use yw_domain::wide::ask_stands;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -144,8 +144,8 @@ pub(crate) async fn readable_message(
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
+    use yw_domain::handle::Handle;
+    use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 
     use super::*;
     use crate::use_cases::testing::Env;
@@ -228,7 +228,7 @@ mod tests {
                 &env.alice.actor,
                 CreateMemberInput {
                     member: crate::use_cases::testing::new_member("carol"),
-                    role: dibs_domain::member::Role::Member,
+                    role: yw_domain::member::Role::Member,
                 },
             )
             .await
@@ -290,7 +290,7 @@ mod tests {
                 &env.alice.actor,
                 CreateMemberInput {
                     member: crate::use_cases::testing::new_member("dave"),
-                    role: dibs_domain::member::Role::Member,
+                    role: yw_domain::member::Role::Member,
                 },
             )
             .await

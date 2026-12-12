@@ -2,14 +2,14 @@
 
 use axum::http::{HeaderName, Method, StatusCode, header};
 
-use dibs_app::token::SecretToken;
-use dibs_server::client_ip::{Cidr, ClientIpPolicy, ProxyTrust};
-use dibs_server::http::HttpOptions;
-use dibs_server::rate_limit::LimitPolicy;
+use yw_app::token::SecretToken;
+use yw_server::client_ip::{Cidr, ClientIpPolicy, ProxyTrust};
+use yw_server::http::HttpOptions;
+use yw_server::rate_limit::LimitPolicy;
 
 use crate::support::{Answer, World, assert_error, request};
 
-const UNKNOWN: &str = "dibs_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const UNKNOWN: &str = "yw_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
 
 async fn me_with(world: &World, authorization: Option<&str>, peer: &str) -> Answer {
     let mut request = request(Method::GET, "/v1/me", None, None);
@@ -26,7 +26,7 @@ async fn every_bad_token_gets_the_same_answer() {
     let world = World::new().await;
     let alice = world.project("acme", "alice").await;
     let bob = world
-        .member(&alice, "bob", dibs_domain::member::Role::Member)
+        .member(&alice, "bob", yw_domain::member::Role::Member)
         .await;
     world
         .app
@@ -42,7 +42,7 @@ async fn every_bad_token_gets_the_same_answer() {
     let cases = [
         None,
         Some(unknown.as_str()),
-        Some("Bearer dibs_short"),
+        Some("Bearer yw_short"),
         Some("Basic YWxpY2U6c2VjcmV0"),
         Some(revoked.as_str()),
     ];

@@ -3,11 +3,11 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::Note;
-use dibs_domain::ids::{ItemId, RunId, SessionId, ThreadId};
-use dibs_domain::session::HostName;
-use dibs_domain::slot::{
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::Note;
+use yw_domain::ids::{ItemId, RunId, SessionId, ThreadId};
+use yw_domain::session::HostName;
+use yw_domain::slot::{
     BranchPattern, CommitSha, Liveness, Purpose, RunExit, SlotGroup, SlotName, WorkflowName,
 };
 
@@ -85,7 +85,7 @@ pub struct Slot {
     pub offer_for: String,
     /// How long a waiter keeps their place without a sign of life.
     pub max_wait: String,
-    /// Whether its commands run only inside `dibs slot run`.
+    /// Whether its commands run only inside `yw slot run`.
     pub run_only: bool,
     /// The branches nobody but the holder may push to while it is held, each named exactly or by
     /// a prefix (`api:refs/heads/release/*`).

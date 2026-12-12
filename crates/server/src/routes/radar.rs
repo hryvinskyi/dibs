@@ -15,13 +15,13 @@ use std::collections::BTreeMap;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use dibs_app::named::NamedClaim;
-use dibs_app::use_cases::{FootprintInput, FootprintRecorded};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ItemId;
-use dibs_domain::paths::RelPath;
-use dibs_domain::radar::{BranchName, CommitSha, FootprintBase, FootprintReport};
-use dibs_domain::repo::RepoId;
+use yw_app::named::NamedClaim;
+use yw_app::use_cases::{FootprintInput, FootprintRecorded};
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
+use yw_domain::paths::RelPath;
+use yw_domain::radar::{BranchName, CommitSha, FootprintBase, FootprintReport};
+use yw_domain::repo::RepoId;
 
 use crate::auth::Authed;
 use crate::error::ApiError;

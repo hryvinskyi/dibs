@@ -21,7 +21,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace --exclude dibs-e2e
+      - run: cargo test --workspace --exclude yw-e2e
       - run: scripts/check-domain-deps.sh
       - name: The agents' workflow text in every integration matches its source
         run: cargo xtask integrations --check
@@ -39,7 +39,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test the crates that run on a developer's machine
         shell: bash
-        run: cargo test -p dibs-domain -p dibs-client -p dibs-agent-host -p 'dibs-host-*' -p dibs
+        run: cargo test -p yw-domain -p yw-client -p yw-agent-host -p 'yw-host-*' -p yw
 
   bench:
     name: hook speed (reported, not gated)
@@ -50,7 +50,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: A hook on a warm cache, process start included
-        run: cargo bench -p dibs --bench warm_hook
+        run: cargo bench -p yw --bench warm_hook
 
   deny:
     runs-on: ubuntu-latest
@@ -86,9 +86,9 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - name: Build the server and the command line
-        run: cargo build -p dibs-server -p dibs
+        run: cargo build -p yw-server -p yw
       - name: The built binaries as separate processes
-        run: cargo test -p dibs-e2e
+        run: cargo test -p yw-e2e
       - run: npm --prefix web ci
       - name: The browser
         working-directory: web
@@ -117,7 +117,7 @@ jobs:
         run: scripts/check-host-names.sh
       - name: No listed word appears in the tree or the history
         env:
-          DIBS_DENYLIST: ${{ secrets.DIBS_DENYLIST }}
+          YW_DENYLIST: ${{ secrets.DIBS_DENYLIST }}
         run: scripts/check-clean.sh
 
   deploy:
@@ -128,13 +128,13 @@ jobs:
       - name: A certificate pair for the Caddyfiles to load
         run: |
           mkdir "$RUNNER_TEMP/certs"
-          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=dibs.example.com \
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=yw.example.com \
             -keyout "$RUNNER_TEMP/certs/key.pem" -out "$RUNNER_TEMP/certs/cert.pem"
       - name: Every Caddyfile is valid
         run: |
           for file in Caddyfile.example Caddyfile.cdn.example Caddyfile.auto.example; do
             echo "== $file"
-            docker run --rm -e DIBS_HOST=dibs.example.com -e DIBS_PORT=443 \
+            docker run --rm -e YW_HOST=yw.example.com -e YW_PORT=443 \
               -v "$PWD/deploy/$file:/etc/caddy/Caddyfile:ro" \
               -v "$RUNNER_TEMP/certs:/certs:ro" \
               caddy:2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
@@ -150,17 +150,17 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Build the image
-        run: docker build -f deploy/Dockerfile -t dibs-server:ci .
+        run: docker build -f deploy/Dockerfile -t yw-server:ci .
       - name: The container serves, creates a project and accepts its token
         run: |
-          docker run -d --name dibs -p 127.0.0.1:8080:8080 -v dibs-data:/data dibs-server:ci
+          docker run -d --name yw -p 127.0.0.1:8080:8080 -v yw-data:/data yw-server:ci
           for _ in $(seq 1 30); do
             curl -fsS http://127.0.0.1:8080/health && break
             sleep 1
           done
           curl -fsS http://127.0.0.1:8080/health
-          token="$(docker exec dibs /dibs-server admin init --project widgets --admin alice --name Alice)"
+          token="$(docker exec yw /yw-server admin init --project widgets --admin alice --name Alice)"
           curl -fsS -H "Authorization: Bearer $token" http://127.0.0.1:8080/v1/me
       - name: The container's log
         if: failure()
-        run: docker logs dibs
+        run: docker logs yw

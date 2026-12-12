@@ -2,8 +2,8 @@
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::message::{Author, Recipients};
-use dibs_domain::notify::{ChannelKind, link_refused_text};
+use yw_domain::message::{Author, Recipients};
+use yw_domain::notify::{ChannelKind, link_refused_text};
 
 use super::*;
 use crate::ports::LinkUpdate;
@@ -28,7 +28,7 @@ async fn link_code(world: &World, who: &Actor) -> String {
     let ChannelSet::LinkCode { code, bot_name, .. } = set else {
         panic!("a link code: {set:?}");
     };
-    assert_eq!(bot_name, "dibs_example_bot");
+    assert_eq!(bot_name, "yw_example_bot");
     code.expose().to_owned()
 }
 
@@ -45,8 +45,8 @@ fn replies(world: &World) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The conversations dibs started with `who` alone, each with its messages.
-async fn dibs_notes(world: &World, who: &Person) -> Vec<(ThreadRecord, Vec<MessageRecord>)> {
+/// The conversations yw started with `who` alone, each with its messages.
+async fn yw_notes(world: &World, who: &Person) -> Vec<(ThreadRecord, Vec<MessageRecord>)> {
     let alone = Recipients::Members([who.actor.member].into());
     let threads = ListThreads::new(&world.deps)
         .execute(&who.actor, None)
@@ -127,9 +127,9 @@ async fn only_a_valid_code_from_a_private_chat_links_it_and_every_other_start_is
         last.1
     );
 
-    let notes = dibs_notes(&world, &world.env.alice).await;
+    let notes = yw_notes(&world, &world.env.alice).await;
     let [(thread, messages)] = notes.as_slice() else {
-        panic!("one note from dibs to alice alone: {notes:?}");
+        panic!("one note from yw to alice alone: {notes:?}");
     };
     let [message] = messages.as_slice() else {
         panic!("one message: {messages:?}");
@@ -138,7 +138,7 @@ async fn only_a_valid_code_from_a_private_chat_links_it_and_every_other_start_is
     assert_eq!(message.importance, Importance::Normal);
     let said = format!("{}\n{}", thread.subject.as_str(), message.body.as_str());
     assert!(
-        said.contains("widgets") && said.contains("dibs notify off telegram"),
+        said.contains("widgets") && said.contains("yw notify off telegram"),
         "the note names the project and how to remove the chat: {said}"
     );
     assert!(
@@ -215,7 +215,7 @@ async fn a_link_the_store_fails_to_keep_is_counted_and_the_next_one_is_still_lin
         "only the linked chat is answered"
     );
     assert!(
-        dibs_notes(&world, &world.env.bob).await.is_empty(),
+        yw_notes(&world, &world.env.bob).await.is_empty(),
         "nothing tells bob of a link that was not kept"
     );
 }

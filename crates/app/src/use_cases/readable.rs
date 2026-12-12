@@ -1,7 +1,7 @@
 //! Which threads a member may read.
 
-use dibs_domain::ids::ThreadId;
-use dibs_domain::message::may_read;
+use yw_domain::ids::ThreadId;
+use yw_domain::message::may_read;
 
 use crate::actor::Actor;
 use crate::error::{AppError, Missing};

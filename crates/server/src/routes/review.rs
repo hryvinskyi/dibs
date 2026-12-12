@@ -13,17 +13,17 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use dibs_app::use_cases::{
+use yw_app::use_cases::{
     DropPrInput, PrReport, PrReportOutcome, PrStatusQuery, ReportedEnd, ReviewClaim,
     StartReviewInput,
 };
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ItemId;
-use dibs_domain::paths::RelPath;
-use dibs_domain::pr_status::PrState;
-use dibs_domain::radar::BranchName;
-use dibs_domain::repo::RepoId;
-use dibs_domain::review::PrRef;
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
+use yw_domain::paths::RelPath;
+use yw_domain::pr_status::PrState;
+use yw_domain::radar::BranchName;
+use yw_domain::repo::RepoId;
+use yw_domain::review::PrRef;
 
 use crate::auth::Authed;
 use crate::error::ApiError;

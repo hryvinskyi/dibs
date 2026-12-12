@@ -9,31 +9,31 @@ mod use_cases {
     use tempfile::TempDir;
     use time::{Duration, OffsetDateTime};
 
-    use dibs_app::fakes::Fakes;
-    use dibs_app::named::Refusal;
-    use dibs_app::ports::Store;
-    use dibs_app::use_cases::{
+    use yw_app::fakes::Fakes;
+    use yw_app::named::Refusal;
+    use yw_app::ports::Store;
+    use yw_app::use_cases::{
         Addressees, ClaimItemInput, ClaimMade, CreateItemInput, CreateMemberInput, DeliveryAsk,
         EventCursor, HoldMode, InitProjectInput, ItemQuery, NarrowClaimInput, NewMember,
         RegisterSessionInput, ReleaseSlotInput, StartThreadInput, TakeOverInput, TakeSlotInput,
         TookKind, TookSlot, UseCases,
     };
-    use dibs_app::{Actor, AppError, Dependencies};
-    use dibs_domain::claim::{ClaimOutcome, ClaimRefused, TakeoverRefused};
-    use dibs_domain::handle::Handle;
-    use dibs_domain::handover::ClaimKind;
-    use dibs_domain::ids::{ItemId, MemberId, ProjectId, SessionId};
-    use dibs_domain::item::{ExternalRef, Title};
-    use dibs_domain::member::{DisplayName, Role};
-    use dibs_domain::message::{Body, SessionLabel, Subject};
-    use dibs_domain::project::ProjectSlug;
-    use dibs_domain::session::{AgentLabel, HostName};
-    use dibs_domain::settings::SettingsDocument;
-    use dibs_domain::slot::{Purpose, SlotName};
-    use dibs_store_sqlite::SqliteStore;
+    use yw_app::{Actor, AppError, Dependencies};
+    use yw_domain::claim::{ClaimOutcome, ClaimRefused, TakeoverRefused};
+    use yw_domain::handle::Handle;
+    use yw_domain::handover::ClaimKind;
+    use yw_domain::ids::{ItemId, MemberId, ProjectId, SessionId};
+    use yw_domain::item::{ExternalRef, Title};
+    use yw_domain::member::{DisplayName, Role};
+    use yw_domain::message::{Body, SessionLabel, Subject};
+    use yw_domain::project::ProjectSlug;
+    use yw_domain::session::{AgentLabel, HostName};
+    use yw_domain::settings::SettingsDocument;
+    use yw_domain::slot::{Purpose, SlotName};
+    use yw_store_sqlite::SqliteStore;
 
-    fn unread_only(unread_only: bool) -> dibs_app::use_cases::InboxQuery {
-        dibs_app::use_cases::InboxQuery {
+    fn unread_only(unread_only: bool) -> yw_app::use_cases::InboxQuery {
+        yw_app::use_cases::InboxQuery {
             unread_only,
             unacked: false,
             deliverable: false,
@@ -53,11 +53,7 @@ mod use_cases {
     impl World {
         async fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let store = Arc::new(
-                SqliteStore::open(&dir.path().join("dibs.db"))
-                    .await
-                    .unwrap(),
-            );
+            let store = Arc::new(SqliteStore::open(&dir.path().join("yw.db")).await.unwrap());
             let fakes = Fakes::new(OffsetDateTime::UNIX_EPOCH);
             let deps = Dependencies {
                 store: store.clone(),
@@ -108,8 +104,8 @@ mod use_cases {
     }
 
     /// The checkout a test names by `digit`: its token is the digit 32 times.
-    fn checkout(digit: char) -> dibs_domain::session::CheckoutToken {
-        dibs_domain::session::CheckoutToken::parse(&digit.to_string().repeat(32)).unwrap()
+    fn checkout(digit: char) -> yw_domain::session::CheckoutToken {
+        yw_domain::session::CheckoutToken::parse(&digit.to_string().repeat(32)).unwrap()
     }
 
     async fn register(app: &UseCases, actor: &Actor, n: usize) -> SessionId {
@@ -522,7 +518,7 @@ mod use_cases {
         assert!(
             stored
                 .pending
-                .get(&dibs_domain::area::QualifiedArea::parse("default:billing").unwrap())
+                .get(&yw_domain::area::QualifiedArea::parse("default:billing").unwrap())
                 .is_some_and(|pending| pending.from == debt && pending.asked_at.is_some())
         );
         drop(tx);
@@ -652,7 +648,7 @@ mod use_cases {
                     item: Some(item),
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("hello widgets").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -787,8 +783,8 @@ mod use_cases {
     }
     #[tokio::test]
     async fn an_import_repeated_on_the_file_writes_and_appends_nothing_and_feeds_the_ready_list() {
-        use dibs_domain::import::{ImportBatch, Listing, ReportedItem};
-        use dibs_domain::item::{Priority, SourceId};
+        use yw_domain::import::{ImportBatch, Listing, ReportedItem};
+        use yw_domain::item::{Priority, SourceId};
 
         let world = World::new().await;
         let admin = project(&world.app, "widgets", "alice").await;
@@ -855,9 +851,9 @@ mod use_cases {
 
     #[tokio::test]
     async fn a_review_on_the_file_survives_a_month_and_its_merge_completes_the_claim_once() {
-        use dibs_app::use_cases::{PrReport, PrReportOutcome, ReportedEnd, StartReviewInput};
-        use dibs_domain::item::ItemStatus;
-        use dibs_domain::review::PrRef;
+        use yw_app::use_cases::{PrReport, PrReportOutcome, ReportedEnd, StartReviewInput};
+        use yw_domain::item::ItemStatus;
+        use yw_domain::review::PrRef;
 
         let world = World::new().await;
         let admin = project(&world.app, "widgets", "alice").await;
@@ -951,10 +947,10 @@ mod use_cases {
 
     #[tokio::test]
     async fn footprints_on_the_file_find_one_shared_file_among_thousands_and_tell_it_once() {
-        use dibs_app::use_cases::{FootprintInput, FootprintRecorded, FromCheckout, OnBranch};
-        use dibs_domain::paths::RelPath;
-        use dibs_domain::radar::{BranchName, CommitSha, FootprintBase, OverlapKind};
-        use dibs_domain::repo::RepoId;
+        use yw_app::use_cases::{FootprintInput, FootprintRecorded, FromCheckout, OnBranch};
+        use yw_domain::paths::RelPath;
+        use yw_domain::radar::{BranchName, CommitSha, FootprintBase, OverlapKind};
+        use yw_domain::repo::RepoId;
 
         let world = World::new().await;
         let admin = project(&world.app, "widgets", "alice").await;
@@ -1091,9 +1087,9 @@ mod use_cases {
 
     #[tokio::test]
     async fn the_checkouts_two_sessions_report_are_kept_on_the_file_and_keep_both_from_recording() {
-        use dibs_app::use_cases::{FromCheckout, OnBranch};
-        use dibs_domain::radar::BranchName;
-        use dibs_domain::repo::RepoId;
+        use yw_app::use_cases::{FromCheckout, OnBranch};
+        use yw_domain::radar::BranchName;
+        use yw_domain::repo::RepoId;
 
         let world = World::new().await;
         let app = &world.app;
@@ -1151,7 +1147,7 @@ mod use_cases {
             reported, sessions,
             "one row per session, by checkout then session"
         );
-        let branch_of = |claim: Option<dibs_domain::claim::Claim>| {
+        let branch_of = |claim: Option<yw_domain::claim::Claim>| {
             claim.and_then(|claim| claim.branch(&RepoId::implicit()).map(ToString::to_string))
         };
         assert_eq!(
@@ -1170,14 +1166,14 @@ mod use_cases {
 
     #[tokio::test]
     async fn the_item_an_edit_teaches_a_worktree_hold_is_kept_on_the_file() {
-        use dibs_app::use_cases::{
+        use yw_app::use_cases::{
             EditCheckInput, FromCheckout, OnBranch, TakeWorktreeInput, TookWorktree,
         };
-        use dibs_domain::paths::RepoPath;
-        use dibs_domain::radar::{BranchName, BranchSource, WorktreeRef};
-        use dibs_domain::repo::RepoId;
-        use dibs_domain::report::MachineId;
-        use dibs_domain::worktree::{AgentKey, HoldItem, PoolId, PoolKey, WorktreeName};
+        use yw_domain::paths::RepoPath;
+        use yw_domain::radar::{BranchName, BranchSource, WorktreeRef};
+        use yw_domain::repo::RepoId;
+        use yw_domain::report::MachineId;
+        use yw_domain::worktree::{AgentKey, HoldItem, PoolId, PoolKey, WorktreeName};
 
         let world = World::new().await;
         let app = &world.app;
@@ -1254,7 +1250,7 @@ mod use_cases {
         let hold = pool.hold(&worktree.worktree).unwrap();
         assert_eq!(
             hold.item,
-            dibs_domain::worktree::HoldItem::Learned(item),
+            yw_domain::worktree::HoldItem::Learned(item),
             "read back from the file, learned from the edit"
         );
         let claim = tx.claim(admin.project, item).await.unwrap().unwrap();
@@ -1277,9 +1273,9 @@ mod use_cases {
 
     impl Regenerated {
         async fn new() -> Self {
-            use dibs_app::use_cases::{FromCheckout, OnBranch};
-            use dibs_domain::radar::BranchName;
-            use dibs_domain::repo::RepoId;
+            use yw_app::use_cases::{FromCheckout, OnBranch};
+            use yw_domain::radar::BranchName;
+            use yw_domain::repo::RepoId;
 
             let world = World::new().await;
             let app = &world.app;
@@ -1367,9 +1363,9 @@ mod use_cases {
         /// Reports that the branch of claim `n` changes `paths` against `main`, from a merge base
         /// committed at the epoch.
         async fn report(&self, n: usize, paths: &[&str]) {
-            use dibs_app::use_cases::FootprintInput;
-            use dibs_domain::paths::RelPath;
-            use dibs_domain::radar::{BranchName, CommitSha, FootprintBase};
+            use yw_app::use_cases::FootprintInput;
+            use yw_domain::paths::RelPath;
+            use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
 
             self.world
                 .app
@@ -1395,10 +1391,10 @@ mod use_cases {
 
         /// Reports that `pr` was merged into `main` now, changing `files`.
         async fn merge(&self, pr: &str, files: &[&str]) {
-            use dibs_app::ports::Clock;
-            use dibs_app::use_cases::{PrReport, ReportedEnd};
-            use dibs_domain::paths::RelPath;
-            use dibs_domain::review::PrRef;
+            use yw_app::ports::Clock;
+            use yw_app::use_cases::{PrReport, ReportedEnd};
+            use yw_domain::paths::RelPath;
+            use yw_domain::review::PrRef;
 
             self.world
                 .app
@@ -1419,7 +1415,7 @@ mod use_cases {
                 .unwrap();
         }
 
-        async fn overlaps(&self) -> Vec<dibs_domain::radar::Overlap> {
+        async fn overlaps(&self) -> Vec<yw_domain::radar::Overlap> {
             let mut tx = self.world.store.begin().await.unwrap();
             tx.overlaps(self.admin.project).await.unwrap()
         }
@@ -1446,8 +1442,8 @@ mod use_cases {
 
     #[tokio::test]
     async fn footprints_on_the_file_sharing_only_a_regenerated_file_do_not_overlap() {
-        use dibs_domain::paths::RepoPath;
-        use dibs_domain::radar::OverlapKind;
+        use yw_domain::paths::RepoPath;
+        use yw_domain::radar::OverlapKind;
 
         let radar = Regenerated::new().await;
         radar.report(0, &["composer.lock"]).await;
@@ -1492,8 +1488,8 @@ mod use_cases {
 
     #[tokio::test]
     async fn a_merge_on_the_file_through_a_regenerated_file_alone_moves_no_base() {
-        use dibs_domain::paths::RepoPath;
-        use dibs_domain::radar::OverlapKind;
+        use yw_domain::paths::RepoPath;
+        use yw_domain::radar::OverlapKind;
 
         let radar = Regenerated::new().await;
         radar
@@ -1573,7 +1569,7 @@ mod use_cases {
                     item: None,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("Hold every push until noon.").unwrap(),
-                    importance: dibs_domain::message::Importance::Urgent,
+                    importance: yw_domain::message::Importance::Urgent,
                     ack_required: true,
                 },
             )
@@ -1584,7 +1580,7 @@ mod use_cases {
         assert_eq!(waiting.len(), 1);
         assert_eq!(
             waiting[0].message.record.importance,
-            dibs_domain::message::Importance::Urgent
+            yw_domain::message::Importance::Urgent
         );
         world.fakes.clock.advance(Duration::minutes(2));
         let first = app.ack.execute(&bob, id).await.unwrap();
@@ -1643,7 +1639,7 @@ mod use_cases {
                     item: None,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("Hold every deploy.").unwrap(),
-                    importance: dibs_domain::message::Importance::Urgent,
+                    importance: yw_domain::message::Importance::Urgent,
                     ack_required: false,
                 },
             )
@@ -1680,8 +1676,7 @@ mod use_cases {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
     async fn one_delivery_wins_a_race_of_sessions_on_the_memory_store() {
-        one_delivery_wins_a_race_of_sessions(Arc::new(dibs_app::fakes::MemoryStore::default()))
-            .await;
+        one_delivery_wins_a_race_of_sessions(Arc::new(yw_app::fakes::MemoryStore::default())).await;
     }
 
     #[tokio::test]
@@ -1711,7 +1706,7 @@ mod use_cases {
             item,
             label: SessionLabel::parse("web").unwrap(),
             body: Body::parse("notes").unwrap(),
-            importance: dibs_domain::message::Importance::Normal,
+            importance: yw_domain::message::Importance::Normal,
             ack_required: false,
         };
         app.start_thread
@@ -1740,7 +1735,7 @@ mod use_cases {
         assert_eq!(world.event_names(alice.project).await, ["pruned"]);
         let behind = app
             .list_events
-            .execute(&alice, EventCursor::After(dibs_domain::ids::EventId(1)), 10)
+            .execute(&alice, EventCursor::After(yw_domain::ids::EventId(1)), 10)
             .await
             .unwrap_err();
         assert_eq!(behind.code(), "cursor_expired");
@@ -1834,8 +1829,8 @@ mod use_cases {
 
     #[tokio::test]
     async fn messages_racing_a_removal_on_the_file_land_before_it_or_not_at_all() {
-        use dibs_app::use_cases::PostMessageInput;
-        use dibs_domain::event::EventKind;
+        use yw_app::use_cases::PostMessageInput;
+        use yw_domain::event::EventKind;
 
         let world = World::new().await;
         let app = &world.app;
@@ -1863,7 +1858,7 @@ mod use_cases {
                     item: None,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("Where is the table?").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -1886,7 +1881,7 @@ mod use_cases {
                             thread,
                             label: SessionLabel::parse("web").unwrap(),
                             body: Body::parse(&format!("note {n}")).unwrap(),
-                            importance: dibs_domain::message::Importance::Normal,
+                            importance: yw_domain::message::Importance::Normal,
                             ack_required: false,
                         },
                     )
@@ -1937,16 +1932,16 @@ mod use_cases {
     async fn the_same_report_sent_by_racing_heartbeats_on_the_file_is_kept_once_and_read_back() {
         use std::collections::BTreeMap;
 
-        use dibs_domain::report::stats::StatsRange;
-        use dibs_domain::report::{DayCounts, DayReport, HeartbeatReports, ReportDay, Tally};
+        use yw_domain::report::stats::StatsRange;
+        use yw_domain::report::{DayCounts, DayReport, HeartbeatReports, ReportDay, Tally};
 
         let world = Arc::new(World::new().await);
         world.fakes.clock.advance(Duration::days(40));
         let alice = project(&world.app, "widgets", "alice").await;
         let session = register(&world.app, &alice, 1).await;
-        let today = ReportDay::of(dibs_app::ports::Clock::now(&*world.fakes.clock));
+        let today = ReportDay::of(yw_app::ports::Clock::now(&*world.fakes.clock));
         let reports = HeartbeatReports::new(
-            dibs_domain::report::MachineId::from_bits(1),
+            yw_domain::report::MachineId::from_bits(1),
             vec![DayReport {
                 day: today,
                 counts: DayCounts::new(BTreeMap::from([(Tally::NeedsSlot, 4)]), Vec::new())
@@ -1999,15 +1994,15 @@ mod use_cases {
     async fn reading_the_figures_on_the_file_holds_no_heartbeat_up() {
         use std::collections::BTreeSet;
 
-        use dibs_domain::event::{Claimed, EventKind};
-        use dibs_domain::report::ReportDay;
-        use dibs_domain::report::stats::StatsRange;
+        use yw_domain::event::{Claimed, EventKind};
+        use yw_domain::report::ReportDay;
+        use yw_domain::report::stats::StatsRange;
 
         let world = Arc::new(World::new().await);
         world.fakes.clock.advance(Duration::days(40));
         let alice = project(&world.app, "widgets", "alice").await;
         let session = register(&world.app, &alice, 1).await;
-        let now = dibs_app::ports::Clock::now(&*world.fakes.clock);
+        let now = yw_app::ports::Clock::now(&*world.fakes.clock);
         let mut tx = world.store.begin().await.unwrap();
         for n in 0..20_000_u64 {
             tx.append_event(
@@ -2069,11 +2064,11 @@ mod use_cases {
     }
 
     #[tokio::test]
-    async fn marking_dibs_read_leaves_peoples_messages_and_others_private_conversations() {
-        use dibs_app::records::{MessageRecord, ThreadRecord};
-        use dibs_app::use_cases::ReadTogether;
-        use dibs_domain::ids::{MessageId, ThreadId};
-        use dibs_domain::message::{Author, Importance, Recipients};
+    async fn marking_yw_read_leaves_peoples_messages_and_others_private_conversations() {
+        use yw_app::records::{MessageRecord, ThreadRecord};
+        use yw_app::use_cases::ReadTogether;
+        use yw_domain::ids::{MessageId, ThreadId};
+        use yw_domain::message::{Author, Importance, Recipients};
 
         let world = World::new().await;
         let app = &world.app;
@@ -2119,7 +2114,7 @@ mod use_cases {
             .id;
         let mut tx = world.store.begin().await.unwrap();
         let mut id = 9000;
-        let mut dibs_writes = |thread: ThreadId| {
+        let mut yw_writes = |thread: ThreadId| {
             id += 1;
             MessageRecord {
                 id: MessageId(id),
@@ -2146,25 +2141,22 @@ mod use_cases {
             )
             .await
             .unwrap();
-            tx.insert_message(alice.project, &dibs_writes(thread))
+            tx.insert_message(alice.project, &yw_writes(thread))
                 .await
                 .unwrap();
         }
-        tx.insert_message(alice.project, &dibs_writes(everyone))
+        tx.insert_message(alice.project, &yw_writes(everyone))
             .await
             .unwrap();
         tx.commit().await.unwrap();
 
-        let unread = |inbox: dibs_app::use_cases::InboxView| inbox.unread_conversations;
+        let unread = |inbox: yw_app::use_cases::InboxView| inbox.unread_conversations;
         let marked = app
             .mark_read_together
             .execute(bob, ReadTogether::FromDibs)
             .await
             .unwrap();
-        assert_eq!(
-            marked, 2,
-            "the notice to bob and dibs's message to everyone"
-        );
+        assert_eq!(marked, 2, "the notice to bob and yw's message to everyone");
         let bobs = unread(app.inbox.execute(bob, unread_only(true)).await.unwrap());
         assert_eq!((bobs.from_people, bobs.from_dibs), (2, 0));
         let carols = unread(app.inbox.execute(carol, unread_only(true)).await.unwrap());
@@ -2178,12 +2170,12 @@ mod use_cases {
     #[tokio::test]
     async fn an_idle_area_the_footprint_keeps_restarts_its_clock_on_the_file_and_is_not_read_again()
     {
-        use dibs_app::ports::Clock;
-        use dibs_app::use_cases::{FootprintInput, FootprintRecorded, FromCheckout, OnBranch};
-        use dibs_domain::area::QualifiedArea;
-        use dibs_domain::paths::RelPath;
-        use dibs_domain::radar::{BranchName, CommitSha, FootprintBase};
-        use dibs_domain::repo::RepoId;
+        use yw_app::ports::Clock;
+        use yw_app::use_cases::{FootprintInput, FootprintRecorded, FromCheckout, OnBranch};
+        use yw_domain::area::QualifiedArea;
+        use yw_domain::paths::RelPath;
+        use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+        use yw_domain::repo::RepoId;
 
         let world = World::new().await;
         let app = &world.app;

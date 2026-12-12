@@ -1,16 +1,16 @@
-//! `dibs login` and `dibs whoami`.
+//! `yw login` and `yw whoami`.
 
 use std::io::{self, IsTerminal, Read};
 
 use serde::Serialize;
 
-use dibs_client::api::Member;
-use dibs_client::credentials::{CredentialKey, TokenSource};
-use dibs_client::server_url::ServerUrl;
-use dibs_client::token::Token;
-use dibs_client::{Client, ClientError};
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::repo::RepoId;
+use yw_client::api::Member;
+use yw_client::credentials::{CredentialKey, TokenSource};
+use yw_client::server_url::ServerUrl;
+use yw_client::token::Token;
+use yw_client::{Client, ClientError};
+use yw_domain::project::ProjectSlug;
+use yw_domain::repo::RepoId;
 
 use crate::cli::LoginArgs;
 use crate::context::Context;
@@ -38,7 +38,7 @@ pub async fn login(args: LoginArgs, ctx: &Context) -> Result<(), Failure> {
         (None, None) => {
             return Err(Failure::config(
                 "no_server",
-                "No .dibs.toml was found here or above in this repository; name the server with dibs login --server <url>.",
+                "No .yw.toml was found here or above in this repository; name the server with yw login --server <url>.",
             ));
         }
     };
@@ -88,15 +88,15 @@ pub async fn login(args: LoginArgs, ctx: &Context) -> Result<(), Failure> {
 }
 
 /// What a person pasting a token at a terminal is asked.
-const PROMPT: &str = "Paste your dibs token and press Enter (it is not shown): ";
+const PROMPT: &str = "Paste your yw token and press Enter (it is not shown): ";
 
 /// What they are asked where the token cannot be read without showing it.
-const VISIBLE_PROMPT: &str = "Paste your dibs token and press Enter: ";
+const VISIBLE_PROMPT: &str = "Paste your yw token and press Enter: ";
 
 /// The warning before a token is read visibly at a terminal.
-const VISIBLE_WARNING: &str = "dibs cannot read the token without showing it here, so what you paste will be visible; to keep it off the screen, run dibs login < <file holding the token>.";
+const VISIBLE_WARNING: &str = "yw cannot read the token without showing it here, so what you paste will be visible; to keep it off the screen, run yw login < <file holding the token>.";
 
-/// Where `dibs login` reads the token from.
+/// Where `yw login` reads the token from.
 trait TokenInput {
     /// Whether it is a terminal a person types or pastes at.
     fn is_terminal(&self) -> bool;
@@ -214,7 +214,7 @@ struct WhoAmI {
 pub async fn whoami(ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
     let token_from = match &connection.source {
-        TokenSource::Environment => "DIBS_TOKEN".to_owned(),
+        TokenSource::Environment => "YW_TOKEN".to_owned(),
         TokenSource::File(path) => path.display().to_string(),
         TokenSource::Keychain => "the operating system's credential store".to_owned(),
     };
@@ -246,7 +246,7 @@ pub async fn whoami(ctx: &Context) -> Result<(), Failure> {
 mod tests {
     use super::*;
 
-    const TOKEN: &str = "dibs_abcdefgh_0123456789abcdefghijklmnopqrstuv";
+    const TOKEN: &str = "yw_abcdefgh_0123456789abcdefghijklmnopqrstuv";
 
     /// An input that answers `text` and records how it was read; `hides` says whether it can
     /// read a line without echo.
@@ -319,10 +319,7 @@ mod tests {
             VISIBLE_WARNING.contains("will be visible"),
             "{VISIBLE_WARNING}"
         );
-        assert!(
-            VISIBLE_WARNING.contains("dibs login <"),
-            "{VISIBLE_WARNING}"
-        );
+        assert!(VISIBLE_WARNING.contains("yw login <"), "{VISIBLE_WARNING}");
         assert_eq!(input.visible, [VISIBLE_PROMPT]);
         assert_eq!(input.piped_reads, 0);
     }

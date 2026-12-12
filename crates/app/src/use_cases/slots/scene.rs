@@ -4,12 +4,12 @@
 
 use time::OffsetDateTime;
 
-use dibs_domain::event::EventKind;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{MemberId, ThreadId};
-use dibs_domain::message::{Author, Body, Importance, Recipients};
-use dibs_domain::settings::ProjectSettings;
-use dibs_domain::slot::{
+use yw_domain::event::EventKind;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{MemberId, ThreadId};
+use yw_domain::message::{Author, Body, Importance, Recipients};
+use yw_domain::settings::ProjectSettings;
+use yw_domain::slot::{
     SlotBoard, SlotCatalog, SlotNotice, SlotNoticeKind, Transition, decide_tick, notices_owed,
 };
 
@@ -84,7 +84,7 @@ impl Scene {
     }
 }
 
-/// A message to one member about a hold of theirs another member ended, which dibs writes for the
+/// A message to one member about a hold of theirs another member ended, which yw writes for the
 /// member who acted, in a thread of its own: `high`, asking for no acknowledgement, so it reaches
 /// them while they work.
 pub(crate) struct Notice<'a> {
@@ -92,7 +92,7 @@ pub(crate) struct Notice<'a> {
     pub(crate) from: MemberId,
     pub(crate) to: MemberId,
     pub(crate) subject: String,
-    /// What happened, in dibs's words.
+    /// What happened, in yw's words.
     pub(crate) lead: String,
     /// The reason the member gave.
     pub(crate) reason: Body,
@@ -122,7 +122,7 @@ impl Notice<'_> {
 }
 
 /// Tells each member what time alone ended of theirs among the changes `events` record: their hold
-/// expired, or the slot offered to them lapsed. dibs writes it in nobody's name, since nobody acted.
+/// expired, or the slot offered to them lapsed. yw writes it in nobody's name, since nobody acted.
 async fn tell_owed(
     work: &mut Work,
     ids: &dyn IdGen,
@@ -154,13 +154,13 @@ fn owed_text(notice: &SlotNotice) -> (String, String) {
         SlotNoticeKind::HoldExpired => (
             format!("Your hold on {slot} expired"),
             format!(
-                "Your hold on {slot} reached its expiry and ended. Nobody took it from you: it was not renewed in time. If you still need it, take it again (dibs_slot_take {slot}, or dibs slot take {slot}); it may be offered to someone waiting first."
+                "Your hold on {slot} reached its expiry and ended. Nobody took it from you: it was not renewed in time. If you still need it, take it again (yw_slot_take {slot}, or yw slot take {slot}); it may be offered to someone waiting first."
             ),
         ),
         SlotNoticeKind::OfferLapsed => (
             format!("The offer of {slot} to you lapsed"),
             format!(
-                "The slot {slot} was offered to you and the offer lapsed untaken, so it passed on and you are out of its queue. If you still need it, take it again (dibs_slot_take {slot}, or dibs slot take {slot}) to queue for it."
+                "The slot {slot} was offered to you and the offer lapsed untaken, so it passed on and you are out of its queue. If you still need it, take it again (yw_slot_take {slot}, or yw slot take {slot}) to queue for it."
             ),
         ),
     }

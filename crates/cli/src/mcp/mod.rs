@@ -1,4 +1,4 @@
-//! `dibs mcp`: the operations of the command line as tools of a Model Context Protocol server on
+//! `yw mcp`: the operations of the command line as tools of a Model Context Protocol server on
 //! standard input and output, and every claim it takes belongs to the member who signed in.
 //! Started for a host that names the session it serves (`--host` and the host's session variable),
 //! it registers under that session's label, so its takes, releases and claims are the session's,
@@ -16,10 +16,10 @@ mod tools;
 
 pub use push::{PUSH_VAR, opted_in};
 
-use dibs_client::host_process::HostProcesses;
 use futures_util::future::{self, Either};
 use rmcp::ServiceExt;
 use time::OffsetDateTime;
+use yw_client::host_process::HostProcesses;
 
 use crate::cli::McpArgs;
 use crate::context::Context;

@@ -1,15 +1,15 @@
 {
-  "name": "dibs",
-  "description": "The dibs plugin for Claude Code.",
+  "name": "yw",
+  "description": "The yw plugin for Claude Code.",
   "owner": {
-    "name": "The dibs authors",
-    "url": "https://github.com/hryvinskyi/dibs"
+    "name": "The Yardwright authors",
+    "url": "https://github.com/hryvinskyi/yardwright"
   },
   "plugins": [
     {
-      "name": "dibs",
+      "name": "yw",
       "source": "./integrations/claude-code",
-      "description": "Coordinates your edits with your team through dibs: a brief when a session starts, a check before each file edit, heartbeats while you work, and the dibs tools for claims and messages."
+      "description": "Coordinates your edits with your team through yw: a brief when a session starts, a check before each file edit, heartbeats while you work, and the yw tools for claims and messages."
     }
   ]
 }

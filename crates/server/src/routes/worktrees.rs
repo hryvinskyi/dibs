@@ -14,19 +14,19 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use dibs_app::use_cases::{
+use yw_app::use_cases::{
     BeatWorktreesInput, ForceReleaseWorktreeInput, ReleaseWorktreeInput, TakeWorktreeInput,
     TookWorktree, WorktreeBeatInput, WorktreeRelease,
 };
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::ThreadId;
-use dibs_domain::message::Body;
-use dibs_domain::radar::BranchName;
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::MachineId;
-use dibs_domain::session::HostName;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{AgentKey, HoldItem, PoolId, WorktreeName};
+use yw_domain::handle::Handle;
+use yw_domain::ids::ThreadId;
+use yw_domain::message::Body;
+use yw_domain::radar::BranchName;
+use yw_domain::repo::RepoId;
+use yw_domain::report::MachineId;
+use yw_domain::session::HostName;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{AgentKey, HoldItem, PoolId, WorktreeName};
 
 use crate::auth::Authed;
 use crate::error::ApiError;

@@ -1,5 +1,5 @@
 //! Usage errors, a server that cannot be reached, and one that answers something that is not
-//! dibs.
+//! yw.
 
 use std::path::Path;
 
@@ -25,14 +25,14 @@ fn usage_errors_exit_2() {
         &["items", "--status", "lost"],
     ] {
         let out = setup
-            .dibs(&setup.bob, &setup.elsewhere())
+            .yw(&setup.bob, &setup.elsewhere())
             .args(args)
             .output()
             .unwrap();
         assert_eq!(status(&out), 2, "{args:?}");
     }
     let version = setup
-        .dibs(&setup.bob, &setup.elsewhere())
+        .yw(&setup.bob, &setup.elsewhere())
         .arg("--version")
         .output()
         .unwrap();
@@ -43,11 +43,11 @@ fn usage_errors_exit_2() {
 #[test]
 fn an_unreachable_server_exits_3_and_is_remembered() {
     let setup = Setup::new();
-    let url = dibs_test_server::unreachable().unwrap();
+    let url = yw_test_server::unreachable().unwrap();
     let dir = setup.root.path().join("offline");
     make_checkout(&dir, &url, "acme", Some("api"), API_REMOTE);
     let login = setup
-        .dibs(&setup.bob, &dir)
+        .yw(&setup.bob, &dir)
         .arg("login")
         .write_stdin(setup.bob.token.clone())
         .output()
@@ -55,8 +55,8 @@ fn an_unreachable_server_exits_3_and_is_remembered() {
     assert_eq!(status(&login), 3);
 
     let out = setup
-        .dibs(&setup.bob, &dir)
-        .env("DIBS_TOKEN", &setup.bob.token)
+        .yw(&setup.bob, &dir)
+        .env("YW_TOKEN", &setup.bob.token)
         .args(["status", "--json"])
         .output()
         .unwrap();
@@ -78,8 +78,8 @@ fn an_unreachable_server_exits_3_and_is_remembered() {
     ));
 
     let range = setup
-        .dibs(&setup.bob, &dir)
-        .env("DIBS_TOKEN", &setup.bob.token)
+        .yw(&setup.bob, &dir)
+        .env("YW_TOKEN", &setup.bob.token)
         .args(["check", "--git-range", "HEAD~0..HEAD"])
         .output()
         .unwrap();
@@ -94,7 +94,7 @@ fn an_unreachable_server_exits_3_and_is_remembered() {
 #[test]
 fn a_challenge_page_in_front_of_the_server_exits_3_without_showing_it() {
     let setup = Setup::new();
-    let url = dibs_test_server::fixed_answer(
+    let url = yw_test_server::fixed_answer(
         403,
         "text/html",
         "<html><title>Checking your browser</title></html>",
@@ -103,8 +103,8 @@ fn a_challenge_page_in_front_of_the_server_exits_3_without_showing_it() {
     let dir = setup.root.path().join("proxied");
     make_checkout(&dir, &url, "acme", Some("api"), API_REMOTE);
     let out = setup
-        .dibs(&setup.bob, &dir)
-        .env("DIBS_TOKEN", &setup.bob.token)
+        .yw(&setup.bob, &dir)
+        .env("YW_TOKEN", &setup.bob.token)
         .arg("status")
         .output()
         .unwrap();
@@ -120,13 +120,13 @@ fn an_invalid_configuration_file_exits_2_naming_it() {
     let dir = setup.root.path().join("broken");
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
-        dir.join(".dibs.toml"),
-        "server = \"dibs.example.com\"\nproject = \"acme\"\n",
+        dir.join(".yw.toml"),
+        "server = \"yw.example.com\"\nproject = \"acme\"\n",
     )
     .unwrap();
-    let out = setup.dibs(&setup.bob, &dir).arg("status").output().unwrap();
+    let out = setup.yw(&setup.bob, &dir).arg("status").output().unwrap();
     assert_eq!(status(&out), 2);
-    assert!(text(&out.stderr).contains(".dibs.toml"));
+    assert!(text(&out.stderr).contains(".yw.toml"));
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn a_person_waits_out_a_slow_server_and_a_hook_still_gives_up_within_its_limit()
     .to_string();
     let hook = || {
         setup
-            .dibs(&setup.bob, &api)
+            .yw(&setup.bob, &api)
             .args(["hook", "neutral", "before-tool"])
             .write_stdin(edit.clone())
             .output()
@@ -159,7 +159,7 @@ fn a_person_waits_out_a_slow_server_and_a_hook_still_gives_up_within_its_limit()
     setup.server.delay_answers(Duration::from_secs(6));
 
     let started = Instant::now();
-    let out = setup.dibs(&setup.bob, &api).arg("whoami").output().unwrap();
+    let out = setup.yw(&setup.bob, &api).arg("whoami").output().unwrap();
     assert_eq!(status(&out), 0, "past the five seconds a hook may wait");
     assert!(text(&out.stdout).starts_with("bob"));
     assert!(started.elapsed() >= Duration::from_secs(6));
@@ -183,9 +183,9 @@ fn a_person_waits_out_a_slow_server_and_a_hook_still_gives_up_within_its_limit()
 #[test]
 fn a_connection_reset_under_a_persons_sign_in_is_tried_once_more() {
     let setup = Setup::new();
-    let resetting = dibs_test_server::resetting_first_connection(&setup.server.url()).unwrap();
+    let resetting = yw_test_server::resetting_first_connection(&setup.server.url()).unwrap();
     let out = setup
-        .dibs_as("bob-elsewhere", &setup.elsewhere())
+        .yw_as("bob-elsewhere", &setup.elsewhere())
         .args(["login", "--server", &resetting])
         .write_stdin(format!("{}\n", setup.bob.token))
         .output()

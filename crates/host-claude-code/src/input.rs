@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use serde::Deserialize;
 use serde_json::Value;
 
-use dibs_agent_host::adapter::ParseError;
-use dibs_agent_host::event::{
+use yw_agent_host::adapter::ParseError;
+use yw_agent_host::event::{
     AgentKey, EventKind, HostEvent, SessionKey, Thread, ToolCall, WorktreeLabel,
 };
 

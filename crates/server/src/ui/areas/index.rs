@@ -4,10 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::ids::ItemId;
-use dibs_domain::repo::RepoId;
-use dibs_domain::settings::RepoSpec;
+use yw_domain::area::QualifiedArea;
+use yw_domain::ids::ItemId;
+use yw_domain::repo::RepoId;
+use yw_domain::settings::RepoSpec;
 
 use crate::ui::claims::view::{ClaimView, Scene};
 use crate::ui::links::{AreaView, LinkContext, LinkedText, PersonView, TicketView};
@@ -233,7 +233,7 @@ impl AreaEntry {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
+    use yw_domain::handle::Handle;
 
     use super::*;
     use crate::ui::links::{Link, TicketView};

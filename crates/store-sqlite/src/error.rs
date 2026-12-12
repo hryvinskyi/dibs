@@ -2,7 +2,7 @@
 
 use thiserror::Error;
 
-use dibs_app::ports::StoreError;
+use yw_app::ports::StoreError;
 
 /// Why the store could not be opened. The text is for logs.
 #[derive(Debug, Error)]

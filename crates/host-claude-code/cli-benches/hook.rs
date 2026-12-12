@@ -1,9 +1,9 @@
-//! How long `dibs hook claude-code <event>` takes on a warm cache for the events that stamp whether
+//! How long `yw hook claude-code <event>` takes on a warm cache for the events that stamp whether
 //! the session works or waits — after a tool, and at the end of a turn — beside the neutral host's
 //! after-tool, which stamps nothing, so the difference is what a stamp costs. Each case also prints
 //! the 95th percentile of 100 runs. Reported, not gated.
 //!
-//! This is a benchmark of the `dibs` command-line crate, which builds the binary it runs; its
+//! This is a benchmark of the `yw` command-line crate, which builds the binary it runs; its
 //! source lives beside the adapter, so that only the adapter's directory names the host.
 
 #[path = "../../cli/benches/support/mod.rs"]

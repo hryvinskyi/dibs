@@ -1,12 +1,12 @@
 //! The Telegram channel: the message it sends, how it reports each answer, and the messages its
 //! bot reads.
 
-use dibs_app::ports::{ChannelSender, FailureReason, LinkInbox, LinkUpdate, SendFailure};
-use dibs_domain::notify::{ChannelAddress, ChannelKind, SendFailureKind};
-use dibs_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest, base_url, silent, unreachable};
-use dibs_notify::{Secret, TelegramBot};
 use serde_json::Value;
 use time::macros::datetime;
+use yw_app::ports::{ChannelSender, FailureReason, LinkInbox, LinkUpdate, SendFailure};
+use yw_domain::notify::{ChannelAddress, ChannelKind, SendFailureKind};
+use yw_fake_endpoints::{FakeHttp, HttpAnswer, HttpRequest, base_url, silent, unreachable};
+use yw_notify::{Secret, TelegramBot};
 
 use crate::support::{BASE, PATH, notice, notice_of, within_request_limit};
 
@@ -17,7 +17,7 @@ fn chat() -> ChannelAddress {
 }
 
 fn bot(api: &str) -> TelegramBot {
-    TelegramBot::new(api, Secret::new(TOKEN), "dibs_example_bot".to_owned()).expect("a bot")
+    TelegramBot::new(api, Secret::new(TOKEN), "yw_example_bot".to_owned()).expect("a bot")
 }
 
 fn ok() -> HttpAnswer {

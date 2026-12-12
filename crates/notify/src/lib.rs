@@ -1,4 +1,4 @@
-//! The outside channels dibs tells members through: a Slack bot's direct messages, a Telegram bot's
+//! The outside channels yw tells members through: a Slack bot's direct messages, a Telegram bot's
 //! messages and the inbox it reads its links from, and mail through an SMTP server.
 //!
 //! Each adapter sends once, within a time limit below the one a request to the server has, and
@@ -20,10 +20,10 @@ pub use secret::Secret;
 pub use slack::{SLACK_API, SlackSender};
 pub use telegram::{TELEGRAM_API, TelegramBot, TelegramInbox, TelegramSender};
 
-use dibs_app::ports::SendFailure;
-use dibs_domain::notify::SendFailureKind;
+use yw_app::ports::SendFailure;
+use yw_domain::notify::SendFailureKind;
 
-use dibs_app::ports::FailureReason;
+use yw_app::ports::FailureReason;
 
 /// A failure the channel may get over: the send is tried again later.
 const fn transient(reason: FailureReason) -> SendFailure {

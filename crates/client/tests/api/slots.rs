@@ -4,14 +4,14 @@
 use serde_json::json;
 use time::Duration;
 
-use dibs_client::ClientError;
-use dibs_client::api::{
+use yw_client::ClientError;
+use yw_client::api::{
     ForceReleaseSlotRequest, HoldMode, InboxRequest, ReleaseSlotRequest, TakeOutcome,
     TakeOverSlotRequest, TakeSlotRequest,
 };
-use dibs_domain::ids::SessionId;
-use dibs_domain::slot::{Liveness, Purpose, RunExit, SlotName};
-use dibs_test_server::two_repositories;
+use yw_domain::ids::SessionId;
+use yw_domain::slot::{Liveness, Purpose, RunExit, SlotName};
+use yw_test_server::two_repositories;
 
 use crate::support::{World, run, session};
 

@@ -1,14 +1,14 @@
-//! What `dibs_notify` takes: one action on the caller's outside channels.
+//! What `yw_notify` takes: one action on the caller's outside channels.
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
-use dibs_domain::notify::ChannelKind;
+use yw_domain::notify::ChannelKind;
 
 use super::invalid;
 use crate::failure::Failure;
 
-/// `dibs_notify`.
+/// `yw_notify`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NotifyInput {
@@ -21,11 +21,11 @@ pub struct NotifyInput {
     /// For Slack, your person's Slack member id; for email, their address. Telegram takes none.
     /// Your person gives it: never guess one.
     pub address: Option<String>,
-    /// For `confirm`: the code dibs sent to the channel, which your person reads there.
+    /// For `confirm`: the code yw sent to the channel, which your person reads there.
     pub code: Option<String>,
 }
 
-/// What `dibs_notify` was asked to do, once read.
+/// What `yw_notify` was asked to do, once read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotifyRequest {
     /// Show each kind of channel.
@@ -66,7 +66,7 @@ impl NotifyInput {
                 .map(|code| NotifyRequest::Confirm {
                     code: code.to_owned(),
                 })
-                .ok_or_else(|| invalid("code", "give the code dibs sent to the channel")),
+                .ok_or_else(|| invalid("code", "give the code yw sent to the channel")),
             "remove" => Ok(NotifyRequest::Remove { kind: self.kind()? }),
             _ => Err(invalid(
                 "action",

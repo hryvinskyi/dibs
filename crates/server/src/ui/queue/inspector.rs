@@ -1,8 +1,8 @@
 //! The inspector of one ticket of the queue: where each area it will probably touch stands, beside
 //! the ticket's own view; or, for an address of no ticket in the queue, what became of it.
 
-use dibs_app::use_cases::{AreaHold, StatusView};
-use dibs_domain::ids::ItemId;
+use yw_app::use_cases::{AreaHold, StatusView};
+use yw_domain::ids::ItemId;
 
 use crate::ui::areas::held_by;
 use crate::ui::links::{AreaView, LinkContext, PersonView, TicketView};
@@ -99,14 +99,14 @@ impl GoneView {
 mod tests {
     use std::sync::Arc;
 
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::forge::ForgeRegistry;
-    use dibs_domain::handle::Handle;
-    use dibs_domain::hot_rule::HotRuleRegistry;
-    use dibs_domain::ids::MemberId;
-    use dibs_domain::item::ExternalRef;
-    use dibs_domain::ref_scheme::RefSchemeRegistry;
-    use dibs_domain::settings::{ProjectSettings, SettingsDocument};
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::forge::ForgeRegistry;
+    use yw_domain::handle::Handle;
+    use yw_domain::hot_rule::HotRuleRegistry;
+    use yw_domain::ids::MemberId;
+    use yw_domain::item::ExternalRef;
+    use yw_domain::ref_scheme::RefSchemeRegistry;
+    use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
     use crate::ui::links::Place;
 

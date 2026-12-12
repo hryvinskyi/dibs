@@ -86,7 +86,7 @@ fn a_hook_denies_the_holders_area_until_the_holder_grants_it() {
     assert_eq!(decision(&other), "deny", "{other}");
 }
 
-/// The `last_seen` of the first live claim `dibs status` shows, as `who` in `cwd`.
+/// The `last_seen` of the first live claim `yw status` shows, as `who` in `cwd`.
 fn claim_last_seen(who: &crate::harness::Person, cwd: &std::path::Path) -> String {
     let (code, status) = who.json(cwd, &["status"]);
     assert_eq!(code, Some(0), "{status}");

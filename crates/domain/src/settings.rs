@@ -747,7 +747,7 @@ impl ProjectSettings {
     }
 
     /// How long a request for a grant, or a wide claim's announcement, waits for the holder of the
-    /// area before dibs grants it on the holder's behalf when nothing else lets it grant sooner.
+    /// area before yw grants it on the holder's behalf when nothing else lets it grant sooner.
     pub fn grant_after(&self) -> Duration {
         self.grant_after
     }
@@ -1581,8 +1581,8 @@ mod tests {
     }
 
     #[test]
-    fn dibs_grants_on_a_holders_behalf_after_ten_minutes_unless_the_settings_say_one_minute_to_a_day()
-     {
+    fn yw_grants_on_a_holders_behalf_after_ten_minutes_unless_the_settings_say_one_minute_to_a_day()
+    {
         assert_eq!(settings("{}").grant_after(), Duration::minutes(10));
         assert_eq!(
             settings(r#"{"grant_after":"20m"}"#).grant_after(),

@@ -2,12 +2,12 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ids::ProjectId;
-use dibs_domain::message::{Author, Importance, Recipients};
-use dibs_domain::notify::{
+use yw_domain::ids::ProjectId;
+use yw_domain::message::{Author, Importance, Recipients};
+use yw_domain::notify::{
     ChannelKind, ConfirmCode, link_refused_text, linked_text, message_can_carry_a_code,
 };
-use dibs_domain::project::ProjectSlug;
+use yw_domain::project::ProjectSlug;
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
@@ -45,10 +45,10 @@ pub struct LinkReport {
 /// message that asks to link its chat. A message of the form `/start <code>` from a person's own
 /// chat with the bot, whose code is that of a pending link still valid of a member still in their
 /// project, makes that chat the member's confirmed channel, and the bot says so in it; in the same
-/// transaction dibs writes the member, in dibs, that a chat was linked and how to remove it, since
+/// transaction yw writes the member, in yw, that a chat was linked and how to remove it, since
 /// whoever holds a code can link a chat of their own. Any other
 /// `/start` is refused in the chat it came from: a code unknown or expired, no code at all, or a
-/// chat that is not one person's, since everyone in a group would read what dibs sends there; a
+/// chat that is not one person's, since everyone in a group would read what yw sends there; a
 /// refused code stays pending. Every other message is left unanswered, and so is a link command the
 /// store fails on, which is logged. A message sent longer ago than a code lives can carry no code
 /// still valid, so it is neither linked nor answered, whatever it says: the inbox may hand out
@@ -252,7 +252,7 @@ struct LinkFailed {
     code: &'static str,
 }
 
-/// What dibs writes a member whose chat was just linked: the project and how to remove the chat,
+/// What yw writes a member whose chat was just linked: the project and how to remove the chat,
 /// and neither the chat nor the code.
 struct LinkedNote<'a> {
     /// The kind of the channel linked.
@@ -273,7 +273,7 @@ impl LinkedNote<'_> {
     /// The message: what was linked where, and the command that removes it.
     fn lead(&self) -> String {
         format!(
-            "A chat was linked to your dibs notifications in {project}: dibs tells you there when something waits for you. If it was not you, remove it with `dibs notify off {kind}`.",
+            "A chat was linked to your yw notifications in {project}: yw tells you there when something waits for you. If it was not you, remove it with `yw notify off {kind}`.",
             kind = self.kind,
             project = self.project,
         )
@@ -281,7 +281,7 @@ impl LinkedNote<'_> {
 }
 
 /// The code of a link command: `None` for a message that is no link command, `Some(None)` for
-/// one with no code, or one whose code is no code dibs makes.
+/// one with no code, or one whose code is no code yw makes.
 fn start_code(text: &str) -> Option<Option<ConfirmCode>> {
     let text = text.trim();
     let (command, rest) = text.split_once(char::is_whitespace).unwrap_or((text, ""));

@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use dibs_domain::edit::{ReportedEdits, claims_shown_by};
-use dibs_domain::event::{EventKind, HookReported};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::radar::BranchSource;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::report::{HeartbeatReports, HookReport, ReportDay};
+use yw_domain::edit::{ReportedEdits, claims_shown_by};
+use yw_domain::event::{EventKind, HookReported};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::radar::BranchSource;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::report::{HeartbeatReports, HookReport, ReportDay};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -39,7 +39,7 @@ pub struct HeartbeatOutcome {
 /// claim an edit check would give an edit in it to — the most recently claimed or renewed of those
 /// that declared it, else of their wide claims that name it, else of those that only gained it —
 /// and that claim is seen now and the area's clock on it moves to now, as an edit check moves it
-/// ([`Claim::saw_work`](dibs_domain::claim::Claim::saw_work)); the caller's other claims that hold
+/// ([`Claim::saw_work`](yw_domain::claim::Claim::saw_work)); the caller's other claims that hold
 /// the area are left alone. An area another member's live claim holds refreshes nothing. An area
 /// no live claim holds makes the caller's target claim among those that do not wait for it seen
 /// now and moves no clock: the heartbeat gives no claim an area, which only an edit check does. An
@@ -57,13 +57,13 @@ pub struct HeartbeatOutcome {
 /// caller's live claims taken from a session on the same machine, the one its session took or last
 /// renewed and works on, and only while the session
 /// reported no other checkout and no other session of the member reported this one, within the
-/// last hour ([`SHARED_FOR`](dibs_domain::radar::SHARED_FOR)). A branch the claim learned from a
+/// last hour ([`SHARED_FOR`](yw_domain::radar::SHARED_FOR)). A branch the claim learned from a
 /// stronger source that still holds is kept. A `BranchRecorded`
 /// event marks a change of branch, and the claim's footprint of the repository, which measured the
 /// branch before, goes with what it made; a change of source alone is stored and nothing more. A
 /// heartbeat that names no checkout stores none and records no branch.
 ///
-/// The reports it carries are kept one per member, machine (by the id its dibs gave it, whatever it
+/// The reports it carries are kept one per member, machine (by the id its yw gave it, whatever it
 /// is called) and day: a report that differs from the one kept replaces it and appends a
 /// `HookReported` event, one that does not changes nothing. A day more than a week before the
 /// heartbeat, or after the day it is sent, is not kept.
@@ -225,8 +225,8 @@ impl Heartbeat {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::radar::{BranchName, BranchSource, BranchSourceKind, RecordedBranch};
-    use dibs_domain::repo::RepoId;
+    use yw_domain::radar::{BranchName, BranchSource, BranchSourceKind, RecordedBranch};
+    use yw_domain::repo::RepoId;
 
     use super::*;
     use crate::use_cases::testing::{Env, START, checkout, in_checkout, session};
@@ -256,7 +256,7 @@ mod tests {
     fn edits(areas: &[&str], outside: bool) -> ReportedEdits {
         let areas = areas
             .iter()
-            .map(|text| dibs_domain::area::QualifiedArea::parse(text).unwrap())
+            .map(|text| yw_domain::area::QualifiedArea::parse(text).unwrap())
             .collect();
         ReportedEdits::new(areas, outside).unwrap()
     }
@@ -383,7 +383,7 @@ mod tests {
         let stored = tx.claim(env.project, billing).await.unwrap().unwrap();
         assert_eq!(stored.last_seen, env.now());
         assert!(
-            !stored.holds(&dibs_domain::area::QualifiedArea::parse("default:search").unwrap()),
+            !stored.holds(&yw_domain::area::QualifiedArea::parse("default:search").unwrap()),
             "the heartbeat gives the claim no area"
         );
         drop(tx);
@@ -430,10 +430,10 @@ mod tests {
         env.advance(Duration::minutes(1));
         let declared = env.now();
         claim_with(&env, other, env.bob.session, &["billing"]).await;
-        let clock = |claim: &dibs_domain::claim::Claim, name: &str| {
+        let clock = |claim: &yw_domain::claim::Claim, name: &str| {
             claim
                 .areas
-                .clock(&dibs_domain::area::QualifiedArea::parse(name).unwrap())
+                .clock(&yw_domain::area::QualifiedArea::parse(name).unwrap())
         };
         let stored = |item: ItemId| {
             let env = &env;
@@ -509,7 +509,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_claim_in_review_stays_live_with_no_sign_at_all() {
-        use dibs_domain::review::{ClaimState, PrRef, Review};
+        use yw_domain::review::{ClaimState, PrRef, Review};
 
         let env = Env::new().await;
         let item = env.item("gh:acme/widgets#1").await;
@@ -588,7 +588,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_new_branch_of_the_checkout_replaces_the_old_one_and_drops_its_footprint() {
-        use dibs_domain::radar::{CommitSha, FootprintBase};
+        use yw_domain::radar::{CommitSha, FootprintBase};
 
         use crate::use_cases::{FootprintInput, RecordFootprint};
 
@@ -613,7 +613,7 @@ mod tests {
                         sha: CommitSha::parse("abcd").unwrap(),
                         at: env.now(),
                     },
-                    paths: [dibs_domain::paths::RelPath::parse("a.rs").unwrap()].into(),
+                    paths: [yw_domain::paths::RelPath::parse("a.rs").unwrap()].into(),
                     truncated: false,
                 },
             )
@@ -691,7 +691,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_session_in_two_checkouts_records_from_neither() {
-        use dibs_domain::paths::RepoPath;
+        use yw_domain::paths::RepoPath;
 
         use crate::use_cases::{EditCheck, EditCheckInput};
 
@@ -725,10 +725,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_branch_from_a_worktree_held_for_the_item_outlasts_any_checkout_heartbeat() {
-        use dibs_domain::radar::WorktreeRef;
-        use dibs_domain::report::MachineId;
-        use dibs_domain::slot::Purpose;
-        use dibs_domain::worktree::{HoldItem, PoolId, WorktreeName};
+        use yw_domain::radar::WorktreeRef;
+        use yw_domain::report::MachineId;
+        use yw_domain::slot::Purpose;
+        use yw_domain::worktree::{HoldItem, PoolId, WorktreeName};
 
         use crate::use_cases::{TakeWorktree, TakeWorktreeInput};
 
@@ -803,7 +803,7 @@ mod tests {
     async fn a_report_is_kept_per_member_machine_and_day_and_a_resend_replaces_it() {
         use std::collections::BTreeMap;
 
-        use dibs_domain::report::{DayCounts, DayReport, MachineId, Tally};
+        use yw_domain::report::{DayCounts, DayReport, MachineId, Tally};
 
         let env = Env::new().await;
         env.advance(Duration::days(30));

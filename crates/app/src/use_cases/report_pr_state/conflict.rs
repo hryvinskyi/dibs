@@ -1,16 +1,16 @@
-//! What dibs writes to a claim's holder when a pull request the claim records does not merge
+//! What yw writes to a claim's holder when a pull request the claim records does not merge
 //! cleanly into its base: what to do about it, and the recipe of every regenerate rule of the pull
 //! request's repository that names one.
 
 use time::OffsetDateTime;
 
-use dibs_domain::claim::Claim;
-use dibs_domain::hot_rule::Recipe;
-use dibs_domain::message::{Body, Importance};
-use dibs_domain::paths::PathGlob;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::review::PrRef;
-use dibs_domain::settings::RepoSpec;
+use yw_domain::claim::Claim;
+use yw_domain::hot_rule::Recipe;
+use yw_domain::message::{Body, Importance};
+use yw_domain::paths::PathGlob;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::review::PrRef;
+use yw_domain::settings::RepoSpec;
 
 use crate::error::AppError;
 use crate::named::ItemName;

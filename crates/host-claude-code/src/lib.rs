@@ -1,7 +1,7 @@
 //! The Claude Code host: its command hooks' JSON input read as neutral events, and the guard's
 //! outcomes written as the JSON output Claude Code reads from a hook.
 //!
-//! The plugin's hook configuration runs `dibs hook claude-code <event>` for these events:
+//! The plugin's hook configuration runs `yw hook claude-code <event>` for these events:
 //!
 //! | Argument | Claude Code event | Neutral event |
 //! |---|---|---|
@@ -44,12 +44,12 @@
 //! branch `worktree-<name>` from the commit checked out.
 //!
 //! **A session waiting for its person** is woken through the [`channel`]: the tool server, run as
-//! `dibs mcp --host claude-code` and opted in for the session, pushes what would otherwise wait
+//! `yw mcp --host claude-code` and opted in for the session, pushes what would otherwise wait
 //! for the next tool call.
 //!
 //! No other `permissionDecision` is ever written. `"allow"` would skip the permission prompt the
 //! person's own settings ask for, and `"ask"` would add one they did not; "no objection" leaves
-//! Claude Code to decide exactly as it would without dibs. Claude Code reads exit status `2` as a
+//! Claude Code to decide exactly as it would without yw. Claude Code reads exit status `2` as a
 //! block, so no reply uses it.
 
 pub mod channel;
@@ -62,13 +62,13 @@ mod tests;
 
 use std::time::Duration;
 
-use dibs_agent_host::adapter::{
+use yw_agent_host::adapter::{
     HostAdapter, HostId, HostReply, OwnWorktrees, ParseError, Probe, WorktreeTerms,
 };
-use dibs_agent_host::capabilities::Capabilities;
-use dibs_agent_host::event::HostEvent;
-use dibs_agent_host::outcome::GuardOutcome;
-use dibs_agent_host::push::McpExtension;
+use yw_agent_host::capabilities::Capabilities;
+use yw_agent_host::event::HostEvent;
+use yw_agent_host::outcome::GuardOutcome;
+use yw_agent_host::push::McpExtension;
 
 use crate::channel::ClaudeChannel;
 use crate::event::HookEvent;
@@ -133,8 +133,8 @@ impl HostAdapter for ClaudeCode {
                 meaning: "the Claude Code command line",
             },
             Probe::HomePath {
-                path: ".claude/plugins/cache/dibs",
-                meaning: "plugins installed from the dibs marketplace",
+                path: ".claude/plugins/cache/yw",
+                meaning: "plugins installed from the yw marketplace",
             },
         ]
     }

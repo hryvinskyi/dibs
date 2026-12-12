@@ -1,5 +1,5 @@
 //! Escalations, members leaving, deleted conversations and the retention through the router: what
-//! dibs writes is from dibs and counts toward no limit, an escalation stands until an arbiter
+//! yw writes is from yw and counts toward no limit, an escalation stands until an arbiter
 //! acknowledges it, a removal releases everything at once, and a cursor behind what the retention
 //! removed is refused.
 
@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Person, World, assert_error};
 
@@ -156,15 +156,11 @@ async fn an_escalation_reaches_the_arbiter_and_the_holder_and_stands_until_the_a
         .iter()
         .find(|event| event["kind"] == "message_posted" && event["payload"]["message"] == message)
         .unwrap();
-    assert_eq!(
-        posted["payload"]["author"],
-        Value::Null,
-        "dibs is no member"
-    );
+    assert_eq!(posted["payload"]["author"], Value::Null, "yw is no member");
 }
 
 #[tokio::test]
-async fn what_dibs_writes_counts_toward_nobodys_limit() {
+async fn what_yw_writes_counts_toward_nobodys_limit() {
     let team = Team::new().await;
     let world = &team.world;
     let urgent = |subject: &str| {

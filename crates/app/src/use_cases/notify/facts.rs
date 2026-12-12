@@ -1,4 +1,4 @@
-//! What dibs stores about the things a member may be told of, read in batches inside one
+//! What yw stores about the things a member may be told of, read in batches inside one
 //! transaction: the sweep that makes notifications and the sender that claims them decide from
 //! these same facts, so a notification the sweep would withdraw is never sent.
 //!
@@ -11,11 +11,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::delivery::DeliverySubject;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{MemberId, MessageId, NotificationId};
-use dibs_domain::message::Person;
-use dibs_domain::notify::{
+use yw_domain::delivery::DeliverySubject;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{MemberId, MessageId, NotificationId};
+use yw_domain::message::Person;
+use yw_domain::notify::{
     EscalationFacts, MessageFacts, NoticeKind, NoticeLine, NotifySubject,
     escalation_notification_withdrawn, inbox_path, message_notification_withdrawn,
 };

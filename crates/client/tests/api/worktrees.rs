@@ -2,16 +2,16 @@
 //! beats, the end of a session, an admin's forced release and the status, each answer parsed into
 //! its type; and a server older than the routes, whose `404` is told apart from a refusal.
 
-use dibs_client::ClientError;
-use dibs_client::api::{
+use yw_client::ClientError;
+use yw_client::api::{
     BeatWorktreesRequest, ConfirmChannel, ForceReleaseWorktreeRequest, ReleaseWorktreeRequest,
     SetChannel, TakeWorktreeRequest, WorktreeBeat, WorktreeOutcome, WorktreeRelease,
 };
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::notify::ChannelKind;
-use dibs_domain::report::MachineId;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{AgentKey, HolderKind, PoolId, WorktreeName};
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::notify::ChannelKind;
+use yw_domain::report::MachineId;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{AgentKey, HolderKind, PoolId, WorktreeName};
 
 use crate::support::{World, client, run, session};
 
@@ -171,14 +171,14 @@ fn beats_keep_holds_a_session_end_releases_them_and_an_admin_forces_one() {
                         worktree: name("worktree1"),
                         holder_session: a,
                         agent: Some(agent("a1")),
-                        seen_at: dibs_test_server::START,
+                        seen_at: yw_test_server::START,
                         branch: None,
                     },
                     WorktreeBeat {
                         worktree: name("worktree2"),
                         holder_session: a,
                         agent: Some(agent("a1")),
-                        seen_at: dibs_test_server::START,
+                        seen_at: yw_test_server::START,
                         branch: None,
                     },
                 ],
@@ -221,13 +221,13 @@ fn beats_keep_holds_a_session_end_releases_them_and_an_admin_forces_one() {
 
 #[test]
 fn a_server_without_the_routes_is_older_than_this_client() {
-    let url = dibs_test_server::fixed_answer(
+    let url = yw_test_server::fixed_answer(
         404,
         "application/json",
         r#"{"error":{"code":"not_found","message":"there is no such route"}}"#,
     )
     .unwrap();
-    let old = client(&url, "dibs_token");
+    let old = client(&url, "yw_token");
     run(async {
         let session = SessionId(3);
         for error in [

@@ -7,26 +7,26 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::escalation::{EscalationReason, EscalationSubject};
-use dibs_domain::event::EventKind;
-use dibs_domain::grant::GrantDecision;
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::{HotRuleRegistry, Note, Recipe};
-use dibs_domain::ids::{EventId, GrantId, ItemId, MemberId, MessageId, SessionId, ThreadId};
-use dibs_domain::item::{ExternalRef, ItemStatus, Priority, SourceId, SourceStatus, Title};
-use dibs_domain::member::{DisplayName, ExternalLogin, Role};
-use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::radar::{BranchName, OverlapKind};
-use dibs_domain::repo::{RemoteUrl, RepoId};
-use dibs_domain::report::{Feedback, FeedbackReason, MachineId, RefusalId, ReportDay, Tally};
-use dibs_domain::review::PrRef;
-use dibs_domain::session::{AgentLabel, CheckoutToken, HostName};
-use dibs_domain::settings::{ProjectSettings, SettingsDocument, SettingsError};
-use dibs_domain::slot::SlotName;
-use dibs_domain::worktree::{PoolId, WorktreeName};
+use yw_domain::area::QualifiedArea;
+use yw_domain::escalation::{EscalationReason, EscalationSubject};
+use yw_domain::event::EventKind;
+use yw_domain::grant::GrantDecision;
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::{HotRuleRegistry, Note, Recipe};
+use yw_domain::ids::{EventId, GrantId, ItemId, MemberId, MessageId, SessionId, ThreadId};
+use yw_domain::item::{ExternalRef, ItemStatus, Priority, SourceId, SourceStatus, Title};
+use yw_domain::member::{DisplayName, ExternalLogin, Role};
+use yw_domain::message::{Body, Importance, SessionLabel, Subject};
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::project::ProjectSlug;
+use yw_domain::radar::{BranchName, OverlapKind};
+use yw_domain::repo::{RemoteUrl, RepoId};
+use yw_domain::report::{Feedback, FeedbackReason, MachineId, RefusalId, ReportDay, Tally};
+use yw_domain::review::PrRef;
+use yw_domain::session::{AgentLabel, CheckoutToken, HostName};
+use yw_domain::settings::{ProjectSettings, SettingsDocument, SettingsError};
+use yw_domain::slot::SlotName;
+use yw_domain::worktree::{PoolId, WorktreeName};
 
 use crate::token::Token;
 
@@ -568,7 +568,7 @@ pub struct Announcement {
     pub message_id: MessageId,
     /// Its thread.
     pub thread_id: ThreadId,
-    /// Why dibs acknowledged it on the holder's behalf as it was sent, by its code, kept as the
+    /// Why yw acknowledged it on the holder's behalf as it was sent, by its code, kept as the
     /// server sends it so that a reason this client does not know yet still reads; `None` while it
     /// waits for the holder, and from a server that does not say.
     #[serde(default)]
@@ -576,9 +576,9 @@ pub struct Announcement {
 }
 
 impl Announcement {
-    /// Why dibs acknowledged the announcement on the holder's behalf, when it did and this client
+    /// Why yw acknowledged the announcement on the holder's behalf, when it did and this client
     /// knows the code (see [`decided_by`]).
-    pub fn dibs_ack(&self) -> Option<GrantDecision> {
+    pub fn yw_ack(&self) -> Option<GrantDecision> {
         decided_by(self.acked_by_dibs.as_deref())
     }
 }
@@ -683,7 +683,7 @@ pub struct Narrowed {
 pub struct TakeOverRequest {
     /// The session taking it.
     pub session_id: SessionId,
-    /// Why, sent to the previous holder. Left out, a dibs server from 0.1.11 on writes the standing
+    /// Why, sent to the previous holder. Left out, a yw server from 0.1.11 on writes the standing
     /// reason, which says how long the claim showed no sign of work; an older server refuses the
     /// request with `invalid_request` naming `reason`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -826,10 +826,10 @@ pub struct OpenEscalation {
     pub subject: EscalationSubject,
     /// How the subject reads.
     pub about: String,
-    /// Who escalated; for one dibs raised on its own, the member it is recorded for, who asked
+    /// Who escalated; for one yw raised on its own, the member it is recorded for, who asked
     /// nothing.
     pub by: Handle,
-    /// Whether dibs raised it on its own, nobody having asked. A server that does not say raised
+    /// Whether yw raised it on its own, nobody having asked. A server that does not say raised
     /// none.
     #[serde(default)]
     pub raised_by_dibs: bool,
@@ -1222,7 +1222,7 @@ pub struct Grant {
     /// When.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
-    /// Who decided it, by its code: `holder`, or why dibs gave it on the holder's behalf. Kept as
+    /// Who decided it, by its code: `holder`, or why yw gave it on the holder's behalf. Kept as
     /// the server sends it, so that a reason this client does not know yet still reads; `None`
     /// from a server that does not say.
     #[serde(default)]
@@ -1286,24 +1286,24 @@ pub struct GrantAsked {
     pub holder: Option<Handle>,
     /// The item of the holder's claim that holds the area.
     pub holder_item: Option<ItemName>,
-    /// The conversation that asks the holder, also when dibs granted the request on the holder's
+    /// The conversation that asks the holder, also when yw granted the request on the holder's
     /// behalf.
     pub thread_id: Option<ThreadId>,
     /// The caller's item.
     pub item: ItemName,
     /// The area.
     pub area: QualifiedArea,
-    /// The grant dibs gave on the holder's behalf as it was asked; `None` otherwise.
+    /// The grant yw gave on the holder's behalf as it was asked; `None` otherwise.
     #[serde(default)]
     pub grant_id: Option<GrantId>,
-    /// Why dibs gave that grant, by its code, kept as the server sends it so that a reason this
+    /// Why yw gave that grant, by its code, kept as the server sends it so that a reason this
     /// client does not know yet still reads; `None` as `grant_id` is.
     #[serde(default)]
     pub decided: Option<String>,
 }
 
 impl GrantAsked {
-    /// Why dibs gave the grant on the holder's behalf, when it gave one and this client knows the
+    /// Why yw gave the grant on the holder's behalf, when it gave one and this client knows the
     /// code (see [`decided_by`]).
     pub fn decision(&self) -> Option<GrantDecision> {
         decided_by(self.decided.as_deref())
@@ -1328,7 +1328,7 @@ pub struct Thread {
     pub item: Option<ItemId>,
     /// Who started it: a member's handle, or `dibs`.
     pub author: Handle,
-    /// Whether dibs started it, in the project's name.
+    /// Whether yw started it, in the project's name.
     #[serde(default)]
     pub system: bool,
     /// Whether it is addressed to every person in the project.
@@ -1349,7 +1349,7 @@ pub struct Message {
     pub thread: ThreadId,
     /// Who wrote it: a member's handle, or `dibs`.
     pub author: Handle,
-    /// Whether dibs wrote it, in the project's name.
+    /// Whether yw wrote it, in the project's name.
     #[serde(default)]
     pub system: bool,
     /// The label of the session it was written from.
@@ -1504,7 +1504,7 @@ pub struct ThreadSummary {
     /// How many of the unread ones a member wrote; `None` from a server that does not split them.
     #[serde(default)]
     pub unread_from_people: Option<u64>,
-    /// How many of the unread ones dibs wrote; `None` from a server that does not split them.
+    /// How many of the unread ones yw wrote; `None` from a server that does not split them.
     #[serde(default)]
     pub unread_from_dibs: Option<u64>,
     /// The member who wrote the newest unread message from people, when there is one and the
@@ -1604,7 +1604,7 @@ pub struct Inbox {
     #[serde(default)]
     pub grant_asks: Vec<GrantAsk>,
     /// How many conversations the caller may read have unread messages from people and from
-    /// dibs; `None` from a server that does not count them.
+    /// yw; `None` from a server that does not count them.
     #[serde(default)]
     pub unread_conversations: Option<UnreadConversations>,
 }
@@ -1615,7 +1615,7 @@ pub struct Inbox {
 pub struct UnreadConversations {
     /// The conversations with unread messages a member wrote.
     pub from_people: u64,
-    /// The conversations with unread messages dibs wrote.
+    /// The conversations with unread messages yw wrote.
     pub from_dibs: u64,
 }
 
@@ -1626,14 +1626,14 @@ impl ThreadSummary {
         self.unread_from_people.unwrap_or(self.unread)
     }
 
-    /// How many of its unread messages dibs wrote; none from a server that does not split them.
+    /// How many of its unread messages yw wrote; none from a server that does not split them.
     pub fn unread_dibs(&self) -> u64 {
         self.unread_from_dibs.unwrap_or(0)
     }
 }
 
 impl Inbox {
-    /// How many conversations have unread messages from people and from dibs: the server's
+    /// How many conversations have unread messages from people and from yw: the server's
     /// counts, or, from a server that does not count them, the threads of the answer counted by
     /// [`ThreadSummary::unread_people`] and [`ThreadSummary::unread_dibs`].
     pub fn unread(&self) -> UnreadConversations {
@@ -1672,7 +1672,7 @@ pub struct GrantAsk {
     /// When it was asked.
     #[serde(with = "time::serde::rfc3339")]
     pub asked_at: OffsetDateTime,
-    /// Whether dibs leaves it to the caller and never grants it on their behalf, because a revoke
+    /// Whether yw leaves it to the caller and never grants it on their behalf, because a revoke
     /// of theirs stands against it; `false` from a server that does not say.
     #[serde(default)]
     pub left_to_holder: bool,
@@ -1752,7 +1752,7 @@ pub struct MarkedRead {
 /// Which messages `POST /v1/threads/read` marks read together.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReadTogether {
-    /// Every message dibs wrote that the caller may read.
+    /// Every message yw wrote that the caller may read.
     FromDibs,
     /// Every message of every conversation filed under this work item that the caller may read.
     Item(ItemId),
@@ -1874,7 +1874,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_announcement_reads_whether_dibs_acknowledged_it_leniently() {
+    fn an_announcement_reads_whether_yw_acknowledged_it_leniently() {
         let announcement = |acked: serde_json::Value| -> Announcement {
             let mut value = json!({
                 "to": "alice", "areas": ["api:billing"], "message_id": 4, "thread_id": 3,
@@ -1885,12 +1885,12 @@ mod tests {
             serde_json::from_value(value).unwrap()
         };
         assert_eq!(
-            announcement(json!("untouched")).dibs_ack(),
+            announcement(json!("untouched")).yw_ack(),
             Some(GrantDecision::Untouched)
         );
         let waiting = announcement(serde_json::Value::Null);
         assert_eq!(waiting.acked_by_dibs, None, "an older server says nothing");
-        assert_eq!(waiting.dibs_ack(), None);
+        assert_eq!(waiting.yw_ack(), None);
         assert_eq!(
             announcement(json!(null)).acked_by_dibs,
             None,
@@ -1898,7 +1898,7 @@ mod tests {
         );
         let later = announcement(json!("a_reason_added_later"));
         assert_eq!(later.acked_by_dibs.as_deref(), Some("a_reason_added_later"));
-        assert_eq!(later.dibs_ack(), None, "an unknown reason still reads");
+        assert_eq!(later.yw_ack(), None, "an unknown reason still reads");
     }
 
     #[test]

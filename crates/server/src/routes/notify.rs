@@ -1,5 +1,5 @@
 //! `GET /v1/me/notify`, `PUT` and `DELETE /v1/me/notify/{kind}` and `POST /v1/me/notify/confirm`:
-//! the caller's own outside channels, which dibs tells them through when something waits for them
+//! the caller's own outside channels, which yw tells them through when something waits for them
 //! and none of their sessions showed it. For people only.
 
 use axum::Json;
@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
-use dibs_domain::notify::ChannelKind;
+use yw_domain::notify::ChannelKind;
 
 use crate::auth::Authed;
 use crate::error::ApiError;

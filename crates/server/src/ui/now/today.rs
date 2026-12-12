@@ -3,8 +3,8 @@
 
 use time::{OffsetDateTime, UtcOffset};
 
-use dibs_app::use_cases::CompletedItem;
-use dibs_domain::item::ItemRepository;
+use yw_app::use_cases::CompletedItem;
+use yw_domain::item::ItemRepository;
 
 use crate::ui::claims::view::ClaimView;
 use crate::ui::links::{LinkContext, LinkedText, PersonView, TicketView};
@@ -108,20 +108,20 @@ mod tests {
     use time::Duration;
     use time::macros::{datetime, offset};
 
-    use dibs_app::named::{NamedClaim, NamedItem};
-    use dibs_app::records::ItemRecord;
-    use dibs_app::use_cases::{HeldItem, ReadyView, StatusView};
-    use dibs_domain::claim::Claim;
-    use dibs_domain::forge::ForgeRegistry;
-    use dibs_domain::handle::Handle;
-    use dibs_domain::handover::ClaimKind;
-    use dibs_domain::hot_rule::HotRuleRegistry;
-    use dibs_domain::ids::{ItemId, MemberId, SessionId};
-    use dibs_domain::item::{ExternalRef, Title};
-    use dibs_domain::ref_scheme::RefSchemeRegistry;
-    use dibs_domain::review::ClaimState;
-    use dibs_domain::session::HostName;
-    use dibs_domain::settings::{ProjectSettings, SettingsDocument};
+    use yw_app::named::{NamedClaim, NamedItem};
+    use yw_app::records::ItemRecord;
+    use yw_app::use_cases::{HeldItem, ReadyView, StatusView};
+    use yw_domain::claim::Claim;
+    use yw_domain::forge::ForgeRegistry;
+    use yw_domain::handle::Handle;
+    use yw_domain::handover::ClaimKind;
+    use yw_domain::hot_rule::HotRuleRegistry;
+    use yw_domain::ids::{ItemId, MemberId, SessionId};
+    use yw_domain::item::{ExternalRef, Title};
+    use yw_domain::ref_scheme::RefSchemeRegistry;
+    use yw_domain::review::ClaimState;
+    use yw_domain::session::HostName;
+    use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
     use crate::ui::claims::view::Scene;
 

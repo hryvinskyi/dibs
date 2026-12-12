@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ids::ItemId;
+use yw_domain::ids::ItemId;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -56,7 +56,7 @@ mod tests {
     use super::*;
     use crate::use_cases::testing::Env;
     use crate::use_cases::{ClaimItem, ClaimItemInput, InitProject, InitProjectInput};
-    use dibs_domain::project::ProjectSlug;
+    use yw_domain::project::ProjectSlug;
 
     #[tokio::test]
     async fn an_item_shows_its_holder() {

@@ -19,13 +19,13 @@ fn heartbeats_since(setup: &Setup, from: usize) -> Vec<String> {
         .collect()
 }
 
-/// `dibs sync --force` for the hook's session, run until it is not held back by a sync started in
+/// `yw sync --force` for the hook's session, run until it is not held back by a sync started in
 /// the background; answers its exit status and what it printed.
 fn sync(setup: &Setup, cwd: &Path) -> (i32, Value) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let out = setup
-            .dibs_as("bob", cwd)
+            .yw_as("bob", cwd)
             .args(["sync", "--force", "--json", "--host", "neutral"])
             .args(["--session", SESSION])
             .output()
@@ -52,7 +52,7 @@ fn edit(setup: &Setup, cwd: &Path, path: &str) {
         "tool": {"kind": "edit", "paths": [path]},
     });
     let out = setup
-        .dibs_as("bob", cwd)
+        .yw_as("bob", cwd)
         .args(["hook", "neutral", "before-tool"])
         .write_stdin(event.to_string())
         .output()
@@ -69,7 +69,7 @@ fn an_edit_let_through_while_the_server_is_down_reaches_the_next_heartbeat() {
         vec!["new", "gh:acme/api#1", "--title", "Billing work"],
         vec!["claim", "gh:acme/api#1"],
     ] {
-        let out = setup.dibs_as("bob", &api).args(&args).output().unwrap();
+        let out = setup.yw_as("bob", &api).args(&args).output().unwrap();
         assert_eq!(status(&out), 0, "{args:?}: {}", text(&out.stderr));
     }
     let (code, _) = sync(&setup, &api);
@@ -79,11 +79,7 @@ fn an_edit_let_through_while_the_server_is_down_reaches_the_next_heartbeat() {
     edit(&setup, &api, "src/billing/invoice.rs");
     let before = setup.server.requests();
     setup.server.start_again().unwrap();
-    let out = setup
-        .dibs_as("bob", &api)
-        .args(["status"])
-        .output()
-        .unwrap();
+    let out = setup.yw_as("bob", &api).args(["status"]).output().unwrap();
     assert_eq!(status(&out), 0, "{}", text(&out.stderr));
     let (code, _) = sync(&setup, &api);
     assert_eq!(code, 0);
@@ -107,7 +103,7 @@ fn the_next_heartbeat_carries_an_unchecked_edit_once_and_a_failed_sync_keeps_it(
         vec!["new", "gh:acme/api#1", "--title", "Billing work"],
         vec!["claim", "gh:acme/api#1"],
     ] {
-        let out = setup.dibs_as("bob", &api).args(&args).output().unwrap();
+        let out = setup.yw_as("bob", &api).args(&args).output().unwrap();
         assert_eq!(status(&out), 0, "{args:?}: {}", text(&out.stderr));
     }
     let (code, synced) = sync(&setup, &api);
@@ -119,11 +115,7 @@ fn the_next_heartbeat_carries_an_unchecked_edit_once_and_a_failed_sync_keeps_it(
     let (failed, _) = sync(&setup, &api);
     assert_ne!(failed, 0, "the server could not be reached");
     setup.server.start_again().unwrap();
-    let out = setup
-        .dibs_as("bob", &api)
-        .args(["status"])
-        .output()
-        .unwrap();
+    let out = setup.yw_as("bob", &api).args(["status"]).output().unwrap();
     assert_eq!(status(&out), 0, "{}", text(&out.stderr));
 
     let before = setup.server.requests();

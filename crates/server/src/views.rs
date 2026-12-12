@@ -9,34 +9,34 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use dibs_app::named::{
+use yw_app::named::{
     ItemName, NamedClaim, NamedEvent, NamedGrant, NamedItem, NamedMessage, NamedSummary,
     NamedThread, NamedToken, NamedVerdict,
 };
-use dibs_app::records::{MemberRecord, SessionRecord};
-use dibs_app::use_cases::{
+use yw_app::records::{MemberRecord, SessionRecord};
+use yw_app::use_cases::{
     Acknowledged, DeliverableMessage, ExcludedEntry, FollowedEvent, HeldItem, NamedNotReady,
     NamedOverlap, NoSessionAtWork, PendingGrantAsk, ReadyEntry, ReadyView as ReadyList,
     RecipientAck, RecipientStatus, UnackedMessage, UnreadConversations,
 };
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::delivery::Delivery;
-use dibs_domain::edit::{HeldReason, Verdict};
-use dibs_domain::event::EventKind;
-use dibs_domain::grant::GrantDecision;
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::{HotRuleKind, Note, Recipe};
-use dibs_domain::ids::{EventId, GrantId, ItemId, MemberId, MessageId, SessionId, ThreadId};
-use dibs_domain::item::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::delivery::Delivery;
+use yw_domain::edit::{HeldReason, Verdict};
+use yw_domain::event::EventKind;
+use yw_domain::grant::GrantDecision;
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::{HotRuleKind, Note, Recipe};
+use yw_domain::ids::{EventId, GrantId, ItemId, MemberId, MessageId, SessionId, ThreadId};
+use yw_domain::item::{
     ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceStatus, Title,
 };
-use dibs_domain::member::{DisplayName, ExternalLogin, Role};
-use dibs_domain::message::{Body, Importance, Recipients, SessionLabel, Subject};
-use dibs_domain::paths::RepoPath;
-use dibs_domain::radar::{BranchName, BranchSourceKind, OrderRule, OverlapKind, OverlapOrder};
-use dibs_domain::repo::{RemoteUrl, RepoId};
-use dibs_domain::review::{PrRef, Review};
-use dibs_domain::session::{AgentLabel, HostName};
+use yw_domain::member::{DisplayName, ExternalLogin, Role};
+use yw_domain::message::{Body, Importance, Recipients, SessionLabel, Subject};
+use yw_domain::paths::RepoPath;
+use yw_domain::radar::{BranchName, BranchSourceKind, OrderRule, OverlapKind, OverlapOrder};
+use yw_domain::repo::{RemoteUrl, RepoId};
+use yw_domain::review::{PrRef, Review};
+use yw_domain::session::{AgentLabel, HostName};
 
 use crate::error::ApiError;
 
@@ -550,7 +550,7 @@ pub struct GrantView {
     /// When.
     #[serde(serialize_with = "time::serde::rfc3339::serialize")]
     pub created_at: OffsetDateTime,
-    /// Who decided it: `holder`, or why dibs gave it on the holder's behalf (`untouched`,
+    /// Who decided it: `holder`, or why yw gave it on the holder's behalf (`untouched`,
     /// `in_review`, `idle`, `waited`).
     pub decided: GrantDecision,
 }
@@ -756,7 +756,7 @@ pub struct ThreadView {
     pub item: Option<ItemId>,
     /// Who started it: a member's handle, or `dibs`.
     pub author: String,
-    /// Whether dibs started it, in the project's name.
+    /// Whether yw started it, in the project's name.
     pub system: bool,
     /// Whether it is addressed to every person in the project.
     pub to_project: bool,
@@ -793,8 +793,8 @@ pub struct MessageView {
     pub thread: ThreadId,
     /// Who wrote it: a member's handle, or `dibs`.
     pub author: String,
-    /// Whether dibs wrote it, in the project's name: it counts toward no limit and is shown as
-    /// from dibs.
+    /// Whether yw wrote it, in the project's name: it counts toward no limit and is shown as
+    /// from yw.
     pub system: bool,
     /// The label of the session it was written from.
     pub label: SessionLabel,
@@ -973,7 +973,7 @@ pub struct GrantAskView {
     /// When it was asked.
     #[serde(serialize_with = "time::serde::rfc3339::serialize")]
     pub asked_at: OffsetDateTime,
-    /// Whether dibs left it to the caller for good and no longer decides it on their behalf.
+    /// Whether yw left it to the caller for good and no longer decides it on their behalf.
     pub left_to_holder: bool,
 }
 
@@ -1028,7 +1028,7 @@ pub struct ThreadSummaryView {
     pub unread: u64,
     /// How many of the unread ones a member wrote.
     pub unread_from_people: u64,
-    /// How many of the unread ones dibs wrote, in whoever's name the conversation was started.
+    /// How many of the unread ones yw wrote, in whoever's name the conversation was started.
     pub unread_from_dibs: u64,
     /// The member who wrote the newest unread message from people, when there is one.
     pub last_unread_from: Option<Handle>,
@@ -1064,7 +1064,7 @@ impl ThreadSummaryView {
 pub struct UnreadConversationsView {
     /// The conversations with unread messages a member wrote.
     pub from_people: u64,
-    /// The conversations with unread messages dibs wrote.
+    /// The conversations with unread messages yw wrote.
     pub from_dibs: u64,
 }
 
@@ -1173,12 +1173,12 @@ mod tests {
     use serde_json::json;
     use time::macros::datetime;
 
-    use dibs_domain::claim::{Claim, ClaimAreas, Holder};
-    use dibs_domain::edit::PathVerdict;
-    use dibs_domain::hot_rule::HotRuleRegistry;
-    use dibs_domain::ids::MemberId;
-    use dibs_domain::paths::RepoPath;
-    use dibs_domain::radar::{BranchSource, RecordedBranch};
+    use yw_domain::claim::{Claim, ClaimAreas, Holder};
+    use yw_domain::edit::PathVerdict;
+    use yw_domain::hot_rule::HotRuleRegistry;
+    use yw_domain::ids::MemberId;
+    use yw_domain::paths::RepoPath;
+    use yw_domain::radar::{BranchSource, RecordedBranch};
 
     use super::*;
 
@@ -1201,7 +1201,7 @@ mod tests {
             claimed_at: datetime!(2026-01-02 03:04:05 UTC),
             renewed_at: datetime!(2026-01-02 03:04:05 UTC),
             last_seen: datetime!(2026-01-02 03:05:00 UTC),
-            state: dibs_domain::review::ClaimState::Working,
+            state: yw_domain::review::ClaimState::Working,
             branches: std::collections::BTreeMap::from([
                 (
                     RepoId::parse("api").unwrap(),
@@ -1218,7 +1218,7 @@ mod tests {
                     ),
                 ),
             ]),
-            kind: dibs_domain::handover::ClaimKind::Feature,
+            kind: yw_domain::handover::ClaimKind::Feature,
             pending: std::collections::BTreeMap::new(),
         };
         let view = serde_json::to_value(ClaimView::of(NamedClaim {
@@ -1244,7 +1244,7 @@ mod tests {
             })
         );
         let reviewing = Claim {
-            state: dibs_domain::review::ClaimState::InReview(
+            state: yw_domain::review::ClaimState::InReview(
                 Review::new(
                     BTreeSet::from([PrRef::parse("acme/api#12").unwrap()]),
                     datetime!(2026-01-03 10:00 UTC),
@@ -1266,7 +1266,7 @@ mod tests {
         );
         let debt_view = serde_json::to_value(ClaimView::of(NamedClaim {
             claim: Claim {
-                kind: dibs_domain::handover::ClaimKind::Debt,
+                kind: yw_domain::handover::ClaimKind::Debt,
                 ..claim.clone()
             },
             holder: handle("alice"),
@@ -1276,7 +1276,7 @@ mod tests {
         let mut waiting = claim;
         waiting.pending.insert(
             QualifiedArea::parse("api:search").unwrap(),
-            dibs_domain::handover::PendingArea {
+            yw_domain::handover::PendingArea {
                 from: ItemId(7),
                 asked_at: Some(datetime!(2026-01-02 03:06:00 UTC)),
                 escalated_at: None,
@@ -1297,9 +1297,9 @@ mod tests {
 
     #[test]
     fn an_event_shows_its_kind_payload_and_the_handles_it_names() {
-        use dibs_app::records::MessageRecord;
-        use dibs_domain::event::{Event, MessagePosted};
-        use dibs_domain::ids::ProjectId;
+        use yw_app::records::MessageRecord;
+        use yw_domain::event::{Event, MessagePosted};
+        use yw_domain::ids::ProjectId;
 
         let event = Event {
             id: EventId(12),
@@ -1328,14 +1328,14 @@ mod tests {
             record: MessageRecord {
                 id: MessageId(5),
                 thread: ThreadId(4),
-                author: dibs_domain::message::Author::Member(MemberId(7)),
+                author: yw_domain::message::Author::Member(MemberId(7)),
                 label: SessionLabel::parse("web").unwrap(),
                 body: Body::parse("line one\nline two").unwrap(),
                 importance: Importance::High,
                 ack_required: true,
                 created_at: datetime!(2026-01-02 03:04:05 UTC),
             },
-            author: dibs_app::named::AuthorName::Member(handle("alice")),
+            author: yw_app::named::AuthorName::Member(handle("alice")),
         };
         let followed = serde_json::to_value(EventView::followed(FollowedEvent {
             event: named,
@@ -1354,17 +1354,17 @@ mod tests {
 
         let from_dibs = NamedMessage {
             record: MessageRecord {
-                author: dibs_domain::message::Author::System,
+                author: yw_domain::message::Author::System,
                 label: SessionLabel::parse("dibs").unwrap(),
                 ..message.record
             },
-            author: dibs_app::named::AuthorName::Dibs,
+            author: yw_app::named::AuthorName::Dibs,
         };
         let shown = serde_json::to_value(MessageView::of(from_dibs)).unwrap();
         assert_eq!(
             (&shown["author"], &shown["system"], &shown["label"]),
             (&json!("dibs"), &json!(true), &json!("dibs")),
-            "what dibs wrote is from dibs and from no member"
+            "what yw wrote is from yw and from no member"
         );
     }
 

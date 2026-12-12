@@ -8,7 +8,7 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Person, World};
 use crate::ui_support::{Browser, Page, claim, sign_in};
@@ -481,13 +481,13 @@ async fn the_inspector_shows_the_ticket_its_areas_and_the_command_with_every_ref
         "{shown}"
     );
     assert!(
-        shown.contains(r#"<button type="button" hidden data-copy="dibs claim gh:acme/widgets#20 --area api:billing">Copy</button>"#),
+        shown.contains(r#"<button type="button" hidden data-copy="yw claim gh:acme/widgets#20 --area api:billing">Copy</button>"#),
         "{shown}"
     );
     let markup = command_markup(shown);
     assert!(
         markup.contains(&format!(
-            r#"dibs claim <a class="lnk" href="/ui/queue/{}">gh:acme/widgets#20</a>"#,
+            r#"yw claim <a class="lnk" href="/ui/queue/{}">gh:acme/widgets#20</a>"#,
             seeded.touches
         )),
         "{markup}"
@@ -498,7 +498,7 @@ async fn the_inspector_shows_the_ticket_its_areas_and_the_command_with_every_ref
     );
     let (visible, copied) = command(shown);
     assert_eq!(visible, copied);
-    assert_eq!(visible, "dibs claim gh:acme/widgets#20 --area api:billing");
+    assert_eq!(visible, "yw claim gh:acme/widgets#20 --area api:billing");
 }
 
 /// The markup of the command the inspector prints.
@@ -554,10 +554,10 @@ async fn a_reference_a_shell_would_run_is_quoted_and_the_command_shown_is_the_on
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
     let shown = inspector(&page);
     let (visible, copied) = command(shown);
-    assert_eq!(copied, "dibs claim 'x:$(touch pwned)'");
+    assert_eq!(copied, "yw claim 'x:$(touch pwned)'");
     assert_eq!(visible, copied);
     assert!(
-        shown.contains(r#"data-copy="dibs claim &#39;x:$(touch pwned)&#39;""#),
+        shown.contains(r#"data-copy="yw claim &#39;x:$(touch pwned)&#39;""#),
         "{shown}"
     );
 }
@@ -571,7 +571,7 @@ async fn a_ticket_without_a_reference_is_claimed_by_its_bare_id_and_still_shown_
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
     let shown = inspector(&page);
     let (visible, copied) = command(shown);
-    assert_eq!(copied, format!("dibs claim {local}"));
+    assert_eq!(copied, format!("yw claim {local}"));
     assert_eq!(visible, copied);
     assert!(
         shown.contains(&format!(r##"title="#{local}">#{local}</a>"##)),
@@ -728,7 +728,7 @@ async fn a_ready_ticket_shows_its_tracker_status_a_free_area_and_a_ticket_withou
         "{shown}"
     );
     assert!(
-        shown.contains(r#"data-copy="dibs claim gh:acme/widgets#21 --area api:search""#),
+        shown.contains(r#"data-copy="yw claim gh:acme/widgets#21 --area api:search""#),
         "{shown}"
     );
     let plain = seeded.page(&format!("/ui/queue/{}", seeded.plain)).await;
@@ -742,7 +742,7 @@ async fn a_ready_ticket_shows_its_tracker_status_a_free_area_and_a_ticket_withou
         "{shown}"
     );
     assert!(
-        shown.contains(r#"data-copy="dibs claim gh:acme/widgets#23""#),
+        shown.contains(r#"data-copy="yw claim gh:acme/widgets#23""#),
         "{shown}"
     );
 }

@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use dibs_domain::edit::EditCheckRefused;
-use dibs_domain::event::{EventKind, FeedbackGiven};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::paths::RepoPath;
-use dibs_domain::report::{Feedback, FeedbackReason, RefusalId, Tally};
+use yw_domain::edit::EditCheckRefused;
+use yw_domain::event::{EventKind, FeedbackGiven};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::paths::RepoPath;
+use yw_domain::report::{Feedback, FeedbackReason, RefusalId, Tally};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -154,8 +154,8 @@ mod tests {
         assert_eq!(
             conflict,
             Feedback::Conflict {
-                repo: dibs_domain::repo::RepoId::implicit(),
-                area: Some(dibs_domain::area::QualifiedArea::parse("default:billing").unwrap()),
+                repo: yw_domain::repo::RepoId::implicit(),
+                area: Some(yw_domain::area::QualifiedArea::parse("default:billing").unwrap()),
             }
         );
         let kinds = env.kinds_after(before).await;

@@ -1,6 +1,6 @@
-//! A release archive of one platform: `dibs-<version>-<target>.tar.gz` holding
-//! `dibs-<version>-<target>/dibs`, or for Windows `dibs-<version>-<target>.zip` holding
-//! `dibs-<version>-<target>/dibs.exe`. Only that one file is read, into memory and no larger than
+//! A release archive of one platform: `yw-<version>-<target>.tar.gz` holding
+//! `yw-<version>-<target>/yw`, or for Windows `yw-<version>-<target>.zip` holding
+//! `yw-<version>-<target>/yw.exe`. Only that one file is read, into memory and no larger than
 //! [`ARCHIVE_LIMIT`]; nothing of an archive is written to disk as it lies there.
 
 use std::io::{Cursor, Read};
@@ -51,7 +51,7 @@ impl Platform {
         Self {
             target: target.to_owned(),
             format: if windows { Format::Zip } else { Format::TarGz },
-            binary: if windows { "dibs.exe" } else { "dibs" },
+            binary: if windows { "yw.exe" } else { "yw" },
         }
     }
 
@@ -62,24 +62,24 @@ impl Platform {
 
     /// The name of this platform's archive of `version`.
     pub fn archive(&self, version: &Version) -> String {
-        format!("dibs-{version}-{}.{}", self.target, self.format.extension())
+        format!("yw-{version}-{}.{}", self.target, self.format.extension())
     }
 
     /// The name of this platform's archive with `<version>` in place of a version.
     pub fn archive_pattern(&self) -> String {
-        format!("dibs-<version>-{}.{}", self.target, self.format.extension())
+        format!("yw-<version>-{}.{}", self.target, self.format.extension())
     }
 
     /// The version an archive name of this platform carries.
     pub fn version_of(&self, name: &str) -> Option<Version> {
         let suffix = format!("-{}.{}", self.target, self.format.extension());
-        let version = name.strip_prefix("dibs-")?.strip_suffix(suffix.as_str())?;
+        let version = name.strip_prefix("yw-")?.strip_suffix(suffix.as_str())?;
         Version::parse(version).ok()
     }
 
     /// The path of the binary inside this platform's archive of `version`.
     pub fn inner(&self, version: &Version) -> String {
-        format!("dibs-{version}-{}/{}", self.target, self.binary)
+        format!("yw-{version}-{}/{}", self.target, self.binary)
     }
 
     /// The binary `archive` (named `asset`) holds for `version`.
@@ -183,24 +183,24 @@ mod tests {
         let mac = Platform::new("aarch64-apple-darwin");
         assert_eq!(
             mac.archive(&version),
-            "dibs-1.2.3-aarch64-apple-darwin.tar.gz"
+            "yw-1.2.3-aarch64-apple-darwin.tar.gz"
         );
-        assert_eq!(mac.inner(&version), "dibs-1.2.3-aarch64-apple-darwin/dibs");
+        assert_eq!(mac.inner(&version), "yw-1.2.3-aarch64-apple-darwin/yw");
         let windows = Platform::new("x86_64-pc-windows-msvc");
         assert_eq!(
             windows.archive(&version),
-            "dibs-1.2.3-x86_64-pc-windows-msvc.zip"
+            "yw-1.2.3-x86_64-pc-windows-msvc.zip"
         );
         assert_eq!(
             windows.inner(&version),
-            "dibs-1.2.3-x86_64-pc-windows-msvc/dibs.exe"
+            "yw-1.2.3-x86_64-pc-windows-msvc/yw.exe"
         );
         assert_eq!(
-            windows.version_of("dibs-1.2.3-rc.1-x86_64-pc-windows-msvc.zip"),
+            windows.version_of("yw-1.2.3-rc.1-x86_64-pc-windows-msvc.zip"),
             Some(Version::parse("1.2.3-rc.1").unwrap())
         );
         assert_eq!(
-            windows.version_of("dibs-1.2.3-x86_64-pc-windows-msvc.tar.gz"),
+            windows.version_of("yw-1.2.3-x86_64-pc-windows-msvc.tar.gz"),
             None
         );
     }
@@ -210,14 +210,14 @@ mod tests {
         let version = Version::new(0, 2, 0);
         let linux = Platform::new("x86_64-unknown-linux-gnu");
         let archive = tar_gz(&[
-            ("dibs-0.2.0-x86_64-unknown-linux-gnu/README.md", b"read me"),
-            ("dibs-0.2.0-x86_64-unknown-linux-gnu/dibs", b"the binary"),
+            ("yw-0.2.0-x86_64-unknown-linux-gnu/README.md", b"read me"),
+            ("yw-0.2.0-x86_64-unknown-linux-gnu/yw", b"the binary"),
         ]);
         assert_eq!(
             linux.binary_in(&archive, "a.tar.gz", &version).unwrap(),
             b"the binary"
         );
-        let elsewhere = tar_gz(&[("dibs", b"the binary")]);
+        let elsewhere = tar_gz(&[("yw", b"the binary")]);
         assert!(matches!(
             linux.binary_in(&elsewhere, "a.tar.gz", &version),
             Err(UpdateError::NoBinary { .. })
@@ -230,8 +230,8 @@ mod tests {
         let version = Version::new(0, 2, 0);
         let windows = Platform::new("aarch64-pc-windows-msvc");
         for path in [
-            "dibs-0.2.0-aarch64-pc-windows-msvc/dibs.exe",
-            "dibs-0.2.0-aarch64-pc-windows-msvc\\dibs.exe",
+            "yw-0.2.0-aarch64-pc-windows-msvc/yw.exe",
+            "yw-0.2.0-aarch64-pc-windows-msvc\\yw.exe",
         ] {
             let archive = zip_of(&[(path, b"the exe")]);
             assert_eq!(

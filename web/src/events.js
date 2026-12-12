@@ -29,8 +29,8 @@ export class ContractError extends Error {
  * @typedef {object} StreamMessage
  * @property {number} id
  * @property {number} thread
- * @property {string} author the author's handle, or `dibs` for what dibs wrote
- * @property {boolean} system whether dibs wrote it, in the project's name
+ * @property {string} author the author's handle, or `dibs` for what yw wrote
+ * @property {boolean} system whether yw wrote it, in the project's name
  * @property {string} label the label of the session it was written from
  * @property {string} body plain text, never markup
  * @property {Importance} importance

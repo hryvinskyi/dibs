@@ -2,9 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use dibs_client::api::{ClaimRequest, NewItem, NewMember};
-use dibs_domain::member::Role;
-use dibs_domain::settings::SettingsDocument;
+use yw_client::api::{ClaimRequest, NewItem, NewMember};
+use yw_domain::member::Role;
+use yw_domain::settings::SettingsDocument;
 
 use crate::support::{World, client, run, session};
 
@@ -43,7 +43,7 @@ fn an_admin_adds_a_member_whose_token_signs_in_until_rotated() {
         let carol = client(&world.server.url(), rotated.token.expose());
         assert!(carol.me().await.is_ok());
 
-        let prefix: String = rotated.token.expose()["dibs_".len()..]
+        let prefix: String = rotated.token.expose()["yw_".len()..]
             .chars()
             .take(8)
             .collect();
@@ -138,15 +138,15 @@ fn an_admin_force_releases_any_claim() {
 }
 
 #[test]
-fn an_escalation_a_removal_and_a_deletion_read_back_typed_and_from_dibs() {
-    use dibs_client::api::{EscalationRequest, InboxRequest};
-    use dibs_domain::escalation::{EscalationReason, EscalationSubject};
+fn an_escalation_a_removal_and_a_deletion_read_back_typed_and_from_yw() {
+    use yw_client::api::{EscalationRequest, InboxRequest};
+    use yw_domain::escalation::{EscalationReason, EscalationSubject};
 
     let world = World::new();
     let alice = world.client(&world.alice);
     let bob = world.client(&world.bob);
     run(async {
-        let mut settings = dibs_test_server::two_repositories();
+        let mut settings = yw_test_server::two_repositories();
         settings["arbiters"] = serde_json::json!(["alice"]);
         let document: SettingsDocument = serde_json::from_value(settings).unwrap();
         alice.apply_settings(&document).await.unwrap();
@@ -176,7 +176,7 @@ fn an_escalation_a_removal_and_a_deletion_read_back_typed_and_from_dibs() {
         assert_eq!(thread.messages[0].author.as_str(), "dibs");
         assert!(
             !thread.thread.system,
-            "bob started it; dibs wrote in it for him"
+            "bob started it; yw wrote in it for him"
         );
         let inbox = alice
             .inbox(InboxRequest {

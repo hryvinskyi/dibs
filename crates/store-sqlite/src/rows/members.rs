@@ -4,11 +4,11 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{MemberRows, StoreResult};
-use dibs_app::records::MemberRecord;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{MemberId, ProjectId};
-use dibs_domain::member::{DisplayName, ExternalLogin};
+use yw_app::ports::{MemberRows, StoreResult};
+use yw_app::records::MemberRecord;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{MemberId, ProjectId};
+use yw_domain::member::{DisplayName, ExternalLogin};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, name, nanos, opt_nanos};

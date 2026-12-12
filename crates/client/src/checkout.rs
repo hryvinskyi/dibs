@@ -1,4 +1,4 @@
-//! A checkout's configuration: the `.dibs.toml` nearest to a directory, the repository of the
+//! A checkout's configuration: the `.yw.toml` nearest to a directory, the repository of the
 //! project it governs, and paths turned into the repository-relative form the server reads.
 //!
 //! The nearest file wins, and the search never leaves the git repository it starts in: it stops at
@@ -14,7 +14,7 @@
 //!
 //! A file a branch can carry never configures a pool of worktrees: the pool's commands would run
 //! on the machine of every member who checks the branch out. A `[worktrees]` or `[pool_worktree]`
-//! table found in a `.dibs.toml` is therefore never acted on; the rest of the file still applies,
+//! table found in a `.yw.toml` is therefore never acted on; the rest of the file still applies,
 //! and the checkout says where such a table belongs instead.
 
 use std::fs;
@@ -24,11 +24,11 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use thiserror::Error;
 
-use dibs_domain::paths::RelPath;
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::repo::{RemoteUrl, RepoId};
-use dibs_domain::session::CheckoutToken;
-use dibs_domain::settings::{CheckoutRefused, ProjectSettings, RepoSpec};
+use yw_domain::paths::RelPath;
+use yw_domain::project::ProjectSlug;
+use yw_domain::repo::{RemoteUrl, RepoId};
+use yw_domain::session::CheckoutToken;
+use yw_domain::settings::{CheckoutRefused, ProjectSettings, RepoSpec};
 
 use crate::api::Me;
 use crate::checkout_token::{CheckoutKey, checkout_token};
@@ -38,9 +38,9 @@ use crate::server_url::ServerUrl;
 use crate::worktree_pool::{MARKER_FILE, SETTINGS_FILE, settings_file};
 
 /// The name of a checkout's configuration file.
-pub const FILE_NAME: &str = ".dibs.toml";
+pub const FILE_NAME: &str = ".yw.toml";
 
-/// What a `.dibs.toml` says.
+/// What a `.yw.toml` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckoutConfig {
     /// The server.
@@ -49,16 +49,16 @@ pub struct CheckoutConfig {
     pub project: ProjectSlug,
     /// Which of the project's repositories this checkout is; absent for a project with one.
     pub repo: Option<RepoId>,
-    /// The tables about a pool of worktrees the file holds, which dibs never acts on there.
+    /// The tables about a pool of worktrees the file holds, which yw never acts on there.
     pub ignored: Vec<IgnoredTable>,
 }
 
-/// A table about a pool of worktrees found in a `.dibs.toml`, where dibs never reads one.
+/// A table about a pool of worktrees found in a `.yw.toml`, where yw never reads one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IgnoredTable {
     /// `[worktrees]`: the pool a checkout lends, which belongs in its git directory.
     Worktrees,
-    /// `[pool_worktree]`: the mark of a pool worktree, which dibs keeps in the worktree's git
+    /// `[pool_worktree]`: the mark of a pool worktree, which yw keeps in the worktree's git
     /// directory itself.
     PoolWorktree,
 }
@@ -83,7 +83,7 @@ struct ConfigFile {
     pool_worktree: Option<toml::Value>,
 }
 
-/// A checkout: the directory its paths are relative to, the `.dibs.toml` that governs it, and what
+/// A checkout: the directory its paths are relative to, the `.yw.toml` that governs it, and what
 /// the file says. The file lies at the root, except in a linked worktree governed by its main work
 /// tree's file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,7 +190,7 @@ pub enum GovernRefused {
 /// The token belongs to another project than the checkout names.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 #[error(
-    "this checkout belongs to the project '{configured}', but the token signs in to the project '{signed_in}'; sign in to '{configured}' with dibs login"
+    "this checkout belongs to the project '{configured}', but the token signs in to the project '{signed_in}'; sign in to '{configured}' with yw login"
 )]
 pub struct ProjectMismatch {
     /// The project the checkout names.
@@ -200,7 +200,7 @@ pub struct ProjectMismatch {
 }
 
 impl Checkout {
-    /// The checkout whose `.dibs.toml` is nearest to `start`: in `start` itself or the closest
+    /// The checkout whose `.yw.toml` is nearest to `start`: in `start` itself or the closest
     /// directory above it within the same git repository. The search stops at the first directory
     /// holding a `.git` entry, whether a directory or a file; there a linked worktree without a file
     /// of its own is governed by the file at the top of its main work tree, its root still its own.
@@ -328,7 +328,7 @@ impl Checkout {
     }
 
     /// The sentence telling the person that the file holds tables about a pool of worktrees,
-    /// which dibs never reads from it, and where each belongs; `None` when it holds none.
+    /// which yw never reads from it, and where each belongs; `None` when it holds none.
     pub fn ignored_tables(&self) -> Option<String> {
         if self.config.ignored.is_empty() {
             return None;
@@ -341,7 +341,7 @@ impl Checkout {
             .collect();
         let dirs = GitDirs::around(&self.root);
         let mut sentence = format!(
-            "{} holds {}, which dibs does not read from a .dibs.toml: a command in a file a branch can carry would run on the machine of every member who checks it out.",
+            "{} holds {}, which yw does not read from a .yw.toml: a command in a file a branch can carry would run on the machine of every member who checks it out.",
             self.file.display(),
             headers.join(" and ")
         );
@@ -356,7 +356,7 @@ impl Checkout {
         }
         if self.config.ignored.contains(&IgnoredTable::PoolWorktree) {
             sentence.push_str(&format!(
-                " Delete the [pool_worktree] table: dibs marks a pool worktree itself, in {MARKER_FILE} of the worktree's git directory."
+                " Delete the [pool_worktree] table: yw marks a pool worktree itself, in {MARKER_FILE} of the worktree's git directory."
             ));
         }
         sentence.push_str(" The rest of the file applies as before.");
@@ -517,8 +517,8 @@ fn same_root_component(a: Component<'_>, b: Component<'_>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::hot_rule::HotRuleRegistry;
-    use dibs_domain::settings::SettingsDocument;
+    use yw_domain::hot_rule::HotRuleRegistry;
+    use yw_domain::settings::SettingsDocument;
 
     use super::*;
     use crate::api::{Member, ProjectRef};
@@ -529,7 +529,7 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    const API: &str = "server = \"https://dibs.example.com\"\nproject = \"acme\"\nrepo = \"api\"\n";
+    const API: &str = "server = \"https://yw.example.com\"\nproject = \"acme\"\nrepo = \"api\"\n";
 
     #[test]
     fn the_nearest_file_wins_for_a_nested_checkout() {
@@ -539,7 +539,7 @@ mod tests {
         write(&outer.join(FILE_NAME), API);
         write(
             &inner.join(FILE_NAME),
-            "server = \"https://dibs.example.com/\"\nproject = \"acme\"\nrepo = \"web\"\n",
+            "server = \"https://yw.example.com/\"\nproject = \"acme\"\nrepo = \"web\"\n",
         );
         fs::create_dir_all(inner.join("src/deep")).unwrap();
         fs::create_dir_all(outer.join("src")).unwrap();
@@ -549,7 +549,7 @@ mod tests {
             .unwrap();
         assert_eq!(found.root(), inner);
         assert_eq!(found.config().repo.as_ref().unwrap().as_str(), "web");
-        assert_eq!(found.config().server.as_str(), "https://dibs.example.com");
+        assert_eq!(found.config().server.as_str(), "https://yw.example.com");
 
         let outer_found = Checkout::discover(&outer.join("src")).unwrap().unwrap();
         assert_eq!(outer_found.root(), outer);
@@ -591,7 +591,7 @@ mod tests {
         fs::create_dir_all(configured.join(".git")).unwrap();
         write(
             &configured.join(FILE_NAME),
-            "server = \"https://dibs.example.com\"\nproject = \"acme\"\nrepo = \"web\"\n",
+            "server = \"https://yw.example.com\"\nproject = \"acme\"\nrepo = \"web\"\n",
         );
         fs::create_dir_all(configured.join("app")).unwrap();
         let own = Checkout::discover(&configured.join("app"))
@@ -614,7 +614,7 @@ mod tests {
         for (text, needle) in [
             ("server = \"https://x.example.com\"\n", "project"),
             (
-                "server = \"dibs.example.com\"\nproject = \"acme\"\n",
+                "server = \"yw.example.com\"\nproject = \"acme\"\n",
                 "not a server address",
             ),
             (
@@ -711,7 +711,7 @@ mod tests {
 
         write(
             &worktree.join(FILE_NAME),
-            "server = \"https://dibs.example.com\"\nproject = \"acme\"\nrepo = \"web\"\n",
+            "server = \"https://yw.example.com\"\nproject = \"acme\"\nrepo = \"web\"\n",
         );
         let own = Checkout::discover(&worktree.join("src")).unwrap().unwrap();
         assert_eq!(own.file(), worktree.join(FILE_NAME), "its own file wins");
@@ -767,11 +767,11 @@ mod tests {
         );
         let said = checkout.ignored_tables().unwrap();
         for part in [
-            "holds [worktrees] and [pool_worktree], which dibs does not read from a .dibs.toml",
+            "holds [worktrees] and [pool_worktree], which yw does not read from a .yw.toml",
             "every member who checks it out",
             &format!(
                 "Move the [worktrees] table to {}",
-                plain(&root.join(".git").join("dibs").join("worktrees.toml")).display()
+                plain(&root.join(".git").join("yw").join("worktrees.toml")).display()
             ),
             "Delete the [pool_worktree] table",
             "The rest of the file applies as before.",
@@ -802,7 +802,7 @@ mod tests {
         Checkout::new(
             PathBuf::from("/work/api"),
             CheckoutConfig {
-                server: ServerUrl::parse("https://dibs.example.com").unwrap(),
+                server: ServerUrl::parse("https://yw.example.com").unwrap(),
                 project: ProjectSlug::parse("acme").unwrap(),
                 repo: repo.map(|id| RepoId::parse(id).unwrap()),
                 ignored: Vec::new(),
@@ -877,7 +877,7 @@ mod tests {
                 handle: "alice".parse().unwrap(),
                 display_name: "Alice".parse().unwrap(),
                 external_login: None,
-                role: dibs_domain::member::Role::Member,
+                role: yw_domain::member::Role::Member,
             },
             project: ProjectRef {
                 slug: ProjectSlug::parse(project).unwrap(),

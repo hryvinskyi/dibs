@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use dibs_domain::event::{EventKind, PrStateReported};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::radar::{BranchName, BranchSource};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::review::PrRef;
+use yw_domain::event::{EventKind, PrStateReported};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::radar::{BranchName, BranchSource};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::review::PrRef;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -149,14 +149,14 @@ impl ReportPrState {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::ids::ItemId;
-    use dibs_domain::radar::BranchSourceKind;
-    use dibs_domain::repo::RepoId;
+    use yw_domain::ids::ItemId;
+    use yw_domain::radar::BranchSourceKind;
+    use yw_domain::repo::RepoId;
 
-    use dibs_domain::ids::ThreadId;
-    use dibs_domain::item::{ExternalRef, Title};
-    use dibs_domain::message::{Importance, Recipients};
-    use dibs_domain::settings::ProjectSettings;
+    use yw_domain::ids::ThreadId;
+    use yw_domain::item::{ExternalRef, Title};
+    use yw_domain::message::{Importance, Recipients};
+    use yw_domain::settings::ProjectSettings;
 
     use super::conflict::{LISTED_RECIPES, conflict_text};
     use super::*;

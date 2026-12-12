@@ -19,8 +19,8 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
 
-use dibs_app::use_cases::UI_SESSION_LIFETIME;
-use dibs_app::{Actor, AppError};
+use yw_app::use_cases::UI_SESSION_LIFETIME;
+use yw_app::{Actor, AppError};
 
 use crate::error::ApiError;
 use crate::http::AppState;
@@ -34,7 +34,7 @@ use crate::ui::render::{html, see_other};
 pub const SESSION_COOKIE: &str = "dibs_ui";
 
 /// The label the form token is derived under.
-const FORM_TOKEN_LABEL: &[u8] = b"dibs ui form token\0";
+const FORM_TOKEN_LABEL: &[u8] = b"yw ui form token\0";
 
 /// A signed-in browser: the member and the secret of its session.
 #[derive(Debug, Clone)]
@@ -184,13 +184,13 @@ mod tests {
 
     #[test]
     fn a_form_token_is_fixed_per_secret_and_shows_nothing_of_it() {
-        let secret = "dibs_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
+        let secret = "yw_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG";
         let token = form_token(secret);
         assert_eq!(token, form_token(secret));
         assert_eq!(token.len(), 64);
         assert!(token.chars().all(|c| c.is_ascii_hexdigit()));
         assert!(!token.contains("abcdefgh"));
-        assert_ne!(token, form_token("dibs_another"));
+        assert_ne!(token, form_token("yw_another"));
     }
 
     #[test]

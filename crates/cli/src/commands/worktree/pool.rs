@@ -17,17 +17,17 @@ use std::time::{Duration, Instant};
 
 use time::OffsetDateTime;
 
-use dibs_client::checkout::Checkout;
-use dibs_client::credentials::CredentialKey;
-use dibs_client::git_dirs::GitDirs;
-use dibs_client::paths::{canonical, plain, same_dir};
-use dibs_client::state::{PoolRecord, StateDir, WorktreeHoldRecord, WorktreeState};
-use dibs_client::worktree_pool::{
+use yw_client::checkout::Checkout;
+use yw_client::credentials::CredentialKey;
+use yw_client::git_dirs::GitDirs;
+use yw_client::paths::{canonical, plain, same_dir};
+use yw_client::state::{PoolRecord, StateDir, WorktreeHoldRecord, WorktreeState};
+use yw_client::worktree_pool::{
     PoolWorktree, WorktreeSettings, pool_id, read_marker, read_settings, settings_file,
     write_marker,
 };
-use dibs_domain::ids::SessionId;
-use dibs_domain::worktree::{AgentKey, PoolId, Silence, WorktreeName};
+use yw_domain::ids::SessionId;
+use yw_domain::worktree::{AgentKey, PoolId, Silence, WorktreeName};
 
 use crate::commands::worktree::select::Facts;
 use crate::failure::{Failure, sentence};
@@ -406,7 +406,7 @@ impl Pool {
 /// The failure of a command run where the repository declares no pool.
 fn no_pool(here: &Checkout) -> Failure {
     let home = GitDirs::around(here.root()).map_or_else(
-        || ".git/dibs/worktrees.toml".to_owned(),
+        || ".git/yw/worktrees.toml".to_owned(),
         |dirs| settings_file(&dirs).display().to_string(),
     );
     let mut text = format!(
@@ -423,8 +423,8 @@ fn no_pool(here: &Checkout) -> Failure {
 mod tests {
     use std::process::Command;
 
-    use dibs_client::checkout::FILE_NAME;
-    use dibs_client::state::BeatBy;
+    use yw_client::checkout::FILE_NAME;
+    use yw_client::state::BeatBy;
 
     use super::*;
 
@@ -442,14 +442,14 @@ mod tests {
         );
     }
 
-    /// A repository `widgets` with a committed `.dibs.toml`, one commit made.
+    /// A repository `widgets` with a committed `.yw.toml`, one commit made.
     fn repository(dir: &Path) -> PathBuf {
         let main = canonical(dir).unwrap().join("widgets");
         fs::create_dir_all(&main).unwrap();
         git(&main, &["init", "-q", "-b", "main"]);
         fs::write(
             main.join(FILE_NAME),
-            "server = \"https://dibs.example.com\"\nproject = \"widgets\"\n",
+            "server = \"https://yw.example.com\"\nproject = \"widgets\"\n",
         )
         .unwrap();
         git(&main, &["add", "-A"]);
@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(refused.code, "no_worktree_pool");
         assert!(
             refused.message.contains(
-                &plain(&main.join(".git/dibs/worktrees.toml"))
+                &plain(&main.join(".git/yw/worktrees.toml"))
                     .display()
                     .to_string()
             ),
@@ -490,8 +490,8 @@ mod tests {
             refused.message
         );
 
-        fs::create_dir_all(main.join(".git/dibs")).unwrap();
-        fs::write(main.join(".git/dibs/worktrees.toml"), POOL).unwrap();
+        fs::create_dir_all(main.join(".git/yw")).unwrap();
+        fs::write(main.join(".git/yw/worktrees.toml"), POOL).unwrap();
         let (pool, inside) = Pool::locate(&here, &state).unwrap();
         assert_eq!(pool.names().len(), 2);
         assert_eq!(inside, None);
@@ -522,7 +522,7 @@ mod tests {
         pool.mark_prepared(&pool.names()[0]).unwrap();
         assert!(pool.is_prepared(&pool.names()[0]));
         assert!(
-            main.join(".git/worktrees/worktree1/dibs/pool-worktree.toml")
+            main.join(".git/worktrees/worktree1/yw/pool-worktree.toml")
                 .is_file(),
             "the mark lies in the worktree's git directory"
         );
@@ -532,8 +532,8 @@ mod tests {
     fn a_sign_of_life_keeps_a_worktree_from_other_sessions_but_not_from_the_one_that_left_it() {
         let home = tempfile::tempdir().unwrap();
         let main = repository(home.path());
-        fs::create_dir_all(main.join(".git/dibs")).unwrap();
-        fs::write(main.join(".git/dibs/worktrees.toml"), POOL).unwrap();
+        fs::create_dir_all(main.join(".git/yw")).unwrap();
+        fs::write(main.join(".git/yw/worktrees.toml"), POOL).unwrap();
         let here = Checkout::discover(&main).unwrap().unwrap();
         let (pool, _) = Pool::locate(&here, &home.path().join("state")).unwrap();
         let name = pool.names()[0].clone();
@@ -602,8 +602,8 @@ mod tests {
     fn a_directory_that_is_no_worktree_of_the_repository_is_never_marked() {
         let home = tempfile::tempdir().unwrap();
         let main = repository(home.path());
-        fs::create_dir_all(main.join(".git/dibs")).unwrap();
-        fs::write(main.join(".git/dibs/worktrees.toml"), POOL).unwrap();
+        fs::create_dir_all(main.join(".git/yw")).unwrap();
+        fs::write(main.join(".git/yw/worktrees.toml"), POOL).unwrap();
         let here = Checkout::discover(&main).unwrap().unwrap();
         let (pool, _) = Pool::locate(&here, &home.path().join("state")).unwrap();
         let name = pool.names()[0].clone();
@@ -619,6 +619,6 @@ mod tests {
             "{refused}"
         );
         assert!(!pool.is_prepared(&name));
-        assert!(!pool.path(&name).join(".git/dibs").exists());
+        assert!(!pool.path(&name).join(".git/yw").exists());
     }
 }

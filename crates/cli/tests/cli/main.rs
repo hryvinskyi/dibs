@@ -1,5 +1,5 @@
-//! The `dibs` binary against the real server router on an ephemeral port: each command's output
-//! and exit status, the nearest `.dibs.toml` of a nested checkout, a configuration copied into the
+//! The `yw` binary against the real server router on an ephemeral port: each command's output
+//! and exit status, the nearest `.yw.toml` of a nested checkout, a configuration copied into the
 //! wrong clone, a range of commits checked in a real git repository, and a server that cannot be
 //! reached. Every variable the binary reads is set on the child process.
 

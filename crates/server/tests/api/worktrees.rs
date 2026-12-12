@@ -12,9 +12,9 @@ use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use time::Duration;
 
-use dibs_domain::member::Role;
-use dibs_server::stream::Shutdown;
-use dibs_server::sweep::run_sweeper;
+use yw_domain::member::Role;
+use yw_server::stream::Shutdown;
+use yw_server::sweep::run_sweeper;
 
 use crate::support::{Answer, Person, World, assert_error, two_repositories};
 
@@ -113,7 +113,7 @@ fn worktrees(list: &Value) -> Vec<&str> {
 
 /// The kinds of the project's events, read from the store as the operator would.
 async fn event_kinds(world: &World, who: &Person) -> Vec<&'static str> {
-    let mut tx = dibs_app::ports::Store::begin(&*world.store).await.unwrap();
+    let mut tx = yw_app::ports::Store::begin(&*world.store).await.unwrap();
     tx.events_after(who.actor.project, None, 10_000)
         .await
         .unwrap()

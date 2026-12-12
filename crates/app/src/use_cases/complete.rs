@@ -2,13 +2,13 @@
 
 use std::sync::Arc;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
-use dibs_domain::claim::decide_complete;
-use dibs_domain::event::{self, EventKind};
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::ItemStatus;
+use yw_domain::claim::decide_complete;
+use yw_domain::event::{self, EventKind};
+use yw_domain::ids::ItemId;
+use yw_domain::item::ItemStatus;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;

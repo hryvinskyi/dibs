@@ -10,16 +10,16 @@ use std::fmt;
 
 use time::OffsetDateTime;
 
-use dibs_domain::claim::{Claim, ClaimRefused, HolderOnly, TakeoverRefused};
-use dibs_domain::edit::{HeldReason, PathVerdict, Verdict};
-use dibs_domain::event::Event;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, MemberId};
-use dibs_domain::item::{ExternalRef, Title};
-use dibs_domain::message::{Author, Importance, Recipients};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::review::{DropRefused, ReviewRefused};
-use dibs_domain::slot::{BeatRefused, SlotRefused};
+use yw_domain::claim::{Claim, ClaimRefused, HolderOnly, TakeoverRefused};
+use yw_domain::edit::{HeldReason, PathVerdict, Verdict};
+use yw_domain::event::Event;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::item::{ExternalRef, Title};
+use yw_domain::message::{Author, Importance, Recipients};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::review::{DropRefused, ReviewRefused};
+use yw_domain::slot::{BeatRefused, SlotRefused};
 
 use crate::error::AppError;
 use crate::ports::StoreError;
@@ -94,7 +94,7 @@ impl ItemName {
         }
     }
 
-    /// How the item reads in what dibs writes: its reference when it has one, else `#` and its
+    /// How the item reads in what yw writes: its reference when it has one, else `#` and its
     /// local id.
     pub(crate) fn label(&self) -> String {
         self.external_ref
@@ -131,20 +131,20 @@ pub struct NamedVerdict {
     pub waiting: Option<(Handle, Option<ExternalRef>)>,
 }
 
-/// Who wrote a message or started a thread, as a result names them: a member by handle, or dibs.
+/// Who wrote a message or started a thread, as a result names them: a member by handle, or yw.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuthorName {
     /// A member.
     Member(Handle),
-    /// dibs itself, writing in the project's name.
+    /// yw itself, writing in the project's name.
     Dibs,
 }
 
 impl AuthorName {
-    /// The name dibs goes by where an author is named.
+    /// The name yw goes by where an author is named.
     pub const DIBS: &'static str = "dibs";
 
-    /// The member's handle; `None` for dibs.
+    /// The member's handle; `None` for yw.
     pub fn handle(&self) -> Option<&Handle> {
         match self {
             Self::Member(handle) => Some(handle),
@@ -152,7 +152,7 @@ impl AuthorName {
         }
     }
 
-    /// Whether dibs wrote it.
+    /// Whether yw wrote it.
     pub fn is_dibs(&self) -> bool {
         matches!(self, Self::Dibs)
     }
@@ -205,11 +205,11 @@ pub struct NamedSummary {
     pub unread: u64,
     /// How many of the unread ones a member wrote.
     pub unread_from_people: u64,
-    /// How many of the unread ones dibs wrote.
+    /// How many of the unread ones yw wrote.
     pub unread_from_dibs: u64,
     /// How many of its messages members wrote, read or not, the reader's own included.
     pub from_people: u64,
-    /// How many of its messages dibs wrote, read or not.
+    /// How many of its messages yw wrote, read or not.
     pub from_dibs: u64,
     /// The member who wrote its newest message from people, the reader included.
     pub last_from: Option<Handle>,
@@ -431,7 +431,7 @@ impl Names {
         })
     }
 
-    /// How an author is named: a member by their handle, or dibs.
+    /// How an author is named: a member by their handle, or yw.
     ///
     /// # Errors
     /// [`AppError::Store`] when the author is a member the project does not have.
@@ -643,8 +643,8 @@ where
 mod tests {
     use time::OffsetDateTime;
 
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::ids::ItemId;
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::ids::ItemId;
 
     use super::*;
 

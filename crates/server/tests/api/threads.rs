@@ -4,7 +4,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Person, World, assert_error, request};
 
@@ -376,7 +376,7 @@ async fn no_route_here_needs_more_than_a_token() {
         .call(
             Method::GET,
             "/v1/inbox",
-            Some(&format!("dibs_{}", "q".repeat(43))),
+            Some(&format!("yw_{}", "q".repeat(43))),
             None,
         )
         .await;
@@ -452,7 +452,7 @@ async fn marking_read_counts_what_the_inbox_called_unread() {
 }
 
 #[tokio::test]
-async fn messages_are_marked_read_together_from_dibs_or_by_item() {
+async fn messages_are_marked_read_together_from_yw_or_by_item() {
     let team = Team::new().await;
     let world = &team.world;
     let item = world

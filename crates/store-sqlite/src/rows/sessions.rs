@@ -6,11 +6,11 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{SessionRows, StoreResult};
-use dibs_app::records::SessionRecord;
-use dibs_domain::ids::{MemberId, ProjectId, SessionId};
-use dibs_domain::message::SessionLabel;
-use dibs_domain::session::{AgentLabel, CheckoutToken, HostName, SessionCheckout};
+use yw_app::ports::{SessionRows, StoreResult};
+use yw_app::records::SessionRecord;
+use yw_domain::ids::{MemberId, ProjectId, SessionId};
+use yw_domain::message::SessionLabel;
+use yw_domain::session::{AgentLabel, CheckoutToken, HostName, SessionCheckout};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, nanos, opt_nanos};

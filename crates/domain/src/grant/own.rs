@@ -1,4 +1,4 @@
-//! Grants dibs gives on a holder's behalf: the test that reads only what dibs stores — the claims,
+//! Grants yw gives on a holder's behalf: the test that reads only what yw stores — the claims,
 //! the grants, the footprints of the holder's claim, the revokes that stick — and never the text of
 //! a message.
 
@@ -11,7 +11,7 @@ use crate::ids::{ItemId, MemberId};
 use crate::paths::RelPath;
 use crate::settings::ProjectSettings;
 
-/// A revoke that sticks: once a grant from `holder` to `asker` in `area` is revoked, dibs never
+/// A revoke that sticks: once a grant from `holder` to `asker` in `area` is revoked, yw never
 /// grants that asker that area on that holder's behalf again while both claims last. The holder
 /// may.
 ///
@@ -90,7 +90,7 @@ pub fn revoke_outlived(
         && recorded.all(|block| !block.applies(asker, holder, &block.area, claims))
 }
 
-/// What dibs stores that bears on a request it may grant on the holder's behalf.
+/// What yw stores that bears on a request it may grant on the holder's behalf.
 #[derive(Debug, Clone, Copy)]
 pub struct GrantFacts<'a> {
     /// The project's grants.
@@ -103,17 +103,17 @@ pub struct GrantFacts<'a> {
     pub blocks: &'a [GrantBlock],
 }
 
-/// What dibs does with a request for a grant on the holder's behalf.
+/// What yw does with a request for a grant on the holder's behalf.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnBehalf {
     /// Grant it now, as the holder's grant.
     Grant {
         /// The item of the holder's claim that holds the area.
         holder_item: ItemId,
-        /// Why dibs grants it.
+        /// Why yw grants it.
         because: GrantDecision,
     },
-    /// Nothing lets dibs grant it yet; at `until` the wait does.
+    /// Nothing lets yw grant it yet; at `until` the wait does.
     Wait {
         /// When the request has waited the project's `grant_after`.
         until: OffsetDateTime,
@@ -121,14 +121,14 @@ pub enum OnBehalf {
     /// The request does not wait for this holder for now — a claim went stale, a grant is in
     /// force, another member holds the area — and may wait again later.
     Lapsed,
-    /// A revoke between these claims sticks: dibs never grants it, and the holder may.
+    /// A revoke between these claims sticks: yw never grants it, and the holder may.
     LeftToHolder,
     /// The claim the request was asked under has ended, or its holder holds the area through no
     /// claim at all: it is settled, and never judged again.
     Closed,
 }
 
-/// Decides whether dibs grants a request on the holder's behalf, from stored facts only.
+/// Decides whether yw grants a request on the holder's behalf, from stored facts only.
 ///
 /// The request is **closed** when the asker holds no claim, live or stale, on its item that was
 /// claimed at or before `asked_at`: a request asked under a claim that has since ended never comes
@@ -200,7 +200,7 @@ pub fn decide_on_holders_behalf(
     }
 }
 
-/// Why dibs may give edits in `area` on behalf of the holder of `holder_claim`, the claim that
+/// Why yw may give edits in `area` on behalf of the holder of `holder_claim`, the claim that
 /// holds it, at once; `None` when only waiting lets it, which is the caller's to apply. The first
 /// that holds names the reason:
 ///
@@ -469,7 +469,7 @@ mod tests {
     }
 
     #[test]
-    fn past_the_grant_delay_dibs_grants_for_having_waited() {
+    fn past_the_grant_delay_yw_grants_for_having_waited() {
         let claims = both(&["api:billing"]);
         assert_eq!(
             decide(&bobs_request("api:billing"), at(1), &claims, &[], at(30)),
@@ -478,7 +478,7 @@ mod tests {
     }
 
     #[test]
-    fn exactly_at_the_end_of_the_grant_delay_dibs_grants() {
+    fn exactly_at_the_end_of_the_grant_delay_yw_grants() {
         let claims = both(&["api:billing"]);
         let request = bobs_request("api:billing");
         let end = at(1) + two_repo_settings().grant_after();

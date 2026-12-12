@@ -1,4 +1,4 @@
-//! The host-neutral guard of dibs: what an agent host's hooks tell it, what it answers, and the
+//! The host-neutral guard of yw: what an agent host's hooks tell it, what it answers, and the
 //! port each host is reached through.
 //!
 //! An agent host is a detail on the outside. Its adapter turns the host's hook input into a

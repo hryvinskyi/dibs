@@ -2,8 +2,8 @@
 
 use time::Duration;
 
-use dibs_domain::escalation::{EscalationReason, EscalationSubject};
-use dibs_domain::notify::{ChannelKind, NotifySubject, inbox_path};
+use yw_domain::escalation::{EscalationReason, EscalationSubject};
+use yw_domain::notify::{ChannelKind, NotifySubject, inbox_path};
 
 use super::*;
 use crate::use_cases::testing::Person;

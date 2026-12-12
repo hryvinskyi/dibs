@@ -11,24 +11,24 @@ use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use dibs_app::AppError;
-use dibs_app::error::Duplicate;
-use dibs_app::named::Refusal;
-use dibs_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
-use dibs_domain::delivery::DeliveryRefused;
-use dibs_domain::dependency::DependencyRefused;
-use dibs_domain::edit::EditCheckRefused;
-use dibs_domain::escalation::EscalationRefused;
-use dibs_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
-use dibs_domain::handle::Handle;
-use dibs_domain::import::BatchRefused;
-use dibs_domain::item::CreateRefused;
-use dibs_domain::message::{AckRefused, RecipientsError};
-use dibs_domain::review::{DropRefused, ReviewRefused};
-use dibs_domain::settings::AreaLookupError;
-use dibs_domain::slot::{BeatRefused, SlotRefused};
-use dibs_domain::wide::WideScopeError;
-use dibs_domain::worktree::WorktreeRefused;
+use yw_app::AppError;
+use yw_app::error::Duplicate;
+use yw_app::named::Refusal;
+use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
+use yw_domain::delivery::DeliveryRefused;
+use yw_domain::dependency::DependencyRefused;
+use yw_domain::edit::EditCheckRefused;
+use yw_domain::escalation::EscalationRefused;
+use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
+use yw_domain::handle::Handle;
+use yw_domain::import::BatchRefused;
+use yw_domain::item::CreateRefused;
+use yw_domain::message::{AckRefused, RecipientsError};
+use yw_domain::review::{DropRefused, ReviewRefused};
+use yw_domain::settings::AreaLookupError;
+use yw_domain::slot::{BeatRefused, SlotRefused};
+use yw_domain::wide::WideScopeError;
+use yw_domain::worktree::WorktreeRefused;
 
 /// A refusal or failure as the client receives it.
 #[derive(Debug, Clone, PartialEq)]
@@ -628,12 +628,12 @@ impl Details {
 mod tests {
     use std::collections::BTreeSet;
 
-    use dibs_app::error::Missing;
-    use dibs_app::ports::StoreError;
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::ids::{ItemId, SessionId};
+    use yw_app::error::Missing;
+    use yw_app::ports::StoreError;
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::ids::{ItemId, SessionId};
 
-    use dibs_domain::ids::MemberId;
+    use yw_domain::ids::MemberId;
 
     use super::*;
 
@@ -777,14 +777,14 @@ mod tests {
             ),
             (
                 AppError::AlreadyEscalated {
-                    thread: dibs_domain::ids::ThreadId(31),
+                    thread: yw_domain::ids::ThreadId(31),
                 },
                 StatusCode::CONFLICT,
                 "already_escalated",
             ),
             (
                 AppError::CursorExpired {
-                    through: dibs_domain::ids::EventId(40),
+                    through: yw_domain::ids::EventId(40),
                 },
                 StatusCode::GONE,
                 "cursor_expired",
@@ -808,7 +808,7 @@ mod tests {
             ),
             (
                 AppError::BranchNamedTwice {
-                    repo: dibs_domain::repo::RepoId::parse("api").unwrap(),
+                    repo: yw_domain::repo::RepoId::parse("api").unwrap(),
                 },
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_request",
@@ -839,7 +839,7 @@ mod tests {
             },
             member: Some(Handle::parse("alice").unwrap()),
             item_ref: Some(Box::new(
-                dibs_domain::item::ExternalRef::parse("gh:acme/web#12").unwrap(),
+                yw_domain::item::ExternalRef::parse("gh:acme/web#12").unwrap(),
             )),
         });
         let answer = ApiError::from(error);
@@ -852,7 +852,7 @@ mod tests {
 
     #[test]
     fn a_worktree_named_twice_is_named_in_the_details() {
-        let worktree = dibs_domain::worktree::WorktreeName::parse("worktree2").unwrap();
+        let worktree = yw_domain::worktree::WorktreeName::parse("worktree2").unwrap();
         let answer = ApiError::from(AppError::Worktree(WorktreeRefused::NamedTwice { worktree }));
         assert_eq!(
             (answer.status(), answer.code()),

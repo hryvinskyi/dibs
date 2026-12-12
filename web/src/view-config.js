@@ -20,8 +20,8 @@ import { ContractError } from './events.js';
  */
 
 /**
- * `sender` is the handle of the member who started the thread, `''` for a thread dibs started;
- * `systemAuthor` is how a message dibs wrote names its author.
+ * `sender` is the handle of the member who started the thread, `''` for a thread yw started;
+ * `systemAuthor` is how a message yw wrote names its author.
  * @typedef {StreamConfig & {
  *   thread: number,
  *   me: string,

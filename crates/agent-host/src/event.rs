@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-pub use dibs_domain::worktree::AgentKey;
+pub use yw_domain::worktree::AgentKey;
 
 /// The host's own id of one running agent session, as the host reports it. It names the session
 /// to the guard and is never shown to anyone else.

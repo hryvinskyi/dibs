@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, MemberId};
-use dibs_domain::ready::{NotReady, ReadyList, ready_items};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::area::QualifiedArea;
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::ready::{NotReady, ReadyList, ready_items};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -238,9 +238,9 @@ impl Naming<'_> {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::ids::ItemId;
-    use dibs_domain::import::{ImportBatch, Listing, ReportedItem};
-    use dibs_domain::item::{ExternalRef, Priority, SourceId, Title};
+    use yw_domain::ids::ItemId;
+    use yw_domain::import::{ImportBatch, Listing, ReportedItem};
+    use yw_domain::item::{ExternalRef, Priority, SourceId, Title};
 
     use super::*;
     use crate::use_cases::testing::{Env, Person};

@@ -15,10 +15,10 @@ export function showsImportance(importance) {
 }
 
 /**
- * The handle of the member a message speaks for: its author, or, for what dibs wrote, the member
- * who started the thread, on whose behalf dibs wrote it — `''` when dibs started the thread too.
+ * The handle of the member a message speaks for: its author, or, for what yw wrote, the member
+ * who started the thread, on whose behalf yw wrote it — `''` when yw started the thread too.
  * @param {Pick<import('./events.js').StreamMessage, 'author' | 'system'>} message
- * @param {string} sender the handle of the member who started the thread, `''` for dibs
+ * @param {string} sender the handle of the member who started the thread, `''` for yw
  * @returns {string}
  */
 export function speaksFor(message, sender) {
@@ -30,7 +30,7 @@ export function speaksFor(message, sender) {
  * for an acknowledgement and does not speak for them.
  * @param {Pick<import('./events.js').StreamMessage, 'ackRequired' | 'author' | 'system'>} message
  * @param {string} me the handle of the person reading the page
- * @param {string} sender the handle of the member who started the thread, `''` for dibs
+ * @param {string} sender the handle of the member who started the thread, `''` for yw
  * @returns {boolean}
  */
 export function offersAck(message, me, sender) {

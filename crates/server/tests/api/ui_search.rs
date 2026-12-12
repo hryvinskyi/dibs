@@ -6,7 +6,7 @@
 use axum::http::{StatusCode, header};
 use serde_json::{Value, json};
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{Person, World, checkout_of};
 use crate::ui_support::{Browser, Page, claim, sign_in};

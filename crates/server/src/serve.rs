@@ -18,11 +18,11 @@ use std::time::Duration;
 use thiserror::Error;
 use tokio::net::TcpListener;
 
-use dibs_app::Dependencies;
-use dibs_app::use_cases::UseCases;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_store_sqlite::SqliteStore;
+use yw_app::Dependencies;
+use yw_app::use_cases::UseCases;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_store_sqlite::SqliteStore;
 
 use crate::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds};
 use crate::client_ip::ClientIpPolicy;
@@ -49,16 +49,16 @@ pub enum ServeError {
     #[error(transparent)]
     Channel(ChannelSetupError),
     /// Another process holds the database file.
-    #[error("another server, a restore or a migration holds the database named by DIBS_DATABASE")]
+    #[error("another server, a restore or a migration holds the database named by YW_DATABASE")]
     Held(#[source] HoldError),
     /// The lock file beside the database could not be opened.
-    #[error("the lock file beside the database named by DIBS_DATABASE could not be opened")]
+    #[error("the lock file beside the database named by YW_DATABASE could not be opened")]
     Lock(#[source] HoldError),
     /// The database could not be opened or migrated.
-    #[error("the database named by DIBS_DATABASE could not be opened")]
-    Database(#[source] dibs_store_sqlite::OpenError),
+    #[error("the database named by YW_DATABASE could not be opened")]
+    Database(#[source] yw_store_sqlite::OpenError),
     /// The address could not be bound.
-    #[error("the address named by DIBS_LISTEN could not be bound")]
+    #[error("the address named by YW_LISTEN could not be bound")]
     Bind(#[source] std::io::Error),
     /// Serving failed.
     #[error("the server stopped on an error")]
@@ -161,7 +161,7 @@ pub async fn serve(
             )))
         }
         None => {
-            tracing::warn!("snapshots are off; set DIBS_SNAPSHOT_DIR to take them");
+            tracing::warn!("snapshots are off; set YW_SNAPSHOT_DIR to take them");
             None
         }
     };

@@ -98,7 +98,7 @@ pub enum AddressError {
         "the part of an email address after the @ is a domain with a dot and no empty part, like example.com"
     )]
     EmailDomain,
-    /// A character no email address dibs sends to may hold.
+    /// A character no email address yw sends to may hold.
     #[error("an email address has no spaces, control characters or any of < > ( ) , ; : \" [ ] \\")]
     EmailCharacter,
 }
@@ -135,7 +135,7 @@ const SLACK_ID_MIN: usize = 2;
 const EMAIL_MAX: usize = 254;
 /// The most characters the part of an email address before the `@` holds.
 const EMAIL_LOCAL_MAX: usize = 64;
-/// The characters an email address dibs sends to never holds, besides whitespace and control
+/// The characters an email address yw sends to never holds, besides whitespace and control
 /// characters.
 const EMAIL_FORBIDDEN: [char; 11] = ['<', '>', '(', ')', ',', ';', ':', '"', '[', ']', '\\'];
 

@@ -1,17 +1,17 @@
 //! Inbox's tabs and their rows: the conversations from people; the grant requests waiting for the
-//! viewer's decision; and dibs's notices, the conversations that hold only what dibs wrote, one row
+//! viewer's decision; and yw's notices, the conversations that hold only what yw wrote, one row
 //! per item they are about, then the notices about no item. Each tab counts what waits on it, and
 //! knows which conversations are its own: People the conversations from people holding a message
 //! the viewer has not read, whoever wrote it; Grants the requests waiting for the viewer's
-//! decision; From dibs the notices holding a message the viewer has not read.
+//! decision; From yw the notices holding a message the viewer has not read.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use time::OffsetDateTime;
 
-use dibs_app::named::NamedSummary;
-use dibs_app::use_cases::PendingGrantAsk;
-use dibs_domain::ids::{ItemId, ThreadId};
+use yw_app::named::NamedSummary;
+use yw_app::use_cases::PendingGrantAsk;
+use yw_domain::ids::{ItemId, ThreadId};
 
 use crate::ui::inbox::query::ListQuery;
 use crate::ui::inbox::summary::{
@@ -27,7 +27,7 @@ use crate::ui::moments::{Moment, moment};
 pub(crate) struct Tab {
     /// Its name in the address and in the page.
     pub(crate) code: &'static str,
-    /// Whether its rows name the items dibs's notices are about, by their titles.
+    /// Whether its rows name the items yw's notices are about, by their titles.
     pub(crate) names_items: bool,
     count: fn(&Mailbox<'_>) -> usize,
     owns: fn(&Mailbox<'_>, &NamedSummary) -> bool,
@@ -71,7 +71,7 @@ impl Tab {
     }
 
     /// The tab a conversation belongs to: grant requests waiting for the viewer's decision to
-    /// Grants, the conversations from people to People, every other one to From dibs.
+    /// Grants, the conversations from people to People, every other one to From yw.
     pub(crate) fn of(mail: &Mailbox<'_>, summary: &NamedSummary) -> &'static Self {
         TABS.iter()
             .find(|tab| (tab.owns)(mail, summary))
@@ -79,7 +79,7 @@ impl Tab {
     }
 }
 
-/// An item dibs's notices are about, as a row of From dibs names it.
+/// An item yw's notices are about, as a row of From yw names it.
 #[derive(Debug, Clone)]
 pub(crate) struct ItemFacts {
     /// Its title, when the project still has it.
@@ -100,7 +100,7 @@ pub(crate) struct Mailbox<'a> {
     pub(crate) waiting: &'a BTreeSet<ThreadId>,
     /// Those grant requests, newest first.
     pub(crate) grants: &'a [PendingGrantAsk],
-    /// The items dibs's notices are about, when the tab shown names them.
+    /// The items yw's notices are about, when the tab shown names them.
     pub(crate) items: &'a BTreeMap<ItemId, ItemFacts>,
     /// How the references link.
     pub(crate) links: &'a LinkContext,
@@ -115,7 +115,7 @@ pub(crate) enum Body {
     People(Vec<TalkRow>),
     /// The grant requests.
     Grants(Vec<GrantRow>),
-    /// dibs's notices: one row per item they are about, then those about no item.
+    /// yw's notices: one row per item they are about, then those about no item.
     Notices(Vec<FoldRow>, Vec<TalkRow>),
 }
 
@@ -164,12 +164,12 @@ pub(crate) struct GrantRow {
     pub(crate) asked: Moment,
 }
 
-/// dibs's notices about one item.
+/// yw's notices about one item.
 #[derive(Debug)]
 pub(crate) struct FoldRow {
     /// The item.
     pub(crate) item: ItemFacts,
-    /// How many messages dibs wrote in its notices.
+    /// How many messages yw wrote in its notices.
     pub(crate) count: u64,
     /// How many of those the viewer has not read.
     pub(crate) unread: u64,
@@ -302,8 +302,8 @@ fn grants(mail: &Mailbox<'_>, query: &ListQuery, selected: Option<ThreadId>) -> 
     )
 }
 
-/// dibs's notices that match the text: those about an item folded into one row per item, newest
-/// first, counting the messages dibs wrote in them, then those about no item.
+/// yw's notices that match the text: those about an item folded into one row per item, newest
+/// first, counting the messages yw wrote in them, then those about no item.
 fn notices(mail: &Mailbox<'_>, query: &ListQuery, selected: Option<ThreadId>) -> Body {
     let mut folded: Vec<(ItemId, FoldRow)> = Vec::new();
     let mut loose = Vec::new();
@@ -349,15 +349,15 @@ mod tests {
 
     use time::macros::datetime;
 
-    use dibs_app::named::{AuthorName, NamedThread};
-    use dibs_app::records::ThreadRecord;
-    use dibs_domain::forge::ForgeRegistry;
-    use dibs_domain::handle::Handle;
-    use dibs_domain::hot_rule::HotRuleRegistry;
-    use dibs_domain::ids::MemberId;
-    use dibs_domain::message::{Author, Importance, Recipients, Subject};
-    use dibs_domain::ref_scheme::RefSchemeRegistry;
-    use dibs_domain::settings::{ProjectSettings, SettingsDocument};
+    use yw_app::named::{AuthorName, NamedThread};
+    use yw_app::records::ThreadRecord;
+    use yw_domain::forge::ForgeRegistry;
+    use yw_domain::handle::Handle;
+    use yw_domain::hot_rule::HotRuleRegistry;
+    use yw_domain::ids::MemberId;
+    use yw_domain::message::{Author, Importance, Recipients, Subject};
+    use yw_domain::ref_scheme::RefSchemeRegistry;
+    use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
     use super::*;
 
@@ -375,7 +375,7 @@ mod tests {
         )
     }
 
-    /// Conversation `id` about `item`, started by bob, or by dibs when `by_dibs`, holding one
+    /// Conversation `id` about `item`, started by bob, or by yw when `by_dibs`, holding one
     /// message by whoever started it.
     fn thread(id: u64, by_dibs: bool, item: Option<u64>, unread: u64) -> NamedSummary {
         let (author, named) = if by_dibs {
@@ -413,7 +413,7 @@ mod tests {
         }
     }
 
-    /// `summary` with `more` messages dibs wrote, `unread` of them unread.
+    /// `summary` with `more` messages yw wrote, `unread` of them unread.
     fn more_notices(mut summary: NamedSummary, more: u64, unread: u64) -> NamedSummary {
         summary.messages += more;
         summary.from_dibs += more;
@@ -447,7 +447,7 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_belongs_to_grants_while_it_waits_to_people_when_a_member_wrote_in_it_else_to_from_dibs()
+    fn a_conversation_belongs_to_grants_while_it_waits_to_people_when_a_member_wrote_in_it_else_to_from_yw()
      {
         let mut reply = thread(4, true, None, 1);
         reply.from_people = 1;
@@ -475,12 +475,12 @@ mod tests {
         assert_eq!(
             tabs,
             ["people", "grants", "dibs", "people", "dibs", "people"],
-            "a member's reply makes dibs's conversation people's; what dibs wrote in a member's name does not; a message waiting for an acknowledgement does"
+            "a member's reply makes yw's conversation people's; what yw wrote in a member's name does not; a message waiting for an acknowledgement does"
         );
     }
 
     #[test]
-    fn dibss_notices_fold_into_one_row_per_item_newest_first_then_those_about_no_item() {
+    fn yws_notices_fold_into_one_row_per_item_newest_first_then_those_about_no_item() {
         let threads = [
             thread(5, true, Some(7), 0),
             thread(4, true, Some(8), 1),
@@ -520,7 +520,7 @@ mod tests {
     }
 
     #[test]
-    fn a_folded_row_counts_the_messages_dibs_wrote_and_how_many_are_unread() {
+    fn a_folded_row_counts_the_messages_yw_wrote_and_how_many_are_unread() {
         let threads = [
             more_notices(thread(5, true, Some(7), 0), 3, 2),
             thread(4, true, Some(8), 1),
@@ -556,7 +556,7 @@ mod tests {
         assert_eq!(
             counts,
             [2, 0, 1],
-            "dibs's unread message beside a member's read one waits on People, not on From dibs; no grant request is listed, only marked as waiting"
+            "yw's unread message beside a member's read one waits on People, not on From yw; no grant request is listed, only marked as waiting"
         );
     }
 }

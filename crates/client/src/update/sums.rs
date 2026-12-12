@@ -72,17 +72,15 @@ mod tests {
     #[test]
     fn each_well_formed_line_lists_one_digest() {
         let text = format!(
-            "{A}  dibs-0.2.0-x86_64-unknown-linux-gnu.tar.gz\n{B} *dibs-0.2.0-x86_64-pc-windows-msvc.zip\r\nnot a line\nabcd  short.tar.gz\n"
+            "{A}  yw-0.2.0-x86_64-unknown-linux-gnu.tar.gz\n{B} *yw-0.2.0-x86_64-pc-windows-msvc.zip\r\nnot a line\nabcd  short.tar.gz\n"
         );
         let sums = Sums::parse(text.as_bytes());
         let linux = sums
-            .digest("dibs-0.2.0-x86_64-unknown-linux-gnu.tar.gz")
+            .digest("yw-0.2.0-x86_64-unknown-linux-gnu.tar.gz")
             .unwrap();
         assert_eq!(linux[0], 0x0f);
         assert_eq!(linux[31], 0x00);
-        let windows = sums
-            .digest("dibs-0.2.0-x86_64-pc-windows-msvc.zip")
-            .unwrap();
+        let windows = sums.digest("yw-0.2.0-x86_64-pc-windows-msvc.zip").unwrap();
         assert_eq!(windows[10], 0xaa);
         assert_eq!(sums.digest("short.tar.gz"), None);
         assert_eq!(sums.digest("not"), None);
@@ -91,14 +89,14 @@ mod tests {
     #[test]
     fn the_newest_archive_of_the_platform_is_found_by_its_name() {
         let text = format!(
-            "{A}  dibs-0.2.0-aarch64-apple-darwin.tar.gz\n{A}  dibs-0.10.0-aarch64-apple-darwin.tar.gz\n{A}  dibs-0.11.0-x86_64-apple-darwin.tar.gz\n{A}  dibs-x-aarch64-apple-darwin.tar.gz\n"
+            "{A}  yw-0.2.0-aarch64-apple-darwin.tar.gz\n{A}  yw-0.10.0-aarch64-apple-darwin.tar.gz\n{A}  yw-0.11.0-x86_64-apple-darwin.tar.gz\n{A}  yw-x-aarch64-apple-darwin.tar.gz\n"
         );
         let sums = Sums::parse(text.as_bytes());
         let (version, name, _) = sums
             .newest_for(&Platform::new("aarch64-apple-darwin"))
             .unwrap();
         assert_eq!(version, Version::new(0, 10, 0));
-        assert_eq!(name, "dibs-0.10.0-aarch64-apple-darwin.tar.gz");
+        assert_eq!(name, "yw-0.10.0-aarch64-apple-darwin.tar.gz");
         assert_eq!(
             sums.newest_for(&Platform::new("x86_64-pc-windows-msvc")),
             None

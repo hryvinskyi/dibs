@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use dibs_domain::dependency::{Dependency, DependencySource, add_dependency};
-use dibs_domain::event::{DependencyAdded, EventKind};
-use dibs_domain::ids::ItemId;
+use yw_domain::dependency::{Dependency, DependencySource, add_dependency};
+use yw_domain::event::{DependencyAdded, EventKind};
+use yw_domain::ids::ItemId;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -112,9 +112,9 @@ impl AddDependency {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::dependency::Dependency;
-    use dibs_domain::import::{ImportBatch, Listing, ReportedItem};
-    use dibs_domain::item::{ExternalRef, Priority, SourceId, Title};
+    use yw_domain::dependency::Dependency;
+    use yw_domain::import::{ImportBatch, Listing, ReportedItem};
+    use yw_domain::item::{ExternalRef, Priority, SourceId, Title};
 
     use super::*;
     use crate::use_cases::testing::Env;

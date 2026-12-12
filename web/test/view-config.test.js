@@ -11,7 +11,7 @@ const thread = {
   threadId: '4',
   me: 'alice',
   sender: 'bob',
-  systemAuthor: 'from dibs',
+  systemAuthor: 'from yw',
   newMessageLabel: '1 new message',
   newMessagesLabel: '{count} new messages',
   ackAction: '/ui/threads/4/messages/{message}/ack',
@@ -25,13 +25,13 @@ test('a thread page configuration parses from its attributes', () => {
     thread: 4,
     me: 'alice',
     sender: 'bob',
-    systemAuthor: 'from dibs',
+    systemAuthor: 'from yw',
     newMessageLabel: '1 new message',
     newMessagesLabel: '{count} new messages',
     ackAction: '/ui/threads/4/messages/{message}/ack',
   });
   assert.equal(parseThreadConfig({ ...thread, after: '0' }).after, 0);
-  assert.equal(parseThreadConfig({ ...thread, sender: '' }).sender, '', 'a thread dibs started');
+  assert.equal(parseThreadConfig({ ...thread, sender: '' }).sender, '', 'a thread yw started');
   assert.equal(parseThreadConfig({ ...thread, sender: undefined }).sender, '');
 });
 

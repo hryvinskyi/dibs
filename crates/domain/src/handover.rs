@@ -180,10 +180,10 @@ impl WithdrawReason {
             Self::Stale => format!("{waiter}'s claim on {item} went stale"),
             Self::Narrowed => format!("{waiter} gave it up on their claim on {item}"),
             Self::HandedOn => format!(
-                "the tracker moved {item} to a state at which its areas are freed, so dibs ended the wait of {waiter}'s claim on it"
+                "the tracker moved {item} to a state at which its areas are freed, so yw ended the wait of {waiter}'s claim on it"
             ),
             Self::Returned => format!(
-                "nothing of the work of {waiter}'s claim on {item} showed in it for the project's idle delay, so dibs gave it back"
+                "nothing of the work of {waiter}'s claim on {item} showed in it for the project's idle delay, so yw gave it back"
             ),
             Self::HolderChanged => {
                 "another member's claim that a feature does not take from holds it now".to_owned()

@@ -3,11 +3,11 @@
 
 use time::Duration;
 
-use dibs_domain::event::{EventKind, ForceCause, SlotForceReleased, SlotMember, SlotReleased};
-use dibs_domain::ids::{RunId, SessionId};
-use dibs_domain::member::Role;
-use dibs_domain::message::{Author, Body};
-use dibs_domain::slot::{CommitSha, EndWord, Purpose, RunExit, SlotName, WorkflowName};
+use yw_domain::event::{EventKind, ForceCause, SlotForceReleased, SlotMember, SlotReleased};
+use yw_domain::ids::{RunId, SessionId};
+use yw_domain::member::Role;
+use yw_domain::message::{Author, Body};
+use yw_domain::slot::{CommitSha, EndWord, Purpose, RunExit, SlotName, WorkflowName};
 
 use super::*;
 use crate::actor::Actor;
@@ -573,7 +573,7 @@ async fn the_sweep_offers_a_freed_slot_with_nobody_touching_it() {
     assert_eq!(sweep.execute().await.unwrap().projects, 0, "nothing left");
 }
 
-/// The notices dibs wrote to one member about slots, each with its importance, oldest first.
+/// The notices yw wrote to one member about slots, each with its importance, oldest first.
 async fn slot_notices(env: &Env, who: &Person) -> Vec<(String, String)> {
     let inbox = Inbox::new(&env.deps)
         .execute(&who.actor, InboxQuery::default())
@@ -649,7 +649,7 @@ async fn the_expiry_and_the_lapse_reach_their_member_once_whoever_finds_them() {
     assert!(pending[0].message.author.is_dibs());
     assert_eq!(
         pending[0].message.record.importance,
-        dibs_domain::message::Importance::High
+        yw_domain::message::Importance::High
     );
 }
 

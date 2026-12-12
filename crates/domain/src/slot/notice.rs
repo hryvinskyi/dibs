@@ -1,4 +1,4 @@
-//! What dibs tells a member when time alone ended something of theirs among the slots: their hold
+//! What yw tells a member when time alone ended something of theirs among the slots: their hold
 //! expired, or the slot offered to them lapsed and they left the queue. Nobody acts when that
 //! happens, so nobody else would tell them.
 

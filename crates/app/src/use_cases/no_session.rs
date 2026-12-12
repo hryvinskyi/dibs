@@ -4,10 +4,10 @@ use std::collections::BTreeSet;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::MemberId;
-use dibs_domain::message::Recipients;
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::handle::Handle;
+use yw_domain::ids::MemberId;
+use yw_domain::message::Recipients;
+use yw_domain::settings::ProjectSettings;
 
 use crate::error::AppError;
 use crate::named::Names;

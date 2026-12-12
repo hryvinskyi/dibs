@@ -92,7 +92,7 @@ export function mountCopy(root, { clipboard, location, toast }) {
     clipboard.writeText(copiedText(button, location.href)).then(
       () => say('data-copied'),
       (error) => {
-        console.error('dibs: the text could not be copied', error);
+        console.error('yw: the text could not be copied', error);
         say('data-copy-failed');
       },
     );

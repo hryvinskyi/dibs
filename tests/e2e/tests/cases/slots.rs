@@ -92,7 +92,7 @@ fn a_member_waiting_is_handed_the_slot_when_its_holder_releases_it() {
     );
     let mut waiting = team
         .bob
-        .dibs(&work)
+        .yw(&work)
         .args([
             "slot",
             "take",

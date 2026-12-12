@@ -26,18 +26,18 @@
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime};
 
-use dibs_agent_host::upkeep::is_fresh;
-use dibs_client::api::{
+use yw_agent_host::upkeep::is_fresh;
+use yw_client::api::{
     BeatWorktreesRequest, BeatenWorktree, TakeWorktreeRequest, WorktreeBeat, WorktreeOutcome,
 };
-use dibs_client::branch::top_branch;
-use dibs_client::state::{StateDir, WorktreeHoldRecord, WorktreeState, read_json, write_json};
-use dibs_client::{Client, ClientError};
-use dibs_domain::ids::SessionId;
-use dibs_domain::radar::BranchName;
-use dibs_domain::report::MachineId;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{PoolId, WorktreeName};
+use yw_client::branch::top_branch;
+use yw_client::state::{StateDir, WorktreeHoldRecord, WorktreeState, read_json, write_json};
+use yw_client::{Client, ClientError};
+use yw_domain::ids::SessionId;
+use yw_domain::radar::BranchName;
+use yw_domain::report::MachineId;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{PoolId, WorktreeName};
 
 use crate::commands::worktree::DEFAULT_PURPOSE;
 
@@ -281,7 +281,7 @@ pub fn due(
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::worktree::AgentKey;
+    use yw_domain::worktree::AgentKey;
 
     use super::*;
 

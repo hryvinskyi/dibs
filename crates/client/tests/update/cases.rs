@@ -7,7 +7,7 @@ use futures_util::future::BoxFuture;
 use semver::Version;
 use tempfile::TempDir;
 
-use dibs_client::update::{
+use yw_client::update::{
     Platform, ReleaseRef, ReleaseSource, TrustedKey, UpdateError, UpdateRequest, Updated, Wanted,
     releases, update,
 };
@@ -36,7 +36,7 @@ impl Key {
             Some(&self.pair.pk),
             &self.pair.sk,
             Cursor::new(data),
-            Some("dibs release"),
+            Some("yw release"),
             None,
         )
         .unwrap()
@@ -99,7 +99,7 @@ impl Releases {
     }
 
     /// Publishes `version` for Linux and Windows, signed by `key`, each binary holding
-    /// `dibs <version>`; `latest` also makes it the newest release.
+    /// `yw <version>`; `latest` also makes it the newest release.
     fn publish(&self, version: &str, key: &Key, latest: bool) {
         let parsed = Version::parse(version).unwrap();
         let dir = self.tag_dir(version);
@@ -108,7 +108,7 @@ impl Releases {
         for target in [LINUX, WINDOWS] {
             let platform = Platform::new(target);
             let name = platform.archive(&parsed);
-            let bytes = archive(&platform, &parsed, format!("dibs {version}").as_bytes());
+            let bytes = archive(&platform, &parsed, format!("yw {version}").as_bytes());
             fs::write(dir.join(&name), &bytes).unwrap();
             sums.push_str(&format!("{}  {name}\n", sha256_hex(&bytes)));
         }
@@ -126,7 +126,7 @@ impl Releases {
     }
 }
 
-/// An installed `dibs` of `version` in a directory of its own.
+/// An installed `yw` of `version` in a directory of its own.
 struct Installed {
     dir: TempDir,
     binary: PathBuf,
@@ -137,12 +137,12 @@ impl Installed {
     fn new(target: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let name = if target.contains("windows") {
-            "dibs.exe"
+            "yw.exe"
         } else {
-            "dibs"
+            "yw"
         };
         let binary = dir.path().join(name);
-        let contents = b"dibs 0.1.0".to_vec();
+        let contents = b"yw 0.1.0".to_vec();
         fs::write(&binary, &contents).unwrap();
         Self {
             dir,
@@ -210,7 +210,7 @@ async fn a_signed_release_replaces_the_binary_on_every_platform() {
                 },
                 "{target} {wanted:?}"
             );
-            assert_eq!(fs::read(&installed.binary).unwrap(), b"dibs 0.2.0");
+            assert_eq!(fs::read(&installed.binary).unwrap(), b"yw 0.2.0");
         }
     }
 }

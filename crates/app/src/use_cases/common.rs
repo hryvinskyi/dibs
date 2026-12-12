@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::Claim;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, MemberId, SessionId};
-use dibs_domain::member::Role;
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::Claim;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, MemberId, SessionId};
+use yw_domain::member::Role;
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::error::{AppError, Duplicate, Missing};
@@ -20,8 +20,8 @@ use crate::ports::{IdGen, TokenGenerator, TokenHasher};
 use crate::records::{ItemRecord, MemberRecord, SessionRecord, TokenRecord};
 use crate::token::SecretToken;
 use crate::work::Work;
-use dibs_domain::member::DisplayName;
-use dibs_domain::member::ExternalLogin;
+use yw_domain::member::DisplayName;
+use yw_domain::member::ExternalLogin;
 
 /// The caller's session of this id. A session of another member, or of another project, is reported
 /// as missing.
@@ -111,7 +111,7 @@ pub(crate) struct Enrolment {
 
 impl Enrolment {
     /// Stores a new member of the transaction's project, refusing a handle already taken there,
-    /// by a member present or removed, and the name dibs itself writes under.
+    /// by a member present or removed, and the name yw itself writes under.
     pub(crate) async fn add_member(
         &self,
         work: &mut Work,

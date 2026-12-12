@@ -1,5 +1,5 @@
 //! The server's log: what the HTTP, TLS and mail clients write below a warning never reaches it,
-//! whatever level dibs logs at, so no request address with a bot's token in it is written.
+//! whatever level yw logs at, so no request address with a bot's token in it is written.
 
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::util::SubscriberInitExt;
 
-use dibs_app::ports::{ChannelSender, Outgoing};
-use dibs_domain::notify::{ChannelAddress, ChannelKind};
-use dibs_fake_endpoints::{FakeHttp, HttpAnswer};
-use dibs_notify::{Secret, TelegramBot};
-use dibs_server::commands::logger;
+use yw_app::ports::{ChannelSender, Outgoing};
+use yw_domain::notify::{ChannelAddress, ChannelKind};
+use yw_fake_endpoints::{FakeHttp, HttpAnswer};
+use yw_notify::{Secret, TelegramBot};
+use yw_server::commands::logger;
 
 const TOKEN: &str = "123456789:AAmadeUpTokenForTestsOnly_abcd";
 
@@ -41,7 +41,7 @@ impl Write for Captured {
 }
 
 #[tokio::test]
-async fn a_debug_log_keeps_dibs_lines_and_drops_what_the_clients_log_below_a_warning() {
+async fn a_debug_log_keeps_yw_lines_and_drops_what_the_clients_log_below_a_warning() {
     let captured = Captured::default();
     let writer = captured.clone();
     let _log = logger(LevelFilter::DEBUG, move || writer.clone()).set_default();
@@ -49,7 +49,7 @@ async fn a_debug_log_keeps_dibs_lines_and_drops_what_the_clients_log_below_a_war
     let bot = TelegramBot::new(
         &telegram.url(),
         Secret::new(TOKEN),
-        "acme_dibs_bot".to_owned(),
+        "acme_yw_bot".to_owned(),
     )
     .unwrap();
     let chat = ChannelAddress::parse(ChannelKind::Telegram, "4242").unwrap();
@@ -58,7 +58,7 @@ async fn a_debug_log_keeps_dibs_lines_and_drops_what_the_clients_log_below_a_war
         .sender()
         .send(&chat, &Outgoing::Plain("linked".to_owned()))
         .await;
-    tracing::debug!(target: "dibs_server::notifier", "a line of dibs's own");
+    tracing::debug!(target: "yw_server::notifier", "a line of yw's own");
     tracing::warn!(target: "reqwest::connect", "a warning of the HTTP client");
     tracing::debug!(target: "reqwest::connect", "POST /bot{TOKEN}/sendMessage");
     tracing::debug!(target: "hyper::proto", "POST /bot{TOKEN}/sendMessage");
@@ -70,7 +70,7 @@ async fn a_debug_log_keeps_dibs_lines_and_drops_what_the_clients_log_below_a_war
     assert_eq!(sent, Ok(()));
     assert_eq!(telegram.requests().len(), 1);
     let text = captured.text();
-    assert!(text.contains("a line of dibs's own"), "{text}");
+    assert!(text.contains("a line of yw's own"), "{text}");
     assert!(text.contains("a warning of the HTTP client"), "{text}");
     assert!(!text.contains(TOKEN), "{text}");
 }

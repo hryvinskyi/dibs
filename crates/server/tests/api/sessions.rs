@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use serde_json::json;
 use time::Duration;
 
-use dibs_domain::member::Role;
+use yw_domain::member::Role;
 
 use crate::support::{World, assert_error, two_repositories};
 

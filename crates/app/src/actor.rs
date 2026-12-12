@@ -1,7 +1,7 @@
 //! Who is asking: the member a token or browser session authenticated.
 
-use dibs_domain::ids::{MemberId, ProjectId};
-use dibs_domain::member::Role;
+use yw_domain::ids::{MemberId, ProjectId};
+use yw_domain::member::Role;
 
 use crate::error::AppError;
 use crate::token::TokenHash;

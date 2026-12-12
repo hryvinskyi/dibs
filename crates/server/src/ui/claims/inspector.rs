@@ -4,14 +4,14 @@
 
 use std::collections::BTreeSet;
 
-use dibs_app::named::NamedSummary;
-use dibs_app::records::ItemRecord;
-use dibs_app::use_cases::HeldItem;
-use dibs_domain::forge::Revision;
-use dibs_domain::ids::ItemId;
-use dibs_domain::paths::RepoPath;
-use dibs_domain::radar::OverlapKind;
-use dibs_domain::repo::RepoId;
+use yw_app::named::NamedSummary;
+use yw_app::records::ItemRecord;
+use yw_app::use_cases::HeldItem;
+use yw_domain::forge::Revision;
+use yw_domain::ids::ItemId;
+use yw_domain::paths::RepoPath;
+use yw_domain::radar::OverlapKind;
+use yw_domain::repo::RepoId;
 
 use crate::ui::claims::query::ListQuery;
 use crate::ui::claims::view::{ClaimView, Scene};
@@ -47,7 +47,7 @@ pub struct InspectorView {
     pub moved: Vec<Moved>,
     /// The conversations about its item that hold a message a member wrote.
     pub talk: Vec<Talk>,
-    /// dibs's notices about its item, when there are any.
+    /// yw's notices about its item, when there are any.
     pub notices: Option<Notices>,
 }
 
@@ -91,7 +91,7 @@ pub struct Moved {
 /// A conversation about the item that holds a message a member wrote.
 #[derive(Debug, Clone)]
 pub struct Talk {
-    /// The member who started it, or, in one dibs started, the member who wrote its newest
+    /// The member who started it, or, in one yw started, the member who wrote its newest
     /// message from people.
     pub person: PersonView,
     /// The conversation.
@@ -100,7 +100,7 @@ pub struct Talk {
     pub last: Moment,
 }
 
-/// dibs's notices about the item, as one line: the messages dibs wrote in its conversations.
+/// yw's notices about the item, as one line: the messages yw wrote in its conversations.
 #[derive(Debug, Clone)]
 pub struct Notices {
     /// How many there are.
@@ -246,7 +246,7 @@ fn files<'a>(
 }
 
 /// The conversations about the item that hold a message a member wrote, whoever started them, and
-/// the messages dibs wrote in its conversations as one line; `threads` come newest activity first.
+/// the messages yw wrote in its conversations as one line; `threads` come newest activity first.
 fn conversations(threads: &[NamedSummary], scene: &Scene<'_>) -> (Vec<Talk>, Option<Notices>) {
     let mut talk = Vec::new();
     let mut notices: Option<Notices> = None;

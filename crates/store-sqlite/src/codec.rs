@@ -17,7 +17,7 @@ use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{StoreError, StoreResult};
+use yw_app::ports::{StoreError, StoreResult};
 
 use crate::error::{corrupt, unstorable};
 
@@ -216,8 +216,8 @@ impl<'r> Fields<'r> {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::item::ItemStatus;
-    use dibs_domain::member::Role;
+    use yw_domain::item::ItemStatus;
+    use yw_domain::member::Role;
 
     use super::*;
 

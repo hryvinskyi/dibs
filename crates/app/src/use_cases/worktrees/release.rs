@@ -3,12 +3,12 @@
 
 use std::sync::Arc;
 
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{SessionId, ThreadId};
-use dibs_domain::message::Body;
-use dibs_domain::report::MachineId;
-use dibs_domain::session::HostName;
-use dibs_domain::worktree::{
+use yw_domain::handle::Handle;
+use yw_domain::ids::{SessionId, ThreadId};
+use yw_domain::message::Body;
+use yw_domain::report::MachineId;
+use yw_domain::session::HostName;
+use yw_domain::worktree::{
     AgentKey, PoolId, PoolKey, Release, WorktreeName, WorktreeRefused, decide_release,
 };
 

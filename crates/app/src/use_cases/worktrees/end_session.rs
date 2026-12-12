@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use dibs_domain::ids::SessionId;
-use dibs_domain::worktree::decide_session_ended;
+use yw_domain::ids::SessionId;
+use yw_domain::worktree::decide_session_ended;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;

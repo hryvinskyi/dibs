@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * The built `dibs-server` as a child process: a project and two members created with its admin
+ * The built `yw-server` as a child process: a project and two members created with its admin
  * commands, then served on an ephemeral loopback port over a temporary database. The child's
  * environment holds only what the server reads.
  */
@@ -36,7 +36,7 @@ export const PROJECT = 'widgets';
  */
 function tokenOf(output) {
   const token = output.trim();
-  if (!/^dibs_\S+$/.test(token)) {
+  if (!/^yw_\S+$/.test(token)) {
     throw new Error('standard output of the admin command is not a token alone');
   }
   return token;
@@ -76,12 +76,12 @@ function listeningAddress(child) {
 
 /**
  * Starts a server with the project `widgets`, its admin `alice` and its member `bob`.
- * @param {string} binary the path of the built `dibs-server`
+ * @param {string} binary the path of the built `yw-server`
  * @returns {Promise<RunningServer>}
  */
 export async function startServer(binary) {
-  const scratch = await mkdtemp(join(tmpdir(), 'dibs-e2e-'));
-  const env = { DIBS_DATABASE: join(scratch, 'dibs.db'), HOME: scratch };
+  const scratch = await mkdtemp(join(tmpdir(), 'yw-e2e-'));
+  const env = { YW_DATABASE: join(scratch, 'yw.db'), HOME: scratch };
   try {
     const init = await run(
       binary,
@@ -89,7 +89,7 @@ export async function startServer(binary) {
       { env },
     );
     const child = spawn(binary, ['serve'], {
-      env: { ...env, DIBS_LISTEN: '127.0.0.1:0' },
+      env: { ...env, YW_LISTEN: '127.0.0.1:0' },
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     const stop = async () => {
@@ -107,7 +107,7 @@ export async function startServer(binary) {
         url: `http://${address}`,
         adminToken: tokenOf(init.stdout),
         memberToken: tokenOf(member.stdout),
-        database: env.DIBS_DATABASE,
+        database: env.YW_DATABASE,
         stop,
       };
     } catch (error) {

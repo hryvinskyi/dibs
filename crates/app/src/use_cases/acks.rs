@@ -4,9 +4,9 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use dibs_domain::ids::{MemberId, ThreadId};
-use dibs_domain::message::{Person, message_recipients};
-use dibs_domain::wide::ask_awaits;
+use yw_domain::ids::{MemberId, ThreadId};
+use yw_domain::message::{Person, message_recipients};
+use yw_domain::wide::ask_awaits;
 
 use crate::actor::Actor;
 use crate::error::AppError;
@@ -49,7 +49,7 @@ pub(crate) fn reached(
 /// The messages that ask the actor for an acknowledgement they have not given, each with its
 /// thread, newest first: only messages of threads the actor may read, only those the actor is a
 /// recipient of, and no announcement of a wide claim that has ended, which asks for nothing any
-/// more, or that dibs acknowledged on its holder's behalf, which is answered.
+/// more, or that yw acknowledged on its holder's behalf, which is answered.
 pub(crate) async fn awaiting(
     work: &mut Work,
     actor: &Actor,
@@ -110,13 +110,13 @@ pub(crate) fn awaiting_per_thread(
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::grant::GrantDecision;
+    use yw_domain::grant::GrantDecision;
 
     use crate::use_cases::Unacked;
     use crate::use_cases::testing::Env;
 
     #[tokio::test]
-    async fn an_announcement_dibs_acknowledged_for_its_holder_no_longer_awaits_them() {
+    async fn an_announcement_yw_acknowledged_for_its_holder_no_longer_awaits_them() {
         let env = Env::new().await;
         let (announced, _) = env.announce_billing_to_alice().await;
         let unacked = Unacked::new(&env.deps);

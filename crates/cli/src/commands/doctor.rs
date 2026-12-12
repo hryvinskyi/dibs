@@ -1,4 +1,4 @@
-//! `dibs doctor`: what this machine has for the guard, read without the server — the agent hosts
+//! `yw doctor`: what this machine has for the guard, read without the server — the agent hosts
 //! this binary supports and what each can carry, what is installed for them, the checkout and
 //! sign-in of the current directory, the switch, and how long hooks took today.
 
@@ -9,11 +9,11 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use dibs_agent_host::{HostAdapter, Probe};
-use dibs_client::checkout::Checkout;
-use dibs_client::credentials::{CredentialKey, Credentials, OsKeychain, ReadMode, TokenLookup};
-use dibs_client::locations::Locations;
-use dibs_client::state::StateDir;
+use yw_agent_host::{HostAdapter, Probe};
+use yw_client::checkout::Checkout;
+use yw_client::credentials::{CredentialKey, Credentials, OsKeychain, ReadMode, TokenLookup};
+use yw_client::locations::Locations;
+use yw_client::state::StateDir;
 
 use crate::failure::{Failure, sentence};
 use crate::guard::{OFF_VAR, switched_off, timing};
@@ -68,7 +68,7 @@ struct ProbeReport {
     found: bool,
 }
 
-/// Runs `dibs doctor`.
+/// Runs `yw doctor`.
 ///
 /// # Errors
 /// A configuration [`Failure`] when the current directory cannot be read.
@@ -199,7 +199,7 @@ fn yes(value: bool) -> &'static str {
 }
 
 fn text(report: &Report) -> String {
-    let mut out = format!("dibs {}\n", report.version);
+    let mut out = format!("yw {}\n", report.version);
     if let Some(dir) = &report.state_dir {
         let _ = writeln!(out, "State directory: {}", dir.display());
     }
@@ -252,7 +252,7 @@ fn text(report: &Report) -> String {
         if host.installed.is_empty() {
             let _ = writeln!(
                 out,
-                "    nothing to install: anything that runs dibs hook {} <event> uses it",
+                "    nothing to install: anything that runs yw hook {} <event> uses it",
                 host.id
             );
         }

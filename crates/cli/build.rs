@@ -3,7 +3,7 @@
 
 fn main() {
     let target = std::env::var("TARGET").unwrap_or_default();
-    println!("cargo:rustc-env=DIBS_TARGET={target}");
+    println!("cargo:rustc-env=YW_TARGET={target}");
     println!("cargo:rerun-if-changed=../../keys/release.pub");
     println!("cargo:rerun-if-changed=build.rs");
 }

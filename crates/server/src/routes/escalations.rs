@@ -7,11 +7,11 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::{Deserialize, Serialize};
 
-use dibs_app::use_cases::EscalateInput;
-use dibs_domain::escalation::{EscalationReason, EscalationSubject};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{MessageId, ThreadId};
-use dibs_domain::slot::SlotName;
+use yw_app::use_cases::EscalateInput;
+use yw_domain::escalation::{EscalationReason, EscalationSubject};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{MessageId, ThreadId};
+use yw_domain::slot::SlotName;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -41,7 +41,7 @@ struct EscalatedAnswer {
     escalation: EscalationView,
 }
 
-/// Sends an `urgent` message, written by dibs and asking to be acknowledged, to the project's
+/// Sends an `urgent` message, written by yw and asking to be acknowledged, to the project's
 /// arbiters and to the subject's holder and requester, and answers `201` with whom it reached. It
 /// stands until an arbiter acknowledges it, and counts toward no limit on raised messages.
 ///

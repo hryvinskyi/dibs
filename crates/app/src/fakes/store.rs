@@ -11,32 +11,32 @@ use async_lock::{Mutex, MutexGuardArc};
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::{Claim, ClaimInstance};
-use dibs_domain::delivery::{Delivery, DeliverySubject};
-use dibs_domain::dependency::Dependency;
-use dibs_domain::escalation::settled_by;
-use dibs_domain::event::{Event, EventKind};
-use dibs_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::{Claim, ClaimInstance};
+use yw_domain::delivery::{Delivery, DeliverySubject};
+use yw_domain::dependency::Dependency;
+use yw_domain::escalation::settled_by;
+use yw_domain::event::{Event, EventKind};
+use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{
     BatchId, EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId,
     ThreadId,
 };
-use dibs_domain::item::{ExternalRef, ItemStatus};
-use dibs_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
-use dibs_domain::notify::{ChannelKind, NotifySubject};
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::radar::{Footprint, FootprintDigest, FootprintEntry, Overlap, OverlapKey};
-use dibs_domain::repo::RepoId;
-use dibs_domain::report::{DayCounts, DayReport, HookReport, MachineId, ReportDay};
-use dibs_domain::reservation::SharedPath;
-use dibs_domain::review::PrRef;
-use dibs_domain::session::{CheckoutToken, HostName, SessionCheckout};
-use dibs_domain::settings::SettingsDocument;
-use dibs_domain::slot::SlotBoard;
-use dibs_domain::wide::WideAsk;
-use dibs_domain::worktree::{PoolKey, WorktreePool};
+use yw_domain::item::{ExternalRef, ItemStatus};
+use yw_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
+use yw_domain::notify::{ChannelKind, NotifySubject};
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::radar::{Footprint, FootprintDigest, FootprintEntry, Overlap, OverlapKey};
+use yw_domain::repo::RepoId;
+use yw_domain::report::{DayCounts, DayReport, HookReport, MachineId, ReportDay};
+use yw_domain::reservation::SharedPath;
+use yw_domain::review::PrRef;
+use yw_domain::session::{CheckoutToken, HostName, SessionCheckout};
+use yw_domain::settings::SettingsDocument;
+use yw_domain::slot::SlotBoard;
+use yw_domain::wide::WideAsk;
+use yw_domain::worktree::{PoolKey, WorktreePool};
 
 use crate::ports::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
@@ -52,21 +52,21 @@ use crate::records::{
     TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
-use dibs_domain::project::ProjectSlug;
+use yw_domain::project::ProjectSlug;
 
-/// An announcement, with what dibs did with it on its holder's behalf.
+/// An announcement, with what yw did with it on its holder's behalf.
 #[derive(Debug, Clone)]
 struct StoredWideAsk {
     ask: WideAsk,
-    /// When dibs acknowledged it.
+    /// When yw acknowledged it.
     dibs_acked_at: Option<OffsetDateTime>,
-    /// When dibs stopped judging it because it closed.
+    /// When yw stopped judging it because it closed.
     settled_at: Option<OffsetDateTime>,
-    /// Whether dibs left it to its holder.
+    /// Whether yw left it to its holder.
     left_to_holder: bool,
 }
 
-/// A request, with when it was settled and whether dibs left it to its holder.
+/// A request, with when it was settled and whether yw left it to its holder.
 #[derive(Debug, Clone)]
 struct StoredAskedGrant {
     asked: AskedGrant,
@@ -1326,8 +1326,8 @@ impl ThreadRows for MemoryTx {
                             && !self.work.reads.contains_key(&(project, reader, m.id))
                     })
                     .collect();
-                let count = |of: &[&MessageRecord], dibs: bool| {
-                    let counted = of.iter().filter(|m| m.author.is_system() == dibs).count();
+                let count = |of: &[&MessageRecord], yw: bool| {
+                    let counted = of.iter().filter(|m| m.author.is_system() == yw).count();
                     u64::try_from(counted).unwrap_or(u64::MAX)
                 };
                 let newest_person =
@@ -1644,7 +1644,7 @@ impl WideAskRows for MemoryTx {
         }
         if ask.acked_by_dibs.is_some() {
             return Err(StoreError::Backend(Box::new(std::io::Error::other(
-                "a new announcement is not acknowledged by dibs yet",
+                "a new announcement is not acknowledged by yw yet",
             ))));
         }
         let stored = StoredWideAsk {
@@ -1736,7 +1736,7 @@ impl WideAskRows for MemoryTx {
     ) -> StoreResult<()> {
         if !because.is_by_dibs() {
             return Err(StoreError::Backend(Box::new(std::io::Error::other(
-                "an acknowledgement by dibs names why dibs gave it",
+                "an acknowledgement by yw names why yw gave it",
             ))));
         }
         if let Some(stored) = self.work.wide_asks.get_mut(&(project, message))
@@ -1751,7 +1751,7 @@ impl WideAskRows for MemoryTx {
 }
 
 impl MemoryTx {
-    /// The project's announcements that neither their holder nor dibs acknowledged, with the
+    /// The project's announcements that neither their holder nor yw acknowledged, with the
     /// message that carries each, ordered by message.
     fn open_wide_asks_of(
         &self,
@@ -1964,7 +1964,7 @@ impl SlotRows for MemoryTx {
         board.holds.sort_by(|a, b| a.slot.cmp(&b.slot));
         board.offers.sort_by(|a, b| a.slot.cmp(&b.slot));
         board.waiters.sort_by_key(|w| (w.since, w.id));
-        let unique_slots = |slots: Vec<&dibs_domain::slot::SlotName>| {
+        let unique_slots = |slots: Vec<&yw_domain::slot::SlotName>| {
             slots.windows(2).all(|pair| pair[0] != pair[1])
         };
         let mut places: Vec<_> = board.waiters.iter().map(|w| (w.member, &w.slot)).collect();

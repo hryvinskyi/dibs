@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use dibs_store_sqlite::{OpenError, SqliteStore};
+use yw_store_sqlite::{OpenError, SqliteStore};
 
 use crate::hold::{DatabaseHold, HoldError};
 use crate::snapshot::sync_parent;
@@ -153,12 +153,12 @@ mod tests {
     #[test]
     fn the_temporary_copy_is_hidden_beside_the_target() {
         assert_eq!(
-            temporary_beside(Path::new("/data/dibs.db")),
-            PathBuf::from("/data/.dibs.db.restoring")
+            temporary_beside(Path::new("/data/yw.db")),
+            PathBuf::from("/data/.yw.db.restoring")
         );
         assert_eq!(
-            with_suffix(Path::new("/data/dibs.db"), "-wal"),
-            PathBuf::from("/data/dibs.db-wal")
+            with_suffix(Path::new("/data/yw.db"), "-wal"),
+            PathBuf::from("/data/yw.db-wal")
         );
     }
 }

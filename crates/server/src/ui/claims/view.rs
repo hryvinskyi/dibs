@@ -5,14 +5,14 @@ use std::collections::BTreeSet;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_app::use_cases::{HeldItem, StatusView};
-use dibs_domain::grant::GrantDecision;
-use dibs_domain::handle::Handle;
-use dibs_domain::handover::ClaimKind;
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::ItemRepository;
-use dibs_domain::radar::OverlapKind;
-use dibs_domain::repo::RepoId;
+use yw_app::use_cases::{HeldItem, StatusView};
+use yw_domain::grant::GrantDecision;
+use yw_domain::handle::Handle;
+use yw_domain::handover::ClaimKind;
+use yw_domain::ids::ItemId;
+use yw_domain::item::ItemRepository;
+use yw_domain::radar::OverlapKind;
+use yw_domain::repo::RepoId;
 
 use crate::ui::claims::classify::{finished, held_over_a_week, other_ticket, silent};
 use crate::ui::links::{
@@ -137,7 +137,7 @@ pub(crate) struct WideAreaView {
 pub(crate) enum Agreement {
     /// The holder acknowledged or granted it themselves.
     Holder,
-    /// dibs acknowledged it on the holder's behalf.
+    /// yw acknowledged it on the holder's behalf.
     Dibs {
         /// Why, as a clause that follows "because".
         why: &'static str,
@@ -353,23 +353,23 @@ mod tests {
 
     use time::macros::datetime;
 
-    use dibs_app::named::{NamedClaim, NamedItem};
-    use dibs_app::records::ItemRecord;
-    use dibs_app::use_cases::{NamedOverlap, ReadyView, WideAreaStanding, WideClaimStatus};
-    use dibs_domain::area::QualifiedArea;
-    use dibs_domain::claim::Claim;
-    use dibs_domain::forge::ForgeRegistry;
-    use dibs_domain::grant::GrantDecision;
-    use dibs_domain::hot_rule::HotRuleRegistry;
-    use dibs_domain::ids::{MemberId, SessionId};
-    use dibs_domain::item::{ExternalRef, Title};
-    use dibs_domain::paths::RepoPath;
-    use dibs_domain::radar::{MergeMark, Overlap};
-    use dibs_domain::ref_scheme::RefSchemeRegistry;
-    use dibs_domain::review::{ClaimState, PrRef};
-    use dibs_domain::session::HostName;
-    use dibs_domain::settings::{ProjectSettings, SettingsDocument};
-    use dibs_domain::wide::{WideReason, WideScope};
+    use yw_app::named::{NamedClaim, NamedItem};
+    use yw_app::records::ItemRecord;
+    use yw_app::use_cases::{NamedOverlap, ReadyView, WideAreaStanding, WideClaimStatus};
+    use yw_domain::area::QualifiedArea;
+    use yw_domain::claim::Claim;
+    use yw_domain::forge::ForgeRegistry;
+    use yw_domain::grant::GrantDecision;
+    use yw_domain::hot_rule::HotRuleRegistry;
+    use yw_domain::ids::{MemberId, SessionId};
+    use yw_domain::item::{ExternalRef, Title};
+    use yw_domain::paths::RepoPath;
+    use yw_domain::radar::{MergeMark, Overlap};
+    use yw_domain::ref_scheme::RefSchemeRegistry;
+    use yw_domain::review::{ClaimState, PrRef};
+    use yw_domain::session::HostName;
+    use yw_domain::settings::{ProjectSettings, SettingsDocument};
+    use yw_domain::wide::{WideReason, WideScope};
 
     use crate::ui::links::places;
 
@@ -531,8 +531,7 @@ mod tests {
     }
 
     #[test]
-    fn an_area_dibs_acknowledged_reads_as_dibss_with_its_reason_and_only_the_holders_own_as_agreed()
-    {
+    fn an_area_yw_acknowledged_reads_as_yws_with_its_reason_and_only_the_holders_own_as_agreed() {
         let status = wide_claim(&[
             ("api:billing", Some(GrantDecision::Holder)),
             ("api:search", Some(GrantDecision::InReview)),

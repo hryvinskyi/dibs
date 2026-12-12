@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use dibs_notify::{SLACK_API, SmtpSecurity, TELEGRAM_API};
+use yw_notify::{SLACK_API, SmtpSecurity, TELEGRAM_API};
 
 use crate::config::{Config, ConfigError};
 
@@ -16,21 +16,21 @@ fn parse(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
         .iter()
         .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
         .collect();
-    map.insert("DIBS_DATABASE".to_owned(), "dibs.db".to_owned());
+    map.insert("YW_DATABASE".to_owned(), "yw.db".to_owned());
     Config::from_lookup(|var| map.get(var).cloned())
 }
 
 /// Every channel, with its secrets, and nothing set that has a default.
 fn every_channel() -> Vec<(&'static str, &'static str)> {
     vec![
-        ("DIBS_PUBLIC_URL", "https://dibs.example.com/"),
-        ("DIBS_SLACK_BOT_TOKEN", SLACK_TOKEN),
-        ("DIBS_TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN),
-        ("DIBS_TELEGRAM_BOT_NAME", "@acme_dibs_bot"),
-        ("DIBS_SMTP_HOST", "smtp.example.com"),
-        ("DIBS_SMTP_USERNAME", "dibs@example.com"),
-        ("DIBS_SMTP_PASSWORD", PASSWORD),
-        ("DIBS_SMTP_FROM", "dibs <dibs@example.com>"),
+        ("YW_PUBLIC_URL", "https://yw.example.com/"),
+        ("YW_SLACK_BOT_TOKEN", SLACK_TOKEN),
+        ("YW_TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN),
+        ("YW_TELEGRAM_BOT_NAME", "@acme_yw_bot"),
+        ("YW_SMTP_HOST", "smtp.example.com"),
+        ("YW_SMTP_USERNAME", "yw@example.com"),
+        ("YW_SMTP_PASSWORD", PASSWORD),
+        ("YW_SMTP_FROM", "yw <yw@example.com>"),
     ]
 }
 
@@ -47,27 +47,27 @@ fn every_channel_is_read_with_its_defaults() {
     let config = parse(&every_channel()).unwrap();
 
     let notify = config.notify.unwrap();
-    assert_eq!(notify.public_url.as_str(), "https://dibs.example.com");
+    assert_eq!(notify.public_url.as_str(), "https://yw.example.com");
     let slack = notify.slack.unwrap();
     assert_eq!(slack.token.expose(), SLACK_TOKEN);
     assert_eq!(slack.api, SLACK_API);
     let telegram = notify.telegram.unwrap();
     assert_eq!(telegram.token.expose(), TELEGRAM_TOKEN);
-    assert_eq!(telegram.name, "acme_dibs_bot");
+    assert_eq!(telegram.name, "acme_yw_bot");
     assert_eq!(telegram.api, TELEGRAM_API);
     let email = notify.email.unwrap();
     assert_eq!(email.host, "smtp.example.com");
     assert_eq!(email.port, 587);
     assert_eq!(email.security, SmtpSecurity::StartTls);
     let login = email.login.unwrap();
-    assert_eq!(login.user, "dibs@example.com");
+    assert_eq!(login.user, "yw@example.com");
     assert_eq!(login.password.expose(), PASSWORD);
-    assert_eq!(email.from, "dibs <dibs@example.com>");
+    assert_eq!(email.from, "yw <yw@example.com>");
 }
 
 #[test]
 fn a_public_address_alone_turns_no_channel_on() {
-    let config = parse(&[("DIBS_PUBLIC_URL", "https://dibs.example.com")]).unwrap();
+    let config = parse(&[("YW_PUBLIC_URL", "https://yw.example.com")]).unwrap();
 
     assert_eq!(config.notify, None);
 }
@@ -79,7 +79,7 @@ fn the_debug_text_of_a_configuration_shows_no_token_or_password() {
     let text = format!("{config:?}");
 
     assert!(text.contains("smtp.example.com"), "{text}");
-    assert!(text.contains("acme_dibs_bot"), "{text}");
+    assert!(text.contains("acme_yw_bot"), "{text}");
     for secret in [SLACK_TOKEN, TELEGRAM_TOKEN, PASSWORD] {
         assert!(!text.contains(secret), "{secret} in {text}");
     }
@@ -88,14 +88,14 @@ fn the_debug_text_of_a_configuration_shows_no_token_or_password() {
 #[test]
 fn a_channel_without_the_public_address_is_refused_naming_it() {
     let channels: &[&[(&str, &str)]] = &[
-        &[("DIBS_SLACK_BOT_TOKEN", SLACK_TOKEN)],
+        &[("YW_SLACK_BOT_TOKEN", SLACK_TOKEN)],
         &[
-            ("DIBS_TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN),
-            ("DIBS_TELEGRAM_BOT_NAME", "acme_dibs_bot"),
+            ("YW_TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN),
+            ("YW_TELEGRAM_BOT_NAME", "acme_yw_bot"),
         ],
         &[
-            ("DIBS_SMTP_HOST", "smtp.example.com"),
-            ("DIBS_SMTP_FROM", "dibs@example.com"),
+            ("YW_SMTP_HOST", "smtp.example.com"),
+            ("YW_SMTP_FROM", "yw@example.com"),
         ],
     ];
     for pairs in channels {
@@ -104,7 +104,7 @@ fn a_channel_without_the_public_address_is_refused_naming_it() {
             matches!(
                 error,
                 ConfigError::Missing {
-                    var: "DIBS_PUBLIC_URL",
+                    var: "YW_PUBLIC_URL",
                     ..
                 }
             ),
@@ -116,8 +116,8 @@ fn a_channel_without_the_public_address_is_refused_naming_it() {
 #[test]
 fn http_is_refused_for_a_public_address_off_this_machine() {
     let error = parse(&[
-        ("DIBS_PUBLIC_URL", "http://dibs.example.com"),
-        ("DIBS_SLACK_BOT_TOKEN", SLACK_TOKEN),
+        ("YW_PUBLIC_URL", "http://yw.example.com"),
+        ("YW_SLACK_BOT_TOKEN", SLACK_TOKEN),
     ])
     .unwrap_err();
 
@@ -125,7 +125,7 @@ fn http_is_refused_for_a_public_address_off_this_machine() {
         matches!(
             error,
             ConfigError::Invalid {
-                var: "DIBS_PUBLIC_URL",
+                var: "YW_PUBLIC_URL",
                 ..
             }
         ),
@@ -137,27 +137,27 @@ fn http_is_refused_for_a_public_address_off_this_machine() {
 fn mail_without_protection_is_kept_to_this_machine() {
     for host in ["localhost", "127.0.0.1", "::1"] {
         let config = parse(&[
-            ("DIBS_PUBLIC_URL", "https://dibs.example.com"),
-            ("DIBS_SMTP_HOST", host),
-            ("DIBS_SMTP_SECURITY", "none"),
-            ("DIBS_SMTP_FROM", "dibs@example.com"),
+            ("YW_PUBLIC_URL", "https://yw.example.com"),
+            ("YW_SMTP_HOST", host),
+            ("YW_SMTP_SECURITY", "none"),
+            ("YW_SMTP_FROM", "yw@example.com"),
         ])
         .unwrap();
         let email = config.notify.unwrap().email.unwrap();
         assert_eq!(email.security, SmtpSecurity::None, "{host}");
     }
     let error = parse(&[
-        ("DIBS_PUBLIC_URL", "https://dibs.example.com"),
-        ("DIBS_SMTP_HOST", "smtp.example.com"),
-        ("DIBS_SMTP_SECURITY", "none"),
-        ("DIBS_SMTP_FROM", "dibs@example.com"),
+        ("YW_PUBLIC_URL", "https://yw.example.com"),
+        ("YW_SMTP_HOST", "smtp.example.com"),
+        ("YW_SMTP_SECURITY", "none"),
+        ("YW_SMTP_FROM", "yw@example.com"),
     ])
     .unwrap_err();
     assert!(
         matches!(
             error,
             ConfigError::Invalid {
-                var: "DIBS_SMTP_SECURITY",
+                var: "YW_SMTP_SECURITY",
                 ..
             }
         ),
@@ -168,9 +168,9 @@ fn mail_without_protection_is_kept_to_this_machine() {
 #[test]
 fn the_mail_port_and_protection_are_read() {
     let mail = [
-        ("DIBS_PUBLIC_URL", "https://dibs.example.com"),
-        ("DIBS_SMTP_HOST", "smtp.example.com"),
-        ("DIBS_SMTP_FROM", "dibs@example.com"),
+        ("YW_PUBLIC_URL", "https://yw.example.com"),
+        ("YW_SMTP_HOST", "smtp.example.com"),
+        ("YW_SMTP_FROM", "yw@example.com"),
     ];
     let accepted: &[(&str, &str, u16, SmtpSecurity)] = &[
         ("465", "tls", 465, SmtpSecurity::Tls),
@@ -179,7 +179,7 @@ fn the_mail_port_and_protection_are_read() {
     for (port, security, want_port, want_security) in accepted {
         let config = parse(&with(
             mail.to_vec(),
-            &[("DIBS_SMTP_PORT", port), ("DIBS_SMTP_SECURITY", security)],
+            &[("YW_SMTP_PORT", port), ("YW_SMTP_SECURITY", security)],
         ))
         .unwrap();
         let email = config.notify.unwrap().email.unwrap();
@@ -187,9 +187,9 @@ fn the_mail_port_and_protection_are_read() {
         assert_eq!(email.security, *want_security, "{security}");
     }
     let refused: &[(&str, &str)] = &[
-        ("DIBS_SMTP_PORT", "0"),
-        ("DIBS_SMTP_PORT", "65536"),
-        ("DIBS_SMTP_SECURITY", "ssl"),
+        ("YW_SMTP_PORT", "0"),
+        ("YW_SMTP_PORT", "65536"),
+        ("YW_SMTP_SECURITY", "ssl"),
     ];
     for (var, value) in refused {
         let error = parse(&with(mail.to_vec(), &[(var, value)])).unwrap_err();
@@ -204,38 +204,38 @@ fn the_mail_port_and_protection_are_read() {
 
 #[test]
 fn the_settings_that_come_together_are_refused_alone() {
-    let public = ("DIBS_PUBLIC_URL", "https://dibs.example.com");
+    let public = ("YW_PUBLIC_URL", "https://yw.example.com");
     let cases: &[(&[(&str, &str)], &str)] = &[
         (
-            &[("DIBS_TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN)],
-            "DIBS_TELEGRAM_BOT_NAME",
+            &[("YW_TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN)],
+            "YW_TELEGRAM_BOT_NAME",
         ),
         (
-            &[("DIBS_TELEGRAM_BOT_NAME", "acme_dibs_bot")],
-            "DIBS_TELEGRAM_BOT_TOKEN",
-        ),
-        (
-            &[
-                ("DIBS_SMTP_HOST", "smtp.example.com"),
-                ("DIBS_SMTP_FROM", "dibs@example.com"),
-                ("DIBS_SMTP_USERNAME", "dibs"),
-            ],
-            "DIBS_SMTP_PASSWORD",
+            &[("YW_TELEGRAM_BOT_NAME", "acme_yw_bot")],
+            "YW_TELEGRAM_BOT_TOKEN",
         ),
         (
             &[
-                ("DIBS_SMTP_HOST", "smtp.example.com"),
-                ("DIBS_SMTP_FROM", "dibs@example.com"),
-                ("DIBS_SMTP_PASSWORD", PASSWORD),
+                ("YW_SMTP_HOST", "smtp.example.com"),
+                ("YW_SMTP_FROM", "yw@example.com"),
+                ("YW_SMTP_USERNAME", "yw"),
             ],
-            "DIBS_SMTP_USERNAME",
+            "YW_SMTP_PASSWORD",
         ),
-        (&[("DIBS_SMTP_HOST", "smtp.example.com")], "DIBS_SMTP_FROM"),
-        (&[("DIBS_SMTP_PORT", "587")], "DIBS_SMTP_HOST"),
-        (&[("DIBS_SMTP_SECURITY", "tls")], "DIBS_SMTP_HOST"),
-        (&[("DIBS_SMTP_USERNAME", "dibs")], "DIBS_SMTP_HOST"),
-        (&[("DIBS_SMTP_PASSWORD", PASSWORD)], "DIBS_SMTP_HOST"),
-        (&[("DIBS_SMTP_FROM", "dibs@example.com")], "DIBS_SMTP_HOST"),
+        (
+            &[
+                ("YW_SMTP_HOST", "smtp.example.com"),
+                ("YW_SMTP_FROM", "yw@example.com"),
+                ("YW_SMTP_PASSWORD", PASSWORD),
+            ],
+            "YW_SMTP_USERNAME",
+        ),
+        (&[("YW_SMTP_HOST", "smtp.example.com")], "YW_SMTP_FROM"),
+        (&[("YW_SMTP_PORT", "587")], "YW_SMTP_HOST"),
+        (&[("YW_SMTP_SECURITY", "tls")], "YW_SMTP_HOST"),
+        (&[("YW_SMTP_USERNAME", "yw")], "YW_SMTP_HOST"),
+        (&[("YW_SMTP_PASSWORD", PASSWORD)], "YW_SMTP_HOST"),
+        (&[("YW_SMTP_FROM", "yw@example.com")], "YW_SMTP_HOST"),
     ];
     for (pairs, var) in cases {
         let error = parse(&with(vec![public], pairs)).unwrap_err();
@@ -258,16 +258,16 @@ fn a_telegram_token_that_is_not_a_bot_token_is_refused_without_being_quoted() {
     ];
     for token in tokens {
         let error = parse(&[
-            ("DIBS_PUBLIC_URL", "https://dibs.example.com"),
-            ("DIBS_TELEGRAM_BOT_TOKEN", token),
-            ("DIBS_TELEGRAM_BOT_NAME", "acme_dibs_bot"),
+            ("YW_PUBLIC_URL", "https://yw.example.com"),
+            ("YW_TELEGRAM_BOT_TOKEN", token),
+            ("YW_TELEGRAM_BOT_NAME", "acme_yw_bot"),
         ])
         .unwrap_err();
         assert!(
             matches!(
                 error,
                 ConfigError::Invalid {
-                    var: "DIBS_TELEGRAM_BOT_TOKEN",
+                    var: "YW_TELEGRAM_BOT_TOKEN",
                     ..
                 }
             ),
@@ -280,9 +280,9 @@ fn a_telegram_token_that_is_not_a_bot_token_is_refused_without_being_quoted() {
 #[test]
 fn a_bot_name_is_a_telegram_username() {
     let error = parse(&[
-        ("DIBS_PUBLIC_URL", "https://dibs.example.com"),
-        ("DIBS_TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN),
-        ("DIBS_TELEGRAM_BOT_NAME", "acme dibs bot"),
+        ("YW_PUBLIC_URL", "https://yw.example.com"),
+        ("YW_TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN),
+        ("YW_TELEGRAM_BOT_NAME", "acme yw bot"),
     ])
     .unwrap_err();
 
@@ -290,7 +290,7 @@ fn a_bot_name_is_a_telegram_username() {
         matches!(
             error,
             ConfigError::Invalid {
-                var: "DIBS_TELEGRAM_BOT_NAME",
+                var: "YW_TELEGRAM_BOT_NAME",
                 ..
             }
         ),

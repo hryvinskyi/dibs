@@ -1,4 +1,4 @@
-//! Telling a member outside dibs that something waits for them: a raised message that went
+//! Telling a member outside yw that something waits for them: a raised message that went
 //! unseen, or an escalation they are to settle, told through a channel of their own — Slack,
 //! Telegram or email — that they confirmed with a one-time code.
 //!

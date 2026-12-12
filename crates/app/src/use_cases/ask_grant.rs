@@ -5,16 +5,16 @@ use std::sync::Arc;
 
 use time::Duration;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::grant::{
+use yw_domain::area::QualifiedArea;
+use yw_domain::grant::{
     AskOutcome, AskedGrant, GrantAsk, GrantDecision, OnBehalf, decide_grant_ask,
 };
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{GrantId, ItemId, ThreadId};
-use dibs_domain::message::{Importance, Recipients};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::format_duration;
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{GrantId, ItemId, ThreadId};
+use yw_domain::message::{Importance, Recipients};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::format_duration;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -46,8 +46,8 @@ pub enum GrantAsked {
         holder_item: ItemName,
         /// The conversation that asks them.
         thread: ThreadId,
-        /// Whether dibs left the request to the holder for good: a revoke of the holder's grant to
-        /// the caller in the area stands while both claims last, so dibs never grants it on the
+        /// Whether yw left the request to the holder for good: a revoke of the holder's grant to
+        /// the caller in the area stands while both claims last, so yw never grants it on the
         /// holder's behalf, and only the holder grants or answers it.
         left_to_holder: bool,
     },
@@ -56,25 +56,25 @@ pub enum GrantAsked {
     /// A live claim of the caller's own holds the area.
     Own,
     /// The holder's grant to the caller in the area is in force: given before, or given now by
-    /// dibs on the holder's behalf.
+    /// yw on the holder's behalf.
     Granted {
         /// The holder whose grant it is.
         holder: Handle,
         /// The item of the holder's claim that holds the area.
         holder_item: ItemName,
-        /// The grant dibs gave now, and why; `None` when the holder's grant was in force already.
+        /// The grant yw gave now, and why; `None` when the holder's grant was in force already.
         by_dibs: Option<GrantedByDibs>,
     },
 }
 
-/// A grant dibs gave on the holder's behalf the moment it was asked for.
+/// A grant yw gave on the holder's behalf the moment it was asked for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GrantedByDibs {
     /// The grant.
     pub grant: GrantId,
-    /// Why dibs gave it.
+    /// Why yw gave it.
     pub decided: GrantDecision,
-    /// The conversation that asked the holder, where dibs said so.
+    /// The conversation that asked the holder, where yw said so.
     pub thread: ThreadId,
 }
 
@@ -94,18 +94,18 @@ pub struct AskGrantResult {
 /// it reaches the session working under the claim that holds the area. The request is recorded
 /// with its first message, so the holder's inbox lists it until it is decided.
 ///
-/// dibs decides the request on the holder's behalf in the same transaction, from what it stores,
+/// yw decides the request on the holder's behalf in the same transaction, from what it stores,
 /// before the first message is written, and the message says what came of it:
 /// - when the holder's claim is in review, the area is idle on it, or its branch changes no path of
-///   the area, dibs gives the holder's grant at once, settles the request and says so in the
-///   conversation. The first message, in the caller's name, then says what was asked and that dibs
+///   the area, yw gives the holder's grant at once, settles the request and says so in the
+///   conversation. The first message, in the caller's name, then says what was asked and that yw
 ///   granted it; it is normal and counts toward no limit, as nothing is left for the holder to do;
-/// - when a revoke of the holder's grant to the caller in the area stands, dibs leaves the request
+/// - when a revoke of the holder's grant to the caller in the area stands, yw leaves the request
 ///   to the holder for good and never judges it again. The first message is high, says how to give
-///   the grant, and says that dibs leaves it to the holder;
+///   the grant, and says that yw leaves it to the holder;
 /// - otherwise the request waits, for the holder or for the sweep, which grants it once the
 ///   project's `grant_after` has passed. The first message is high, says how to give the grant,
-///   and when dibs grants it on the holder's behalf.
+///   and when yw grants it on the holder's behalf.
 ///
 /// A high first message asks for no acknowledgement and is held to the caller's limit on raised
 /// messages an hour.
@@ -241,7 +241,7 @@ impl AskGrant {
                             .grant(&mut work, &asked, now, because, thread.id, &records)
                             .await?
                             .ok_or_else(|| {
-                                corrupt("the grant dibs decided to give at the ask was not given")
+                                corrupt("the grant yw decided to give at the ask was not given")
                             })?;
                         GrantAsked::Granted {
                             holder,
@@ -290,21 +290,21 @@ impl AskGrant {
     }
 }
 
-/// What the first message of a request says dibs does with it, decided before it is written.
+/// What the first message of a request says yw does with it, decided before it is written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asking {
-    /// dibs may grant it on the holder's behalf later: when its rules let it, and otherwise once
+    /// yw may grant it on the holder's behalf later: when its rules let it, and otherwise once
     /// this long, the project's `grant_after`, has passed since it was asked.
     Waits(Duration),
-    /// A revoke of the holder's grant to the asker in the area stands: dibs leaves the request to
+    /// A revoke of the holder's grant to the asker in the area stands: yw leaves the request to
     /// the holder.
     LeftToHolder,
-    /// dibs granted it on the holder's behalf as it was asked.
+    /// yw granted it on the holder's behalf as it was asked.
     GrantedAtOnce,
 }
 
 impl Asking {
-    /// What dibs's decision on the request, `decided`, makes the first message say; `grant_after`
+    /// What yw's decision on the request, `decided`, makes the first message say; `grant_after`
     /// is the project's.
     const fn of(decided: OnBehalf, grant_after: Duration) -> Self {
         match decided {
@@ -314,7 +314,7 @@ impl Asking {
         }
     }
 
-    /// How much the first message asks for the holder's attention: normal once dibs granted the
+    /// How much the first message asks for the holder's attention: normal once yw granted the
     /// request, as nothing is left for the holder to do, and high while the holder may still give
     /// the grant.
     const fn importance(self) -> Importance {
@@ -335,7 +335,7 @@ struct AskingText<'a> {
     area: &'a QualifiedArea,
     /// The holder's item, whose claim holds the area.
     holder_item: &'a ItemName,
-    /// What dibs does with the request.
+    /// What yw does with the request.
     fate: Asking,
 }
 
@@ -351,9 +351,9 @@ impl AskingText<'_> {
         format!("A grant on {} for {item}", self.area)
     }
 
-    /// The first message: who asks, for which item, and which claim holds the area. Once dibs
-    /// granted it, that dibs did so on the holder's behalf. Otherwise how to give the grant, and
-    /// either when dibs gives it on the holder's behalf and what the holder may do until then, or
+    /// The first message: who asks, for which item, and which claim holds the area. Once yw
+    /// granted it, that yw did so on the holder's behalf. Otherwise how to give the grant, and
+    /// either when yw gives it on the holder's behalf and what the holder may do until then, or
     /// that a revoke of the holder's leaves it to them.
     fn lead(&self) -> String {
         let asker = self.asker;
@@ -365,22 +365,22 @@ impl AskingText<'_> {
             "their work item {key} (\"{title}\") needs edits in {area}, which your claim on work item {holder_item} holds."
         );
         let give = format!(
-            "To give it: dibs grant {key} --area {area} --to {asker} (MCP: dibs_grant with key {key}, area {area}, to {asker}). It lasts while both claims do; you can revoke it. dibs tells {asker} when it is given."
+            "To give it: yw grant {key} --area {area} --to {asker} (MCP: yw_grant with key {key}, area {area}, to {asker}). It lasts while both claims do; you can revoke it. yw tells {asker} when it is given."
         );
         match self.fate {
             Asking::GrantedAtOnce => format!(
                 "{asker} asked you for a grant: {needs}\n\
-                 dibs granted it at once on your behalf; its reply in this conversation says why and how to undo it."
+                 yw granted it at once on your behalf; its reply in this conversation says why and how to undo it."
             ),
             Asking::LeftToHolder => format!(
                 "{asker} asks you for a grant: {needs}\n\
                  {give}\n\
-                 A revoke of your grant to {asker} in {area} stands while both claims last, so dibs leaves this request to you to grant or answer: it does not grant it on your behalf. You may grant it, or answer in this conversation what your work still changes there."
+                 A revoke of your grant to {asker} in {area} stands while both claims last, so yw leaves this request to you to grant or answer: it does not grant it on your behalf. You may grant it, or answer in this conversation what your work still changes there."
             ),
             Asking::Waits(grant_after) => format!(
                 "{asker} asks you for a grant: {needs}\n\
                  {give}\n\
-                 dibs grants it on your behalf at once when your claim's branch changes nothing in {area}, the area is idle on your claim, or your claim is in review, and otherwise once {grant_after} have passed since this request (the project's grant_after). Until then you may grant it, or answer in this conversation what your work still changes there.",
+                 yw grants it on your behalf at once when your claim's branch changes nothing in {area}, the area is idle on your claim, or your claim is in review, and otherwise once {grant_after} have passed since this request (the project's grant_after). Until then you may grant it, or answer in this conversation what your work still changes there.",
                 grant_after = format_duration(grant_after),
             ),
         }
@@ -397,7 +397,7 @@ fn corrupt(what: &str) -> AppError {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::message::Author;
+    use yw_domain::message::Author;
 
     use super::*;
     use crate::use_cases::testing::{Env, Person};
@@ -516,8 +516,8 @@ mod tests {
             "bob asks you for a grant",
             "gh:acme/widgets#2 (\"Work on gh:acme/widgets#2\")",
             "your claim on work item gh:acme/widgets#1 holds",
-            "dibs grant gh:acme/widgets#2 --area default:billing --to bob",
-            "dibs_grant",
+            "yw grant gh:acme/widgets#2 --area default:billing --to bob",
+            "yw_grant",
             "answer in this conversation",
         ] {
             assert!(body.contains(part), "{part}: {body}");
@@ -534,7 +534,7 @@ mod tests {
                 &env.bob.actor,
                 crate::use_cases::CreateItemInput {
                     external_ref: None,
-                    title: dibs_domain::item::Title::parse("Refund rounding").unwrap(),
+                    title: yw_domain::item::Title::parse("Refund rounding").unwrap(),
                 },
             )
             .await
@@ -560,9 +560,7 @@ mod tests {
         );
         let body = view.messages[0].record.body.as_str();
         assert!(
-            body.contains(&format!(
-                "dibs grant {bobs} --area default:billing --to bob"
-            )),
+            body.contains(&format!("yw grant {bobs} --area default:billing --to bob")),
             "{body}"
         );
     }
@@ -688,13 +686,11 @@ mod tests {
                 .execute(
                     &env.bob.actor,
                     StartThreadInput {
-                        subject: dibs_domain::message::Subject::parse(&format!("Note {n}"))
-                            .unwrap(),
+                        subject: yw_domain::message::Subject::parse(&format!("Note {n}")).unwrap(),
                         to: crate::use_cases::Addressees::Members(vec![alice.clone()]),
                         item: None,
-                        label: dibs_domain::message::SessionLabel::parse("desktop/77aa01bc")
-                            .unwrap(),
-                        body: dibs_domain::message::Body::parse("hello").unwrap(),
+                        label: yw_domain::message::SessionLabel::parse("desktop/77aa01bc").unwrap(),
+                        body: yw_domain::message::Body::parse("hello").unwrap(),
                         importance: Importance::High,
                         ack_required: false,
                     },
@@ -713,7 +709,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_ask_dibs_grants_at_once_uses_none_of_the_askers_raised_messages() {
+    async fn an_ask_yw_grants_at_once_uses_none_of_the_askers_raised_messages() {
         let (env, alices, bobs) = held().await;
         crate::use_cases::StartReview::new(&env.deps)
             .execute(
@@ -721,7 +717,7 @@ mod tests {
                 crate::use_cases::StartReviewInput {
                     head: None,
                     item: alices,
-                    pr: dibs_domain::review::PrRef::parse("acme/widgets#7").unwrap(),
+                    pr: yw_domain::review::PrRef::parse("acme/widgets#7").unwrap(),
                     more: false,
                 },
             )
@@ -734,13 +730,11 @@ mod tests {
                 .execute(
                     &env.bob.actor,
                     StartThreadInput {
-                        subject: dibs_domain::message::Subject::parse(&format!("Note {n}"))
-                            .unwrap(),
+                        subject: yw_domain::message::Subject::parse(&format!("Note {n}")).unwrap(),
                         to: crate::use_cases::Addressees::Members(vec![alice.clone()]),
                         item: None,
-                        label: dibs_domain::message::SessionLabel::parse("desktop/77aa01bc")
-                            .unwrap(),
-                        body: dibs_domain::message::Body::parse("hello").unwrap(),
+                        label: yw_domain::message::SessionLabel::parse("desktop/77aa01bc").unwrap(),
+                        body: yw_domain::message::Body::parse("hello").unwrap(),
                         importance: Importance::High,
                         ack_required: false,
                     },
@@ -782,7 +776,7 @@ mod tests {
             ..
         } = asked.outcome
         else {
-            panic!("not granted by dibs: {asked:?}");
+            panic!("not granted by yw: {asked:?}");
         };
         assert_eq!(raised(&env).await, 10, "the ask counts toward no limit");
         let view = ReadThread::new(&env.deps)
@@ -794,7 +788,7 @@ mod tests {
         assert_eq!(first.importance, Importance::Normal);
         let body = first.body.as_str();
         assert!(
-            body.contains("dibs granted it at once on your behalf"),
+            body.contains("yw granted it at once on your behalf"),
             "{body}"
         );
         assert!(!body.contains("Until then"), "{body}");
@@ -818,7 +812,7 @@ mod tests {
                 crate::use_cases::StartReviewInput {
                     head: None,
                     item: alices,
-                    pr: dibs_domain::review::PrRef::parse("acme/widgets#7").unwrap(),
+                    pr: yw_domain::review::PrRef::parse("acme/widgets#7").unwrap(),
                     more: false,
                 },
             )
@@ -842,7 +836,7 @@ mod tests {
             .await
             .into_iter()
             .filter_map(|event| match event.kind {
-                dibs_domain::event::EventKind::Granted(granted) => Some(granted.asked_at),
+                yw_domain::event::EventKind::Granted(granted) => Some(granted.asked_at),
                 _ => None,
             })
             .collect();
@@ -854,9 +848,8 @@ mod tests {
     fn the_request_names_both_items_the_area_and_the_command() {
         let item = |id: u64, reference: Option<&str>, title: &str| ItemName {
             id: ItemId(id),
-            external_ref: reference
-                .map(|text| dibs_domain::item::ExternalRef::parse(text).unwrap()),
-            title: dibs_domain::item::Title::parse(title).unwrap(),
+            external_ref: reference.map(|text| yw_domain::item::ExternalRef::parse(text).unwrap()),
+            title: yw_domain::item::Title::parse(title).unwrap(),
             link: None,
         };
         let mine = item(7, None, "Refund rounding");
@@ -875,16 +868,16 @@ mod tests {
         for part in [
             "bob asks you for a grant: their work item 7 (\"Refund rounding\") needs edits in api:billing",
             "your claim on work item gh:acme/widgets#42 holds",
-            "dibs grant 7 --area api:billing --to bob",
-            "MCP: dibs_grant with key 7, area api:billing, to bob",
-            "dibs grants it on your behalf at once when your claim's branch changes nothing in api:billing, the area is idle on your claim, or your claim is in review, and otherwise once 10m have passed since this request (the project's grant_after).",
+            "yw grant 7 --area api:billing --to bob",
+            "MCP: yw_grant with key 7, area api:billing, to bob",
+            "yw grants it on your behalf at once when your claim's branch changes nothing in api:billing, the area is idle on your claim, or your claim is in review, and otherwise once 10m have passed since this request (the project's grant_after).",
             "Until then you may grant it, or answer in this conversation what your work still changes there.",
         ] {
             assert!(lead.contains(part), "{part}: {lead}");
         }
         assert!(
             !lead.contains("Nothing is granted until you give it"),
-            "dibs may grant it: {lead}"
+            "yw may grant it: {lead}"
         );
     }
 
@@ -893,15 +886,13 @@ mod tests {
         let mine = ItemName {
             id: ItemId(7),
             external_ref: None,
-            title: dibs_domain::item::Title::parse("Refund rounding").unwrap(),
+            title: yw_domain::item::Title::parse("Refund rounding").unwrap(),
             link: None,
         };
         let theirs = ItemName {
             id: ItemId(3),
-            external_ref: Some(
-                dibs_domain::item::ExternalRef::parse("gh:acme/widgets#42").unwrap(),
-            ),
-            title: dibs_domain::item::Title::parse("Invoices").unwrap(),
+            external_ref: Some(yw_domain::item::ExternalRef::parse("gh:acme/widgets#42").unwrap()),
+            title: yw_domain::item::Title::parse("Invoices").unwrap(),
             link: None,
         };
         let area = QualifiedArea::parse("api:billing").unwrap();
@@ -917,8 +908,8 @@ mod tests {
         let left = text(Asking::LeftToHolder).lead();
         for part in [
             "bob asks you for a grant: their work item 7 (\"Refund rounding\") needs edits in api:billing, which your claim on work item gh:acme/widgets#42 holds.",
-            "dibs grant 7 --area api:billing --to bob",
-            "A revoke of your grant to bob in api:billing stands while both claims last, so dibs leaves this request to you to grant or answer: it does not grant it on your behalf.",
+            "yw grant 7 --area api:billing --to bob",
+            "A revoke of your grant to bob in api:billing stands while both claims last, so yw leaves this request to you to grant or answer: it does not grant it on your behalf.",
         ] {
             assert!(left.contains(part), "{part}: {left}");
         }
@@ -929,7 +920,7 @@ mod tests {
         assert_eq!(
             granted,
             "bob asked you for a grant: their work item 7 (\"Refund rounding\") needs edits in api:billing, which your claim on work item gh:acme/widgets#42 holds.\n\
-             dibs granted it at once on your behalf; its reply in this conversation says why and how to undo it."
+             yw granted it at once on your behalf; its reply in this conversation says why and how to undo it."
         );
         assert_eq!(Asking::GrantedAtOnce.importance(), Importance::Normal);
     }

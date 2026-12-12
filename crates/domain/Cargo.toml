@@ -1,6 +1,6 @@
 [package]
-name = "dibs-domain"
-description = "Pure domain model of dibs"
+name = "yw-domain"
+description = "Pure domain model of yw"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

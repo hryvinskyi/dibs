@@ -460,7 +460,7 @@ pub enum PatternError {
     #[error("a command pattern is 1 to 500 characters")]
     Length,
     /// The pattern is not a regular expression, or compiles larger than [`PATTERN_SIZE_LIMIT`].
-    #[error("'{pattern}' is not a regular expression dibs accepts: {reason}")]
+    #[error("'{pattern}' is not a regular expression yw accepts: {reason}")]
     Invalid {
         /// The pattern as written.
         pattern: String,
@@ -537,7 +537,7 @@ pub struct SlotSpec {
     pub max_wait: Duration,
     /// The simple commands that need the slot, first match wins.
     pub commands: Vec<CommandPattern>,
-    /// Whether its commands run only inside `dibs slot run`.
+    /// Whether its commands run only inside `yw slot run`.
     pub run_only: bool,
     /// The group whose slots it excludes, when it has one.
     pub group: Option<SlotGroup>,

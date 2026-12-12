@@ -1,21 +1,21 @@
 //! A server that is not there, is too slow, refuses the token, or answers something that is not
-//! dibs.
+//! yw.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use dibs_client::api::NewItem;
-use dibs_client::server_url::ServerUrl;
-use dibs_client::token::Token;
-use dibs_client::{Client, ClientError, ClientOptions};
-use dibs_domain::item::ExternalRef;
+use yw_client::api::NewItem;
+use yw_client::server_url::ServerUrl;
+use yw_client::token::Token;
+use yw_client::{Client, ClientError, ClientOptions};
+use yw_domain::item::ExternalRef;
 
 use crate::support::{World, client, run};
 
 #[test]
 fn nothing_listening_is_a_network_failure() {
-    let url = dibs_test_server::unreachable().unwrap();
-    let error = run(client(&url, "dibs_token").me()).unwrap_err();
+    let url = yw_test_server::unreachable().unwrap();
+    let error = run(client(&url, "yw_token").me()).unwrap_err();
     // A closed port refuses at once on Unix; on Windows the connect retries until it times out.
     assert!(
         matches!(
@@ -30,14 +30,14 @@ fn nothing_listening_is_a_network_failure() {
 
 #[test]
 fn a_server_that_never_answers_times_out_within_the_limit() {
-    let url = dibs_test_server::silent().unwrap();
+    let url = yw_test_server::silent().unwrap();
     let options = ClientOptions {
         timeout: Duration::from_millis(300),
         ..ClientOptions::default()
     };
     let slow = Client::new(
         ServerUrl::parse(&url).unwrap(),
-        Token::parse("dibs_token").unwrap(),
+        Token::parse("yw_token").unwrap(),
         options,
     )
     .unwrap();
@@ -50,13 +50,13 @@ fn a_server_that_never_answers_times_out_within_the_limit() {
 
 #[test]
 fn a_challenge_page_is_unexpected_and_never_shown() {
-    let url = dibs_test_server::fixed_answer(
+    let url = yw_test_server::fixed_answer(
         403,
         "text/html; charset=UTF-8",
         "<!DOCTYPE html><title>Attention Required</title>",
     )
     .unwrap();
-    let error = run(client(&url, "dibs_token").me()).unwrap_err();
+    let error = run(client(&url, "yw_token").me()).unwrap_err();
     assert!(
         matches!(error, ClientError::Unexpected { status: 403, .. }),
         "{error:?}"
@@ -67,10 +67,9 @@ fn a_challenge_page_is_unexpected_and_never_shown() {
 
 #[test]
 fn a_proxy_error_in_json_of_another_shape_is_unexpected() {
-    let url =
-        dibs_test_server::fixed_answer(502, "application/json", r#"{"message":"bad gateway"}"#)
-            .unwrap();
-    let error = run(client(&url, "dibs_token").me()).unwrap_err();
+    let url = yw_test_server::fixed_answer(502, "application/json", r#"{"message":"bad gateway"}"#)
+        .unwrap();
+    let error = run(client(&url, "yw_token").me()).unwrap_err();
     assert!(matches!(error, ClientError::Unexpected { status: 502, .. }));
 }
 
@@ -78,7 +77,7 @@ fn a_proxy_error_in_json_of_another_shape_is_unexpected() {
 fn an_unknown_token_is_unauthorized_with_the_servers_sentence() {
     let world = World::new();
     let error =
-        run(client(&world.server.url(), "dibs_unknown_token_of_nobody_here").me()).unwrap_err();
+        run(client(&world.server.url(), "yw_unknown_token_of_nobody_here").me()).unwrap_err();
     let ClientError::Unauthorized { message } = &error else {
         panic!("{error:?}");
     };
@@ -98,7 +97,7 @@ fn person_client(url: &str, token: &str) -> Client {
 #[test]
 fn a_persons_read_is_sent_once_more_when_its_connection_is_reset() {
     let world = World::new();
-    let resetting = dibs_test_server::resetting_first_connection(&world.server.url()).unwrap();
+    let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
     let me = run(person_client(&resetting, &world.bob.token).me()).unwrap();
     assert_eq!(me.member.handle.as_str(), "bob");
     assert_eq!(world.server.requests_to("/v1/me"), 1);
@@ -107,7 +106,7 @@ fn a_persons_read_is_sent_once_more_when_its_connection_is_reset() {
 #[test]
 fn without_a_persons_options_a_reset_connection_is_not_tried_again() {
     let world = World::new();
-    let resetting = dibs_test_server::resetting_first_connection(&world.server.url()).unwrap();
+    let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
     let error = run(client(&resetting, &world.bob.token).me()).unwrap_err();
     assert!(matches!(error, ClientError::Network { .. }), "{error:?}");
     assert!(error.is_unavailable());
@@ -121,7 +120,7 @@ fn a_request_whose_repeat_would_do_it_twice_is_never_sent_again() {
         external_ref: None,
         title: "Rounding".parse().unwrap(),
     };
-    let resetting = dibs_test_server::resetting_first_connection(&world.server.url()).unwrap();
+    let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
     let error = run(person_client(&resetting, &world.bob.token).create_item(&local)).unwrap_err();
     assert!(matches!(error, ClientError::Network { .. }), "{error:?}");
     assert_eq!(world.server.requests_to("/v1/items"), 0);
@@ -130,7 +129,7 @@ fn a_request_whose_repeat_would_do_it_twice_is_never_sent_again() {
         external_ref: Some(ExternalRef::parse("gh:acme/api#4").unwrap()),
         title: "Rounding".parse().unwrap(),
     };
-    let resetting = dibs_test_server::resetting_first_connection(&world.server.url()).unwrap();
+    let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
     let error = run(person_client(&resetting, &world.bob.token).create_item(&named)).unwrap_err();
     assert!(
         matches!(error, ClientError::Network { .. }),
@@ -160,7 +159,7 @@ fn a_person_waits_out_an_answer_slower_than_the_default_limit() {
 }
 
 fn narrowed_areas(world: &World, client: &Client) -> Result<usize, ClientError> {
-    use dibs_client::api::{ClaimRequest, NarrowRequest};
+    use yw_client::api::{ClaimRequest, NarrowRequest};
 
     let bob = world.client(&world.bob);
     run(async {
@@ -201,7 +200,7 @@ fn narrowed_areas(world: &World, client: &Client) -> Result<usize, ClientError> 
 #[test]
 fn a_reset_under_a_change_is_reported_as_the_failure_it_is_and_never_sent_again() {
     let world = World::new();
-    let resetting = dibs_test_server::resetting_first_connection(&world.server.url()).unwrap();
+    let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
     let error = narrowed_areas(&world, &person_client(&resetting, &world.bob.token)).unwrap_err();
     assert!(
         matches!(error, ClientError::Network { .. }),
@@ -226,7 +225,7 @@ fn a_reset_under_a_change_is_reported_as_the_failure_it_is_and_never_sent_again(
 fn a_change_whose_connection_never_opened_is_sent_once_more() {
     let world = World::new();
     let unopened =
-        dibs_test_server::unopened_for(&world.server.url(), Duration::from_secs(3)).unwrap();
+        yw_test_server::unopened_for(&world.server.url(), Duration::from_secs(3)).unwrap();
     let options = ClientOptions {
         connect_timeout: Duration::from_millis(2500),
         ..ClientOptions::for_person()
@@ -247,7 +246,7 @@ fn a_change_whose_connection_never_opened_is_sent_once_more() {
     assert_eq!(narrows, 1, "sent once: the first sending never left");
 
     let unopened =
-        dibs_test_server::unopened_for(&world.server.url(), Duration::from_secs(3)).unwrap();
+        yw_test_server::unopened_for(&world.server.url(), Duration::from_secs(3)).unwrap();
     let without = Client::new(
         ServerUrl::parse(&unopened).unwrap(),
         Token::parse(&world.bob.token).unwrap(),
@@ -267,7 +266,7 @@ fn revoking_ones_own_token_answers_that_it_is_revoked() {
     let prefix: String = world
         .bob
         .token
-        .trim_start_matches("dibs_")
+        .trim_start_matches("yw_")
         .chars()
         .take(8)
         .collect();
@@ -275,7 +274,7 @@ fn revoking_ones_own_token_answers_that_it_is_revoked() {
     let alice_prefix: String = world
         .alice
         .token
-        .trim_start_matches("dibs_")
+        .trim_start_matches("yw_")
         .chars()
         .take(8)
         .collect();

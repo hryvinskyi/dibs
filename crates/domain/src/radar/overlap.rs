@@ -18,7 +18,7 @@ use crate::repo::RepoId;
 use crate::review::PrRef;
 use crate::settings::ProjectSettings;
 
-/// How long after dibs told a claim's holder that the base moved under the claim's work another
+/// How long after yw told a claim's holder that the base moved under the claim's work another
 /// moved base of that claim goes untold. Every merge into a busy base can move it again, and one
 /// word a day to rebase onto the base is enough: a moved base found within this time of the last
 /// one told is stored and shown with the claim, and no message is written about it.

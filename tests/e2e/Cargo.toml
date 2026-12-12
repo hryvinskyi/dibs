@@ -1,6 +1,6 @@
 [package]
-name = "dibs-e2e"
-description = "End-to-end cases: the built dibs-server and dibs binaries, run as separate processes"
+name = "yw-e2e"
+description = "End-to-end cases: the built yw-server and yw binaries, run as separate processes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

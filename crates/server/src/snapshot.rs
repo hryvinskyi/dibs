@@ -2,7 +2,7 @@
 //! on a schedule and on an operator's command, of which the newest few, and none older than
 //! [`MAX_AGE`] but the newest, are kept.
 //!
-//! A snapshot is named after the moment it was taken, `dibs-<UTC timestamp>.db`, so the names sort
+//! A snapshot is named after the moment it was taken, `yw-<UTC timestamp>.db`, so the names sort
 //! by age and a person can tell them apart. It is first written under a hidden temporary name,
 //! flushed to the disk, and only then renamed into place, so a snapshot that carries its final
 //! name is always whole. A temporary file a crash left behind is removed once it is older than
@@ -19,13 +19,13 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
 
-use dibs_app::ports::Clock;
-use dibs_store_sqlite::{MaintenanceError, SqliteStore};
+use yw_app::ports::Clock;
+use yw_store_sqlite::{MaintenanceError, SqliteStore};
 
 use crate::config::SnapshotConfig;
 use crate::stream::StopSignal;
 
-const PREFIX: &str = "dibs-";
+const PREFIX: &str = "yw-";
 const SUFFIX: &str = ".db";
 const TEMPORARY_SUFFIX: &str = ".partial";
 
@@ -92,7 +92,7 @@ impl SnapshotName {
         self.taken_at
     }
 
-    /// Its file name, such as `dibs-20260302T090000.000Z.db`.
+    /// Its file name, such as `yw-20260302T090000.000Z.db`.
     pub fn file_name(&self) -> String {
         let at = self.taken_at;
         format!(
@@ -455,33 +455,33 @@ mod tests {
     #[test]
     fn a_name_reads_back_as_the_moment_it_was_taken() {
         let taken = name(datetime!(2026-03-02 09:05:07.123456 UTC));
-        assert_eq!(taken.file_name(), "dibs-20260302T090507.123Z.db");
+        assert_eq!(taken.file_name(), "yw-20260302T090507.123Z.db");
         assert_eq!(taken.taken_at(), datetime!(2026-03-02 09:05:07.123 UTC));
         assert_eq!(SnapshotName::parse(&taken.file_name()), Some(taken));
         assert_eq!(
             taken.temporary_name(),
-            ".dibs-20260302T090507.123Z.db.partial"
+            ".yw-20260302T090507.123Z.db.partial"
         );
     }
 
     #[test]
     fn a_moment_in_another_offset_is_named_in_utc() {
         let taken = name(datetime!(2026-03-02 11:00:00 +02:00));
-        assert_eq!(taken.file_name(), "dibs-20260302T090000.000Z.db");
+        assert_eq!(taken.file_name(), "yw-20260302T090000.000Z.db");
     }
 
     #[test]
     fn names_of_other_files_are_not_snapshots() {
         for other in [
-            "dibs.db",
-            "dibs-20260302T090507.123Z.db.partial",
-            ".dibs-20260302T090507.123Z.db.partial",
-            "dibs-20260302T090507Z.db",
-            "dibs-20261302T090507.123Z.db",
-            "dibs-20260230T090507.123Z.db",
-            "dibs-2026030xT090507.123Z.db",
-            "dibs-+0260302T090507.123Z.db",
-            "dibs-20260302T250507.123Z.db",
+            "yw.db",
+            "yw-20260302T090507.123Z.db.partial",
+            ".yw-20260302T090507.123Z.db.partial",
+            "yw-20260302T090507Z.db",
+            "yw-20261302T090507.123Z.db",
+            "yw-20260230T090507.123Z.db",
+            "yw-2026030xT090507.123Z.db",
+            "yw-+0260302T090507.123Z.db",
+            "yw-20260302T250507.123Z.db",
             "notes.txt",
         ] {
             assert_eq!(SnapshotName::parse(other), None, "{other}");
@@ -542,9 +542,9 @@ mod tests {
             Some(taken)
         );
         for other in [
-            "dibs-20260302T090507.123Z.db",
-            "dibs-20260302T090507.123Z.db.partial",
-            ".dibs-20260302T090507.123Z.db",
+            "yw-20260302T090507.123Z.db",
+            "yw-20260302T090507.123Z.db.partial",
+            ".yw-20260302T090507.123Z.db",
             ".notes.partial",
         ] {
             assert_eq!(SnapshotName::parse_temporary(other), None, "{other}");

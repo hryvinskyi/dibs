@@ -6,11 +6,11 @@ mod tests;
 
 use std::sync::Arc;
 
-use dibs_domain::grant::{OnBehalf, revoke_outlived};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::ProjectId;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::wide::AckOnBehalf;
+use yw_domain::grant::{OnBehalf, revoke_outlived};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::ProjectId;
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::wide::AckOnBehalf;
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
@@ -24,19 +24,19 @@ use crate::work::Work;
 pub struct GrantSweep {
     /// How many projects were swept; the ones that failed are in `failed` instead.
     pub projects: usize,
-    /// How many requests dibs granted on their holders' behalf.
+    /// How many requests yw granted on their holders' behalf.
     pub granted: usize,
     /// How many requests were settled without a grant: their claim had ended, their holder holds
-    /// the area through no claim any more, or the grant dibs would give existed already or was
+    /// the area through no claim any more, or the grant yw would give existed already or was
     /// refused by the rules of every grant. Requests left to their holders count here once they
     /// close, or once the revoke that left them no longer applies.
     pub settled: usize,
-    /// How many wide claims' announcements dibs acknowledged on their holders' behalf.
+    /// How many wide claims' announcements yw acknowledged on their holders' behalf.
     pub acknowledged: usize,
-    /// How many requests and announcements dibs left to their holders for good, because a revoke
+    /// How many requests and announcements yw left to their holders for good, because a revoke
     /// between the same two claims sticks.
     pub left_to_holders: usize,
-    /// How many announcements dibs settled because they closed: their wide claim ended, or their
+    /// How many announcements yw settled because they closed: their wide claim ended, or their
     /// holder holds none of their areas through any claim. Announcements left to their holders
     /// count here once they close, or once the revoke that left them no longer applies.
     pub announcements_closed: usize,
@@ -45,17 +45,17 @@ pub struct GrantSweep {
 }
 
 /// Decides, in every project, each request for a grant that is not settled yet, on its holder's
-/// behalf and from what dibs stores, as the request was decided when it was asked: whether or not
+/// behalf and from what yw stores, as the request was decided when it was asked: whether or not
 /// the holder answered in its conversation, a request is granted once its holder's claim is in
 /// review, the area lies idle on that claim, or the claim's branch changes no path of the area,
-/// and otherwise once the project's `grant_after` has passed since it was asked. A grant dibs
-/// gives is the holder's grant, given as every grant is given, and dibs says so, why, and how to
+/// and otherwise once the project's `grant_after` has passed since it was asked. A grant yw
+/// gives is the holder's grant, given as every grant is given, and yw says so, why, and how to
 /// undo it in the request's conversation.
 ///
-/// dibs decides a request once: a request it grants is settled, and so is one whose claim has
+/// yw decides a request once: a request it grants is settled, and so is one whose claim has
 /// ended, which is never granted to a later claim, or whose holder holds the area through no claim
 /// any more, which is never granted when they hold it again. A request a revoke between the same
-/// two claims stands against is left to the holder for good: dibs marks it so and never grants it,
+/// two claims stands against is left to the holder for good: yw marks it so and never grants it,
 /// and the holder still sees it; the sweep only settles it, once it closes as any other or once
 /// every revoke recorded between the two members in its area has stopped applying, because the
 /// holder holds the area through another claim than the one the revoke names, so that a holder is
@@ -64,11 +64,11 @@ pub struct GrantSweep {
 /// or has lapsed for now is left as it is. Several requests of one asker for one area are granted
 /// once: the grant given first answers the others.
 ///
-/// A wide claim's announcement that neither its holder nor dibs has acknowledged is judged by the
-/// same test as the requests: dibs acknowledges it on the holder's behalf once every
+/// A wide claim's announcement that neither its holder nor yw has acknowledged is judged by the
+/// same test as the requests: yw acknowledges it on the holder's behalf once every
 /// area of the holder it names passes it, or once `grant_after` has passed since it was sent. One a
 /// revoke between the same two claims in one of its areas stands against is left to the holder for
-/// good: dibs never acknowledges it and reads no footprint for it; it is settled too once every
+/// good: yw never acknowledges it and reads no footprint for it; it is settled too once every
 /// revoke recorded between the two members in its areas has stopped applying. One whose wide
 /// claim has ended, or whose holder holds none of its areas through any claim, is settled, left to
 /// its holder or not, so that it no longer counts as asking and a holder who holds its areas again

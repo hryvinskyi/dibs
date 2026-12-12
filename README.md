@@ -20,7 +20,7 @@ it, and refuses a signature that does not verify; without minisign it says that 
 macOS and Linux, into `~/.local/bin`:
 
 ```sh
-curl -fsSL https://github.com/hryvinskyi/dibs/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/hryvinskyi/yardwright/releases/latest/download/install.sh | sh
 ```
 
 A particular release: `… | sh -s -- --version 1.2.3`. Set `DIBS_INSTALL_DIR` to install somewhere else.
@@ -28,7 +28,7 @@ A particular release: `… | sh -s -- --version 1.2.3`. Set `DIBS_INSTALL_DIR` t
 Windows, in PowerShell, into `%LOCALAPPDATA%\Programs\dibs` (which the script adds to your user `PATH`):
 
 ```powershell
-irm https://github.com/hryvinskyi/dibs/releases/latest/download/install.ps1 | iex
+irm https://github.com/hryvinskyi/yardwright/releases/latest/download/install.ps1 | iex
 ```
 
 A particular release: set `$env:DIBS_VERSION = '1.2.3'` first.
@@ -544,11 +544,11 @@ so and let everything through.
 2. Add this repository as a plugin marketplace and install the plugin, from a shell:
 
    ```sh
-   claude plugin marketplace add hryvinskyi/dibs
+   claude plugin marketplace add hryvinskyi/yardwright
    claude plugin install dibs@dibs
    ```
 
-   or inside a session: `/plugin install dibs --marketplace hryvinskyi/dibs`.
+   or inside a session: `/plugin install dibs --marketplace hryvinskyi/yardwright`.
 3. Turn on auto-update for the `dibs` marketplace, so the plugin follows the releases: in a session, run `/plugin`, open
    the **Marketplaces** tab, select `dibs` and choose **Enable auto-update**. Claude Code turns auto-update off by
    default for a third-party marketplace. A team can turn it on for everyone who opens a repository in its committed
@@ -558,7 +558,7 @@ so and let everything through.
    ```json
    {
      "extraKnownMarketplaces": {
-       "dibs": { "source": { "source": "github", "repo": "hryvinskyi/dibs" }, "autoUpdate": true }
+       "dibs": { "source": { "source": "github", "repo": "hryvinskyi/yardwright" }, "autoUpdate": true }
      },
      "enabledPlugins": { "dibs@dibs": true }
    }

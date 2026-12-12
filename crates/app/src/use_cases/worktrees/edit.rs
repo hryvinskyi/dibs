@@ -2,13 +2,11 @@
 
 use time::OffsetDateTime;
 
-use dibs_domain::claim::Claim;
-use dibs_domain::edit::Attribution;
-use dibs_domain::ids::{ItemId, MemberId, SessionId};
-use dibs_domain::radar::WorktreeRef;
-use dibs_domain::worktree::{
-    Attributed, EditInWorktree, PoolKey, Silence, decide_edit_in_worktree,
-};
+use yw_domain::claim::Claim;
+use yw_domain::edit::Attribution;
+use yw_domain::ids::{ItemId, MemberId, SessionId};
+use yw_domain::radar::WorktreeRef;
+use yw_domain::worktree::{Attributed, EditInWorktree, PoolKey, Silence, decide_edit_in_worktree};
 
 use crate::error::AppError;
 use crate::use_cases::worktrees::scene::PoolScene;

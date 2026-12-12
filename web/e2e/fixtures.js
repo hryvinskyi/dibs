@@ -20,17 +20,17 @@ import { startServer } from './server-process.js';
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 /**
- * The built server: `DIBS_SERVER_BIN` when set, else the debug build in the workspace.
+ * The built server: `YW_SERVER_BIN` when set, else the debug build in the workspace.
  * @returns {string}
  */
 function serverBinary() {
-  const configured = process.env.DIBS_SERVER_BIN;
+  const configured = process.env.YW_SERVER_BIN;
   const binary =
     configured && configured !== ''
       ? configured
-      : join(ROOT, 'target', 'debug', process.platform === 'win32' ? 'dibs-server.exe' : 'dibs-server');
+      : join(ROOT, 'target', 'debug', process.platform === 'win32' ? 'yw-server.exe' : 'yw-server');
   if (!existsSync(binary)) {
-    throw new Error(`${binary} is missing; build it with: cargo build -p dibs-server`);
+    throw new Error(`${binary} is missing; build it with: cargo build -p yw-server`);
   }
   return binary;
 }
@@ -38,7 +38,7 @@ function serverBinary() {
 /**
  * @typedef {import('@playwright/test').PlaywrightTestArgs & import('@playwright/test').PlaywrightTestOptions} TestArgs
  * @typedef {import('@playwright/test').PlaywrightWorkerArgs & import('@playwright/test').PlaywrightWorkerOptions} WorkerArgs
- * @typedef {{ dibs: import('./server-process.js').RunningServer }} ServerFixture
+ * @typedef {{ yw: import('./server-process.js').RunningServer }} ServerFixture
  */
 
 const fixtures = {
@@ -47,7 +47,7 @@ const fixtures = {
    * @param {object} _fixtures
    * @param {(server: import('./server-process.js').RunningServer) => Promise<void>} use
    */
-  dibs: async ({}, use) => {
+  yw: async ({}, use) => {
     const server = await startServer(serverBinary());
     try {
       await use(server);

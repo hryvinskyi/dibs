@@ -21,7 +21,7 @@ paths = ["packages/search/**"]
 
 const REMOTE: &str = "git@example.com:acme/widgets.git";
 
-/// How many messages `inbox` holds in the conversation of the claim on `reference`, where dibs
+/// How many messages `inbox` holds in the conversation of the claim on `reference`, where yw
 /// tells its holder about an overlap.
 fn announcements(inbox: &Value, reference: &str) -> u64 {
     let subject = format!("Your claim on {reference} \"Work\"");

@@ -8,8 +8,8 @@ use std::path::Path;
 
 use rand::RngExt as _;
 
-use dibs_client::checkout_token::CheckoutKey;
-use dibs_client::private_file::{self, Principal};
+use yw_client::checkout_token::CheckoutKey;
+use yw_client::private_file::{self, Principal};
 
 /// The file the key is kept in, under the state directory.
 const FILE: &str = "checkout-key";

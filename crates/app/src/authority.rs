@@ -1,6 +1,6 @@
 //! Who may administer a project: an admin a token authenticated, or the operator of the service.
 
-use dibs_domain::ids::{MemberId, ProjectId};
+use yw_domain::ids::{MemberId, ProjectId};
 
 use crate::actor::Actor;
 use crate::error::AppError;
@@ -63,7 +63,7 @@ impl AdminAuthority for Operator {
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::member::Role;
+    use yw_domain::member::Role;
 
     use super::*;
     use crate::token::TokenHash;

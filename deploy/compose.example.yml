@@ -1,4 +1,4 @@
-# dibs behind Caddy, which terminates TLS from certificate files you mount.
+# yw behind Caddy, which terminates TLS from certificate files you mount.
 #
 # Set it up in an empty directory on the server:
 #
@@ -12,11 +12,11 @@
 #
 # For Caddy's own automatic HTTPS instead of certificate files, see docs/operations.md.
 
-name: dibs
+name: yw
 
 services:
-  dibs:
-    image: ghcr.io/hryvinskyi/dibs:${DIBS_VERSION:-latest}
+  yw:
+    image: ghcr.io/hryvinskyi/yw:${YW_VERSION:-latest}
     restart: unless-stopped
     env_file: .env
     # No published port: only Caddy, on the shared network, reaches the server.
@@ -35,12 +35,12 @@ services:
     image: caddy:2
     restart: unless-stopped
     depends_on:
-      - dibs
+      - yw
     environment:
-      DIBS_HOST: ${DIBS_HOST:?set DIBS_HOST in .env}
-      DIBS_PORT: ${DIBS_PORT:-443}
+      YW_HOST: ${YW_HOST:?set YW_HOST in .env}
+      YW_PORT: ${YW_PORT:-443}
     ports:
-      - "${DIBS_PORT:-443}:${DIBS_PORT:-443}"
+      - "${YW_PORT:-443}:${YW_PORT:-443}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./certs:/certs:ro
@@ -58,7 +58,7 @@ services:
       - no-new-privileges:true
 
 networks:
-  # A fixed subnet, so that DIBS_TRUSTED_PROXIES can name the proxy's addresses.
+  # A fixed subnet, so that YW_TRUSTED_PROXIES can name the proxy's addresses.
   edge:
     ipam:
       config:

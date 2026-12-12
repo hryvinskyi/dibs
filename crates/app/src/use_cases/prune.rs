@@ -5,12 +5,12 @@ use std::sync::Arc;
 
 use time::Duration;
 
-use dibs_domain::event::{EventKind, Pruned};
-use dibs_domain::ids::{ProjectId, ThreadId};
-use dibs_domain::notify::waited_too_long;
-use dibs_domain::radar::SHARED_FOR;
-use dibs_domain::report::ReportDay;
-use dibs_domain::retention::{Cutoffs, Keeps, PruneCounts, thread_expired};
+use yw_domain::event::{EventKind, Pruned};
+use yw_domain::ids::{ProjectId, ThreadId};
+use yw_domain::notify::waited_too_long;
+use yw_domain::radar::SHARED_FOR;
+use yw_domain::report::ReportDay;
+use yw_domain::retention::{Cutoffs, Keeps, PruneCounts, thread_expired};
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
@@ -40,7 +40,7 @@ pub struct PruneReport {
 /// anything. A reader whose cursor is behind what went is told so. The checkouts sessions reported
 /// longer ago than a report counts ([`SHARED_FOR`]) go too, without counting in that event: no
 /// rule reads them any more. Every notification still waiting to be sent
-/// [`dibs_domain::notify::NOTIFY_LOOKBACK`] after it was made is withdrawn, its waiting sends with
+/// [`yw_domain::notify::NOTIFY_LOOKBACK`] after it was made is withdrawn, its waiting sends with
 /// it, whether or not its project has a channel left to send on; and the notifications settled
 /// longer ago than [`NOTIFICATIONS_KEPT`] go, with their sends, as do the channels whose
 /// confirmation code expired.
@@ -154,9 +154,9 @@ impl Prune {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::handle::Handle;
-    use dibs_domain::ids::{EventId, ItemId, SessionId, ThreadId};
-    use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::{EventId, ItemId, SessionId, ThreadId};
+    use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 
     use super::*;
     use crate::use_cases::testing::{Env, Person};
@@ -343,8 +343,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_thread_with_an_escalation_still_waiting_stays_until_an_arbiter_settles_it() {
-        use dibs_domain::escalation::{EscalationReason, EscalationSubject};
-        use dibs_domain::slot::SlotName;
+        use yw_domain::escalation::{EscalationReason, EscalationSubject};
+        use yw_domain::slot::SlotName;
 
         use crate::use_cases::{AckMessage, Escalate, EscalateInput};
 
@@ -482,8 +482,8 @@ mod tests {
 
     #[tokio::test]
     async fn reports_and_pull_request_states_go_with_the_events_of_their_days() {
-        use dibs_domain::report::{DayCounts, DayReport, HeartbeatReports, Tally};
-        use dibs_domain::review::PrRef;
+        use yw_domain::report::{DayCounts, DayReport, HeartbeatReports, Tally};
+        use yw_domain::review::PrRef;
 
         use crate::use_cases::{Heartbeat, PrStateReport, ReportPrState};
 
@@ -491,7 +491,7 @@ mod tests {
         env.advance(Duration::days(1));
         let first = ReportDay::of(env.now());
         let reports = HeartbeatReports::new(
-            dibs_domain::report::MachineId::from_bits(1),
+            yw_domain::report::MachineId::from_bits(1),
             vec![DayReport {
                 day: first,
                 counts: DayCounts::new([(Tally::Unreachable, 1)].into_iter().collect(), Vec::new())

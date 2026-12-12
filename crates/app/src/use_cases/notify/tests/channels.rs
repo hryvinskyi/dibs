@@ -5,9 +5,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use async_trait::async_trait;
 use time::Duration;
 
-use dibs_domain::ids::ProjectId;
-use dibs_domain::message::Importance;
-use dibs_domain::notify::{CONFIRM_FOR, ChannelKind, NotifySubject};
+use yw_domain::ids::ProjectId;
+use yw_domain::message::Importance;
+use yw_domain::notify::{CONFIRM_FOR, ChannelKind, NotifySubject};
 
 use super::*;
 use crate::AppError;

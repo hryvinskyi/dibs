@@ -1,7 +1,7 @@
 //! The Claude Code hook events the guard listens to, by the argument the hook configuration passes
 //! and by the name Claude Code gives them, with the shape of the reply each one reads.
 
-use dibs_agent_host::event::EventKind;
+use yw_agent_host::event::EventKind;
 
 /// How Claude Code reads a hook's reply to an event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub enum ReplyShape {
 /// One hook event.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HookEvent {
-    /// The argument of `dibs hook claude-code <event>`.
+    /// The argument of `yw hook claude-code <event>`.
     pub argument: &'static str,
     /// Claude Code's name of the event: `hook_event_name` in its input, `hookEventName` in a
     /// hook's output.

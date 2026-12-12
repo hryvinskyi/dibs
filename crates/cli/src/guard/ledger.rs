@@ -13,13 +13,13 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use dibs_agent_host::ports::{
+use yw_agent_host::ports::{
     Activity, DeliveryLedger, LedgerEntry, PushedDelivery, SessionActivity, SessionLedger,
     SessionRef, Wake,
 };
-use dibs_client::api::PendingOffer;
-use dibs_client::state::{RememberedMessage, StateDir, read_json, write_json};
-use dibs_domain::handle::Handle;
+use yw_client::api::PendingOffer;
+use yw_client::state::{RememberedMessage, StateDir, read_json, write_json};
+use yw_domain::handle::Handle;
 
 use crate::guard::views;
 
@@ -198,10 +198,10 @@ impl LedgerEntry for LockedLedger {
 
 #[cfg(test)]
 mod tests {
-    use dibs_agent_host::{HostId, SessionKey};
-    use dibs_client::credentials::CredentialKey;
-    use dibs_client::server_url::ServerUrl;
-    use dibs_domain::project::ProjectSlug;
+    use yw_agent_host::{HostId, SessionKey};
+    use yw_client::credentials::CredentialKey;
+    use yw_client::server_url::ServerUrl;
+    use yw_domain::project::ProjectSlug;
 
     use super::*;
 
@@ -209,7 +209,7 @@ mod tests {
         SessionLedgers::new(StateDir::new(
             dir,
             &CredentialKey {
-                server: ServerUrl::parse("https://dibs.example.com").unwrap(),
+                server: ServerUrl::parse("https://yw.example.com").unwrap(),
                 project: ProjectSlug::parse("acme").unwrap(),
             },
         ))
@@ -245,12 +245,10 @@ mod tests {
             last_injection: Some(OffsetDateTime::UNIX_EPOCH),
             shown: vec!["42".to_owned()],
             pushed: vec![PushedDelivery {
-                pending: dibs_agent_host::ports::Pending::Offer(
-                    dibs_agent_host::ports::OfferLine {
-                        slot: dibs_domain::slot::SlotName::parse("deploy:prod").unwrap(),
-                        until: OffsetDateTime::UNIX_EPOCH,
-                    },
-                ),
+                pending: yw_agent_host::ports::Pending::Offer(yw_agent_host::ports::OfferLine {
+                    slot: yw_domain::slot::SlotName::parse("deploy:prod").unwrap(),
+                    until: OffsetDateTime::UNIX_EPOCH,
+                }),
                 written: false,
                 due: OffsetDateTime::UNIX_EPOCH,
             }],

@@ -88,10 +88,10 @@ pub fn orphaned<'a, G: AsRef<Grant>>(grants: &'a [G], claims: &[Claim]) -> Vec<(
         .collect()
 }
 
-/// Who decided a grant: its holder, or dibs on the holder's behalf for a reason it read from what
+/// Who decided a grant: its holder, or yw on the holder's behalf for a reason it read from what
 /// it stores. Serialised as `holder`, `untouched`, `in_review`, `idle` or `waited`.
 ///
-/// A grant dibs gives is still the holder's grant: it ends as the holder's grants end, and the
+/// A grant yw gives is still the holder's grant: it ends as the holder's grants end, and the
 /// holder may revoke it.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
@@ -101,13 +101,13 @@ pub enum GrantDecision {
     /// The holder granted, or acknowledged a wide claim's announcement.
     #[default]
     Holder,
-    /// dibs granted because the branch of the holder's claim changes no path of the area.
+    /// yw granted because the branch of the holder's claim changes no path of the area.
     Untouched,
-    /// dibs granted because the holder's claim is in review.
+    /// yw granted because the holder's claim is in review.
     InReview,
-    /// dibs granted because the area is idle on the holder's claim.
+    /// yw granted because the area is idle on the holder's claim.
     Idle,
-    /// dibs granted because the request waited the project's `grant_after`, whatever the holder
+    /// yw granted because the request waited the project's `grant_after`, whatever the holder
     /// answered in its conversation meanwhile.
     Waited,
 }
@@ -121,7 +121,7 @@ pub enum GrantDecisionError {
 }
 
 impl GrantDecision {
-    /// Every decision: the holder's, then dibs's reasons in the order they are declared.
+    /// Every decision: the holder's, then yw's reasons in the order they are declared.
     pub const ALL: [Self; 5] = [
         Self::Holder,
         Self::Untouched,
@@ -152,12 +152,12 @@ impl GrantDecision {
             .ok_or(GrantDecisionError::Unknown)
     }
 
-    /// Whether dibs decided, rather than the holder.
+    /// Whether yw decided, rather than the holder.
     pub const fn is_by_dibs(self) -> bool {
         !matches!(self, Self::Holder)
     }
 
-    /// Why dibs granted, as one plain clause for the people who read it; `None` for the holder's
+    /// Why yw granted, as one plain clause for the people who read it; `None` for the holder's
     /// own grant, which needs no reason.
     pub const fn why(self) -> Option<&'static str> {
         match self {
@@ -271,7 +271,7 @@ pub struct Revoker {
 }
 
 /// Decides a revocation, which the grantor may make, and so may an admin of the project for any
-/// grant — a grant dibs gave on the holder's behalf included, since its grantor is the holder.
+/// grant — a grant yw gave on the holder's behalf included, since its grantor is the holder.
 ///
 /// # Errors
 /// [`RevokeRefused::NotGrantor`] for anyone else.
@@ -617,15 +617,12 @@ mod tests {
             assert_eq!(
                 decision.is_by_dibs(),
                 decision.why().is_some(),
-                "dibs gives a reason exactly when it decided: {code}"
+                "yw gives a reason exactly when it decided: {code}"
             );
         }
         assert!(!GrantDecision::Holder.is_by_dibs());
         assert_eq!(GrantDecision::default(), GrantDecision::Holder);
-        assert_eq!(
-            GrantDecision::parse("dibs"),
-            Err(GrantDecisionError::Unknown)
-        );
+        assert_eq!(GrantDecision::parse("yw"), Err(GrantDecisionError::Unknown));
         assert_eq!(
             GrantDecision::InReview.why(),
             Some("the claim holding the area is in review")

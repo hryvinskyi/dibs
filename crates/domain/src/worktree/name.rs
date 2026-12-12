@@ -76,7 +76,7 @@ impl PoolId {
 
 string_value!(PoolId, PoolIdError);
 
-/// The agent host's own id of one agent a session started: opaque to dibs, 1 to 64 characters with
+/// The agent host's own id of one agent a session started: opaque to yw, 1 to 64 characters with
 /// no whitespace or control characters. It tells two agents of one session apart and is never
 /// recorded in the project's log.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

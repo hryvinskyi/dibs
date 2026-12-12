@@ -4,11 +4,11 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{StoreResult, WideAskRows};
-use dibs_app::records::WideAskRecord;
-use dibs_domain::grant::GrantDecision;
-use dibs_domain::ids::{ItemId, MemberId, MessageId, ProjectId};
-use dibs_domain::wide::WideAsk;
+use yw_app::ports::{StoreResult, WideAskRows};
+use yw_app::records::WideAskRecord;
+use yw_domain::grant::GrantDecision;
+use yw_domain::ids::{ItemId, MemberId, MessageId, ProjectId};
+use yw_domain::wide::WideAsk;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos};
@@ -33,7 +33,7 @@ macro_rules! wide_ask_columns {
     };
 }
 
-/// The condition that leaves out every announcement acknowledged by its holder or by dibs.
+/// The condition that leaves out every announcement acknowledged by its holder or by yw.
 macro_rules! open_condition {
     () => {
         "w.dibs_acked_at IS NULL AND NOT EXISTS (SELECT 1 FROM acks a \
@@ -46,9 +46,7 @@ macro_rules! open_condition {
 impl WideAskRows for SqliteTx {
     async fn insert_wide_ask(&mut self, project: ProjectId, ask: &WideAsk) -> StoreResult<()> {
         if ask.acked_by_dibs.is_some() {
-            return Err(unstorable(
-                "a new announcement already acknowledged by dibs",
-            ));
+            return Err(unstorable("a new announcement already acknowledged by yw"));
         }
         let statement = sqlx::query(
             "INSERT INTO wide_asks (project_id, message_id, item_id, from_id, to_id, areas) \
@@ -144,7 +142,7 @@ impl WideAskRows for SqliteTx {
     ) -> StoreResult<()> {
         if !because.is_by_dibs() {
             return Err(unstorable(
-                "an acknowledgement by dibs that names no reason of dibs",
+                "an acknowledgement by yw that names no reason of yw",
             ));
         }
         let statement = sqlx::query(

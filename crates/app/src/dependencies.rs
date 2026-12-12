@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
     ChannelRegistry, Clock, EventNotifier, IdGen, LinkInbox, PublicUrl, Store, TokenGenerator,
@@ -34,7 +34,7 @@ pub struct Dependencies {
     /// The inbox the server's bot reads the messages that link a chat from; `None` when no bot
     /// links chats.
     pub link_inbox: Option<Arc<dyn LinkInbox>>,
-    /// The address members open dibs at, which every notice links below; `None` when no channel
+    /// The address members open yw at, which every notice links below; `None` when no channel
     /// is configured.
     pub public_url: Option<PublicUrl>,
 }

@@ -1,4 +1,4 @@
-//! The background sync a hook starts and never waits for: `dibs sync`, in a process of its own
+//! The background sync a hook starts and never waits for: `yw sync`, in a process of its own
 //! that outlives the hook, with nothing of the hook's open (its standard streams go nowhere, so a
 //! host waiting for the hook's output to end is not kept waiting).
 //!
@@ -31,9 +31,9 @@ use std::time::Duration as StdDuration;
 
 use time::{Duration, OffsetDateTime};
 
-use dibs_agent_host::ports::{PortError, SessionRef, Upkeep};
-use dibs_agent_host::upkeep::{Due, is_fresh};
-use dibs_client::state::StateDir;
+use yw_agent_host::ports::{PortError, SessionRef, Upkeep};
+use yw_agent_host::upkeep::{Due, is_fresh};
+use yw_client::state::StateDir;
 
 /// The name of the lock the sync holds while it runs.
 pub const SYNC_LOCK: &str = "sync";
@@ -86,7 +86,7 @@ impl Start {
         matches!(self, Self::Everything)
     }
 
-    /// The arguments of `dibs sync` for this start of `session`.
+    /// The arguments of `yw sync` for this start of `session`.
     fn args(self, session: &SessionRef, due: Due) -> Vec<&str> {
         let mut args = vec![
             "--host",
@@ -103,7 +103,7 @@ impl Start {
     }
 }
 
-/// Starts `dibs sync` in the background.
+/// Starts `yw sync` in the background.
 pub struct DetachedSync {
     state: StateDir,
     root: PathBuf,
@@ -138,9 +138,9 @@ impl DetachedSync {
         }
     }
 
-    /// Starts `dibs sync --quiet` with `args` in the background.
+    /// Starts `yw sync --quiet` with `args` in the background.
     fn spawn(&self, args: &[&str]) -> Result<(), PortError> {
-        let exe = std::env::current_exe().map_err(refused("Finding the dibs binary"))?;
+        let exe = std::env::current_exe().map_err(refused("Finding the yw binary"))?;
         let mut command = Command::new(exe);
         command
             .args(["sync", "--quiet"])
@@ -150,7 +150,7 @@ impl DetachedSync {
             .stdout(Stdio::null())
             .stderr(Stdio::null());
         detach(&mut command);
-        command.spawn().map_err(refused("Starting dibs sync"))?;
+        command.spawn().map_err(refused("Starting yw sync"))?;
         Ok(())
     }
 
@@ -264,7 +264,7 @@ pub fn detach(_command: &mut Command) {}
 
 #[cfg(test)]
 mod tests {
-    use dibs_agent_host::{HostId, SessionKey};
+    use yw_agent_host::{HostId, SessionKey};
 
     use super::*;
 

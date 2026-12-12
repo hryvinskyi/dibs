@@ -26,10 +26,10 @@ use tower_http::set_header::SetResponseHeaderLayer;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
-use dibs_app::ports::{Clock, TokenGenerator};
-use dibs_app::use_cases::UseCases;
-use dibs_domain::forge::ForgeRegistry;
-use dibs_domain::ref_scheme::RefSchemeRegistry;
+use yw_app::ports::{Clock, TokenGenerator};
+use yw_app::use_cases::UseCases;
+use yw_domain::forge::ForgeRegistry;
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::adapters::{OsTokens, SystemClock};
 use crate::client_ip::ClientIpPolicy;

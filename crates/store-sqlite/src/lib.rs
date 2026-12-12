@@ -26,7 +26,7 @@ use sqlx::sqlite::{
 };
 use sqlx::{Sqlite, Transaction};
 
-use dibs_app::ports::{Store, StoreResult, Tx};
+use yw_app::ports::{Store, StoreResult, Tx};
 
 pub use error::{MaintenanceError, OpenError};
 pub use maintenance::Checkpoint;
@@ -111,7 +111,7 @@ pub(crate) struct SqliteTx {
 impl Tx for SqliteTx {
     async fn commit(self: Box<Self>) -> StoreResult<()> {
         if self.reading {
-            return Err(dibs_app::ports::StoreError::Backend(Box::new(
+            return Err(yw_app::ports::StoreError::Backend(Box::new(
                 std::io::Error::other("a transaction for reading commits nothing"),
             )));
         }

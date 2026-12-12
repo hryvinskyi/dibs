@@ -8,10 +8,10 @@ use serde_json::{Map, Value};
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{EventRows, StoreError, StoreResult};
-use dibs_app::records::{CompletionRecord, PrunedEvents};
-use dibs_domain::event::{Event, EventKind};
-use dibs_domain::ids::{EventId, ProjectId};
+use yw_app::ports::{EventRows, StoreError, StoreResult};
+use yw_app::records::{CompletionRecord, PrunedEvents};
+use yw_domain::event::{Event, EventKind};
+use yw_domain::ids::{EventId, ProjectId};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos};

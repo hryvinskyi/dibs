@@ -5,12 +5,12 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Serialize;
 
-use dibs_app::use_cases::{OpenEscalation, WideClaimStatus};
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::escalation::EscalationSubject;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, MessageId, ThreadId};
 use time::OffsetDateTime;
+use yw_app::use_cases::{OpenEscalation, WideClaimStatus};
+use yw_domain::area::QualifiedArea;
+use yw_domain::escalation::EscalationSubject;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, MessageId, ThreadId};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
@@ -40,7 +40,7 @@ struct StatusAnswer {
 }
 
 /// An escalation the caller may read that no arbiter has acknowledged yet. `by` is the member who
-/// escalated, or for one dibs raised on its own (`raised_by_dibs`), the member it is recorded for,
+/// escalated, or for one yw raised on its own (`raised_by_dibs`), the member it is recorded for,
 /// who asked nothing; it is always a handle, as older clients require one.
 #[derive(Serialize)]
 struct EscalationView {

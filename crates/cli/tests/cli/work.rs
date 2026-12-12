@@ -8,7 +8,7 @@ use crate::support::{API_REMOTE, Setup, json, status, text};
 fn an_item_is_created_claimed_listed_and_completed() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let alice = |args: &[&str]| setup.dibs(&setup.alice, &api).args(args).output().unwrap();
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
 
     let created = alice(&["new", "gh:acme/api#7", "--title", "Fix billing rounding"]);
     assert_eq!(status(&created), 0);
@@ -64,7 +64,7 @@ fn an_item_is_created_claimed_listed_and_completed() {
 fn a_claim_in_the_way_is_refused_naming_the_holder() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(
         &setup.alice,
         &["new", "gh:acme/api#1", "--title", "Billing"],
@@ -104,14 +104,14 @@ fn a_claim_in_the_way_is_refused_naming_the_holder() {
             .as_str()
             .unwrap()
             .ends_with(
-                "It is held by alice on item gh:acme/api#1. Leave api:billing out of your claim and ask alice for a grant there: dibs ask-grant <your item> --area api:billing (MCP: dibs_ask_grant)."
+                "It is held by alice on item gh:acme/api#1. Leave api:billing out of your claim and ask alice for a grant there: yw ask-grant <your item> --area api:billing (MCP: yw_ask_grant)."
             ),
         "{refusal}"
     );
 
     let missing = run(&setup.bob, &["claim", "gh:acme/api#404"]);
     assert_eq!(status(&missing), 1);
-    assert!(text(&missing.stderr).contains("dibs new gh:acme/api#404"));
+    assert!(text(&missing.stderr).contains("yw new gh:acme/api#404"));
 
     let not_mine = run(&setup.bob, &["release", "gh:acme/api#1"]);
     assert_eq!(status(&not_mine), 1);
@@ -121,7 +121,7 @@ fn a_claim_in_the_way_is_refused_naming_the_holder() {
 fn ready_work_and_dependencies_from_the_command_line() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let alice = |args: &[&str]| setup.dibs(&setup.alice, &api).args(args).output().unwrap();
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
     alice(&["new", "gh:acme/api#1", "--title", "Waits"]);
     alice(&["new", "gh:acme/api#2", "--title", "Blocks"]);
 
@@ -188,7 +188,7 @@ fn ready_work_and_dependencies_from_the_command_line() {
 fn a_stale_claim_is_taken_over_with_a_reason_and_a_grant_lets_another_edit() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(
         &setup.alice,
         &["new", "gh:acme/api#1", "--title", "Billing"],
@@ -240,7 +240,7 @@ fn a_stale_claim_is_taken_over_with_a_reason_and_a_grant_lets_another_edit() {
 fn ask_grant_names_who_was_asked_or_why_nobody_was() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(
         &setup.alice,
         &["new", "gh:acme/api#1", "--title", "Invoices"],
@@ -297,10 +297,10 @@ fn ask_grant_names_who_was_asked_or_why_nobody_was() {
 }
 
 #[test]
-fn dibs_grants_a_request_to_a_claim_in_review_and_revoke_grant_undoes_it() {
+fn yw_grants_a_request_to_a_claim_in_review_and_revoke_grant_undoes_it() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(
         &setup.alice,
         &["new", "gh:acme/api#1", "--title", "Invoices"],
@@ -325,7 +325,7 @@ fn dibs_grants_a_request_to_a_claim_in_review_and_revoke_grant_undoes_it() {
     let said = text(&asked.stdout);
     assert!(
         said.starts_with(
-            "dibs granted you edits in api:billing for gh:acme/api#2 on alice's behalf, because the claim holding the area is in review (grant "
+            "yw granted you edits in api:billing for gh:acme/api#2 on alice's behalf, because the claim holding the area is in review (grant "
         ),
         "{said}"
     );
@@ -345,7 +345,7 @@ fn dibs_grants_a_request_to_a_claim_in_review_and_revoke_grant_undoes_it() {
     assert_eq!(answer["decided"], "in_review");
     let grant = answer["grant_id"]
         .as_u64()
-        .expect("dibs gave a grant to bob's new claim")
+        .expect("yw gave a grant to bob's new claim")
         .to_string();
 
     let refused = run(&setup.bob, &["revoke-grant", &grant]);
@@ -375,7 +375,7 @@ fn dibs_grants_a_request_to_a_claim_in_review_and_revoke_grant_undoes_it() {
 fn a_wide_claim_from_the_command_line_waits_for_the_holders_acknowledgement() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(
         &setup.alice,
         &["new", "gh:acme/api#1", "--title", "Invoices"],
@@ -463,10 +463,10 @@ fn a_wide_claim_from_the_command_line_waits_for_the_holders_acknowledgement() {
 }
 
 #[test]
-fn a_wide_claim_says_when_dibs_acknowledged_an_announcement_for_a_holder_in_review() {
+fn a_wide_claim_says_when_yw_acknowledged_an_announcement_for_a_holder_in_review() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(
         &setup.alice,
         &["new", "gh:acme/api#1", "--title", "Invoices"],
@@ -497,7 +497,7 @@ fn a_wide_claim_says_when_dibs_acknowledged_an_announcement_for_a_holder_in_revi
     assert_eq!(status(&wide), 0, "{}", text(&wide.stderr));
     let said = text(&wide.stdout);
     assert!(
-        said.contains("dibs acknowledged the announcement to alice (message "),
+        said.contains("yw acknowledged the announcement to alice (message "),
         "{said}"
     );
     assert!(
@@ -513,7 +513,7 @@ fn a_wide_claim_says_when_dibs_acknowledged_an_announcement_for_a_holder_in_revi
 fn a_claim_inside_a_wide_claim_says_which_message_to_read_and_what_acknowledging_it_grants() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(
         &setup.alice,
         &["new", "gh:acme/api#1", "--title", "Invoices"],
@@ -548,7 +548,7 @@ fn a_claim_inside_a_wide_claim_says_which_message_to_read_and_what_acknowledging
     );
     assert!(
         said.contains(&format!(
-            "read message {message}: acknowledging it (dibs ack {message}) lets bob edit there, so acknowledge it only when your work will change no file there."
+            "read message {message}: acknowledging it (yw ack {message}) lets bob edit there, so acknowledge it only when your work will change no file there."
         )),
         "{said}"
     );
@@ -558,7 +558,7 @@ fn a_claim_inside_a_wide_claim_says_which_message_to_read_and_what_acknowledging
 fn a_claim_goes_to_review_through_the_command_line_and_its_holder_reads_the_pull_requests() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let alice = |args: &[&str]| setup.dibs(&setup.alice, &api).args(args).output().unwrap();
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
     assert_eq!(
         status(&alice(&["new", "gh:acme/api#7", "--title", "Fix rounding"])),
         0
@@ -646,7 +646,7 @@ fn a_claim_goes_to_review_through_the_command_line_and_its_holder_reads_the_pull
 fn a_claim_names_its_branch_and_a_pull_requests_head_replaces_it() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let alice = |args: &[&str]| setup.dibs(&setup.alice, &api).args(args).output().unwrap();
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
     assert_eq!(
         status(&alice(&["new", "gh:acme/api#42", "--title", "Refunds"])),
         0
@@ -725,7 +725,7 @@ fn a_branch_named_outside_a_checkout_needs_its_repository_when_the_project_has_s
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let created = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["new", "gh:acme/api#42", "--title", "Refunds"])
         .output()
         .unwrap();
@@ -733,7 +733,7 @@ fn a_branch_named_outside_a_checkout_needs_its_repository_when_the_project_has_s
     let elsewhere = setup.elsewhere();
     let alice = |args: &[&str]| {
         setup
-            .dibs(&setup.alice, &elsewhere)
+            .yw(&setup.alice, &elsewhere)
             .args(args)
             .output()
             .unwrap()
@@ -758,7 +758,7 @@ fn a_branch_named_outside_a_checkout_needs_its_repository_when_the_project_has_s
 
 #[test]
 fn the_status_names_each_overlap_with_the_way_on() {
-    use dibs_domain::member::Role;
+    use yw_domain::member::Role;
 
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
@@ -772,20 +772,20 @@ fn the_status_names_each_overlap_with_the_way_on() {
         (&setup.bob, "gh:acme/api#2"),
     ] {
         let out = setup
-            .dibs(who, &api)
+            .yw(who, &api)
             .args(["new", reference, "--title", "Rates"])
             .output()
             .unwrap();
         assert_eq!(status(&out), 0, "{}", text(&out.stderr));
         let claimed = setup
-            .dibs(who, &api)
+            .yw(who, &api)
             .args(["claim", reference, "--json"])
             .output()
             .unwrap();
         assert_eq!(status(&claimed), 0, "{}", text(&claimed.stderr));
         let item = json(&claimed)["claim"]["item"].as_u64().unwrap();
         let synced = setup
-            .dibs(who, &api)
+            .yw(who, &api)
             .args(["sync", "--force", "--quiet"])
             .output()
             .unwrap();
@@ -798,7 +798,7 @@ fn the_status_names_each_overlap_with_the_way_on() {
             .footprint(&worker, *item, "api", "main", "abcd", &["config/app.yaml"])
             .unwrap();
     }
-    let out = setup.dibs(&setup.bob, &api).arg("status").output().unwrap();
+    let out = setup.yw(&setup.bob, &api).arg("status").output().unwrap();
     let shown = text(&out.stdout);
     assert!(
         shown.contains("Overlaps (each claim's conversation says which change lands first")
@@ -813,7 +813,7 @@ fn the_status_names_each_overlap_with_the_way_on() {
 fn a_feature_takes_an_area_from_debt_work_through_the_command_line() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(
         &setup.alice,
         &["new", "gh:acme/api#7", "--title", "Tidy billing"],
@@ -842,7 +842,7 @@ fn a_feature_takes_an_area_from_debt_work_through_the_command_line() {
     for part in [
         "waiting for api:billing",
         "api:billing waits for alice's debt claim on gh:acme/api#7 to hand it over",
-        "dibs asked them to hand it over",
+        "yw asked them to hand it over",
     ] {
         assert!(said.contains(part), "{part}: {said}");
     }
@@ -895,7 +895,7 @@ fn a_feature_takes_an_area_from_debt_work_through_the_command_line() {
 fn a_takeover_needs_no_reason() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(&setup.alice, &["new", "gh:acme/api#4", "--title", "Search"]);
     run(&setup.alice, &["claim", "gh:acme/api#4"]);
     setup.server.advance(Duration::hours(2));
@@ -909,7 +909,7 @@ fn a_takeover_needs_no_reason() {
 fn a_takeover_names_the_kind_of_the_new_claim_and_a_renewal_cannot_change_it() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    let run = |who, args: &[&str]| setup.dibs(who, &api).args(args).output().unwrap();
+    let run = |who, args: &[&str]| setup.yw(who, &api).args(args).output().unwrap();
     run(
         &setup.alice,
         &["new", "gh:acme/api#3", "--title", "Clean-up"],

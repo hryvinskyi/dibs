@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use crate::update::UpdateError;
 
 /// The prefix of the temporary file the new binary is written to.
-const TEMP_PREFIX: &str = ".dibs-update-";
+const TEMP_PREFIX: &str = ".yw-update-";
 
 /// The directory `binary` lies in.
 ///
@@ -64,11 +64,11 @@ pub fn replace(binary: &Path, bytes: &[u8]) -> Result<(), UpdateError> {
 }
 
 /// The name the installed binary is renamed to while the new one takes its place:
-/// `dibs.exe` → `dibs.old.exe`, `dibs` → `dibs.old`.
+/// `yw.exe` → `yw.old.exe`, `yw` → `yw.old`.
 pub fn aside_path(binary: &Path) -> PathBuf {
     let stem = binary
         .file_stem()
-        .map_or_else(|| "dibs".into(), |stem| stem.to_os_string());
+        .map_or_else(|| "yw".into(), |stem| stem.to_os_string());
     let mut name = stem;
     name.push(".old");
     if let Some(extension) = binary.extension() {
@@ -160,7 +160,7 @@ mod tests {
     #[test]
     fn the_installed_binary_is_replaced_and_no_temporary_file_is_left() {
         let dir = tempfile::tempdir().unwrap();
-        let binary = dir.path().join("dibs");
+        let binary = dir.path().join("yw");
         fs::write(&binary, b"old").unwrap();
         replace(&binary, b"new").unwrap();
         assert_eq!(fs::read(&binary).unwrap(), b"new");
@@ -181,20 +181,20 @@ mod tests {
     #[test]
     fn the_aside_name_keeps_the_extension() {
         assert_eq!(
-            aside_path(Path::new("/opt/dibs/dibs.exe")),
-            PathBuf::from("/opt/dibs/dibs.old.exe")
+            aside_path(Path::new("/opt/yw/yw.exe")),
+            PathBuf::from("/opt/yw/yw.old.exe")
         );
         assert_eq!(
-            aside_path(Path::new("/opt/dibs/dibs")),
-            PathBuf::from("/opt/dibs/dibs.old")
+            aside_path(Path::new("/opt/yw/yw")),
+            PathBuf::from("/opt/yw/yw.old")
         );
     }
 
     #[test]
     fn the_rename_swap_moves_the_old_binary_aside_and_the_next_start_deletes_it() {
         let dir = tempfile::tempdir().unwrap();
-        let binary = dir.path().join("dibs.exe");
-        let new = dir.path().join(".dibs-update-1");
+        let binary = dir.path().join("yw.exe");
+        let new = dir.path().join(".yw-update-1");
         let aside = aside_path(&binary);
         fs::write(&binary, b"old").unwrap();
         fs::write(&aside, b"older still").unwrap();
@@ -211,7 +211,7 @@ mod tests {
     #[test]
     fn a_swap_whose_second_rename_fails_puts_the_old_binary_back() {
         let dir = tempfile::tempdir().unwrap();
-        let binary = dir.path().join("dibs.exe");
+        let binary = dir.path().join("yw.exe");
         fs::write(&binary, b"old").unwrap();
         let missing = dir.path().join("no-such-file");
         assert!(swap_by_rename(&binary, &missing, &aside_path(&binary)).is_err());
@@ -226,7 +226,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bin = dir.path().join("bin");
         fs::create_dir(&bin).unwrap();
-        let binary = bin.join("dibs");
+        let binary = bin.join("yw");
         fs::write(&binary, b"old").unwrap();
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o555)).unwrap();
         if tempfile::tempfile_in(&bin).is_ok() {

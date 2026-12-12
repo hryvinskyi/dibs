@@ -9,7 +9,7 @@
  * row opened in place there shows the screen rather than asking for the posted address.
  */
 
-import { startThread } from './dibs-api.js';
+import { startThread } from './yw-api.js';
 import { expect, test } from './fixtures.js';
 import { TITLES, seedWidgets } from './seed.js';
 import { signIn } from './sign-in.js';
@@ -57,43 +57,43 @@ async function expectRedirect(page, address, target) {
 
 test('a claim, an area and a conversation open from their addresses with their object in the inspector', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  const seeded = await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
 
-  await expectInspected(page, `${dibs.url}/ui/claims/${seeded.review}`, TITLES.review);
-  await expectInspected(page, `${dibs.url}/ui/areas/api:billing`, /alice holds billing$/);
-  await expectInspected(page, `${dibs.url}/ui/inbox/${seeded.thread}`, TITLES.thread);
+  await expectInspected(page, `${yw.url}/ui/claims/${seeded.review}`, TITLES.review);
+  await expectInspected(page, `${yw.url}/ui/areas/api:billing`, /alice holds billing$/);
+  await expectInspected(page, `${yw.url}/ui/inbox/${seeded.thread}`, TITLES.thread);
 });
 
-test('the Board and Threads addresses land on Claims, the Inbox and the conversation', async ({ page, dibs }) => {
-  const seeded = await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
+test('the Board and Threads addresses land on Claims, the Inbox and the conversation', async ({ page, yw }) => {
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
 
-  await expectRedirect(page, `${dibs.url}/ui/board`, `${dibs.url}/ui/claims`);
-  await expectRedirect(page, `${dibs.url}/ui/threads`, `${dibs.url}/ui/inbox`);
-  await expectRedirect(page, `${dibs.url}/ui/threads/${seeded.thread}`, `${dibs.url}/ui/inbox/${seeded.thread}`);
+  await expectRedirect(page, `${yw.url}/ui/board`, `${yw.url}/ui/claims`);
+  await expectRedirect(page, `${yw.url}/ui/threads`, `${yw.url}/ui/inbox`);
+  await expectRedirect(page, `${yw.url}/ui/threads/${seeded.thread}`, `${yw.url}/ui/inbox/${seeded.thread}`);
   await expect(inspector(page).locator('[data-inspector-heading]')).toHaveText(TITLES.thread);
 });
 
 test('the address of a claim that is not open shows the whole page, its inspector saying so', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  const seeded = await seedWidgets(dibs);
-  await signIn(page, dibs.url, dibs.adminToken);
+  const seeded = await seedWidgets(yw);
+  await signIn(page, yw.url, yw.adminToken);
 
   // An item in the queue, which nobody claims, and an id no item has.
   for (const id of [seeded.queued, 1]) {
-    const answer = await page.goto(`${dibs.url}/ui/claims/${id}`);
+    const answer = await page.goto(`${yw.url}/ui/claims/${id}`);
     expect(answer?.status()).toBe(404);
     await expect(page.locator('#rail')).toBeVisible();
     await expect(page.locator('[data-region="list"]').getByText(TITLES.working)).toBeVisible();
     await expect(inspector(page).locator('[data-inspector-heading]')).toHaveText('That claim is not open any more.');
   }
   await inspector(page).getByRole('link', { name: 'Close' }).click();
-  await expect(page).toHaveURL(`${dibs.url}/ui/claims`);
+  await expect(page).toHaveURL(`${yw.url}/ui/claims`);
   await expect(inspector(page)).toHaveAttribute('data-selected', 'false');
 });
 
@@ -102,9 +102,9 @@ const LONGEST_REPLY = 16_384;
 
 test('a page answering a form never asks for its address with a GET, and its Reload leads to the screen', async ({
   page,
-  dibs,
+  yw,
 }) => {
-  const threadId = await startThread(dibs.url, dibs.adminToken, {
+  const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
     body: 'May I touch round.rs?',
@@ -119,8 +119,8 @@ test('a page answering a form never asks for its address with a GET, and its Rel
     }
   });
 
-  await signIn(page, dibs.url, dibs.memberToken);
-  await page.goto(`${dibs.url}${screen}`);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}${screen}`);
   await page.getByRole('textbox', { name: 'Message' }).fill('x'.repeat(LONGEST_REPLY + 1));
 
   // The refused page's stream is refused once, and the session check then says that the log no
@@ -158,7 +158,7 @@ test('a page answering a form never asks for its address with a GET, and its Rel
   const sent = page.waitForResponse((response) => new URL(response.url()).pathname === postedTo);
   await page.getByRole('button', { name: 'Send' }).click();
   expect((await sent).status()).toBe(422);
-  await expect(page).toHaveURL(`${dibs.url}${postedTo}`);
+  await expect(page).toHaveURL(`${yw.url}${postedTo}`);
   await checked;
   // After the resync the stream is followed again, from the newest event.
   await expect.poll(() => streams).toBeGreaterThanOrEqual(2);
@@ -174,14 +174,14 @@ test('a page answering a form never asks for its address with a GET, and its Rel
 
 test("Back from a row opened in place on a page answering a form shows the screen, never a GET of the posted address", async ({
   page,
-  dibs,
+  yw,
 }) => {
-  const threadId = await startThread(dibs.url, dibs.adminToken, {
+  const threadId = await startThread(yw.url, yw.adminToken, {
     subject: 'Rounding rules',
     to: ['bob'],
     body: 'May I touch round.rs?',
   });
-  const otherId = await startThread(dibs.url, dibs.adminToken, {
+  const otherId = await startThread(yw.url, yw.adminToken, {
     subject: 'Staging is down',
     to: ['bob'],
     body: 'Who is on it?',
@@ -195,16 +195,16 @@ test("Back from a row opened in place on a page answering a form shows the scree
     }
   });
 
-  await signIn(page, dibs.url, dibs.memberToken);
-  await page.goto(`${dibs.url}/ui/inbox/${threadId}`);
+  await signIn(page, yw.url, yw.memberToken);
+  await page.goto(`${yw.url}/ui/inbox/${threadId}`);
   await page.getByRole('textbox', { name: 'Message' }).fill('x'.repeat(LONGEST_REPLY + 1));
   const sent = page.waitForResponse((response) => new URL(response.url()).pathname === postedTo);
   await page.getByRole('button', { name: 'Send' }).click();
   expect((await sent).status()).toBe(422);
-  await expect(page).toHaveURL(`${dibs.url}${postedTo}`);
+  await expect(page).toHaveURL(`${yw.url}${postedTo}`);
 
   await page.locator('[data-region="list"]').getByRole('link', { name: 'Staging is down' }).click();
-  await expect(page).toHaveURL(`${dibs.url}/ui/inbox/${otherId}`);
+  await expect(page).toHaveURL(`${yw.url}/ui/inbox/${otherId}`);
   await expect(page.locator('[data-inspector-heading]')).toHaveText('Staging is down');
 
   await page.goBack();

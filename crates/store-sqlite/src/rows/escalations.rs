@@ -5,9 +5,9 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
-use dibs_app::ports::{EscalationRows, StoreResult};
-use dibs_app::records::EscalationRecord;
-use dibs_domain::ids::{ItemId, MemberId, MessageId, ProjectId, ThreadId};
+use yw_app::ports::{EscalationRows, StoreResult};
+use yw_app::records::EscalationRecord;
+use yw_domain::ids::{ItemId, MemberId, MessageId, ProjectId, ThreadId};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos};

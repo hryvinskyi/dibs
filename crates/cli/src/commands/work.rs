@@ -7,14 +7,14 @@ use std::fmt::Write as _;
 
 use time::OffsetDateTime;
 
-use dibs_client::api::{
+use yw_client::api::{
     Announcement, AskOutcome, ClaimKind, ClaimOutcome, ClaimRequest, DropPrRequest, Ended,
     GrantAskRequest, GrantAsked, GrantRequest, HeldItem, ItemFilter, Items, NarrowRequest, NewItem,
     ReviewRequest, TakeOverRequest, WideAreaState, WideClaim, WideRequest,
 };
-use dibs_domain::grant::GrantDecision;
-use dibs_domain::message::Body;
-use dibs_domain::wide::WideReason;
+use yw_domain::grant::GrantDecision;
+use yw_domain::message::Body;
+use yw_domain::wide::WideReason;
 
 use crate::cli::{
     AskGrantArgs, ClaimAction, ClaimArgs, GrantArgs, ItemsArgs, KeyArgs, NarrowArgs, NewArgs,
@@ -170,7 +170,7 @@ pub async fn claim(args: ClaimArgs, ctx: &Context) -> Result<(), Failure> {
     let key = args.key.ok_or_else(|| {
         Failure::config(
             "invalid_arguments",
-            "Name the work item to claim: dibs claim <item>.".to_owned(),
+            "Name the work item to claim: yw claim <item>.".to_owned(),
         )
     })?;
     let wide = match args.reason {
@@ -245,9 +245,9 @@ pub async fn claim(args: ClaimArgs, ctx: &Context) -> Result<(), Failure> {
         }
         for pending in &claimed.pending {
             let asked = if pending.asked {
-                "dibs asked them to hand it over"
+                "yw asked them to hand it over"
             } else {
-                "their claim is in review, so dibs asks them once it is worked on again"
+                "their claim is in review, so yw asks them once it is worked on again"
             };
             let _ = write!(
                 text,
@@ -269,7 +269,7 @@ pub async fn claim(args: ClaimArgs, ctx: &Context) -> Result<(), Failure> {
                 Some(message) => {
                     let _ = write!(
                         text,
-                        "; read message {message}: acknowledging it (dibs ack {message}) lets {} edit there, so acknowledge it only when your work will change no file there.",
+                        "; read message {message}: acknowledging it (yw ack {message}) lets {} edit there, so acknowledge it only when your work will change no file there.",
                         inside.holder
                     );
                 }
@@ -411,7 +411,7 @@ fn wide_line(wide: &WideClaim) -> String {
     )
 }
 
-/// Takes over another member's stale claim, with the reason given or the one dibs writes.
+/// Takes over another member's stale claim, with the reason given or the one yw writes.
 ///
 /// # Errors
 /// A refusal when the claim is not stale; the [`Failure`] of the call.
@@ -571,7 +571,7 @@ pub async fn ask_grant(args: AskGrantArgs, ctx: &Context) -> Result<(), Failure>
 }
 
 /// One announcement a wide claim sent, as the claimer reads it: waiting for its holder's
-/// acknowledgement, or acknowledged by dibs on the holder's behalf as it was sent, and why.
+/// acknowledgement, or acknowledged by yw on the holder's behalf as it was sent, and why.
 fn announced_text(asked: &Announcement) -> String {
     let areas: Vec<String> = asked.areas.iter().map(ToString::to_string).collect();
     let areas = areas.join(", ");
@@ -581,12 +581,12 @@ fn announced_text(asked: &Announcement) -> String {
             " Asked {to} to acknowledge (message {message}) for {areas}; your edits there wait for it."
         ),
         Some(code) => {
-            let why = asked.dibs_ack().and_then(GrantDecision::why).map_or_else(
-                || format!("for a reason this dibs does not know ({code})"),
+            let why = asked.yw_ack().and_then(GrantDecision::why).map_or_else(
+                || format!("for a reason this yw does not know ({code})"),
                 |why| format!("because {why}"),
             );
             format!(
-                " dibs acknowledged the announcement to {to} (message {message}) on their behalf, {why}: you may edit {areas} now."
+                " yw acknowledged the announcement to {to} (message {message}) on their behalf, {why}: you may edit {areas} now."
             )
         }
     }
@@ -622,14 +622,14 @@ fn asked_text(asked: &GrantAsked) -> String {
                 let why = asked.decision().and_then(GrantDecision::why).map_or_else(
                     || {
                         format!(
-                            "for a reason this dibs does not know ({})",
+                            "for a reason this yw does not know ({})",
                             asked.decided.as_deref().unwrap_or("none given")
                         )
                     },
                     |why| format!("because {why}"),
                 );
                 format!(
-                    "dibs granted you edits in {area} for {item} on {holder}'s behalf, {why} (grant {grant}). You may edit there now."
+                    "yw granted you edits in {area} for {item} on {holder}'s behalf, {why} (grant {grant}). You may edit there now."
                 )
             }
             None => format!("{holder} already granted you edits in {area} for {item}."),

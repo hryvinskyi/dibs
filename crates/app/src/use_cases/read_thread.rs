@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::claim::Claim;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{MemberId, MessageId, ThreadId};
-use dibs_domain::message::{Ack, AckState};
-use dibs_domain::wide::ask_awaits;
+use yw_domain::claim::Claim;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{MemberId, MessageId, ThreadId};
+use yw_domain::message::{Ack, AckState};
+use yw_domain::wide::ask_awaits;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -42,7 +42,7 @@ pub struct ThreadView {
     /// each acknowledged it.
     pub acks: BTreeMap<MessageId, Vec<RecipientAck>>,
     /// The messages of `acks` that still ask for an acknowledgement: all of them but a wide claim's
-    /// announcement whose wide claim has ended, which asks for nothing any more, or that dibs
+    /// announcement whose wide claim has ended, which asks for nothing any more, or that yw
     /// acknowledged on its holder's behalf, which is answered.
     pub asking: BTreeSet<MessageId>,
 }
@@ -114,7 +114,7 @@ impl ReadThread {
 }
 
 /// Whether a message that asks to be acknowledged still does: a wide claim's announcement asks
-/// only while its wide claim stands and dibs did not acknowledge it on its holder's behalf. The
+/// only while its wide claim stands and yw did not acknowledge it on its holder's behalf. The
 /// project's claims are read once, the first time one is needed.
 async fn still_asks(
     work: &mut Work,
@@ -135,8 +135,8 @@ async fn still_asks(
 
 #[cfg(test)]
 mod tests {
-    use dibs_domain::handle::Handle;
-    use dibs_domain::message::{Body, SessionLabel, Subject};
+    use yw_domain::handle::Handle;
+    use yw_domain::message::{Body, SessionLabel, Subject};
 
     use super::*;
     use crate::use_cases::testing::Env;
@@ -157,7 +157,7 @@ mod tests {
                     item: None,
                     label: label.clone(),
                     body: Body::parse("first").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -171,7 +171,7 @@ mod tests {
                     thread: started.thread.record.id,
                     label,
                     body: Body::parse("second").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -218,7 +218,7 @@ mod tests {
                     item: None,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("Freeze main.").unwrap(),
-                    importance: dibs_domain::message::Importance::High,
+                    importance: yw_domain::message::Importance::High,
                     ack_required: true,
                 },
             )
@@ -231,7 +231,7 @@ mod tests {
                     thread: started.thread.record.id,
                     label: SessionLabel::parse("web").unwrap(),
                     body: Body::parse("ok").unwrap(),
-                    importance: dibs_domain::message::Importance::Normal,
+                    importance: yw_domain::message::Importance::Normal,
                     ack_required: false,
                 },
             )
@@ -265,13 +265,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_announcement_dibs_acknowledged_for_its_holder_asks_for_nothing_more() {
+    async fn an_announcement_yw_acknowledged_for_its_holder_asks_for_nothing_more() {
         let env = Env::new().await;
         let (announced, thread) = env.announce_billing_to_alice().await;
         let read = ReadThread::new(&env.deps);
         let before = read.execute(&env.alice.actor, thread).await.unwrap();
         assert!(before.asking.contains(&announced));
-        env.ack_for_holder(announced, dibs_domain::grant::GrantDecision::Idle)
+        env.ack_for_holder(announced, yw_domain::grant::GrantDecision::Idle)
             .await;
         let after = read.execute(&env.alice.actor, thread).await.unwrap();
         assert!(

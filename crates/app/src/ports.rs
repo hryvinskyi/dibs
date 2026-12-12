@@ -17,8 +17,8 @@ pub use store::{
 
 use time::OffsetDateTime;
 
-use dibs_domain::ids::{EventId, ProjectId};
-use dibs_domain::notify::ConfirmCode;
+use yw_domain::ids::{EventId, ProjectId};
+use yw_domain::notify::ConfirmCode;
 
 use crate::token::{SecretToken, TokenHash};
 

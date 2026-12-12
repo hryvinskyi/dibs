@@ -1,7 +1,7 @@
-//! The typed HTTP client of the dibs API: one method per route, each answering the route's typed
+//! The typed HTTP client of the yw API: one method per route, each answering the route's typed
 //! answer or a [`ClientError`].
 //!
-//! Every request carries the member's bearer token and `User-Agent: dibs/<version>`, connects
+//! Every request carries the member's bearer token and `User-Agent: yw/<version>`, connects
 //! within 2 s and is answered within 5 s unless [`ClientOptions`] say otherwise, each sending with
 //! limits of its own. Only what the options allow is sent once more: a `GET`, or a request whose
 //! repeat changes nothing the first did not, when its connection could not be opened in time and
@@ -21,14 +21,14 @@ use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use dibs_domain::edit::ReportedEdits;
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
-use dibs_domain::item::{ExternalRef, ItemKey};
-use dibs_domain::notify::ChannelKind;
-use dibs_domain::report::{DayReport, MachineId};
-use dibs_domain::session::CheckoutToken;
-use dibs_domain::settings::SettingsDocument;
+use yw_domain::edit::ReportedEdits;
+use yw_domain::handle::Handle;
+use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::item::{ExternalRef, ItemKey};
+use yw_domain::notify::ChannelKind;
+use yw_domain::report::{DayReport, MachineId};
+use yw_domain::session::CheckoutToken;
+use yw_domain::settings::SettingsDocument;
 
 use crate::api::{
     Acked, AddDependency, ClaimRequest, Claimed, CreatedItem, Delivered, DependencyChange,
@@ -55,12 +55,12 @@ use crate::error::{ClientError, Response, decode};
 use crate::server_url::ServerUrl;
 use crate::sse::{Frame, FrameReader};
 use crate::token::Token;
-use dibs_domain::ids::RunId;
-use dibs_domain::slot::SlotName;
 use time::OffsetDateTime;
+use yw_domain::ids::RunId;
+use yw_domain::slot::SlotName;
 
 /// The `User-Agent` of every request.
-pub const USER_AGENT: &str = concat!("dibs/", env!("CARGO_PKG_VERSION"));
+pub const USER_AGENT: &str = concat!("yw/", env!("CARGO_PKG_VERSION"));
 
 /// The header a reconnecting stream sends with the id of the last event it received.
 const LAST_EVENT_ID: &str = "last-event-id";
@@ -337,7 +337,7 @@ impl Client {
             ItemKey::External(reference) => match self.find_item(reference).await? {
                 Some(item) => Ok(item.id),
                 None => Err(ClientError::not_found(format!(
-                    "There is no work item {reference}; create it with dibs new {reference}."
+                    "There is no work item {reference}; create it with yw new {reference}."
                 ))),
             },
         }
@@ -680,7 +680,7 @@ impl Client {
         .await
     }
 
-    /// `POST /v1/threads/read`: marks read together every message dibs wrote, or every message
+    /// `POST /v1/threads/read`: marks read together every message yw wrote, or every message
     /// about a work item, that the caller may read.
     ///
     /// # Errors
@@ -1377,8 +1377,8 @@ mod tests {
         assert_eq!(options.connect_timeout, Duration::from_secs(2));
         assert_eq!(options.timeout, Duration::from_secs(5));
         assert!(!options.retry_lost_connection);
-        assert!(USER_AGENT.starts_with("dibs/"));
-        assert_eq!(USER_AGENT, format!("dibs/{}", env!("CARGO_PKG_VERSION")));
+        assert!(USER_AGENT.starts_with("yw/"));
+        assert_eq!(USER_AGENT, format!("yw/{}", env!("CARGO_PKG_VERSION")));
     }
 
     #[test]

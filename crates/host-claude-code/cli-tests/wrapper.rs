@@ -1,6 +1,6 @@
-//! The plugin's `hooks/dibs-hook` wrapper, run with `sh` the way the plugin's hook configuration
-//! runs it, over a `PATH` without dibs, with fake `dibs` programs, and with the real binary: every
-//! event but a wanted worktree exits 0, and a wanted worktree is dibs's answer when dibs gives one
+//! The plugin's `hooks/yw-hook` wrapper, run with `sh` the way the plugin's hook configuration
+//! runs it, over a `PATH` without yw, with fake `yw` programs, and with the real binary: every
+//! event but a wanted worktree exits 0, and a wanted worktree is yw's answer when yw gives one
 //! and Claude Code's own worktree whenever it does not.
 
 use std::ffi::OsString;
@@ -16,15 +16,15 @@ use crate::support::{Setup, canonical, git, hook_input, last_line, reply, text, 
 
 /// The wrapper, in the plugin.
 fn wrapper() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integrations/claude-code/hooks/dibs-hook")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integrations/claude-code/hooks/yw-hook")
 }
 
-/// The `PATH` with `first` in front and every directory that holds a `dibs` of its own left out,
-/// so that the only `dibs` the wrapper can find is the one a test puts there.
+/// The `PATH` with `first` in front and every directory that holds a `yw` of its own left out,
+/// so that the only `yw` the wrapper can find is the one a test puts there.
 fn path_with(first: &[&Path]) -> OsString {
     let original = std::env::var_os("PATH").unwrap_or_default();
-    let has_dibs = |dir: &Path| dir.join("dibs").exists() || dir.join("dibs.exe").exists();
-    let kept = std::env::split_paths(&original).filter(|dir| !has_dibs(dir));
+    let has_yw = |dir: &Path| dir.join("yw").exists() || dir.join("yw.exe").exists();
+    let kept = std::env::split_paths(&original).filter(|dir| !has_yw(dir));
     let dirs: Vec<PathBuf> = first
         .iter()
         .map(|dir| dir.to_path_buf())
@@ -33,10 +33,10 @@ fn path_with(first: &[&Path]) -> OsString {
     std::env::join_paths(dirs).unwrap()
 }
 
-/// A directory holding a fake `dibs`: a shell script with this body.
-fn fake_dibs(body: &str) -> TempDir {
+/// A directory holding a fake `yw`: a shell script with this body.
+fn fake_yw(body: &str) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("dibs");
+    let file = dir.path().join("yw");
     fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
     #[cfg(unix)]
     {
@@ -54,7 +54,7 @@ fn run_wrapper(path: &OsString, cwd: &Path, event: &str, stdin: &str) -> Command
         .arg(event)
         .current_dir(cwd)
         .env("PATH", path)
-        .env_remove("DIBS_OFF")
+        .env_remove("YW_OFF")
         .write_stdin(stdin.to_owned())
         .timeout(std::time::Duration::from_secs(60));
     command
@@ -71,7 +71,7 @@ fn line_for_the_person(value: &Value) -> &str {
 }
 
 #[test]
-fn without_dibs_on_the_path_the_wrapper_gives_the_install_hint_and_exits_0() {
+fn without_yw_on_the_path_the_wrapper_gives_the_install_hint_and_exits_0() {
     let dir = tempfile::tempdir().unwrap();
     let path = path_with(&[]);
     let hook = output(run_wrapper(&path, dir.path(), "pre-tool-use", "{}"));
@@ -91,7 +91,7 @@ fn without_dibs_on_the_path_the_wrapper_gives_the_install_hint_and_exits_0() {
     assert!(hint.contains("not installed"), "{hint}");
     assert!(hint.contains("#install"), "{hint}");
     let mut off = run_wrapper(&path, dir.path(), "check-binary", "{}");
-    off.env("DIBS_OFF", "1");
+    off.env("YW_OFF", "1");
     assert_eq!(
         reply(&output(off)),
         Value::Null,
@@ -100,7 +100,7 @@ fn without_dibs_on_the_path_the_wrapper_gives_the_install_hint_and_exits_0() {
 }
 
 #[test]
-fn a_dibs_that_fails_or_lacks_the_subcommand_is_one_warning_and_exit_0() {
+fn a_yw_that_fails_or_lacks_the_subcommand_is_one_warning_and_exit_0() {
     let failing = [
         (
             r#"echo '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"half a reply"}}'; exit 2"#,
@@ -114,7 +114,7 @@ fn a_dibs_that_fails_or_lacks_the_subcommand_is_one_warning_and_exit_0() {
     ];
     let cwd = tempfile::tempdir().unwrap();
     for (body, expected) in failing {
-        let fake = fake_dibs(body);
+        let fake = fake_yw(body);
         let path = path_with(&[fake.path()]);
         let answer = reply(&output(run_wrapper(
             &path,
@@ -130,10 +130,10 @@ fn a_dibs_that_fails_or_lacks_the_subcommand_is_one_warning_and_exit_0() {
 }
 
 #[test]
-fn an_installed_dibs_older_than_the_plugin_needs_gets_the_update_hint() {
+fn an_installed_yw_older_than_the_plugin_needs_gets_the_update_hint() {
     let cwd = tempfile::tempdir().unwrap();
     let check = |version_line: &str| {
-        let fake = fake_dibs(&format!(
+        let fake = fake_yw(&format!(
             "[ \"$1\" = --version ] && echo '{version_line}'; exit 0"
         ));
         reply(&output(run_wrapper(
@@ -143,24 +143,24 @@ fn an_installed_dibs_older_than_the_plugin_needs_gets_the_update_hint() {
             "",
         )))
     };
-    let old = check("dibs 0.0.1");
+    let old = check("yw 0.0.1");
     let hint = line_for_the_person(&old);
-    assert!(hint.contains("dibs 0.0.1 is installed"), "{hint}");
-    assert!(hint.contains("dibs self-update"), "{hint}");
+    assert!(hint.contains("yw 0.0.1 is installed"), "{hint}");
+    assert!(hint.contains("yw self-update"), "{hint}");
     assert!(hint.contains("#install"), "{hint}");
-    assert_eq!(check("dibs 999.0.0"), Value::Null);
-    let plugin_needs = check("dibs 0.0.1-rc.1");
+    assert_eq!(check("yw 999.0.0"), Value::Null);
+    let plugin_needs = check("yw 0.0.1-rc.1");
     assert!(
-        line_for_the_person(&plugin_needs).contains("dibs 0.0.1 is installed"),
+        line_for_the_person(&plugin_needs).contains("yw 0.0.1 is installed"),
         "a pre-release is read by its numbers: {plugin_needs}"
     );
-    let unknown = check("dibs");
+    let unknown = check("yw");
     assert!(line_for_the_person(&unknown).contains("did not name a version"));
 }
 
 /// The directory of the binary this crate built.
 fn binary_dir() -> PathBuf {
-    Path::new(env!("CARGO_BIN_EXE_dibs"))
+    Path::new(env!("CARGO_BIN_EXE_yw"))
         .parent()
         .unwrap()
         .to_path_buf()
@@ -201,16 +201,16 @@ fn through_the_wrapper_the_real_binary_answers_and_a_broken_configuration_exits_
         held["hookSpecificOutput"]["permissionDecision"], "deny",
         "{held}"
     );
-    fs::write(api.join(".dibs.toml"), "server = [\n").unwrap();
+    fs::write(api.join(".yw.toml"), "server = [\n").unwrap();
     let broken = as_bob(&write_of(&api, "src/billing/a.rs"));
     assert_eq!(broken.get("hookSpecificOutput"), None, "{broken}");
     assert!(
-        line_for_the_person(&broken).contains(".dibs.toml"),
+        line_for_the_person(&broken).contains(".yw.toml"),
         "{broken}"
     );
 }
 
-/// A git repository with one commit, outside every checkout dibs governs.
+/// A git repository with one commit, outside every checkout yw governs.
 fn repository() -> TempDir {
     let dir = tempfile::tempdir().unwrap();
     for args in [
@@ -225,16 +225,16 @@ fn repository() -> TempDir {
     dir
 }
 
-/// A fake `dibs` of `version` that writes every command line it is given, one per line, to
+/// A fake `yw` of `version` that writes every command line it is given, one per line, to
 /// `calls` in its own directory and answers the hook with `answer`.
-fn logging_dibs(version: &str, answer: &str) -> TempDir {
+fn logging_yw(version: &str, answer: &str) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
     let calls = dir.path().join("calls");
-    let fake = fake_dibs(&format!(
-        "echo \"$*\" >> '{}'\n[ \"$1\" = --version ] && {{ echo 'dibs {version}'; exit 0; }}\ncat >/dev/null\n{answer}",
+    let fake = fake_yw(&format!(
+        "echo \"$*\" >> '{}'\n[ \"$1\" = --version ] && {{ echo 'yw {version}'; exit 0; }}\ncat >/dev/null\n{answer}",
         calls.display()
     ));
-    fs::rename(fake.path().join("dibs"), dir.path().join("dibs")).unwrap();
+    fs::rename(fake.path().join("yw"), dir.path().join("yw")).unwrap();
     dir
 }
 
@@ -258,13 +258,13 @@ fn create(path: &OsString, cwd: &Path, name: &str) -> Command {
 }
 
 #[test]
-fn a_worktree_dibs_gives_is_passed_on_and_its_refusal_fails_the_creation() {
+fn a_worktree_yw_gives_is_passed_on_and_its_refusal_fails_the_creation() {
     let repo = repository();
     let lent = tempfile::tempdir().unwrap();
-    let giving = logging_dibs(
+    let giving = logging_yw(
         "999.0.0",
         &format!(
-            "echo 'dibs: worktree2 was reset.' >&2\necho '{}'",
+            "echo 'yw: worktree2 was reset.' >&2\necho '{}'",
             lent.path().display()
         ),
     );
@@ -278,9 +278,9 @@ fn a_worktree_dibs_gives_is_passed_on_and_its_refusal_fails_the_creation() {
         calls(&giving)
     );
 
-    let refusing = logging_dibs(
+    let refusing = logging_yw(
         "999.0.0",
-        "echo 'dibs: every worktree of the pool is held: worktree1 by bob.' >&2\nexit 1",
+        "echo 'yw: every worktree of the pool is held: worktree1 by bob.' >&2\nexit 1",
     );
     let refused = output(create(
         &path_with(&[refusing.path()]),
@@ -301,53 +301,53 @@ fn a_worktree_dibs_gives_is_passed_on_and_its_refusal_fails_the_creation() {
 }
 
 #[test]
-fn whenever_dibs_gives_no_worktree_the_wrapper_makes_claude_codes_own_and_says_why() {
-    let older = logging_dibs("0.0.1", "echo /");
-    let no_json_path = logging_dibs(
+fn whenever_yw_gives_no_worktree_the_wrapper_makes_claude_codes_own_and_says_why() {
+    let older = logging_yw("0.0.1", "echo /");
+    let no_json_path = logging_yw(
         "999.0.0",
-        "echo '{\"systemMessage\":\"dibs: the event is unknown.\"}'",
+        "echo '{\"systemMessage\":\"yw: the event is unknown.\"}'",
     );
-    let crashing = logging_dibs("999.0.0", "echo 'thread main panicked' >&2\nexit 101");
-    let missing_dir = logging_dibs("999.0.0", "echo /no/such/worktree");
-    let nothing = logging_dibs("999.0.0", "exit 0");
+    let crashing = logging_yw("999.0.0", "echo 'thread main panicked' >&2\nexit 101");
+    let missing_dir = logging_yw("999.0.0", "echo /no/such/worktree");
+    let nothing = logging_yw("999.0.0", "exit 0");
     let none = path_with(&[]);
     let cases: [(&str, OsString, bool, &str); 7] = [
-        ("missing", none, false, "dibs is not installed"),
+        ("missing", none, false, "yw is not installed"),
         (
             "off",
             path_with(&[&binary_dir()]),
             true,
-            "dibs is switched off",
+            "yw is switched off",
         ),
         (
             "older",
             path_with(&[older.path()]),
             false,
-            "dibs 0.0.1 is older than the",
+            "yw 0.0.1 is older than the",
         ),
         (
             "json",
             path_with(&[no_json_path.path()]),
             false,
-            "dibs answered without a worktree",
+            "yw answered without a worktree",
         ),
         (
             "crash",
             path_with(&[crashing.path()]),
             false,
-            "dibs ended with status 101",
+            "yw ended with status 101",
         ),
         (
             "gone",
             path_with(&[missing_dir.path()]),
             false,
-            "dibs answered without a worktree",
+            "yw answered without a worktree",
         ),
         (
             "silent",
             path_with(&[nothing.path()]),
             false,
-            "dibs answered without a worktree",
+            "yw answered without a worktree",
         ),
     ];
     for (case, path, off, why) in cases {
@@ -355,7 +355,7 @@ fn whenever_dibs_gives_no_worktree_the_wrapper_makes_claude_codes_own_and_says_w
         let name = format!("agent-{case}");
         let mut command = create(&path, repo.path(), &name);
         if off {
-            command.env("DIBS_OFF", "1");
+            command.env("YW_OFF", "1");
         }
         let made = output(command);
         assert_eq!(
@@ -381,7 +381,7 @@ fn whenever_dibs_gives_no_worktree_the_wrapper_makes_claude_codes_own_and_says_w
     assert_eq!(
         calls(&older),
         ["--version"],
-        "an older dibs is never asked for a worktree"
+        "an older yw is never asked for a worktree"
     );
 }
 
@@ -429,7 +429,7 @@ fn a_worktree_that_cannot_be_made_at_all_fails_the_creation_with_why() {
 }
 
 #[test]
-fn without_dibs_a_worktree_given_back_is_removed_only_when_it_is_claude_codes_own_and_clean() {
+fn without_yw_a_worktree_given_back_is_removed_only_when_it_is_claude_codes_own_and_clean() {
     let repo = repository();
     let none = path_with(&[]);
     let remove = |path: &Path| {
@@ -467,11 +467,11 @@ fn without_dibs_a_worktree_given_back_is_removed_only_when_it_is_claude_codes_ow
 }
 
 #[test]
-fn a_worktree_given_back_reaches_dibs_whole_from_the_top_of_its_repository() {
+fn a_worktree_given_back_reaches_yw_whole_from_the_top_of_its_repository() {
     let repo = repository();
     let own = last_line(&output(create(&path_with(&[]), repo.path(), "agent-x")));
-    let dibs = fake_dibs(
-        "[ \"$1\" = --version ] && { echo 'dibs 999.0.0'; exit 0; }\ncat > given-back-here\n",
+    let yw = fake_yw(
+        "[ \"$1\" = --version ] && { echo 'yw 999.0.0'; exit 0; }\ncat > given-back-here\n",
     );
     let given_back = hook_input(
         "WorktreeRemove",
@@ -479,7 +479,7 @@ fn a_worktree_given_back_reaches_dibs_whole_from_the_top_of_its_repository() {
         serde_json::json!({"worktree_path": own.to_string_lossy()}),
     );
     let removed = output(run_wrapper(
-        &path_with(&[dibs.path()]),
+        &path_with(&[yw.path()]),
         &own,
         "worktree-remove",
         &given_back,
@@ -487,7 +487,7 @@ fn a_worktree_given_back_reaches_dibs_whole_from_the_top_of_its_repository() {
     assert_eq!(removed.status.code(), Some(0), "{}", text(&removed.stderr));
     assert!(
         !own.join("given-back-here").exists(),
-        "dibs is not started inside the worktree it is to remove"
+        "yw is not started inside the worktree it is to remove"
     );
     let handed = fs::read_to_string(repo.path().join("given-back-here")).unwrap();
     assert_eq!(
@@ -498,7 +498,7 @@ fn a_worktree_given_back_reaches_dibs_whole_from_the_top_of_its_repository() {
 }
 
 #[test]
-fn the_end_of_a_subagent_or_a_session_reaches_only_a_dibs_that_knows_it() {
+fn the_end_of_a_subagent_or_a_session_reaches_only_a_yw_that_knows_it() {
     let cwd = tempfile::tempdir().unwrap();
     let ends = [
         (
@@ -512,8 +512,8 @@ fn the_end_of_a_subagent_or_a_session_reaches_only_a_dibs_that_knows_it() {
             serde_json::json!({"reason": "other"}),
         ),
     ];
-    let older = logging_dibs("0.0.1", "exit 0");
-    let recent = logging_dibs("999.0.0", "exit 0");
+    let older = logging_yw("0.0.1", "exit 0");
+    let recent = logging_yw("999.0.0", "exit 0");
     for (event, name, fields) in &ends {
         let input = hook_input(name, cwd.path(), fields.clone());
         for path in [path_with(&[]), path_with(&[older.path()])] {
@@ -522,7 +522,7 @@ fn the_end_of_a_subagent_or_a_session_reaches_only_a_dibs_that_knows_it() {
             assert_eq!(text(&skipped.stderr), "", "{event}: not a word");
         }
         let mut off = run_wrapper(&path_with(&[recent.path()]), cwd.path(), event, &input);
-        off.env("DIBS_OFF", "1");
+        off.env("YW_OFF", "1");
         assert_eq!(reply(&output(off)), Value::Null, "{event}");
         let run = output(run_wrapper(
             &path_with(&[recent.path()]),
@@ -575,8 +575,8 @@ fn through_the_wrapper_the_real_binary_lends_a_pool_worktree_and_makes_claude_co
         canonical(&api.join(".claude/worktrees/agent-y"))
     );
     assert!(
-        text(&own.stderr).contains("declares no pool in .git/dibs/worktrees.toml"),
-        "dibs made it and said why: {}",
+        text(&own.stderr).contains("declares no pool in .git/yw/worktrees.toml"),
+        "yw made it and said why: {}",
         text(&own.stderr)
     );
 }

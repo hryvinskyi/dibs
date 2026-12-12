@@ -18,7 +18,7 @@ import {
   startReview,
   startThread,
   widgetsSettings,
-} from './dibs-api.js';
+} from './yw-api.js';
 
 /** The file both seeded branches change. */
 export const SHARED_FILE = 'src/billing/round.rs';
@@ -56,12 +56,12 @@ function idAt(ids, index) {
 
 /**
  * Seeds the project of a running server.
- * @param {import('./server-process.js').RunningServer} dibs
+ * @param {import('./server-process.js').RunningServer} yw
  * @returns {Promise<Seeded>}
  */
-export async function seedWidgets(dibs) {
-  await applySettings(dibs.url, dibs.adminToken, widgetsSettings());
-  const ids = await importItems(dibs.url, dibs.adminToken, [
+export async function seedWidgets(yw) {
+  await applySettings(yw.url, yw.adminToken, widgetsSettings());
+  const ids = await importItems(yw.url, yw.adminToken, [
     { ref: 'gh:acme/widgets#1', title: TITLES.working, priority: 1 },
     { ref: 'gh:acme/widgets#2', title: TITLES.review, priority: 2 },
     { ref: 'gh:acme/widgets#3', title: TITLES.queued, priority: 1, areas_hint: ['api:billing'] },
@@ -72,7 +72,7 @@ export async function seedWidgets(dibs) {
 
   const claims = [
     {
-      token: dibs.adminToken,
+      token: yw.adminToken,
       checkout: CHECKOUTS.alice,
       item: working,
       host: 'alice-laptop',
@@ -80,7 +80,7 @@ export async function seedWidgets(dibs) {
       areas: ['api:billing'],
     },
     {
-      token: dibs.memberToken,
+      token: yw.memberToken,
       checkout: CHECKOUTS.bob,
       item: review,
       host: 'bob-desk',
@@ -89,9 +89,9 @@ export async function seedWidgets(dibs) {
     },
   ];
   for (const claim of claims) {
-    const session = await claimFrom(dibs.url, claim.token, claim.item, claim.host, { areas: claim.areas });
-    await heartbeatOn(dibs.url, claim.token, session, claim.checkout, 'api', claim.branch);
-    const stored = await reportFootprint(dibs.url, dibs.adminToken, claim.item, {
+    const session = await claimFrom(yw.url, claim.token, claim.item, claim.host, { areas: claim.areas });
+    await heartbeatOn(yw.url, claim.token, session, claim.checkout, 'api', claim.branch);
+    const stored = await reportFootprint(yw.url, yw.adminToken, claim.item, {
       repo: 'api',
       branch: claim.branch,
       base: 'main',
@@ -103,9 +103,9 @@ export async function seedWidgets(dibs) {
       throw new Error(`the footprint of ${claim.branch} was not stored`);
     }
   }
-  await startReview(dibs.url, dibs.memberToken, review, 'acme/widgets#12');
+  await startReview(yw.url, yw.memberToken, review, 'acme/widgets#12');
 
-  const thread = await startThread(dibs.url, dibs.adminToken, {
+  const thread = await startThread(yw.url, yw.adminToken, {
     subject: TITLES.thread,
     to: ['bob'],
     body: 'May I change src/billing/round.rs for gh:acme/widgets#7?',

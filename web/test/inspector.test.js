@@ -35,37 +35,37 @@ test('a click another script already handled is left alone', () => {
 });
 
 test('two addresses with one path are the same page, whatever their query or fragment', () => {
-  const base = 'http://dibs.example.com/ui/claims/7';
+  const base = 'http://yw.example.com/ui/claims/7';
   assert.equal(samePath(base, base), true);
   assert.equal(samePath(base, `${base}?who=alice`), true);
   assert.equal(samePath(`${base}?who=bob#notes`, `${base}?who=alice`), true);
-  assert.equal(samePath(base, 'http://dibs.example.com/ui/claims/8'), false);
-  assert.equal(samePath(base, 'http://dibs.example.com/ui/claims'), false);
+  assert.equal(samePath(base, 'http://yw.example.com/ui/claims/8'), false);
+  assert.equal(samePath(base, 'http://yw.example.com/ui/claims'), false);
 });
 
 test('an address on another origin is never the same page', () => {
-  assert.equal(samePath('http://dibs.example.com/ui/claims/7', 'https://dibs.example.com/ui/claims/7'), false);
-  assert.equal(samePath('http://dibs.example.com/ui/claims/7', 'http://other.example.com/ui/claims/7'), false);
-  assert.equal(samePath('http://dibs.example.com/ui/claims/7', '/ui/claims/7'), false);
+  assert.equal(samePath('http://yw.example.com/ui/claims/7', 'https://yw.example.com/ui/claims/7'), false);
+  assert.equal(samePath('http://yw.example.com/ui/claims/7', 'http://other.example.com/ui/claims/7'), false);
+  assert.equal(samePath('http://yw.example.com/ui/claims/7', '/ui/claims/7'), false);
 });
 
 test('two addresses are on one origin when scheme, host and port agree', () => {
-  assert.equal(sameOrigin('http://dibs.example.com/ui/claims', 'http://dibs.example.com/ui/inbox?tab=dibs'), true);
-  assert.equal(sameOrigin('http://dibs.example.com/ui/claims', 'http://dibs.example.com:8080/ui/claims'), false);
-  assert.equal(sameOrigin('http://dibs.example.com/ui/claims', 'not an address'), false);
+  assert.equal(sameOrigin('http://yw.example.com/ui/claims', 'http://yw.example.com/ui/inbox?tab=dibs'), true);
+  assert.equal(sameOrigin('http://yw.example.com/ui/claims', 'http://yw.example.com:8080/ui/claims'), false);
+  assert.equal(sameOrigin('http://yw.example.com/ui/claims', 'not an address'), false);
 });
 
 test('only an absolute address has a path', () => {
-  assert.equal(pathOf('http://dibs.example.com/ui/areas/widgets:search?x=1#y'), '/ui/areas/widgets:search');
+  assert.equal(pathOf('http://yw.example.com/ui/areas/widgets:search?x=1#y'), '/ui/areas/widgets:search');
   assert.equal(pathOf('/ui/claims'), null);
   assert.equal(pathOf(''), null);
 });
 
 test('the selected row is the one whose link points at the page shown', () => {
   const rows = [
-    'http://dibs.example.com/ui/claims/7?who=alice',
+    'http://yw.example.com/ui/claims/7?who=alice',
     '',
-    'http://dibs.example.com/ui/claims/12?who=alice',
+    'http://yw.example.com/ui/claims/12?who=alice',
   ];
   assert.equal(selectedIndex(rows, '/ui/claims/12'), 2);
   assert.equal(selectedIndex(rows, '/ui/claims/7'), 0);
@@ -74,17 +74,17 @@ test('the selected row is the one whose link points at the page shown', () => {
 });
 
 test('a seat on Areas is selected by its own address, colon and all', () => {
-  const seats = ['http://dibs.example.com/ui/areas/widgets:search', 'http://dibs.example.com/ui/areas/widgets:billing'];
+  const seats = ['http://yw.example.com/ui/areas/widgets:search', 'http://yw.example.com/ui/areas/widgets:billing'];
   assert.equal(selectedIndex(seats, '/ui/areas/widgets:billing'), 1);
 });
 
 test("the inspector's close link is the one that goes back to the list", () => {
   const links = [
-    'http://dibs.example.com/ui/claims/12',
-    'http://dibs.example.com/ui/claims?who=alice',
+    'http://yw.example.com/ui/claims/12',
+    'http://yw.example.com/ui/claims?who=alice',
   ];
   assert.equal(closeLinkIndex(links, '/ui/claims/7'), 1);
-  assert.equal(closeLinkIndex(['http://dibs.example.com/ui/inbox?tab=dibs'], '/ui/inbox/3'), 0);
+  assert.equal(closeLinkIndex(['http://yw.example.com/ui/inbox?tab=dibs'], '/ui/inbox/3'), 0);
   assert.equal(closeLinkIndex(links, '/ui/claims'), -1);
   assert.equal(closeLinkIndex([], '/ui/claims/7'), -1);
 });

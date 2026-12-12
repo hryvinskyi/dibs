@@ -5,25 +5,25 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use dibs_client::Client;
-use dibs_client::api::{
+use yw_client::Client;
+use yw_client::api::{
     Acked, ClaimRequest, Claimed, ConfirmAnswer, ConfirmChannel, CreatedItem, DropPrRequest,
     EditCheck, Ended, GrantAsked, Granted, Inbox, InboxRequest, Items, MarkedRead, NarrowRequest,
     Narrowed, PostMessage, Posted, ReadTogether, ReadyList, ReviewRequest, Reviewed, Revoked,
     StartThread, Started, Status, TakeOverRequest, TakenOver, ThreadDetail,
 };
-use dibs_client::api::{
+use yw_client::api::{
     Escalated, EscalationRequest, FeedbackGiven, HoldMode, NotifyChannels, ReleaseSlotRequest,
     SetChannel, SetChannelAnswer, SlotAnswer, SlotReleased, Slots, TakeSlotRequest, Took,
     WorktreeRelease, WorktreeReleased,
 };
-use dibs_client::locations::Locations;
-use dibs_client::state::WorktreeHoldRecord;
-use dibs_domain::escalation::EscalationSubject;
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::message::SessionLabel;
-use dibs_domain::report::MachineId;
-use dibs_domain::worktree::WorktreeName;
+use yw_client::locations::Locations;
+use yw_client::state::WorktreeHoldRecord;
+use yw_domain::escalation::EscalationSubject;
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::message::SessionLabel;
+use yw_domain::report::MachineId;
+use yw_domain::worktree::WorktreeName;
 
 use crate::commands::check::Governed;
 use crate::commands::feedback;
@@ -54,7 +54,7 @@ const SLOT_POLL: std::time::Duration = std::time::Duration::from_secs(10);
 /// How often a waiting worktree take asks again.
 const WORKTREE_POLL: std::time::Duration = std::time::Duration::from_secs(5);
 
-/// What `dibs_notify` answered: the answer of the call its action made.
+/// What `yw_notify` answered: the answer of the call its action made.
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
 pub enum NotifyAnswer {
@@ -80,7 +80,7 @@ pub struct WorktreeTaken {
     pub notes: Vec<String>,
 }
 
-/// Either a new conversation or a message in one: what `dibs_send` answers.
+/// Either a new conversation or a message in one: what `yw_send` answers.
 #[derive(Debug, serde::Serialize)]
 #[serde(untagged)]
 pub enum Sent {
@@ -504,7 +504,7 @@ impl Link {
         self.call(self.connection.client.thread(thread)).await
     }
 
-    /// Marks a conversation read, or together every message dibs wrote or every message about a
+    /// Marks a conversation read, or together every message yw wrote or every message about a
     /// work item.
     ///
     /// # Errors
@@ -672,19 +672,19 @@ impl Link {
         let here = self.connection.checkout.as_ref().ok_or_else(|| {
             Failure::config(
                 "no_checkout",
-                "No .dibs.toml governs this directory; start the tool server in a checkout whose repository declares a pool of worktrees in .git/dibs/worktrees.toml, or in one of its worktrees.",
+                "No .yw.toml governs this directory; start the tool server in a checkout whose repository declares a pool of worktrees in .git/yw/worktrees.toml, or in one of its worktrees.",
             )
         })?;
         Pool::locate(here, self.locations.state_dir()).map(|(pool, _)| pool)
     }
 
-    async fn resolve(&self, key: &dibs_domain::item::ItemKey) -> Result<ItemId, Failure> {
+    async fn resolve(&self, key: &yw_domain::item::ItemKey) -> Result<ItemId, Failure> {
         self.connection.resolve(key).await
     }
 
     async fn call<T>(
         &self,
-        call: impl Future<Output = Result<T, dibs_client::ClientError>>,
+        call: impl Future<Output = Result<T, yw_client::ClientError>>,
     ) -> Result<T, Failure> {
         call.await.map_err(|error| self.connection.failed(error))
     }
@@ -706,7 +706,7 @@ fn not_this_sessions(
         None => format!("This machine records no take of {worktree}"),
     };
     Some(format!(
-        "{held}, and these tools release only the worktrees this session took; a person releases any with dibs worktree release {worktree}."
+        "{held}, and these tools release only the worktrees this session took; a person releases any with yw worktree release {worktree}."
     ))
 }
 
@@ -742,7 +742,7 @@ fn take_on_a_thread(
 mod tests {
     use time::OffsetDateTime;
 
-    use dibs_domain::worktree::AgentKey;
+    use yw_domain::worktree::AgentKey;
 
     use super::*;
 
@@ -769,7 +769,7 @@ mod tests {
         assert_eq!(not_this_sessions(&name, Some(&record(4, None)), mine), None);
         assert_eq!(
             not_this_sessions(&name, Some(&record(5, Some("a1"))), mine).unwrap(),
-            "worktree2 is held by an agent of another session, and these tools release only the worktrees this session took; a person releases any with dibs worktree release worktree2."
+            "worktree2 is held by an agent of another session, and these tools release only the worktrees this session took; a person releases any with yw worktree release worktree2."
         );
         assert!(
             not_this_sessions(&name, Some(&record(5, None)), mine)

@@ -1,6 +1,6 @@
 //! The client against the real server router, served on an ephemeral port of this machine: every
 //! call's typed answer, the refusals it maps, and the failures of a server that cannot be reached,
-//! answers too slowly or answers something that is not dibs.
+//! answers too slowly or answers something that is not yw.
 
 #[cfg(test)]
 mod support;

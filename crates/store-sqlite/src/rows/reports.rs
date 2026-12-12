@@ -6,13 +6,13 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{ReportRows, StoreResult};
-use dibs_domain::ids::{MemberId, ProjectId};
-use dibs_domain::report::{
+use yw_app::ports::{ReportRows, StoreResult};
+use yw_domain::ids::{MemberId, ProjectId};
+use yw_domain::report::{
     DayCounts, DayReport, HookDurations, HookReport, MachineId, ReportDay, Tally,
 };
-use dibs_domain::review::PrRef;
-use dibs_domain::session::HostName;
+use yw_domain::review::PrRef;
+use yw_domain::session::HostName;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos};

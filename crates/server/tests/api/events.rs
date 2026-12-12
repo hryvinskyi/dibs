@@ -8,9 +8,9 @@ use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
 
-use dibs_domain::member::Role;
-use dibs_server::http::HttpOptions;
-use dibs_server::stream::StreamOptions;
+use yw_domain::member::Role;
+use yw_server::http::HttpOptions;
+use yw_server::stream::StreamOptions;
 
 use crate::support::{Person, World, assert_error};
 
@@ -245,7 +245,7 @@ async fn a_stream_ends_when_its_token_is_revoked() {
     let alice = world.project("acme", "alice").await;
     let bob = world.member(&alice, "bob", Role::Member).await;
     let (_, mut frames) = open(&world, stream_request(&bob, "/v1/events/stream", None)).await;
-    let prefix = &bob.token["dibs_".len().."dibs_".len() + 8];
+    let prefix = &bob.token["yw_".len().."yw_".len() + 8];
     let revoked = world
         .delete(&alice, &format!("/v1/admin/tokens/{prefix}"))
         .await;

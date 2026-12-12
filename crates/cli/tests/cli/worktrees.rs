@@ -1,4 +1,4 @@
-//! Worktree pools through the command line, in a real git checkout whose committed `.dibs.toml`
+//! Worktree pools through the command line, in a real git checkout whose committed `.yw.toml`
 //! governs it, whose git directory declares a pool, and whose prepare and reset commands are
 //! scripts that record what they were given: the
 //! first take prepares and the next one resets; the same holder asking again gets its tree back
@@ -10,14 +10,14 @@
 //! output rather than leaving it on the caller's pipes; a preparation leaves a held worktree alone;
 //! a rescue names the untracked files it committed; and a checkout without a pool says so.
 //!
-//! A pool's table in a committed `.dibs.toml` runs nothing, and the rest of the file still governs;
-//! a pool worktree is marked prepared in its git directory, nothing dibs writes lies in its tree,
-//! and a base that tracks a `.dibs.toml` lends its worktrees like any other.
+//! A pool's table in a committed `.yw.toml` runs nothing, and the rest of the file still governs;
+//! a pool worktree is marked prepared in its git directory, nothing yw writes lies in its tree,
+//! and a base that tracks a `.yw.toml` lends its worktrees like any other.
 //!
 //! The signs of life left in a worktree keep its holder's hold, and one the server let go of while
 //! they could not reach it is taken again for that holder; the upkeep stops the environment of a
 //! worktree the server freed once it has been free long enough, and not again until it is taken,
-//! leaves a worktree another dibs is resetting alone, and names what lies beyond the pool's count;
+//! leaves a worktree another yw is resetting alone, and names what lies beyond the pool's count;
 //! a server without the worktree routes has the signs of life dropped without a word, until it
 //! answers them again. A worktree taken for a work item gives the claim on it the branch the
 //! worktree is on, sent with its signs of life; one the hooks took for no item learns nothing from
@@ -57,25 +57,25 @@ struct Pool {
 }
 
 const PREPARE: &str = r#"#!/bin/sh
-echo "prepare $DIBS_WORKTREE_NAME|$DIBS_WORKTREE_PATH|$DIBS_WORKTREE_BASE|$DIBS_CHECKOUT|$(pwd -P)" >> "$KIT/log"
+echo "prepare $YW_WORKTREE_NAME|$YW_WORKTREE_PATH|$YW_WORKTREE_BASE|$YW_CHECKOUT|$(pwd -P)" >> "$KIT/log"
 if [ -e "$KIT/slow-prepare" ]; then sleep 3; fi
-if [ -e "$KIT/fail-prepare-$DIBS_WORKTREE_NAME" ]; then exit 5; fi
-if [ ! -e "$DIBS_WORKTREE_PATH/.git" ]; then
-  git -C "$DIBS_CHECKOUT" worktree add -q --detach "$DIBS_WORKTREE_PATH" "$DIBS_WORKTREE_BASE" || exit 6
+if [ -e "$KIT/fail-prepare-$YW_WORKTREE_NAME" ]; then exit 5; fi
+if [ ! -e "$YW_WORKTREE_PATH/.git" ]; then
+  git -C "$YW_CHECKOUT" worktree add -q --detach "$YW_WORKTREE_PATH" "$YW_WORKTREE_BASE" || exit 6
 fi
-echo "prepared $DIBS_WORKTREE_NAME"
+echo "prepared $YW_WORKTREE_NAME"
 "#;
 
 const RESET: &str = r#"#!/bin/sh
-echo "reset $DIBS_WORKTREE_NAME|$DIBS_WORKTREE_PATH|$DIBS_WORKTREE_BASE|$DIBS_CHECKOUT|$(pwd -P)" >> "$KIT/log"
-echo "resetting $DIBS_WORKTREE_NAME"
+echo "reset $YW_WORKTREE_NAME|$YW_WORKTREE_PATH|$YW_WORKTREE_BASE|$YW_CHECKOUT|$(pwd -P)" >> "$KIT/log"
+echo "resetting $YW_WORKTREE_NAME"
 if [ -e "$KIT/background-reset" ]; then sleep 30 & fi
-if [ -e "$KIT/fail-reset-$DIBS_WORKTREE_NAME" ]; then exit 7; fi
-cd "$DIBS_WORKTREE_PATH" && git checkout -q --detach "$DIBS_WORKTREE_BASE" && git clean -ffdq
+if [ -e "$KIT/fail-reset-$YW_WORKTREE_NAME" ]; then exit 7; fi
+cd "$YW_WORKTREE_PATH" && git checkout -q --detach "$YW_WORKTREE_BASE" && git clean -ffdq
 "#;
 
 const IDLE: &str = r#"#!/bin/sh
-echo "idle $DIBS_WORKTREE_NAME|$DIBS_WORKTREE_PATH|$DIBS_WORKTREE_BASE|$DIBS_CHECKOUT|$(pwd -P)" >> "$KIT/log"
+echo "idle $YW_WORKTREE_NAME|$YW_WORKTREE_PATH|$YW_WORKTREE_BASE|$YW_CHECKOUT|$(pwd -P)" >> "$KIT/log"
 "#;
 
 /// How long a worktree of the test pools stays free before its environment is stopped.
@@ -89,13 +89,13 @@ impl Pool {
     }
 
     /// A pool whose checkout names the server at `server`, alice signed in to it. The checkout
-    /// commits its `.dibs.toml`; the pool is declared in its git directory.
+    /// commits its `.yw.toml`; the pool is declared in its git directory.
     fn on(setup: Setup, server: &str, count: u8) -> Self {
         let checkout = setup.root.path().join("widgets");
         make_checkout(&checkout, server, "acme", Some("api"), API_REMOTE);
         if server != setup.server.url() {
             let out = setup
-                .dibs(&setup.alice, &setup.elsewhere())
+                .yw(&setup.alice, &setup.elsewhere())
                 .args(["login", "--server", server])
                 .write_stdin(format!("{}\n", setup.alice.token))
                 .output()
@@ -116,7 +116,7 @@ impl Pool {
             write(&kit, name, &body);
         }
         let table = pool_table(&kit, count);
-        write(&checkout.join(".git/dibs"), "worktrees.toml", &table);
+        write(&checkout.join(".git/yw"), "worktrees.toml", &table);
         let log = kit.join("log");
         Self {
             setup,
@@ -128,15 +128,15 @@ impl Pool {
 
     /// The file of the pool's settings, in the checkout's git directory.
     fn settings_file(&self) -> PathBuf {
-        self.checkout.join(".git/dibs/worktrees.toml")
+        self.checkout.join(".git/yw/worktrees.toml")
     }
 
-    /// The mark dibs keeps of the worktree `name` in its git directory.
+    /// The mark yw keeps of the worktree `name` in its git directory.
     fn marker(&self, name: &str) -> PathBuf {
         self.checkout
             .join(".git/worktrees")
             .join(name)
-            .join("dibs/pool-worktree.toml")
+            .join("yw/pool-worktree.toml")
     }
 
     /// The directory of a worktree, as the file system resolves it.
@@ -144,29 +144,29 @@ impl Pool {
         canonical(&self.setup.root.path().join("widgets-worktrees").join(name))
     }
 
-    /// `dibs` as alice, in `cwd`.
-    fn dibs_in(&self, cwd: &Path, args: &[&str]) -> Output {
+    /// `yw` as alice, in `cwd`.
+    fn yw_in(&self, cwd: &Path, args: &[&str]) -> Output {
         self.setup
-            .dibs(&self.setup.alice, cwd)
+            .yw(&self.setup.alice, cwd)
             .args(args)
             .output()
             .unwrap()
     }
 
-    /// `dibs` as alice, in the checkout.
-    fn dibs(&self, args: &[&str]) -> Output {
-        self.dibs_in(&self.checkout, args)
+    /// `yw` as alice, in the checkout.
+    fn yw(&self, args: &[&str]) -> Output {
+        self.yw_in(&self.checkout, args)
     }
 
     /// A take by `agent` that must succeed; answers the path it printed as its last line.
     fn take(&self, agent: &str) -> PathBuf {
-        let out = self.dibs(&["worktree", "take", "--agent", agent]);
+        let out = self.yw(&["worktree", "take", "--agent", agent]);
         assert_eq!(status(&out), 0);
         last_line(&out)
     }
 
     fn release(&self, name: &str) {
-        let out = self.dibs(&["worktree", "release", name]);
+        let out = self.yw(&["worktree", "release", name]);
         assert_eq!(status(&out), 0);
     }
 
@@ -186,7 +186,7 @@ impl Pool {
             &[
                 "for-each-ref",
                 "--format=%(refname:short)",
-                "refs/heads/dibs/rescue/",
+                "refs/heads/yw/rescue/",
             ],
         )
         .lines()
@@ -223,25 +223,25 @@ impl Pool {
     }
 
     fn listed(&self) -> serde_json::Value {
-        let out = self.dibs(&["worktree", "list", "--json"]);
+        let out = self.yw(&["worktree", "list", "--json"]);
         assert_eq!(status(&out), 0);
         json(&out)
     }
 
-    /// `dibs worktree upkeep --json`, which must succeed; answers what it printed.
+    /// `yw worktree upkeep --json`, which must succeed; answers what it printed.
     fn upkeep(&self) -> serde_json::Value {
-        let out = self.dibs(&["worktree", "upkeep", "--json"]);
+        let out = self.yw(&["worktree", "upkeep", "--json"]);
         assert_eq!(status(&out), 0);
         json(&out)
     }
 
     /// Leaves a sign of life in a worktree through the command line.
     fn beat(&self, name: &str) {
-        let out = self.dibs(&["worktree", "beat", name]);
+        let out = self.yw(&["worktree", "beat", name]);
         assert_eq!(status(&out), 0);
     }
 
-    /// `dibs hook neutral <event>` in `cwd`, for the hook session `sess-1234-abcd`, with the
+    /// `yw hook neutral <event>` in `cwd`, for the hook session `sess-1234-abcd`, with the
     /// event's own `fields`.
     fn hook(&self, cwd: &Path, event: &str, fields: serde_json::Value) -> Output {
         let mut input = serde_json::json!({
@@ -253,7 +253,7 @@ impl Pool {
             input[key] = value.clone();
         }
         self.setup
-            .dibs(&self.setup.alice, cwd)
+            .yw(&self.setup.alice, cwd)
             .args(["hook", "neutral", event])
             .write_stdin(input.to_string())
             .output()
@@ -269,7 +269,7 @@ impl Pool {
     /// A take by `agent` under `deadline`, as JSON; answers the output and how long it took.
     fn take_within(&self, agent: &str, deadline: &str) -> (Output, Duration) {
         let started = Instant::now();
-        let out = self.dibs(&[
+        let out = self.yw(&[
             "worktree",
             "take",
             "--agent",
@@ -367,7 +367,7 @@ fn last_line(out: &Output) -> PathBuf {
 #[test]
 fn a_take_prepares_a_new_worktree_and_resets_it_when_it_is_taken_again() {
     let pool = Pool::new(3);
-    let out = pool.dibs(&["worktree", "take", "--purpose", "fix the totals"]);
+    let out = pool.yw(&["worktree", "take", "--purpose", "fix the totals"]);
     assert_eq!(status(&out), 0);
     assert_eq!(last_line(&out), pool.worktree("worktree1"));
     assert_eq!(pool.steps(), ["prepare worktree1"]);
@@ -397,7 +397,7 @@ fn a_take_prepares_a_new_worktree_and_resets_it_when_it_is_taken_again() {
     assert!(mark.contains("name = \"worktree1\""), "{mark}");
 
     pool.release("worktree1");
-    let again = pool.dibs(&["worktree", "take", "--json"]);
+    let again = pool.yw(&["worktree", "take", "--json"]);
     assert_eq!(status(&again), 0);
     let answer = json(&again);
     assert_eq!(answer["worktree"], "worktree1");
@@ -411,7 +411,7 @@ fn the_same_holder_asking_again_gets_its_worktree_untouched() {
     let pool = Pool::new(2);
     let path = pool.take("agent-7");
     write(&path, "half-done.txt", "work in progress\n");
-    let out = pool.dibs(&["worktree", "take", "--agent", "agent-7"]);
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-7"]);
     assert_eq!(status(&out), 0);
     assert_eq!(last_line(&out), path);
     assert!(
@@ -431,8 +431,8 @@ fn the_same_holder_asking_again_gets_its_worktree_untouched() {
 #[test]
 fn two_takes_without_an_agent_are_two_holders_with_two_worktrees() {
     let pool = Pool::new(3);
-    let first = pool.dibs(&["worktree", "take", "--json"]);
-    let second = pool.dibs(&["worktree", "take", "--json"]);
+    let first = pool.yw(&["worktree", "take", "--json"]);
+    let second = pool.yw(&["worktree", "take", "--json"]);
     assert_eq!((status(&first), status(&second)), (0, 0));
     let (first, second) = (json(&first), json(&second));
     assert_eq!(first["worktree"], "worktree1");
@@ -445,17 +445,17 @@ fn two_takes_without_an_agent_are_two_holders_with_two_worktrees() {
 fn a_worktree_is_a_governed_checkout_that_takes_from_its_checkouts_pool() {
     let pool = Pool::new(3);
     let first = pool.take("agent-1");
-    let out = pool.dibs_in(&first, &["worktree", "take", "--agent", "agent-2"]);
+    let out = pool.yw_in(&first, &["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
     let second = last_line(&out);
     assert_eq!(second, pool.worktree("worktree2"));
-    let status_inside = pool.dibs_in(&second, &["status"]);
+    let status_inside = pool.yw_in(&second, &["status"]);
     assert_eq!(
         status(&status_inside),
         0,
-        "the worktree's .dibs.toml signs in"
+        "the worktree's .yw.toml signs in"
     );
-    let released = pool.dibs_in(&second, &["worktree", "release"]);
+    let released = pool.yw_in(&second, &["worktree", "release"]);
     assert_eq!(status(&released), 0);
     assert!(text(&released.stdout).contains("Released worktree2."));
     let listed = pool.listed();
@@ -470,12 +470,12 @@ fn the_work_a_reused_worktree_held_is_rescued_and_a_clean_one_is_not() {
     pool.release("worktree1");
 
     write(&path, "notes.txt", "keep me\n");
-    let out = pool.dibs(&["worktree", "take", "--agent", "agent-2"]);
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
     let rescues = pool.rescues();
     assert_eq!(rescues.len(), 1, "{rescues:?}");
     let dirty = rescues[0].clone();
-    assert!(dirty.starts_with("dibs/rescue/worktree1-"), "{dirty}");
+    assert!(dirty.starts_with("yw/rescue/worktree1-"), "{dirty}");
     assert!(text(&out.stderr).contains(&dirty), "{}", text(&out.stderr));
     assert_eq!(
         git(&pool.checkout, &["show", &format!("{dirty}:notes.txt")]),
@@ -483,7 +483,7 @@ fn the_work_a_reused_worktree_held_is_rescued_and_a_clean_one_is_not() {
     );
     assert_eq!(
         git(&pool.checkout, &["log", "-1", "--format=%an|%s", &dirty]).trim(),
-        "alice|dibs: rescued from worktree1 before reuse"
+        "alice|yw: rescued from worktree1 before reuse"
     );
     assert!(
         !path.join("notes.txt").exists(),
@@ -549,12 +549,12 @@ fn a_worktree_mid_rebase_is_set_aside_and_the_next_one_is_taken() {
     let git_dir = git(&first, &["rev-parse", "--absolute-git-dir"]);
     fs::create_dir_all(Path::new(git_dir.trim()).join("rebase-merge")).unwrap();
 
-    let out = pool.dibs(&["worktree", "take", "--agent", "agent-2"]);
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
     assert_eq!(last_line(&out), pool.worktree("worktree2"));
     let said = text(&out.stderr);
     assert!(said.contains("a rebase is in progress"), "{said}");
-    assert!(said.contains("dibs worktree prepare worktree1"), "{said}");
+    assert!(said.contains("yw worktree prepare worktree1"), "{said}");
     assert!(pool.rescues().is_empty());
     let listed = pool.listed();
     assert!(
@@ -570,11 +570,11 @@ fn a_worktree_mid_rebase_is_set_aside_and_the_next_one_is_taken() {
         "its hold was released"
     );
 
-    let busy = pool.dibs(&["worktree", "take", "--agent", "agent-3"]);
+    let busy = pool.yw(&["worktree", "take", "--agent", "agent-3"]);
     assert_eq!(status(&busy), 1, "the broken one is not handed out");
     assert!(text(&busy.stderr).contains("Set aside as broken: worktree1"));
 
-    let prepared = pool.dibs(&["worktree", "prepare", "worktree1"]);
+    let prepared = pool.yw(&["worktree", "prepare", "worktree1"]);
     assert_eq!(status(&prepared), 0);
     assert_eq!(
         pool.listed()["worktrees"][0]["broken"],
@@ -588,7 +588,7 @@ fn a_failing_reset_sets_the_worktree_aside_and_the_next_one_is_taken() {
     pool.take("agent-1");
     pool.release("worktree1");
     write(&pool.kit, "fail-reset-worktree1", "");
-    let out = pool.dibs(&["worktree", "take", "--agent", "agent-2"]);
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
     assert_eq!(last_line(&out), pool.worktree("worktree2"));
     assert_eq!(
@@ -604,7 +604,7 @@ fn a_failing_reset_sets_the_worktree_aside_and_the_next_one_is_taken() {
 
     fs::remove_file(pool.kit.join("fail-reset-worktree1")).unwrap();
     write(&pool.kit, "fail-prepare-worktree1", "");
-    let failed = pool.dibs(&["worktree", "prepare", "worktree1"]);
+    let failed = pool.yw(&["worktree", "prepare", "worktree1"]);
     assert_eq!(status(&failed), 1);
     assert!(
         text(&failed.stderr).contains("prepare command failed with status 5"),
@@ -618,7 +618,7 @@ fn every_worktree_failing_ends_the_take_with_why() {
     let pool = Pool::new(2);
     write(&pool.kit, "fail-prepare-worktree1", "");
     write(&pool.kit, "fail-prepare-worktree2", "");
-    let out = pool.dibs(&["worktree", "take", "--agent", "agent-1"]);
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-1"]);
     assert_eq!(status(&out), 1);
     let said = text(&out.stderr);
     assert!(
@@ -642,7 +642,7 @@ fn a_worktree_with_a_sign_of_life_after_its_release_is_skipped() {
     pool.release("worktree1");
     let beat = pool.state_file("worktree1", "beat");
     fs::write(&beat, b"").unwrap();
-    let out = pool.dibs(&["worktree", "take", "--agent", "agent-2"]);
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
     assert_eq!(last_line(&out), pool.worktree("worktree2"));
     assert_eq!(pool.steps(), ["prepare worktree1", "prepare worktree2"]);
@@ -652,7 +652,7 @@ fn a_worktree_with_a_sign_of_life_after_its_release_is_skipped() {
 fn a_waiting_take_gets_the_worktree_once_its_holder_releases_it() {
     let pool = Pool::new(1);
     let path = pool.take("agent-1");
-    let busy = pool.dibs(&["worktree", "take", "--agent", "agent-2"]);
+    let busy = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&busy), 1);
     let said = text(&busy.stderr);
     assert!(said.contains("worktree1 by the agent agent-1"), "{said}");
@@ -675,7 +675,7 @@ fn a_waiting_take_gets_the_worktree_once_its_holder_releases_it() {
         .spawn()
         .unwrap();
     std::thread::sleep(Duration::from_millis(1500));
-    let released = pool.dibs(&["worktree", "release", "--agent", "agent-1"]);
+    let released = pool.yw(&["worktree", "release", "--agent", "agent-1"]);
     assert_eq!(status(&released), 0);
     let out = waiting.wait_with_output().unwrap();
     assert_eq!(status(&out), 0);
@@ -686,7 +686,7 @@ fn a_waiting_take_gets_the_worktree_once_its_holder_releases_it() {
 fn a_take_under_a_deadline_never_prepares_and_starts_a_preparation_instead() {
     let pool = Pool::new(2);
     let asked = Instant::now();
-    let out = pool.dibs(&[
+    let out = pool.yw(&[
         "worktree",
         "take",
         "--agent",
@@ -721,7 +721,7 @@ fn a_take_under_a_deadline_never_prepares_and_starts_a_preparation_instead() {
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(pool.steps(), ["prepare worktree1"]);
-    let took = pool.dibs(&[
+    let took = pool.yw(&[
         "worktree",
         "take",
         "--agent",
@@ -744,13 +744,13 @@ fn a_checkout_without_a_pool_says_how_to_declare_one() {
         &["worktree", "release", "worktree1"],
         &["worktree", "prepare", "--all"],
     ] {
-        let out = setup.dibs(&setup.alice, &api).args(args).output().unwrap();
+        let out = setup.yw(&setup.alice, &api).args(args).output().unwrap();
         assert_eq!(status(&out), 2, "{args:?}");
         let said = text(&out.stderr);
         assert!(said.contains("[worktrees]"), "{args:?}: {said}");
     }
     let outside = setup
-        .dibs(&setup.alice, &setup.elsewhere())
+        .yw(&setup.alice, &setup.elsewhere())
         .args(["worktree", "take"])
         .output()
         .unwrap();
@@ -758,18 +758,18 @@ fn a_checkout_without_a_pool_says_how_to_declare_one() {
 }
 
 #[test]
-fn a_pool_table_in_a_committed_dibs_toml_runs_nothing_and_the_file_still_governs() {
+fn a_pool_table_in_a_committed_yw_toml_runs_nothing_and_the_file_still_governs() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let kit = setup.root.path().join("kit");
     write(&kit, "prepare.sh", "#!/bin/sh\necho ran >> \"$0.log\"\n");
     write(&kit, "reset.sh", "#!/bin/sh\necho ran >> \"$0.log\"\n");
-    let mut config = fs::read_to_string(api.join(".dibs.toml")).unwrap();
+    let mut config = fs::read_to_string(api.join(".yw.toml")).unwrap();
     config.push_str(&pool_table(&kit, 2));
     config.push_str("size = 4\n\n[pool_worktree]\ncheckout = \"/elsewhere\"\n");
-    fs::write(api.join(".dibs.toml"), config).unwrap();
+    fs::write(api.join(".yw.toml"), config).unwrap();
     git(&api, &["commit", "-q", "-am", "share a pool"]);
-    let settings_named = Path::new(".git").join("dibs").join("worktrees.toml");
+    let settings_named = Path::new(".git").join("yw").join("worktrees.toml");
     for args in [
         &["worktree", "take", "--agent", "agent-1"][..],
         &[
@@ -783,7 +783,7 @@ fn a_pool_table_in_a_committed_dibs_toml_runs_nothing_and_the_file_still_governs
         &["worktree", "prepare", "--all"],
         &["worktree", "upkeep"],
     ] {
-        let out = setup.dibs(&setup.alice, &api).args(args).output().unwrap();
+        let out = setup.yw(&setup.alice, &api).args(args).output().unwrap();
         let upkeep = args == ["worktree", "upkeep"];
         assert_eq!(
             status(&out),
@@ -793,7 +793,7 @@ fn a_pool_table_in_a_committed_dibs_toml_runs_nothing_and_the_file_still_governs
         );
         let said = format!("{}{}", text(&out.stdout), text(&out.stderr));
         assert!(
-            said.contains("which dibs does not read from a .dibs.toml"),
+            said.contains("which yw does not read from a .yw.toml"),
             "{args:?}: {said}"
         );
         assert!(
@@ -808,7 +808,7 @@ fn a_pool_table_in_a_committed_dibs_toml_runs_nothing_and_the_file_still_governs
     assert!(!setup.root.path().join("api-worktrees").exists());
 
     let status_out = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["status"])
         .output()
         .unwrap();
@@ -819,7 +819,7 @@ fn a_pool_table_in_a_committed_dibs_toml_runs_nothing_and_the_file_still_governs
         text(&status_out.stderr)
     );
     let doctor = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args(["doctor"])
         .output()
         .unwrap();
@@ -831,21 +831,21 @@ fn a_pool_table_in_a_committed_dibs_toml_runs_nothing_and_the_file_still_governs
 }
 
 #[test]
-fn a_pool_worktree_is_marked_in_its_git_directory_and_its_tree_holds_nothing_dibs_wrote() {
+fn a_pool_worktree_is_marked_in_its_git_directory_and_its_tree_holds_nothing_yw_wrote() {
     let pool = Pool::new(2);
     let path = pool.take("agent-1");
     assert!(pool.marker("worktree1").is_file(), "marked prepared");
     assert_eq!(
         git(&path, &["status", "--porcelain", "--ignored"]),
         "",
-        "nothing dibs wrote lies in the tree, ignored or not"
+        "nothing yw wrote lies in the tree, ignored or not"
     );
     assert_eq!(
-        fs::read_to_string(path.join(".dibs.toml")).unwrap(),
-        fs::read_to_string(pool.checkout.join(".dibs.toml")).unwrap(),
+        fs::read_to_string(path.join(".yw.toml")).unwrap(),
+        fs::read_to_string(pool.checkout.join(".yw.toml")).unwrap(),
         "the committed file is the base's"
     );
-    let governed = pool.dibs_in(&path, &["status"]);
+    let governed = pool.yw_in(&path, &["status"]);
     assert_eq!(status(&governed), 0, "{}", text(&governed.stderr));
     pool.release("worktree1");
     pool.take("agent-2");
@@ -857,16 +857,16 @@ fn a_pool_worktree_is_marked_in_its_git_directory_and_its_tree_holds_nothing_dib
 }
 
 #[test]
-fn a_base_that_tracks_a_dibs_toml_of_its_own_lends_its_worktrees_like_any_other() {
+fn a_base_that_tracks_a_yw_toml_of_its_own_lends_its_worktrees_like_any_other() {
     let pool = Pool::new(1);
-    let carried = "server = \"https://dibs.example.com\"\nproject = \"acme\"\nrepo = \"web\"\n";
-    pool.branch_with("carrier", |tree| write(tree, ".dibs.toml", carried));
+    let carried = "server = \"https://yw.example.com\"\nproject = \"acme\"\nrepo = \"web\"\n";
+    pool.branch_with("carrier", |tree| write(tree, ".yw.toml", carried));
     pool.set_base("carrier");
-    let out = pool.dibs(&["worktree", "take", "--agent", "agent-1"]);
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-1"]);
     assert_eq!(status(&out), 0, "{}", text(&out.stderr));
     let path = last_line(&out);
     assert_eq!(
-        fs::read_to_string(path.join(".dibs.toml")).unwrap(),
+        fs::read_to_string(path.join(".yw.toml")).unwrap(),
         carried,
         "the tracked file is the base's, untouched"
     );
@@ -883,7 +883,7 @@ fn a_base_that_tracks_a_dibs_toml_of_its_own_lends_its_worktrees_like_any_other(
 fn a_take_under_a_deadline_with_nothing_to_offer_answers_at_once_naming_the_repair() {
     let pool = Pool::new(1);
     write(&pool.kit, "fail-prepare-worktree1", "");
-    assert_eq!(status(&pool.dibs(&["worktree", "prepare", "worktree1"])), 1);
+    assert_eq!(status(&pool.yw(&["worktree", "prepare", "worktree1"])), 1);
     let (out, took) = pool.take_within("agent-1", "630s");
     assert_eq!(status(&out), 1);
     assert!(
@@ -898,13 +898,13 @@ fn a_take_under_a_deadline_with_nothing_to_offer_answers_at_once_naming_the_repa
     let said = refused["error"]["message"].as_str().unwrap();
     assert!(said.contains("worktree1 is set aside as broken"), "{said}");
     assert!(said.contains("prepare command failed"), "{said}");
-    assert!(said.contains("dibs worktree prepare worktree1"), "{said}");
+    assert!(said.contains("yw worktree prepare worktree1"), "{said}");
 
     let pool = Pool::new(2);
     pool.take("agent-1");
     pool.beat("worktree1");
     write(&pool.kit, "fail-prepare-worktree2", "");
-    assert_eq!(status(&pool.dibs(&["worktree", "prepare", "worktree2"])), 1);
+    assert_eq!(status(&pool.yw(&["worktree", "prepare", "worktree2"])), 1);
     let (out, took) = pool.take_within("agent-2", "630s");
     assert_eq!(status(&out), 1);
     assert!(took < Duration::from_secs(15), "{took:?}");
@@ -913,7 +913,7 @@ fn a_take_under_a_deadline_with_nothing_to_offer_answers_at_once_naming_the_repa
     let said = refused["error"]["message"].as_str().unwrap();
     assert!(
         said.contains("worktree2 is set aside as broken")
-            && said.contains("dibs worktree prepare worktree2"),
+            && said.contains("yw worktree prepare worktree2"),
         "{said}"
     );
     assert!(
@@ -926,7 +926,7 @@ fn a_take_under_a_deadline_with_nothing_to_offer_answers_at_once_naming_the_repa
 fn a_preparation_leaves_a_worktree_held_on_this_machine_alone_and_repairs_a_free_one() {
     let pool = Pool::new(2);
     pool.take("agent-1");
-    let refused = pool.dibs(&["worktree", "prepare", "worktree1"]);
+    let refused = pool.yw(&["worktree", "prepare", "worktree1"]);
     assert_eq!(status(&refused), 1);
     assert!(
         text(&refused.stderr).contains("worktree1 is held for the agent agent-1"),
@@ -935,7 +935,7 @@ fn a_preparation_leaves_a_worktree_held_on_this_machine_alone_and_repairs_a_free
     );
     assert_eq!(pool.steps(), ["prepare worktree1"]);
 
-    let all = pool.dibs(&["worktree", "prepare", "--all"]);
+    let all = pool.yw(&["worktree", "prepare", "--all"]);
     assert_eq!(status(&all), 0, "{}", text(&all.stderr));
     assert!(
         text(&all.stderr).contains("worktree1 is held for the agent agent-1"),
@@ -945,7 +945,7 @@ fn a_preparation_leaves_a_worktree_held_on_this_machine_alone_and_repairs_a_free
     assert_eq!(pool.steps(), ["prepare worktree1", "prepare worktree2"]);
 
     pool.release("worktree1");
-    let repaired = pool.dibs(&["worktree", "prepare", "worktree1"]);
+    let repaired = pool.yw(&["worktree", "prepare", "worktree1"]);
     assert_eq!(status(&repaired), 0, "{}", text(&repaired.stderr));
     assert_eq!(
         pool.steps(),
@@ -964,14 +964,14 @@ fn a_preparation_leaves_a_worktree_still_worked_in_alone() {
     pool.take("agent-1");
     pool.release("worktree1");
     pool.beat("worktree1");
-    let refused = pool.dibs(&["worktree", "prepare", "worktree1"]);
+    let refused = pool.yw(&["worktree", "prepare", "worktree1"]);
     assert_eq!(status(&refused), 1, "{}", text(&refused.stderr));
     let said = text(&refused.stderr);
     assert!(
         said.contains("worktree1 is still worked in on this machine"),
         "{said}"
     );
-    let all = pool.dibs(&["worktree", "prepare", "--all"]);
+    let all = pool.yw(&["worktree", "prepare", "--all"]);
     assert_eq!(status(&all), 0, "{}", text(&all.stderr));
     assert!(
         text(&all.stderr).contains("worktree1 is still worked in on this machine"),
@@ -980,9 +980,9 @@ fn a_preparation_leaves_a_worktree_still_worked_in_alone() {
     );
     let background = pool
         .setup
-        .dibs(&pool.setup.alice, &pool.checkout)
+        .yw(&pool.setup.alice, &pool.checkout)
         .args(["worktree", "prepare", "worktree1"])
-        .env("DIBS_WORKTREE_PREPARE_IN_BACKGROUND", "1")
+        .env("YW_WORKTREE_PREPARE_IN_BACKGROUND", "1")
         .output()
         .unwrap();
     assert_ne!(status(&background), 0, "{}", text(&background.stderr));
@@ -996,13 +996,13 @@ fn a_preparation_leaves_a_worktree_still_worked_in_alone() {
 #[test]
 fn a_take_started_preparation_leaves_a_worktree_prepared_meanwhile_alone() {
     let pool = Pool::new(1);
-    let prepared = pool.dibs(&["worktree", "prepare", "worktree1"]);
+    let prepared = pool.yw(&["worktree", "prepare", "worktree1"]);
     assert_eq!(status(&prepared), 0, "{}", text(&prepared.stderr));
     let background = pool
         .setup
-        .dibs(&pool.setup.alice, &pool.checkout)
+        .yw(&pool.setup.alice, &pool.checkout)
         .args(["worktree", "prepare", "worktree1"])
-        .env("DIBS_WORKTREE_PREPARE_IN_BACKGROUND", "1")
+        .env("YW_WORKTREE_PREPARE_IN_BACKGROUND", "1")
         .output()
         .unwrap();
     assert_eq!(status(&background), 0, "{}", text(&background.stderr));
@@ -1083,7 +1083,7 @@ fn a_rescue_names_the_untracked_files_it_committed() {
     pool.release("worktree1");
     write(&path, "dump.sql", "rows\n");
     write(&path, "secrets/key.env", "TOKEN=x\n");
-    let out = pool.dibs(&["worktree", "take", "--agent", "agent-2"]);
+    let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
     let said = text(&out.stderr);
     assert!(
@@ -1101,7 +1101,7 @@ fn a_server_that_answers_the_worktree_routes_again_is_sent_the_signs_of_life() {
     pool.take("agent-1");
     old.missing.store(true, Ordering::SeqCst);
     pool.beat("worktree1");
-    assert_eq!(status(&pool.dibs(&["sync"])), 0);
+    assert_eq!(status(&pool.yw(&["sync"])), 0);
     assert_eq!(
         old.beats.load(Ordering::SeqCst),
         1,
@@ -1112,7 +1112,7 @@ fn a_server_that_answers_the_worktree_routes_again_is_sent_the_signs_of_life() {
     let listed = pool.listed();
     assert_eq!(listed["server"], true, "{listed}");
     pool.beat("worktree1");
-    assert_eq!(status(&pool.dibs(&["sync", "--force"])), 0);
+    assert_eq!(status(&pool.yw(&["sync", "--force"])), 0);
     assert_eq!(
         old.beats.load(Ordering::SeqCst),
         2,
@@ -1180,11 +1180,11 @@ fn a_take_whose_pool_record_cannot_be_written_keeps_its_hold_record_and_its_beat
 #[test]
 fn a_worktree_taken_for_an_item_gives_its_claim_the_branch_it_is_on() {
     let pool = Pool::new(2);
-    let made = pool.dibs(&["new", "gh:acme/api#7", "--title", "Fix the totals"]);
+    let made = pool.yw(&["new", "gh:acme/api#7", "--title", "Fix the totals"]);
     assert_eq!(status(&made), 0, "{}", text(&made.stderr));
-    let claimed = pool.dibs(&["claim", "gh:acme/api#7"]);
+    let claimed = pool.yw(&["claim", "gh:acme/api#7"]);
     assert_eq!(status(&claimed), 0, "{}", text(&claimed.stderr));
-    let out = pool.dibs(&[
+    let out = pool.yw(&[
         "worktree",
         "take",
         "--agent",
@@ -1197,9 +1197,9 @@ fn a_worktree_taken_for_an_item_gives_its_claim_the_branch_it_is_on() {
     git(&tree, &["checkout", "-q", "-b", "alice/7-totals"]);
     pool.beat("worktree1");
     let branches = || {
-        let synced = pool.dibs(&["sync", "--force"]);
+        let synced = pool.yw(&["sync", "--force"]);
         assert_eq!(status(&synced), 0, "{}", text(&synced.stderr));
-        let state = pool.dibs(&["status", "--json"]);
+        let state = pool.yw(&["status", "--json"]);
         assert_eq!(status(&state), 0, "{}", text(&state.stderr));
         json(&state)["live"][0]["claim"]["branches"].clone()
     };
@@ -1225,7 +1225,7 @@ fn a_worktree_taken_for_an_item_gives_its_claim_the_branch_it_is_on() {
 #[test]
 fn an_edit_in_a_worktree_the_hooks_took_for_no_item_learns_only_its_own_sessions_claim() {
     let pool = Pool::new(1);
-    let made = pool.dibs(&[
+    let made = pool.yw(&[
         "new",
         "gh:acme/api#7",
         "--title",
@@ -1234,7 +1234,7 @@ fn an_edit_in_a_worktree_the_hooks_took_for_no_item_learns_only_its_own_sessions
     ]);
     assert_eq!(status(&made), 0, "{}", text(&made.stderr));
     let item = json(&made)["item"]["id"].as_u64().unwrap();
-    let claimed = pool.dibs(&["claim", "gh:acme/api#7"]);
+    let claimed = pool.yw(&["claim", "gh:acme/api#7"]);
     assert_eq!(status(&claimed), 0, "{}", text(&claimed.stderr));
     let worktree = pool.take("agent-1");
     pool.release("worktree1");
@@ -1290,7 +1290,7 @@ fn an_edit_in_a_worktree_the_hooks_took_for_no_item_learns_only_its_own_sessions
         item,
         "the claim the hooks' session renewed is the one the hold learns"
     );
-    let state = pool.dibs(&["status", "--json"]);
+    let state = pool.yw(&["status", "--json"]);
     assert_eq!(status(&state), 0, "{}", text(&state.stderr));
     let claim = json(&state)["live"][0]["claim"].clone();
     assert_eq!(claim["item"], item, "{claim}");
@@ -1333,7 +1333,7 @@ fn signs_of_life_keep_the_hold_of_the_holder_their_record_names() {
 #[test]
 fn a_hold_the_server_let_go_of_while_its_holder_worked_is_taken_again_for_it() {
     let pool = Pool::new(1);
-    let out = pool.dibs(&[
+    let out = pool.yw(&[
         "worktree",
         "take",
         "--agent",
@@ -1357,7 +1357,7 @@ fn a_hold_the_server_let_go_of_while_its_holder_worked_is_taken_again_for_it() {
     assert_eq!(held["agent"], "agent-1", "{listed}");
     assert_eq!(held["purpose"], "fix the totals");
     assert_eq!(pool.steps(), ["prepare worktree1"], "nothing was reset");
-    let said = pool.dibs(&["worktree", "upkeep"]);
+    let said = pool.yw(&["worktree", "upkeep"]);
     assert_eq!(status(&said), 0);
     assert!(
         text(&said.stdout).contains("Nothing was due."),
@@ -1369,7 +1369,7 @@ fn a_hold_the_server_let_go_of_while_its_holder_worked_is_taken_again_for_it() {
 #[test]
 fn a_hold_the_server_let_go_of_is_taken_again_with_the_item_it_had_learned() {
     let pool = Pool::new(1);
-    let made = pool.dibs(&[
+    let made = pool.yw(&[
         "new",
         "gh:acme/api#7",
         "--title",
@@ -1490,7 +1490,7 @@ fn upkeep_stops_a_worktree_the_server_freed_once_until_it_is_taken_again() {
 }
 
 #[test]
-fn upkeep_leaves_a_worktree_alone_while_another_dibs_holds_its_lock() {
+fn upkeep_leaves_a_worktree_alone_while_another_yw_holds_its_lock() {
     let pool = Pool::new(1);
     pool.take("agent-1");
     pool.release("worktree1");
@@ -1524,7 +1524,7 @@ fn upkeep_does_nothing_without_a_pool_and_names_what_lies_beyond_the_count() {
     let api = pool.setup.checkout("api", Some("api"), API_REMOTE);
     let out = pool
         .setup
-        .dibs(&pool.setup.alice, &api)
+        .yw(&pool.setup.alice, &api)
         .args(["worktree", "upkeep"])
         .output()
         .unwrap();
@@ -1550,7 +1550,7 @@ fn upkeep_does_nothing_without_a_pool_and_names_what_lies_beyond_the_count() {
         serde_json::json!(["worktree2"]),
         "{upkept}"
     );
-    let said = pool.dibs(&["worktree", "upkeep"]);
+    let said = pool.yw(&["worktree", "upkeep"]);
     assert_eq!(status(&said), 0);
     assert!(
         text(&said.stdout)
@@ -1571,13 +1571,13 @@ fn a_server_without_the_worktree_routes_has_the_signs_of_life_dropped_without_a_
     old.missing.store(true, Ordering::SeqCst);
 
     pool.beat("worktree1");
-    let out = pool.dibs(&["sync"]);
+    let out = pool.yw(&["sync"]);
     assert_eq!(status(&out), 0);
     assert_eq!(text(&out.stderr), "", "no word about the signs of life");
     assert_eq!(old.beats.load(Ordering::SeqCst), 1);
 
     pool.beat("worktree1");
-    let again = pool.dibs(&["sync", "--force"]);
+    let again = pool.yw(&["sync", "--force"]);
     assert_eq!(status(&again), 0);
     assert_eq!(text(&again.stderr), "");
     assert_eq!(
@@ -1586,7 +1586,7 @@ fn a_server_without_the_worktree_routes_has_the_signs_of_life_dropped_without_a_
         "a server without the routes is not asked again within a day"
     );
 
-    let upkeep = pool.dibs(&["worktree", "upkeep"]);
+    let upkeep = pool.yw(&["worktree", "upkeep"]);
     assert_eq!(status(&upkeep), 0);
     assert!(
         text(&upkeep.stderr).contains("keeps no worktree holds"),
@@ -1795,7 +1795,7 @@ fn a_tool_take_is_an_agent_of_its_own_and_the_command_line_sees_and_releases_it(
     let mut tools = Mcp::start(&pool.setup, "alice", &pool.checkout);
 
     let first = tools.tool(
-        "dibs_worktree_take",
+        "yw_worktree_take",
         serde_json::json!({"purpose": "review the invoice change"}),
     );
     let first = first.ok().clone();
@@ -1811,14 +1811,14 @@ fn a_tool_take_is_an_agent_of_its_own_and_the_command_line_sees_and_releases_it(
     assert!(agent.starts_with("cli-"), "{agent}");
 
     let second = tools.tool(
-        "dibs_worktree_take",
+        "yw_worktree_take",
         serde_json::json!({"purpose": "try the new index"}),
     );
     assert_eq!(second.ok()["worktree"], "worktree2");
     assert_ne!(second.ok()["agent"], first["agent"]);
     assert_eq!(second.ok()["session_id"], first["session_id"]);
 
-    let listed = tools.tool("dibs_worktrees", serde_json::json!({}));
+    let listed = tools.tool("yw_worktrees", serde_json::json!({}));
     let listed = listed.ok();
     assert_eq!(listed["server"], true);
     assert_eq!(listed["worktrees"][0]["held"]["agent"], agent.as_str());
@@ -1834,15 +1834,15 @@ fn a_tool_take_is_an_agent_of_its_own_and_the_command_line_sees_and_releases_it(
     );
 
     write(&pool.worktree("worktree1"), "notes.txt", "keep me\n");
-    let released = tools.tool("dibs_worktree_release", serde_json::json!({"agent": agent}));
+    let released = tools.tool("yw_worktree_release", serde_json::json!({"agent": agent}));
     assert_eq!(released.ok()["released"]["worktree"], "worktree1");
     let by_name = tools.tool(
-        "dibs_worktree_release",
+        "yw_worktree_release",
         serde_json::json!({"name": "worktree2"}),
     );
     assert_eq!(by_name.ok()["released"]["worktree"], "worktree2");
     let nothing = tools.tool(
-        "dibs_worktree_release",
+        "yw_worktree_release",
         serde_json::json!({"name": "worktree2"}),
     );
     assert!(nothing.is_error, "{}", nothing.text);
@@ -1852,14 +1852,14 @@ fn a_tool_take_is_an_agent_of_its_own_and_the_command_line_sees_and_releases_it(
     );
 
     let again = tools.tool(
-        "dibs_worktree_take",
+        "yw_worktree_take",
         serde_json::json!({"purpose": "the next change"}),
     );
     let again = again.ok();
     assert_eq!(again["worktree"], "worktree1");
     assert_eq!(again["prepared"], false);
     let rescued = again["rescued"].as_str().unwrap();
-    assert!(rescued.starts_with("dibs/rescue/worktree1-"), "{rescued}");
+    assert!(rescued.starts_with("yw/rescue/worktree1-"), "{rescued}");
     assert!(
         again["notes"][0].as_str().unwrap().contains(rescued),
         "{again}"
@@ -1881,14 +1881,14 @@ fn a_tool_take_with_every_worktree_held_says_who_holds_them_and_waits_for_a_rele
     let mut tools = Mcp::start(&pool.setup, "alice", &pool.checkout);
     let held = pool.take("agent-1");
 
-    let busy = tools.tool("dibs_worktree_take", serde_json::json!({"purpose": "x"}));
+    let busy = tools.tool("yw_worktree_take", serde_json::json!({"purpose": "x"}));
     assert!(
         busy.error().contains("worktree1 by the agent agent-1"),
         "{}",
         busy.text
     );
     let too_long = tools.tool(
-        "dibs_worktree_take",
+        "yw_worktree_take",
         serde_json::json!({"purpose": "x", "wait_seconds": 841}),
     );
     assert!(
@@ -1901,7 +1901,7 @@ fn a_tool_take_with_every_worktree_held_says_who_holds_them_and_waits_for_a_rele
     let waited = std::thread::scope(|scope| {
         let waiting = scope.spawn(|| {
             tools.tool(
-                "dibs_worktree_take",
+                "yw_worktree_take",
                 serde_json::json!({"purpose": "x", "wait_seconds": 60}),
             )
         });
@@ -1917,7 +1917,7 @@ fn a_tool_take_with_every_worktree_held_says_who_holds_them_and_waits_for_a_rele
         started.elapsed() < Duration::from_secs(30),
         "the wait ended with the release"
     );
-    let listed = tools.tool("dibs_worktrees", serde_json::json!({}));
+    let listed = tools.tool("yw_worktrees", serde_json::json!({}));
     assert_eq!(
         listed.ok()["worktrees"][0]["held"]["agent"],
         waited.ok()["agent"]
@@ -1930,7 +1930,7 @@ fn the_tools_release_by_name_only_a_worktree_their_session_took() {
     let mut tools = Mcp::start(&pool.setup, "alice", &pool.checkout);
     pool.take("agent-1");
     let refused = tools.tool(
-        "dibs_worktree_release",
+        "yw_worktree_release",
         serde_json::json!({"name": "worktree1"}),
     );
     let said = refused.error();
@@ -1938,17 +1938,17 @@ fn the_tools_release_by_name_only_a_worktree_their_session_took() {
         said.contains("worktree1 is held by an agent of another session"),
         "{said}"
     );
-    assert!(said.contains("dibs worktree release worktree1"), "{said}");
+    assert!(said.contains("yw worktree release worktree1"), "{said}");
     assert_eq!(
         pool.listed()["worktrees"][0]["held"]["agent"],
         "agent-1",
         "the other agent keeps its worktree"
     );
 
-    let own = tools.tool("dibs_worktree_take", serde_json::json!({"purpose": "x"}));
+    let own = tools.tool("yw_worktree_take", serde_json::json!({"purpose": "x"}));
     assert_eq!(own.ok()["worktree"], "worktree2");
     let released = tools.tool(
-        "dibs_worktree_release",
+        "yw_worktree_release",
         serde_json::json!({"name": "worktree2"}),
     );
     assert_eq!(released.ok()["released"]["worktree"], "worktree2");
@@ -1961,12 +1961,12 @@ fn the_worktree_tools_of_a_checkout_without_a_pool_and_a_malformed_release_are_t
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let mut tools = Mcp::start(&setup, "alice", &api);
     for (tool, arguments) in [
-        ("dibs_worktree_take", serde_json::json!({"purpose": "x"})),
+        ("yw_worktree_take", serde_json::json!({"purpose": "x"})),
         (
-            "dibs_worktree_release",
+            "yw_worktree_release",
             serde_json::json!({"name": "worktree1"}),
         ),
-        ("dibs_worktrees", serde_json::json!({})),
+        ("yw_worktrees", serde_json::json!({})),
     ] {
         let reply = tools.tool(tool, arguments);
         assert!(
@@ -1983,11 +1983,11 @@ fn the_worktree_tools_of_a_checkout_without_a_pool_and_a_malformed_release_are_t
         serde_json::json!({"name": "worktree1", "agent": "agent-1"}),
         serde_json::json!({"name": "Worktree 1"}),
     ] {
-        let reply = tools.tool("dibs_worktree_release", arguments);
+        let reply = tools.tool("yw_worktree_release", arguments);
         assert!(reply.error().starts_with("`name`: "), "{}", reply.text);
     }
     let unknown = tools.tool(
-        "dibs_worktree_release",
+        "yw_worktree_release",
         serde_json::json!({"name": "worktree9"}),
     );
     assert!(

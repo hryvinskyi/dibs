@@ -9,7 +9,7 @@
 //! project's arbiters. For claims — a working claim that went the project's `release_after`
 //! without a sign of its own work is released, its item open again and its holder told; and an area
 //! of a live claim that went the project's `idle_area_after` with no sign of the claim's work in it
-//! is given back, its holder told. For requests for grants — dibs decides each request still
+//! is given back, its holder told. For requests for grants — yw decides each request still
 //! waiting on its holder's behalf, and grants it once the holder's claim is in review, the area is
 //! idle on that claim or untouched by its branch, or the project's `grant_after` has passed since
 //! it was asked. For overlaps — the order of each collision between two live claims is worked out
@@ -20,7 +20,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use dibs_app::use_cases::UseCases;
+use yw_app::use_cases::UseCases;
 
 use crate::stream::StopSignal;
 

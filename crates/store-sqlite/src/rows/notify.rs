@@ -1,4 +1,4 @@
-//! What dibs tells members outside their sessions: their channels, the notifications made for
+//! What yw tells members outside their sessions: their channels, the notifications made for
 //! them, and the sends of each notification on each channel.
 
 use std::collections::BTreeSet;
@@ -7,14 +7,14 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use dibs_app::ports::{NotifyRows, StoreResult};
-use dibs_app::records::{
+use yw_app::ports::{NotifyRows, StoreResult};
+use yw_app::records::{
     ChannelRecord, ChannelState, DueSend, InProject, NotificationRecord, NotificationState,
     RaisedMessage, SendGroup, SendRecord, SendState,
 };
-use dibs_app::token::TokenHash;
-use dibs_domain::ids::{BatchId, MemberId, NotificationId, ProjectId, ThreadId};
-use dibs_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
+use yw_app::token::TokenHash;
+use yw_domain::ids::{BatchId, MemberId, NotificationId, ProjectId, ThreadId};
+use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
 
 use super::threads::{message, message_columns, thread_fields};
 use crate::SqliteTx;

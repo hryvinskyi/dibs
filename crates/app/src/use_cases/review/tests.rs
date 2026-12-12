@@ -3,16 +3,16 @@
 
 use time::Duration;
 
-use dibs_domain::claim::Claim;
-use dibs_domain::event::{
+use yw_domain::claim::Claim;
+use yw_domain::event::{
     CompletedByMerge, EventKind, PrReported, ReviewEnded, ReviewStarted as Started,
 };
-use dibs_domain::ids::ItemId;
-use dibs_domain::item::ItemStatus;
-use dibs_domain::message::{Author, Importance};
-use dibs_domain::radar::{BranchName, BranchSource};
-use dibs_domain::review::{ClaimState, PrRef};
-use dibs_domain::slot::{Purpose, SlotName};
+use yw_domain::ids::ItemId;
+use yw_domain::item::ItemStatus;
+use yw_domain::message::{Author, Importance};
+use yw_domain::radar::{BranchName, BranchSource};
+use yw_domain::review::{ClaimState, PrRef};
+use yw_domain::slot::{Purpose, SlotName};
 
 use super::*;
 use crate::records::MessageRecord;
@@ -394,7 +394,7 @@ async fn a_pull_request_closed_unmerged_returns_the_claim_to_work_and_says_so() 
 }
 
 #[tokio::test]
-async fn a_holder_in_review_is_announced_to_at_once_and_dibs_acknowledges_it_for_them() {
+async fn a_holder_in_review_is_announced_to_at_once_and_yw_acknowledges_it_for_them() {
     let env = Env::with_settings(SETTINGS).await;
     let held = env.item("gh:acme/widgets#42").await;
     claim(&env, &env.bob, held, &["billing"]).await;
@@ -412,7 +412,7 @@ async fn a_holder_in_review_is_announced_to_at_once_and_dibs_acknowledges_it_for
                 areas: Vec::new(),
                 wide: Some(WideInput {
                     areas: vec!["billing".to_owned()],
-                    reason: dibs_domain::wide::WideReason::parse("Rename the money type").unwrap(),
+                    reason: yw_domain::wide::WideReason::parse("Rename the money type").unwrap(),
                 }),
                 kind: None,
             },
@@ -424,8 +424,8 @@ async fn a_holder_in_review_is_announced_to_at_once_and_dibs_acknowledges_it_for
     };
     assert_eq!(
         announced.ask.acked_by_dibs,
-        Some(dibs_domain::grant::GrantDecision::InReview),
-        "dibs acknowledges it at once for a holder in review"
+        Some(yw_domain::grant::GrantDecision::InReview),
+        "yw acknowledges it at once for a holder in review"
     );
     let bobs = subjects(&env, &env.bob).await;
     assert_eq!(bobs.len(), 1, "{bobs:?}");
@@ -594,7 +594,7 @@ async fn a_pull_request_closed_while_another_waits_is_told_and_the_other_merge_n
     );
     assert_told(
         &the_notice(&env, &env.bob).await,
-        "Set aside in review: pull request acme/web#3 was closed without being merged. Your claim on work item gh:acme/widgets#42 \"Work on gh:acme/widgets#42\" stays in review on acme/api#7, but their merges no longer complete it: record the pull request that brings this work in (dibs claim review gh:acme/widgets#42 --pr <owner>/<repo>#<number>), or mark the item done yourself once it is in.",
+        "Set aside in review: pull request acme/web#3 was closed without being merged. Your claim on work item gh:acme/widgets#42 \"Work on gh:acme/widgets#42\" stays in review on acme/api#7, but their merges no longer complete it: record the pull request that brings this work in (yw claim review gh:acme/widgets#42 --pr <owner>/<repo>#<number>), or mark the item done yourself once it is in.",
     );
     assert_eq!(
         report(&env, "acme/api#7", merged()).await,
@@ -834,12 +834,12 @@ async fn name_branch(env: &Env, who: &Person, item: ItemId, branch: &str) {
 /// The branch `item`'s claim records in the project's one repository, and where it was learned.
 async fn branch_of(env: &Env, item: ItemId) -> Option<(String, BranchSource)> {
     let claim = stored(env, item).await?;
-    let recorded = claim.branches.get(&dibs_domain::repo::RepoId::implicit())?;
+    let recorded = claim.branches.get(&yw_domain::repo::RepoId::implicit())?;
     Some((recorded.branch.to_string(), recorded.source.clone()))
 }
 
 /// The branches the log recorded after the first `skip` events, with their sources.
-async fn recordings(env: &Env, skip: usize) -> Vec<(String, dibs_domain::radar::BranchSourceKind)> {
+async fn recordings(env: &Env, skip: usize) -> Vec<(String, yw_domain::radar::BranchSourceKind)> {
     env.kinds_after(skip)
         .await
         .into_iter()
@@ -860,7 +860,7 @@ fn from_pr(branch: &str, text: &str) -> Option<(String, BranchSource)> {
 async fn a_head_named_with_a_pull_request_is_kept_against_weaker_recordings_while_in_review() {
     use crate::use_cases::Heartbeat;
     use crate::use_cases::testing::in_checkout;
-    use dibs_domain::radar::BranchSourceKind;
+    use yw_domain::radar::BranchSourceKind;
 
     let env = Env::with_settings(SETTINGS).await;
     let item = env.item("gh:acme/widgets#42").await;
@@ -890,7 +890,7 @@ async fn a_head_named_with_a_pull_request_is_kept_against_weaker_recordings_whil
         reviewed
             .claim
             .claim
-            .branch_source(&dibs_domain::repo::RepoId::implicit()),
+            .branch_source(&yw_domain::repo::RepoId::implicit()),
         Some(&BranchSource::PullRequest(pr("acme/widgets#7"))),
         "the answer shows the claim as it stands after"
     );
@@ -1021,7 +1021,7 @@ async fn a_second_head_dropped_while_the_first_holds_is_recorded_by_its_next_sta
         "bob/42-second",
     )
     .await;
-    let repo = dibs_domain::repo::RepoId::implicit();
+    let repo = yw_domain::repo::RepoId::implicit();
     assert_eq!(
         second.claim.claim.branch(&repo).map(ToString::to_string),
         Some("bob/42-first".to_owned()),
@@ -1058,7 +1058,7 @@ async fn a_second_head_dropped_while_the_first_holds_is_recorded_by_its_next_sta
         recordings(&env, merged_at).await,
         [(
             "bob/42-second".to_owned(),
-            dibs_domain::radar::BranchSourceKind::PullRequest
+            yw_domain::radar::BranchSourceKind::PullRequest
         )]
     );
 }

@@ -4,24 +4,24 @@
 
 use std::collections::BTreeSet;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::{
+use time::{Duration, OffsetDateTime};
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::{
     Claim, ClaimOutcome, ClaimRefused, ClaimRequest, decide_claim, decide_release, decide_takeover,
 };
-use dibs_domain::edit::{EditCheck, EditCheckInput, HeldReason, Verdict, edit_verdicts};
-use dibs_domain::event::{Claimed, EventKind, Reserved};
-use dibs_domain::grant::{Grant, GrantOutcome, decide_grant};
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{ItemId, MemberId, SessionId};
-use dibs_domain::item::{CreateRefused, ExternalRef, ItemRepository, decide_create_item};
-use dibs_domain::member::Role;
-use dibs_domain::paths::{RelPath, RepoPath};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::repo::RepoId;
-use dibs_domain::reservation::{ReservationPlan, SharedPath};
-use dibs_domain::session::HostName;
-use dibs_domain::settings::{ProjectSettings, SettingsDocument};
-use time::{Duration, OffsetDateTime};
+use yw_domain::edit::{EditCheck, EditCheckInput, HeldReason, Verdict, edit_verdicts};
+use yw_domain::event::{Claimed, EventKind, Reserved};
+use yw_domain::grant::{Grant, GrantOutcome, decide_grant};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{ItemId, MemberId, SessionId};
+use yw_domain::item::{CreateRefused, ExternalRef, ItemRepository, decide_create_item};
+use yw_domain::member::Role;
+use yw_domain::paths::{RelPath, RepoPath};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::repo::RepoId;
+use yw_domain::reservation::{ReservationPlan, SharedPath};
+use yw_domain::session::HostName;
+use yw_domain::settings::{ProjectSettings, SettingsDocument};
 
 /// Fixtures of the scenarios: the project as a store would hold it between decisions.
 #[cfg(test)]

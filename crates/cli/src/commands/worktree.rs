@@ -2,7 +2,7 @@
 //! `worktree beat` and `worktree upkeep`.
 //!
 //! A checkout whose git directory declares a pool, in the `[worktrees]` table of
-//! `dibs/worktrees.toml`, lends a fixed pool of long-lived worktrees beside it to its member's
+//! `yw/worktrees.toml`, lends a fixed pool of long-lived worktrees beside it to its member's
 //! sessions and agents, one holder each; the server keeps the holds, this machine keeps the
 //! worktrees. Every command run inside one of the pool's worktrees acts on the pool of the checkout
 //! that lends it.
@@ -21,18 +21,16 @@ use std::path::PathBuf;
 use rand::RngExt as _;
 use serde::Serialize;
 
-use dibs_agent_host::ports::Clock;
-use dibs_client::ClientError;
-use dibs_client::api::{
-    OwnWorktreeHold, ReleaseWorktreeRequest, WorktreeRelease, WorktreeReleased,
-};
-use dibs_client::host_process::HostProcesses;
-use dibs_client::locations::Locations;
-use dibs_client::state::{BrokenWorktree, WorktreeHoldRecord};
-use dibs_domain::ids::SessionId;
-use dibs_domain::report::MachineId;
-use dibs_domain::slot::Purpose;
-use dibs_domain::worktree::{AgentKey, AgentKeyError, Silence, WorktreeName};
+use yw_agent_host::ports::Clock;
+use yw_client::ClientError;
+use yw_client::api::{OwnWorktreeHold, ReleaseWorktreeRequest, WorktreeRelease, WorktreeReleased};
+use yw_client::host_process::HostProcesses;
+use yw_client::locations::Locations;
+use yw_client::state::{BrokenWorktree, WorktreeHoldRecord};
+use yw_domain::ids::SessionId;
+use yw_domain::report::MachineId;
+use yw_domain::slot::Purpose;
+use yw_domain::worktree::{AgentKey, AgentKeyError, Silence, WorktreeName};
 
 use crate::cli::{
     WorktreeBeatArgs, WorktreeCommand, WorktreePrepareArgs, WorktreeReleaseArgs, WorktreeTakeArgs,
@@ -50,10 +48,10 @@ use crate::hosts::{self, HostSession};
 /// The purpose of a take that names none.
 pub const DEFAULT_PURPOSE: &str = "work in a worktree";
 
-/// The variable a take sets, to `1`, on the `dibs worktree prepare` it starts in the background:
+/// The variable a take sets, to `1`, on the `yw worktree prepare` it starts in the background:
 /// such a preparation leaves alone a worktree that was prepared in the meantime, and writes the
 /// project's output to the worktree's log, as nobody reads its standard error.
-pub const BACKGROUND_PREPARE: &str = "DIBS_WORKTREE_PREPARE_IN_BACKGROUND";
+pub const BACKGROUND_PREPARE: &str = "YW_WORKTREE_PREPARE_IN_BACKGROUND";
 
 /// Makes the key a take mints for a holder that names no agent of its own, so that two takes of
 /// one session are two holders.
@@ -131,7 +129,7 @@ fn locate(ctx: &Context) -> Result<(Pool, Option<WorktreeName>, Locations), Fail
     let here = ctx.checkout()?.ok_or_else(|| {
         Failure::config(
             "no_checkout",
-            "No .dibs.toml governs this directory; run the command in a checkout whose repository declares a pool of worktrees in .git/dibs/worktrees.toml, or in one of its worktrees.",
+            "No .yw.toml governs this directory; run the command in a checkout whose repository declares a pool of worktrees in .git/yw/worktrees.toml, or in one of its worktrees.",
         )
     })?;
     let locations = ctx.locations()?;
@@ -203,7 +201,7 @@ async fn take(args: WorktreeTakeArgs, ctx: &Context, ids: &dyn IdGen) -> Result<
     }
     if minted {
         printer.note(&format!(
-            "{} is held for the agent {agent}; release it with dibs worktree release --agent {agent}, or dibs worktree release {}.",
+            "{} is held for the agent {agent}; release it with yw worktree release --agent {agent}, or yw worktree release {}.",
             taken.worktree, taken.worktree
         ));
     }
@@ -240,7 +238,7 @@ async fn release(args: WorktreeReleaseArgs, ctx: &Context) -> Result<(), Failure
         (None, None) => Some(inside.ok_or_else(|| {
             Failure::config(
                 "no_worktree_named",
-                "Name the worktree to release, or its agent with --agent; outside a worktree of the pool dibs cannot tell which.",
+                "Name the worktree to release, or its agent with --agent; outside a worktree of the pool yw cannot tell which.",
             )
         })?),
     };
@@ -321,7 +319,7 @@ pub async fn release_hold(
     }
 }
 
-/// `dibs worktree list`, as `--json` prints it.
+/// `yw worktree list`, as `--json` prints it.
 #[derive(Debug, Serialize)]
 pub struct Listing {
     /// Where the pool's worktrees live.
@@ -332,7 +330,7 @@ pub struct Listing {
     worktrees: Vec<Listed>,
 }
 
-/// One worktree of `dibs worktree list`.
+/// One worktree of `yw worktree list`.
 #[derive(Debug, Serialize)]
 struct Listed {
     worktree: WorktreeName,
@@ -481,7 +479,7 @@ fn clock(at: time::OffsetDateTime) -> String {
     )
 }
 
-/// The longest `dibs worktree prepare` waits for another run to let go of a worktree.
+/// The longest `yw worktree prepare` waits for another run to let go of a worktree.
 const PREPARE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(25 * 60);
 
 /// Who asked for a preparation.
@@ -568,7 +566,7 @@ async fn prepare_one(
 ) -> Result<Prepared, String> {
     if pool.is_locked(name) {
         ctx.printer.note(&format!(
-            "Another dibs is preparing, resetting or stopping {name}; waiting for it."
+            "Another yw is preparing, resetting or stopping {name}; waiting for it."
         ));
     }
     let lock = pool
@@ -576,7 +574,7 @@ async fn prepare_one(
         .await
         .map_err(|_| "its lock could not be taken on this machine".to_owned())?;
     let Some(_lock) = lock else {
-        return Err("another dibs is still preparing, resetting or stopping it".to_owned());
+        return Err("another yw is still preparing, resetting or stopping it".to_owned());
     };
     let files = pool.files();
     if let Some(record) = files.hold(name) {
@@ -585,7 +583,7 @@ async fn prepare_one(
             |agent| format!("the agent {agent}"),
         );
         return Ok(Prepared::Held(format!(
-            "{name} is held for {who} on this machine, so it was not prepared over its work; release it first with dibs worktree release {name}."
+            "{name} is held for {who} on this machine, so it was not prepared over its work; release it first with yw worktree release {name}."
         )));
     }
     if pool.in_use(name, clock.now()) {

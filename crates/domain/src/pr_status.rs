@@ -295,7 +295,7 @@ mod tests {
         let description = pr_status(&main(), &catalog, &long).description(true, Some(&alice));
         assert_eq!(description.chars().count(), MAX_DESCRIPTION_CHARS);
         let free = pr_status(&main(), &catalog, &SlotBoard::default());
-        assert!(!free.description(true, None).contains("dibs"));
+        assert!(!free.description(true, None).contains("yw"));
     }
 
     #[test]

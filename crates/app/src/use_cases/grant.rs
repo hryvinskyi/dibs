@@ -4,16 +4,16 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::claim::Claim;
-use dibs_domain::event::{EventKind, Granted};
-use dibs_domain::grant::{self, GrantAsk, GrantDecision, GrantOutcome, GrantRefused, decide_grant};
-use dibs_domain::handle::Handle;
-use dibs_domain::hot_rule::HotRuleRegistry;
-use dibs_domain::ids::{GrantId, ItemId};
-use dibs_domain::message::{Author, Importance, Recipients};
-use dibs_domain::ref_scheme::RefSchemeRegistry;
-use dibs_domain::settings::ProjectSettings;
+use yw_domain::area::QualifiedArea;
+use yw_domain::claim::Claim;
+use yw_domain::event::{EventKind, Granted};
+use yw_domain::grant::{self, GrantAsk, GrantDecision, GrantOutcome, GrantRefused, decide_grant};
+use yw_domain::handle::Handle;
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::{GrantId, ItemId};
+use yw_domain::message::{Author, Importance, Recipients};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -53,10 +53,10 @@ pub struct GrantResult {
 /// that it reaches the session working under their claim whether they asked for it or not. Should
 /// the grantee hold no claim on the item, they are told in a conversation of its own about it,
 /// started in the granter's name. Either message names the granter and how to write to them.
-/// The grantee's requests to the caller for that area and item are settled with it, so dibs never
+/// The grantee's requests to the caller for that area and item are settled with it, so yw never
 /// decides them on the caller's behalf. A request of theirs for another item lapses while the
 /// grant is in force; once the grant ends, it is judged again with its wait timed from when it was
-/// asked: dibs grants it at the next sweep if `grant_after` has passed since then, and once it has
+/// asked: yw grants it at the next sweep if `grant_after` has passed since then, and once it has
 /// otherwise, unless it closes or a revoke leaves it to the caller. Giving a grant that exists
 /// changes nothing and tells nobody.
 pub struct Grant {
@@ -164,7 +164,7 @@ pub(crate) enum Giving {
     Refused(GrantRefused),
 }
 
-/// A grant from a holder to a grantee, and who decided it: the holder, or dibs on the holder's
+/// A grant from a holder to a grantee, and who decided it: the holder, or yw on the holder's
 /// behalf. Whoever decides, the grant is taken only as the rules of every grant allow it (see
 /// [`decide_grant`]): the holder holds the area through a live claim, the grantee holds a live
 /// claim on the item, and the same grant does not exist.
@@ -195,10 +195,10 @@ impl GiveGrant<'_> {
     /// `granted` with when the oldest request it answers was asked (the request that prompted it,
     /// or one it settles, whoever decided), tells the grantee, and settles every request the
     /// grantee put to the holder in the area for the grant's item that is not settled yet, so that
-    /// dibs never decides a request the grant answered, even once the grant is revoked. A request
+    /// yw never decides a request the grant answered, even once the grant is revoked. A request
     /// for another of the grantee's items is not answered by it: it lapses while the grant is in
     /// force. Once the grant ends, it is judged again with its wait timed from when it was asked:
-    /// dibs grants it at the next sweep if `grant_after` has passed since then, and once it has
+    /// yw grants it at the next sweep if `grant_after` has passed since then, and once it has
     /// otherwise, unless it closes or a revoke leaves it to the holder. Changes nothing when the
     /// grant exists or is refused.
     pub(crate) async fn give(self, work: &mut Work) -> Result<Giving, AppError> {
@@ -313,7 +313,7 @@ struct GrantedText<'a> {
     item: &'a ItemName,
     /// The area.
     area: &'a QualifiedArea,
-    /// Who decided it: the holder, or dibs on their behalf.
+    /// Who decided it: the holder, or yw on their behalf.
     decided: GrantDecision,
 }
 
@@ -329,13 +329,13 @@ impl GrantedText<'_> {
         format!("Granted: {} for {item}", self.area)
     }
 
-    /// The message: who granted what, for which item — dibs on the holder's behalf, and why, when
-    /// dibs decided — that the edit may go ahead now, how long the grant lasts, and how to write to
+    /// The message: who granted what, for which item — yw on the holder's behalf, and why, when
+    /// yw decided — that the edit may go ahead now, how long the grant lasts, and how to write to
     /// the holder.
     fn lead(&self) -> String {
         if let Some(why) = self.decided.why() {
             return format!(
-                "dibs granted you {area} for your work item {key} (\"{title}\") on {holder}'s behalf, because {why}. You may edit there now; dibs_check says granted. It lasts while both claims do, unless {holder} or an admin revokes it. To write to {holder}: dibs send {holder}.",
+                "yw granted you {area} for your work item {key} (\"{title}\") on {holder}'s behalf, because {why}. You may edit there now; yw_check says granted. It lasts while both claims do, unless {holder} or an admin revokes it. To write to {holder}: yw send {holder}.",
                 holder = self.granter,
                 area = self.area,
                 key = self.item.key(),
@@ -343,7 +343,7 @@ impl GrantedText<'_> {
             );
         }
         format!(
-            "{granter} granted you {area} for your work item {key} (\"{title}\"). You may edit there now; dibs_check says granted. It lasts while both claims do, unless {granter} revokes it. To write to {granter}: dibs send {granter}.",
+            "{granter} granted you {area} for your work item {key} (\"{title}\"). You may edit there now; yw_check says granted. It lasts while both claims do, unless {granter} revokes it. To write to {granter}: yw send {granter}.",
             granter = self.granter,
             area = self.area,
             key = self.item.key(),
@@ -356,7 +356,7 @@ impl GrantedText<'_> {
 mod tests {
     use time::Duration;
 
-    use dibs_domain::member::Role;
+    use yw_domain::member::Role;
 
     use super::*;
     use crate::use_cases::testing::{Env, Person, new_member, session};
@@ -423,7 +423,7 @@ mod tests {
                 [EventKind::ThreadStarted(started), EventKind::MessagePosted(_)]
                     if started.item == Some(bobs) && started.author.is_none()
             ),
-            "dibs starts the grantee's claim conversation: {kinds:?}"
+            "yw starts the grantee's claim conversation: {kinds:?}"
         );
         let after = env.events().await.len();
         let again = grant
@@ -628,10 +628,7 @@ mod tests {
             "{body}"
         );
         assert!(body.contains("You may edit there now"), "{body}");
-        assert!(
-            body.contains("To write to alice: dibs send alice."),
-            "{body}"
-        );
+        assert!(body.contains("To write to alice: yw send alice."), "{body}");
         assert!(deliverable(&env, &env.alice.actor).await.is_empty());
     }
 

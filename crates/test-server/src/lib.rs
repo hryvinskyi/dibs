@@ -1,4 +1,4 @@
-//! The real dibs router over the SQLite store on a temporary file, served on an ephemeral port of
+//! The real yw router over the SQLite store on a temporary file, served on an ephemeral port of
 //! the loopback address, for the tests of the crates that talk to it over HTTP. The clock, ids and
 //! secrets are the fakes, for the use cases and the router alike, so a test can move time;
 //! everything else is the production wiring.
@@ -31,41 +31,41 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use tokio::runtime::Runtime;
 
-use dibs_app::fakes::Fakes;
-use dibs_app::ports::{Clock, PublicUrl};
-use dibs_app::use_cases::{
+use yw_app::fakes::Fakes;
+use yw_app::ports::{Clock, PublicUrl};
+use yw_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
     InitProjectInput, LinkReport, NewMember, NotifySweep, SendReport, StartThreadInput, UseCases,
 };
-use dibs_app::{Actor, Dependencies};
-use dibs_domain::handle::Handle;
-use dibs_domain::ids::{ItemId, SessionId};
-use dibs_domain::member::{DisplayName, Role};
-use dibs_domain::message::{Body, Importance, SessionLabel, Subject};
-use dibs_domain::paths::RelPath;
-use dibs_domain::project::ProjectSlug;
-use dibs_domain::radar::{BranchName, CommitSha, FootprintBase};
-use dibs_domain::settings::SettingsDocument;
-use dibs_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
-use dibs_notify::{Secret, SmtpSecurity, SmtpSettings};
-use dibs_server::adapters::BroadcastNotifier;
-use dibs_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
-use dibs_server::http::{HttpOptions, router};
-use dibs_server::notify::notify_parts;
-use dibs_server::stream::{EventStreams, Shutdown, StreamOptions};
-use dibs_server::versions::ClientVersions;
-use dibs_store_sqlite::SqliteStore;
+use yw_app::{Actor, Dependencies};
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::member::{DisplayName, Role};
+use yw_domain::message::{Body, Importance, SessionLabel, Subject};
+use yw_domain::paths::RelPath;
+use yw_domain::project::ProjectSlug;
+use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+use yw_domain::settings::SettingsDocument;
+use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
+use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
+use yw_server::adapters::BroadcastNotifier;
+use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
+use yw_server::http::{HttpOptions, router};
+use yw_server::notify::notify_parts;
+use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
+use yw_server::versions::ClientVersions;
+use yw_store_sqlite::SqliteStore;
 
-pub use dibs_fake_endpoints::Mail;
+pub use yw_fake_endpoints::Mail;
 
 /// When every test server's clock starts.
 pub const START: OffsetDateTime = datetime!(2026-03-02 09:00:00 UTC);
 
 /// The address every notice of a server with channels links below.
-pub const PUBLIC_URL: &str = "https://dibs.example.com";
+pub const PUBLIC_URL: &str = "https://yw.example.com";
 
 /// The username of the Telegram bot of a server with channels.
-pub const BOT_NAME: &str = "acme_dibs_bot";
+pub const BOT_NAME: &str = "acme_yw_bot";
 
 /// The stand-ins a server with channels sends to: Slack's Web API, which answers every call with
 /// success; Telegram's Bot API, which answers every call with success and no message for the bot
@@ -107,14 +107,14 @@ impl Endpoints {
                 port: self.smtp.port(),
                 security: SmtpSecurity::None,
                 login: None,
-                from: "dibs <dibs@example.com>".to_owned(),
+                from: "yw <yw@example.com>".to_owned(),
             }),
         })
     }
 }
 
 /// The JSON body of a request a stand-in received; `Null` when it is none.
-fn json_body(request: &dibs_fake_endpoints::HttpRequest) -> Value {
+fn json_body(request: &yw_fake_endpoints::HttpRequest) -> Value {
     serde_json::from_str(&request.body_text()).unwrap_or(Value::Null)
 }
 
@@ -277,7 +277,7 @@ impl TestServer {
         Self::serving(ClientVersions::default(), Some(Endpoints::start()?))
     }
 
-    /// Starts a server that serves `dibs` clients from `min` on and recommends `latest`, each a
+    /// Starts a server that serves `yw` clients from `min` on and recommends `latest`, each a
     /// release version such as `0.4.0`; `None` leaves it unset.
     ///
     /// # Errors
@@ -302,7 +302,7 @@ impl TestServer {
             .map_err(failed("a runtime for the test server"))?;
         let dir = tempfile::tempdir().map_err(failed("a directory for the database"))?;
         let fakes = Fakes::new(START);
-        let path = dir.path().join("dibs.db");
+        let path = dir.path().join("yw.db");
         let traffic = Arc::new(Traffic::default());
         let logged = traffic.clone();
         let (app, notifier, shutdown, address) = runtime.block_on(async {

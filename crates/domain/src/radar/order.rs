@@ -1,6 +1,6 @@
 //! Which of two colliding claims lands first. When two claims' branches change one path, or one
 //! changes a contract the other consumes, one of them merges and the other rebases onto it. The
-//! rule settles which from what dibs stores: a claim in review lands before a claim at work; then
+//! rule settles which from what yw stores: a claim in review lands before a claim at work; then
 //! the item with the higher priority; then the older claim. Only when all three are equal does the
 //! rule tie, and people decide.
 

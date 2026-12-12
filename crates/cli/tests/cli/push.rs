@@ -1,4 +1,4 @@
-//! `dibs check --push`, fed git's pre-push lines and run by git itself from a real `pre-push` hook
+//! `yw check --push`, fed git's pre-push lines and run by git itself from a real `pre-push` hook
 //! on a push to a bare repository: a push to a protected branch by a member who is not among its
 //! pushers is refused naming who may push, a push to a ref a slot another member holds freezes is
 //! refused naming them, anything else is silent, and a server that cannot be reached lets the push
@@ -10,7 +10,7 @@ use std::process::Output;
 
 use serde_json::json;
 
-use dibs_test_server::{two_repositories, unreachable};
+use yw_test_server::{two_repositories, unreachable};
 
 use crate::support::{API_REMOTE, Setup, git, make_checkout, status, text};
 
@@ -26,7 +26,7 @@ fn setup() -> Setup {
 
 fn take(setup: &Setup, handle: &str, cwd: &Path) {
     let out = setup
-        .dibs_as(handle, cwd)
+        .yw_as(handle, cwd)
         .args(["slot", "take", "migrate", "--purpose", "invoices to bigint"])
         .output()
         .unwrap();
@@ -35,7 +35,7 @@ fn take(setup: &Setup, handle: &str, cwd: &Path) {
 
 fn check(setup: &Setup, handle: &str, cwd: &Path, stdin: &str) -> Output {
     setup
-        .dibs_as(handle, cwd)
+        .yw_as(handle, cwd)
         .args(["check", "--push"])
         .write_stdin(stdin.to_owned())
         .output()
@@ -85,8 +85,8 @@ fn an_unreachable_server_lets_the_push_go_with_one_warning() {
         API_REMOTE,
     );
     let out = setup
-        .dibs_as("bob", &away)
-        .env("DIBS_TOKEN", &setup.bob.token)
+        .yw_as("bob", &away)
+        .env("YW_TOKEN", &setup.bob.token)
         .args(["check", "--push"])
         .write_stdin(MAIN.to_owned())
         .output()
@@ -99,7 +99,7 @@ fn an_unreachable_server_lets_the_push_go_with_one_warning() {
 
 /// A bare repository beside the checkout standing for `api`: its remote `shared`, fetched from
 /// `api`'s URL and pushed to the bare repository, and a `pre-push` hook in the checkout that runs
-/// `dibs check --push` as `handle` with the hook's arguments.
+/// `yw check --push` as `handle` with the hook's arguments.
 fn shared_remote(setup: &Setup, checkout: &Path, handle: &str) -> PathBuf {
     let bare = setup.root.path().join(format!("{handle}-shared.git"));
     let made = std::process::Command::new("git")
@@ -122,10 +122,10 @@ fn shared_remote(setup: &Setup, checkout: &Path, handle: &str) -> PathBuf {
     fs::write(
         &hook,
         format!(
-            "#!/bin/sh\nDIBS_CONFIG_DIR='{}' DIBS_STATE_DIR='{}' exec '{}' check --push --remote \"$1\" --url \"$2\"\n",
+            "#!/bin/sh\nYW_CONFIG_DIR='{}' YW_STATE_DIR='{}' exec '{}' check --push --remote \"$1\" --url \"$2\"\n",
             home.join("config").display(),
             home.join("state").display(),
-            env!("CARGO_BIN_EXE_dibs")
+            env!("CARGO_BIN_EXE_yw")
         ),
     )
     .unwrap();
@@ -143,7 +143,7 @@ fn push(checkout: &Path, args: &[&str]) -> Output {
         .arg(checkout)
         .arg("push")
         .args(args)
-        .env_remove("DIBS_TOKEN")
+        .env_remove("YW_TOKEN")
         .output()
         .unwrap()
 }
@@ -236,8 +236,8 @@ fn switched_off_the_push_check_lets_every_push_go_without_a_word_or_a_call() {
     take(&setup, "alice", &api);
     let before = setup.server.requests();
     let out = setup
-        .dibs_as("bob", &api)
-        .env("DIBS_OFF", "1")
+        .yw_as("bob", &api)
+        .env("YW_OFF", "1")
         .args(["check", "--push"])
         .write_stdin(MAIN.to_owned())
         .output()
@@ -260,7 +260,7 @@ fn a_refused_push_is_counted_by_its_kind_and_the_next_command_reports_it() {
     let refused = check(&setup, "bob", &api, MAIN);
     assert_eq!(status(&refused), 1);
     let sync = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args(["sync", "--report"])
         .output()
         .unwrap();
@@ -348,7 +348,7 @@ fn a_protected_main_is_refused_from_what_the_machine_remembers_while_the_server_
     let setup = protected();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let synced = setup
-        .dibs_as("bob", &api)
+        .yw_as("bob", &api)
         .args(["sync", "--force", "--quiet"])
         .output()
         .unwrap();
@@ -506,7 +506,7 @@ fn a_push_to_a_release_branch_is_refused_while_another_member_holds_the_slot_tha
     let setup = release_train();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let out = setup
-        .dibs_as("alice", &api)
+        .yw_as("alice", &api)
         .args(["slot", "take", "release:cut", "--purpose", "cut 2026.10.3"])
         .output()
         .unwrap();

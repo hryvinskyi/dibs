@@ -1,4 +1,4 @@
-//! `dibs hook neutral <event>` over standard input: the guard's verdicts, the cache that keeps a
+//! `yw hook neutral <event>` over standard input: the guard's verdicts, the cache that keeps a
 //! hook off the network, the background sync a hook starts and never waits for, the switch, and
 //! every failure answered as no objection.
 
@@ -8,7 +8,7 @@ use std::time::{Duration as StdDuration, Instant};
 
 use serde_json::{Value, json};
 
-use dibs_test_server::unreachable;
+use yw_test_server::unreachable;
 
 use crate::support::{API_REMOTE, Setup, json, make_checkout, status, text, write};
 
@@ -31,9 +31,9 @@ fn edit(cwd: &Path, paths: &[&str]) -> String {
 }
 
 impl Setup {
-    /// `dibs hook neutral <event>` as `handle` in `cwd`, with `stdin`.
+    /// `yw hook neutral <event>` as `handle` in `cwd`, with `stdin`.
     fn hook(&self, handle: &str, cwd: &Path, event: &str, stdin: &str) -> Output {
-        self.dibs_as(handle, cwd)
+        self.yw_as(handle, cwd)
             .args(["hook", "neutral", event])
             .write_stdin(stdin.to_owned())
             .output()
@@ -42,7 +42,7 @@ impl Setup {
 
     /// Runs a command in `cwd` as `handle` and expects it to succeed.
     fn ok(&self, handle: &str, cwd: &Path, args: &[&str]) {
-        let out = self.dibs_as(handle, cwd).args(args).output().unwrap();
+        let out = self.yw_as(handle, cwd).args(args).output().unwrap();
         assert_eq!(status(&out), 0, "{args:?}");
     }
 }
@@ -115,7 +115,7 @@ fn a_free_path_is_no_objection_and_its_area_is_reserved() {
         json!({"protocol": 1, "decision": "no_objection"})
     );
     let state = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["status", "--json"])
         .output()
         .unwrap();
@@ -160,8 +160,8 @@ fn an_unreachable_server_is_a_notice_and_then_a_minute_without_calls() {
     make_checkout(&dir, &server, "acme", Some("api"), API_REMOTE);
     let run = || {
         setup
-            .dibs_as("bob", &dir)
-            .env("DIBS_TOKEN", &setup.bob.token)
+            .yw_as("bob", &dir)
+            .env("YW_TOKEN", &setup.bob.token)
             .args(["hook", "neutral", "before-tool"])
             .write_stdin(edit(&dir, &["src/billing/a.rs"]))
             .output()
@@ -504,7 +504,7 @@ fn a_session_that_ends_while_the_server_is_away_is_answered_at_once() {
 const ONE_WORKTREE: &str = r#"[worktrees]
 count = 1
 base = "main"
-prepare = 'git -C "$DIBS_CHECKOUT" worktree add -q --detach "$DIBS_WORKTREE_PATH" "$DIBS_WORKTREE_BASE"'
+prepare = 'git -C "$YW_CHECKOUT" worktree add -q --detach "$YW_WORKTREE_PATH" "$YW_WORKTREE_BASE"'
 reset = "true"
 "#;
 
@@ -513,12 +513,12 @@ reset = "true"
 fn the_sync_a_hook_starts_to_do_everything_waits_out_a_slow_heartbeat_only_sync() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
-    write(&api.join(".git/dibs"), "worktrees.toml", ONE_WORKTREE);
+    write(&api.join(".git/yw"), "worktrees.toml", ONE_WORKTREE);
     setup.ok("bob", &api, &["worktree", "take", "--agent", "agent-1"]);
     setup.ok("bob", &api, &["worktree", "beat", "worktree1"]);
     let sync = |session: &str, more: &[&str]| {
         setup
-            .dibs_as("bob", &api)
+            .yw_as("bob", &api)
             .args(["sync", "--host", "neutral", "--session", session])
             .args(more)
             .output()
@@ -582,8 +582,8 @@ fn switched_off_a_hook_is_silent_and_asks_nothing() {
         ("after-tool", input(&api, None)),
     ] {
         let out = setup
-            .dibs_as("bob", &api)
-            .env("DIBS_OFF", "1")
+            .yw_as("bob", &api)
+            .env("YW_OFF", "1")
             .args(["hook", "neutral", event])
             .write_stdin(stdin)
             .output()
@@ -614,7 +614,7 @@ fn a_brief_names_the_messages_that_ask_me_for_an_ack() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let sent = setup
-        .dibs(&setup.alice, &api)
+        .yw(&setup.alice, &api)
         .args([
             "send",
             "--to",
@@ -656,7 +656,7 @@ fn whatever_goes_wrong_a_hook_exits_0_without_a_decision() {
     let elsewhere = setup.elsewhere();
     let run = |cwd: &Path, args: &[&str], stdin: &str| {
         setup
-            .dibs_as("bob", cwd)
+            .yw_as("bob", cwd)
             .args(args)
             .write_stdin(stdin.to_owned())
             .output()
@@ -687,7 +687,7 @@ fn whatever_goes_wrong_a_hook_exits_0_without_a_decision() {
     assert_eq!(
         reply(&newer),
         json!({"protocol": 1, "decision": "no_objection"}),
-        "an option this dibs does not know does not stop the hook"
+        "an option this yw does not know does not stop the hook"
     );
     let garbage = run(&api, &["hook", "neutral", "before-tool"], "{ not json");
     assert!(reply(&garbage)["notice"].as_str().is_some());
@@ -700,14 +700,14 @@ fn whatever_goes_wrong_a_hook_exits_0_without_a_decision() {
         reply(&outside),
         json!({"protocol": 1, "decision": "no_objection"})
     );
-    write(&api, ".dibs.toml", "server = 12\n");
+    write(&api, ".yw.toml", "server = 12\n");
     let broken = run(
         &api,
         &["hook", "neutral", "before-tool"],
         &edit(&api, &["a.rs"]),
     );
     let notice = reply(&broken)["notice"].as_str().unwrap().to_owned();
-    assert!(notice.contains(".dibs.toml"), "{notice}");
+    assert!(notice.contains(".yw.toml"), "{notice}");
 }
 
 #[test]
@@ -722,8 +722,8 @@ fn a_token_kept_in_the_os_store_that_cannot_be_read_is_no_decision_and_one_warni
         "[[credential]]\nserver = \"{}\"\nproject = \"acme\"\nkeychain = true\n",
         setup.server.url()
     );
-    let me = dibs_client::private_file::Principal::from_env(&|name| std::env::var(name).ok());
-    dibs_client::private_file::write(&file, &kept_in_store, &me).unwrap();
+    let me = yw_client::private_file::Principal::from_env(&|name| std::env::var(name).ok());
+    yw_client::private_file::write(&file, &kept_in_store, &me).unwrap();
     let started = Instant::now();
     let out = setup.hook(
         "bob",
@@ -734,7 +734,7 @@ fn a_token_kept_in_the_os_store_that_cannot_be_read_is_no_decision_and_one_warni
     let answer = reply(&out);
     assert_eq!(answer["decision"], "no_objection", "{answer}");
     let notice = answer["notice"].as_str().unwrap_or_default();
-    assert!(notice.contains("dibs login"), "{answer}");
+    assert!(notice.contains("yw login"), "{answer}");
     assert!(
         started.elapsed() < StdDuration::from_secs(10),
         "the hook never waits on the OS store"
@@ -746,7 +746,7 @@ fn doctor_lists_the_hosts_and_what_they_carry() {
     let setup = Setup::new();
     let api = setup.checkout("api", Some("api"), API_REMOTE);
     let out = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["doctor", "--json"])
         .output()
         .unwrap();
@@ -756,7 +756,7 @@ fn doctor_lists_the_hosts_and_what_they_carry() {
     assert_eq!(report["hosts"][0]["capabilities"]["deny_edit"], true);
     assert_eq!(report["checkout"]["signed_in"], true);
     assert_eq!(report["switched_off"], false);
-    let human = setup.dibs(&setup.bob, &api).arg("doctor").output().unwrap();
+    let human = setup.yw(&setup.bob, &api).arg("doctor").output().unwrap();
     let shown = text(&human.stdout);
     assert!(shown.contains("neutral: carries"), "{shown}");
     assert!(shown.contains("nothing to install"), "{shown}");
@@ -770,14 +770,14 @@ fn an_edit_check_names_the_branch_the_checkout_is_on_and_a_detached_head_none() 
     claim(&setup, "bob", &api, "gh:acme/api#5", &[]);
     let branches = |setup: &Setup| {
         let state = setup
-            .dibs(&setup.bob, &api)
+            .yw(&setup.bob, &api)
             .args(["status", "--json"])
             .output()
             .unwrap();
         json(&state)["live"][0]["claim"]["branches"].clone()
     };
     let synced = setup
-        .dibs(&setup.bob, &api)
+        .yw(&setup.bob, &api)
         .args(["sync", "--force"])
         .output()
         .unwrap();

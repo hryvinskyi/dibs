@@ -7,8 +7,8 @@ use std::path::Path;
 
 use rand::RngExt as _;
 
-use dibs_client::state::write_json_durably;
-use dibs_domain::report::MachineId;
+use yw_client::state::write_json_durably;
+use yw_domain::report::MachineId;
 
 /// The file the id is kept in, under the state directory.
 const FILE: &str = "machine-id";

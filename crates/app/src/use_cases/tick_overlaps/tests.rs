@@ -6,17 +6,17 @@
 
 use time::Duration;
 
-use dibs_domain::escalation::EscalationSubject;
-use dibs_domain::event::{EventKind, OverlapOrdered};
-use dibs_domain::ids::{ItemId, ThreadId};
-use dibs_domain::item::Priority;
-use dibs_domain::member::Role;
-use dibs_domain::message::Importance;
-use dibs_domain::paths::RelPath;
-use dibs_domain::radar::{
+use yw_domain::escalation::EscalationSubject;
+use yw_domain::event::{EventKind, OverlapOrdered};
+use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::item::Priority;
+use yw_domain::member::Role;
+use yw_domain::message::Importance;
+use yw_domain::paths::RelPath;
+use yw_domain::radar::{
     BranchName, CommitSha, FootprintBase, OrderRule, Overlap, OverlapKind, OverlapOrder,
 };
-use dibs_domain::review::PrRef;
+use yw_domain::review::PrRef;
 
 use super::*;
 use crate::records::EscalationRecord;
@@ -354,7 +354,7 @@ async fn a_change_to_a_tie_goes_to_the_arbiters_once() {
     let last = told(&env, &env.alice).await.pop().unwrap();
     assert_eq!(
         last.0,
-        "The order changed: the order rule cannot decide whether yours or work item gh:acme/widgets#2 lands first: both are at work, their work items have the same priority and their claims were made at the same time. dibs asked the project's arbiters."
+        "The order changed: the order rule cannot decide whether yours or work item gh:acme/widgets#2 lands first: both are at work, their work items have the same priority and their claims were made at the same time. yw asked the project's arbiters."
     );
 
     assert_eq!(

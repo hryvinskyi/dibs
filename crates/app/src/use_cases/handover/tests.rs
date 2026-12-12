@@ -6,12 +6,12 @@ use std::collections::BTreeSet;
 
 use time::Duration;
 
-use dibs_domain::area::QualifiedArea;
-use dibs_domain::event::{AreaPassing, ClaimNarrowed, EventKind};
-use dibs_domain::handover::ClaimKind;
-use dibs_domain::ids::{ItemId, ThreadId};
-use dibs_domain::message::{Author, Importance, Recipients};
-use dibs_domain::review::PrRef;
+use yw_domain::area::QualifiedArea;
+use yw_domain::event::{AreaPassing, ClaimNarrowed, EventKind};
+use yw_domain::handover::ClaimKind;
+use yw_domain::ids::{ItemId, ThreadId};
+use yw_domain::message::{Author, Importance, Recipients};
+use yw_domain::review::PrRef;
 
 use super::*;
 use crate::records::{MessageRecord, ThreadRecord};
@@ -86,7 +86,7 @@ async fn narrow(env: &Env, who: &Person, item: ItemId, areas: &[&str]) -> Narrow
         .unwrap()
 }
 
-async fn stored(env: &Env, item: ItemId) -> Option<dibs_domain::claim::Claim> {
+async fn stored(env: &Env, item: ItemId) -> Option<yw_domain::claim::Claim> {
     let mut tx = env.deps.store.begin().await.unwrap();
     tx.claim(env.project, item).await.unwrap()
 }
@@ -178,7 +178,7 @@ async fn a_feature_claim_waits_for_the_debt_held_area_and_the_holder_is_asked_ur
         message
             .body
             .as_str()
-            .contains(&format!("dibs claim narrow {debt} --area default:billing")),
+            .contains(&format!("yw claim narrow {debt} --area default:billing")),
         "{}",
         message.body.as_str()
     );
@@ -278,7 +278,7 @@ async fn narrowing_hands_the_area_over_in_the_same_transaction_and_tells_the_fea
         "the member who let it go is named: {told}"
     );
     assert!(
-        told.contains("files handed over. To write to alice: dibs send alice."),
+        told.contains("files handed over. To write to alice: yw send alice."),
         "and how to write to them: {told}"
     );
     let again = env.events().await.len();
@@ -317,7 +317,7 @@ async fn completing_or_releasing_the_debt_claim_hands_its_waited_for_areas_over(
     assert!(
         told.iter().all(
             |body| body.contains("from alice's debt claim on gh:acme/widgets#7")
-                && body.contains("files handed over. To write to alice: dibs send alice.")
+                && body.contains("files handed over. To write to alice: yw send alice.")
         ),
         "a debt claim that ended still names its holder and how to write to them: {told:?}"
     );
@@ -417,7 +417,7 @@ async fn the_sweep_escalates_an_unanswered_request_at_thirty_minutes_and_not_bef
             kind,
             EventKind::Escalated(escalated)
                 if escalated.by == env.bob.actor.member
-                    && escalated.subject == dibs_domain::escalation::EscalationSubject::Item(debt)
+                    && escalated.subject == yw_domain::escalation::EscalationSubject::Item(debt)
         )),
         "{kinds:?}"
     );
@@ -481,7 +481,7 @@ async fn a_takeover_of_the_debt_claim_hands_the_area_to_the_claim_waiting_for_it
                 item: debt,
                 session: env.bob.session,
                 areas: Vec::new(),
-                reason: Some(dibs_domain::message::Body::parse("Finishing the clean-up.").unwrap()),
+                reason: Some(yw_domain::message::Body::parse("Finishing the clean-up.").unwrap()),
                 kind: None,
             },
         )
@@ -555,11 +555,11 @@ async fn messages(env: &Env, thread: ThreadId) -> Vec<MessageRecord> {
     tx.messages(env.project, thread).await.unwrap()
 }
 
-async fn wait_of(env: &Env, item: ItemId, text: &str) -> dibs_domain::handover::PendingArea {
+async fn wait_of(env: &Env, item: ItemId, text: &str) -> yw_domain::handover::PendingArea {
     stored(env, item).await.unwrap().pending[&area(text)].clone()
 }
 
-fn withdrawn(kinds: &[EventKind]) -> Vec<dibs_domain::handover::WithdrawReason> {
+fn withdrawn(kinds: &[EventKind]) -> Vec<yw_domain::handover::WithdrawReason> {
     kinds
         .iter()
         .filter_map(|kind| match kind {
@@ -700,7 +700,7 @@ async fn one_pair_of_claims_is_asked_in_one_conversation_that_later_areas_and_a_
     narrow(&env, &env.bob, feature, &["search"]).await;
     assert_eq!(
         withdrawn(&env.kinds_after(gave_up).await),
-        [dibs_domain::handover::WithdrawReason::Narrowed]
+        [yw_domain::handover::WithdrawReason::Narrowed]
     );
     let told = messages(&env, thread).await;
     let last = told.last().unwrap();
@@ -845,7 +845,7 @@ async fn an_admins_force_release_or_the_removal_of_the_debt_holder_hands_over() 
     crate::use_cases::RemoveMember::new(&env.deps)
         .execute(
             &env.alice.actor,
-            &dibs_domain::handle::Handle::parse("bob").unwrap(),
+            &yw_domain::handle::Handle::parse("bob").unwrap(),
         )
         .await
         .unwrap();
@@ -868,7 +868,7 @@ async fn an_area_handed_over_from_a_removed_member_names_them_without_a_way_to_w
     crate::use_cases::RemoveMember::new(&env.deps)
         .execute(
             &crate::authority::Operator::of(env.project),
-            &dibs_domain::handle::Handle::parse("alice").unwrap(),
+            &yw_domain::handle::Handle::parse("alice").unwrap(),
         )
         .await
         .unwrap();
@@ -893,7 +893,7 @@ async fn an_area_handed_over_from_a_removed_member_names_them_without_a_way_to_w
         "the member whose claim held it is still named: {told:?}"
     );
     assert!(
-        !told[0].contains("dibs send"),
+        !told[0].contains("yw send"),
         "a removed member receives no message, so none is offered: {told:?}"
     );
 }
@@ -913,13 +913,13 @@ async fn the_end_of_the_waiting_claim_tells_the_debt_holder_the_request_no_longe
     crate::use_cases::RemoveMember::new(&env.deps)
         .execute(
             &env.alice.actor,
-            &dibs_domain::handle::Handle::parse("bob").unwrap(),
+            &yw_domain::handle::Handle::parse("bob").unwrap(),
         )
         .await
         .unwrap();
     assert_eq!(
         withdrawn(&env.kinds_after(before).await),
-        [dibs_domain::handover::WithdrawReason::Ended]
+        [yw_domain::handover::WithdrawReason::Ended]
     );
     assert!(
         messages(&env, thread)
@@ -954,7 +954,7 @@ async fn the_sweep_ends_the_wait_of_a_feature_claim_gone_stale() {
     assert_eq!((swept.withdrawn, swept.handed_over), (1, 0));
     assert_eq!(
         withdrawn(&env.kinds_after(before).await),
-        [dibs_domain::handover::WithdrawReason::Stale]
+        [yw_domain::handover::WithdrawReason::Stale]
     );
     assert!(stored(&env, feature).await.unwrap().pending.is_empty());
     assert!(
@@ -980,7 +980,7 @@ async fn a_takeover_of_a_stale_feature_claim_inherits_its_waits_unless_it_is_mad
             &env.alice.actor,
             crate::use_cases::CreateMemberInput {
                 member: crate::use_cases::testing::new_member("carol"),
-                role: dibs_domain::member::Role::Member,
+                role: yw_domain::member::Role::Member,
             },
         )
         .await
@@ -999,7 +999,7 @@ async fn a_takeover_of_a_stale_feature_claim_inherits_its_waits_unless_it_is_mad
                 item: feature,
                 session: carol_session,
                 areas: Vec::new(),
-                reason: Some(dibs_domain::message::Body::parse("Picking the feature up.").unwrap()),
+                reason: Some(yw_domain::message::Body::parse("Picking the feature up.").unwrap()),
                 kind: None,
             },
         )
@@ -1024,7 +1024,7 @@ async fn a_takeover_of_a_stale_feature_claim_inherits_its_waits_unless_it_is_mad
                 session: env.alice.session,
                 areas: Vec::new(),
                 reason: Some(
-                    dibs_domain::message::Body::parse("Folding it into the clean-up.").unwrap(),
+                    yw_domain::message::Body::parse("Folding it into the clean-up.").unwrap(),
                 ),
                 kind: Some(ClaimKind::Debt),
             },
@@ -1035,7 +1035,7 @@ async fn a_takeover_of_a_stale_feature_claim_inherits_its_waits_unless_it_is_mad
     assert!(stored(&env, feature).await.unwrap().pending.is_empty());
     assert_eq!(
         withdrawn(&env.kinds_after(before).await),
-        [dibs_domain::handover::WithdrawReason::Ended]
+        [yw_domain::handover::WithdrawReason::Ended]
     );
 }
 
@@ -1077,9 +1077,8 @@ async fn a_request_already_escalated_about_the_item_is_added_to_that_escalation(
         .execute(
             &env.bob.actor,
             crate::use_cases::EscalateInput {
-                subject: dibs_domain::escalation::EscalationSubject::Item(debt),
-                reason: dibs_domain::escalation::EscalationReason::parse("Who goes first?")
-                    .unwrap(),
+                subject: yw_domain::escalation::EscalationSubject::Item(debt),
+                reason: yw_domain::escalation::EscalationReason::parse("Who goes first?").unwrap(),
             },
         )
         .await
@@ -1125,11 +1124,11 @@ async fn a_request_no_arbiter_would_receive_is_recorded_and_counted_not_dropped_
         env.kinds_after(before)
             .await
             .contains(&EventKind::YieldUnescalated(
-                dibs_domain::event::YieldUnescalated {
+                yw_domain::event::YieldUnescalated {
                     area: area("default:billing"),
                     from: debt,
                     to: feature,
-                    reason: dibs_domain::event::UnescalatedReason::NoArbiters,
+                    reason: yw_domain::event::UnescalatedReason::NoArbiters,
                 }
             ))
     );

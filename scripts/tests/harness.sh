@@ -3,14 +3,14 @@
 # Provides: scratch (a fresh temp directory removed on exit), new_repo, check (expects an
 # exit status), output (the last command's combined output), and finish (prints the summary).
 
-scratch="$(mktemp -d "${TMPDIR:-/tmp}/dibs-test.XXXXXX")"
+scratch="$(mktemp -d "${TMPDIR:-/tmp}/yw-test.XXXXXX")"
 trap 'rm -rf "$scratch"' EXIT
 
 # The tests must never see the maintainer's own configuration or CI variables.
 export HOME="$scratch/home"
 export XDG_CONFIG_HOME="$scratch/home/.config"
 mkdir -p "$XDG_CONFIG_HOME"
-unset DIBS_DENYLIST GITHUB_ACTIONS RUNNER_TEMP DIBS_MANIFEST_PATH
+unset YW_DENYLIST DIBS_DENYLIST GITHUB_ACTIONS RUNNER_TEMP YW_MANIFEST_PATH
 
 export GIT_CONFIG_GLOBAL=/dev/null
 export GIT_CONFIG_SYSTEM=/dev/null
