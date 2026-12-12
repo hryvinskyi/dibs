@@ -19,9 +19,10 @@ members `alice` and `bob`.
 - **Client versions.** The `yw` client sends `User-Agent: yw/<version>`. When the server sets `YW_MIN_CLIENT`
   (see [operations](operations.md#client-versions)), a client older than it is answered
   `426 client_too_old` on every `/v1` route but `GET /v1/version`, with a sentence saying how to update and
-  `details.min_client`. Another agent, a browser or a probe is not judged by its `User-Agent`. The client's hooks treat
-  this answer as a server that cannot be reached: no decision, one warning. A client older than 0.1.1 cannot
-  read protected tags, so `GET /v1/me` serves it the settings without them (its protected branches stay). A
+  `details.min_client`. A client before 0.2.0 sends `User-Agent: dibs/<version>`, which is judged exactly as
+  `yw/<version>`, here and in what the settings below leave out. Another agent, a browser or a probe is not judged by
+  its `User-Agent`. The client's hooks treat this answer as a server that cannot be reached: no decision, one
+  warning. A client older than 0.1.1 cannot read protected tags, so `GET /v1/me` serves it the settings without them (its protected branches stay). A
   client older than 0.1.2 (a pre-release of 0.1.2 reads them) cannot read branch patterns (`refs/heads/<prefix>*`), so
   `GET /v1/me` serves it the settings
   without the protected refs and the frozen refs that are patterns (the branches named exactly stay), and the slots in
@@ -56,7 +57,8 @@ A token is `yw_` followed by 32 to 128 letters, digits, `_` or `-`. A token is i
 by `yw-server admin member add` or `POST /v1/admin/members`, and rotated by `yw-server admin token rotate` or
 `POST /v1/admin/members/{handle}/tokens`. The server keeps only a hash. A token belongs to one member of one project,
 and every request sees that project only: a record of another project is reported as missing. A token issued by a
-server before 0.2.0 starts with `dibs_` in place of `yw_`, and is accepted the same way.
+server before 0.2.0 starts with `dibs_` in place of `yw_`, and is accepted the same way; so is a browser session id
+issued before 0.2.0.
 
 A missing, malformed, unknown or revoked token is answered `401 unauthorized` with `WWW-Authenticate: Bearer`, the same
 for every cause. Failed attempts are counted per client address (see `YW_TRUST_PROXY` in
@@ -1814,7 +1816,8 @@ at fault.
 (`external_login` and `role` optional; `role` is `admin`, `member` (the default) or `importer`). Answers `201 { "member": member, "token": "yw_…" }`.
 The token is in this answer only. `handle_taken` (`409`) refuses a handle in use.
 
-The handle `dibs` is taken (`handle_taken`): it is the name what yw writes goes by.
+The handles `yw` and `dibs` are taken (`handle_taken`): they are the names what yw writes goes by. A member who
+already holds one of them keeps it.
 
 `DELETE /v1/admin/members/{handle}` removes a member, in one transaction: every token of theirs is revoked and every
 browser session ended; each claim of theirs is released, its item open again; each slot hold of theirs ends, their
@@ -1838,9 +1841,9 @@ opened, then answers `201 { "member": member, "token": "yw_…" }`.
 admin may read it, and answers `{ "thread_id": 31, "messages": 2 }`; the log keeps `thread_deleted` and nothing of the
 text.
 
-`DELETE /v1/admin/tokens/{prefix}` revokes the project's token whose prefix is the 8 characters after `yw_` (with or
-without the marker), and answers `{ "token": { "prefix", "member", "created_at", "revoked_at" } }`; revoking a revoked
-token changes nothing.
+`DELETE /v1/admin/tokens/{prefix}` revokes the project's token whose prefix is the 8 characters after `yw_`, or
+after `dibs_` for a token issued before 0.2.0 (given with its marker or without it), and answers
+`{ "token": { "prefix", "member", "created_at", "revoked_at" } }`; revoking a revoked token changes nothing.
 
 `POST /v1/admin/items/{id}/force-release` ends any member's claim on the item and answers
 `{ "claim": claim, "item": item ref }` (`no_claim`, `409`, when nobody holds it). The item is open again, and its holder

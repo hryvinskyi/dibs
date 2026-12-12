@@ -130,18 +130,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_handle_is_taken_once_per_project() {
+    async fn a_handle_is_taken_once_per_project_and_the_programs_names_from_the_start() {
         let env = Env::new().await;
-        let error = CreateMember::new(&env.deps)
-            .execute(
-                &env.alice.actor,
-                CreateMemberInput {
-                    member: new_member("bob"),
-                    role: Role::Member,
-                },
-            )
-            .await
-            .unwrap_err();
-        assert_eq!(error.code(), "handle_taken");
+        for handle in ["bob", "yw", "dibs"] {
+            let error = CreateMember::new(&env.deps)
+                .execute(
+                    &env.alice.actor,
+                    CreateMemberInput {
+                        member: new_member(handle),
+                        role: Role::Member,
+                    },
+                )
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), "handle_taken", "{handle}");
+        }
     }
 }

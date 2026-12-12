@@ -319,3 +319,44 @@ fn snapshot_commands_need_a_sensible_snapshot_configuration() {
         "{every:?}"
     );
 }
+
+#[test]
+fn a_database_under_the_older_name_is_served_in_place_of_a_missing_one_under_the_new() {
+    let place = Place::new();
+    let older = place.path("dibs.db");
+    let alice = init(&older);
+
+    let added = run(
+        &place.database(),
+        &[
+            "admin",
+            "member",
+            "add",
+            "--project",
+            "widgets",
+            "carol",
+            "--name",
+            "Carol",
+        ],
+        &[],
+    );
+    assert_eq!(added.code, Some(0), "{added:?}");
+    let carol = token_of(&added);
+    assert!(
+        added.stderr.contains(&older.display().to_string()),
+        "the log names the file served: {added:?}"
+    );
+
+    let server = Server::spawn(&place.database(), &[]);
+    for token in [&alice, &carol] {
+        let (status, answer) = request(server.address, "GET", "/v1/me", token, None);
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(body_of(&answer)["project"]["slug"], "widgets", "{answer}");
+    }
+    assert!(!place.database().exists(), "no second database is made");
+    assert!(
+        !place.path("yw.db.lock").exists(),
+        "the hold is on the file served"
+    );
+    assert!(place.path("dibs.db.lock").exists());
+}

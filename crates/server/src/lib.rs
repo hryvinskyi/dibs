@@ -10,6 +10,7 @@ pub mod cli;
 pub mod client_ip;
 pub mod commands;
 pub mod config;
+pub mod database_file;
 pub mod error;
 pub mod fields;
 pub mod hold;

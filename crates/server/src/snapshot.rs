@@ -3,11 +3,13 @@
 //! [`MAX_AGE`] but the newest, are kept.
 //!
 //! A snapshot is named after the moment it was taken, `yw-<UTC timestamp>.db`, so the names sort
-//! by age and a person can tell them apart. It is first written under a hidden temporary name,
-//! flushed to the disk, and only then renamed into place, so a snapshot that carries its final
-//! name is always whole. A temporary file a crash left behind is removed once it is older than
-//! [`PARTIAL_AFTER`]. The directory holds other files too; only the names of these two forms count,
-//! and only those are ever deleted.
+//! by age and a person can tell them apart. A snapshot named `dibs-<UTC timestamp>.db`, after the
+//! program's older name, is one of the same series: it is listed, counted, timed and deleted like
+//! the others, by the moment it was taken, whatever its name. It is first written under a hidden
+//! temporary name, flushed to the disk, and only then renamed into place, so a snapshot that
+//! carries its final name is always whole. A temporary file a crash left behind is removed once it
+//! is older than [`PARTIAL_AFTER`]. The directory holds other files too; only the names of these
+//! two forms count, and only those are ever deleted.
 
 use std::fs::File;
 use std::io;
@@ -20,12 +22,12 @@ use thiserror::Error;
 use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
 
 use yw_app::ports::Clock;
+use yw_domain::program;
 use yw_store_sqlite::{MaintenanceError, SqliteStore};
 
 use crate::config::SnapshotConfig;
 use crate::stream::StopSignal;
 
-const PREFIX: &str = "yw-";
 const SUFFIX: &str = ".db";
 const TEMPORARY_SUFFIX: &str = ".partial";
 
@@ -36,10 +38,12 @@ pub const MAX_AGE: time::Duration = time::Duration::days(30);
 /// snapshot being written is far younger, so only what a crash left behind is that old.
 pub const PARTIAL_AFTER: time::Duration = time::Duration::hours(1);
 
-/// The name of one snapshot: the moment it was taken, to the millisecond, in UTC.
+/// The name of one snapshot: the moment it was taken, to the millisecond, in UTC, and the program's
+/// name its file carries. Names order by the moment first, so a series of both names sorts by age.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SnapshotName {
     taken_at: OffsetDateTime,
+    program: &'static str,
 }
 
 impl SnapshotName {
@@ -50,12 +54,19 @@ impl SnapshotName {
         let taken_at = at
             .replace_nanosecond(u32::from(millis) * 1_000_000)
             .unwrap_or(at);
-        Self { taken_at }
+        Self {
+            taken_at,
+            program: program::NAME,
+        }
     }
 
     /// The snapshot a file of this name is, or `None` for any other file.
     pub fn parse(file_name: &str) -> Option<Self> {
-        let stamp = file_name.strip_prefix(PREFIX)?.strip_suffix(SUFFIX)?;
+        let (program, rest) = program::NAMES.into_iter().find_map(|name| {
+            let rest = file_name.strip_prefix(name)?.strip_prefix('-')?;
+            Some((name, rest))
+        })?;
+        let stamp = rest.strip_suffix(SUFFIX)?;
         let bytes = stamp.as_bytes();
         if bytes.len() != 20
             || bytes[8] != b'T'
@@ -84,6 +95,7 @@ impl SnapshotName {
         let time = Time::from_hms_milli(hour, minute, second, milli).ok()?;
         Some(Self {
             taken_at: PrimitiveDateTime::new(date, time).assume_utc(),
+            program,
         })
     }
 
@@ -92,11 +104,13 @@ impl SnapshotName {
         self.taken_at
     }
 
-    /// Its file name, such as `yw-20260302T090000.000Z.db`.
+    /// Its file name, such as `yw-20260302T090000.000Z.db`: the name the file was read under, or the
+    /// one a new snapshot is written under.
     pub fn file_name(&self) -> String {
         let at = self.taken_at;
         format!(
-            "{PREFIX}{:04}{:02}{:02}T{:02}{:02}{:02}.{:03}Z{SUFFIX}",
+            "{}-{:04}{:02}{:02}T{:02}{:02}{:02}.{:03}Z{SUFFIX}",
+            self.program,
             at.year(),
             u8::from(at.month()),
             at.day(),
@@ -462,6 +476,14 @@ mod tests {
             taken.temporary_name(),
             ".yw-20260302T090507.123Z.db.partial"
         );
+
+        let older = SnapshotName::parse("dibs-20260302T090507.123Z.db").unwrap();
+        assert_eq!(older.taken_at(), taken.taken_at());
+        assert_eq!(older.file_name(), "dibs-20260302T090507.123Z.db");
+        assert_eq!(
+            older.temporary_name(),
+            ".dibs-20260302T090507.123Z.db.partial"
+        );
     }
 
     #[test]
@@ -482,6 +504,7 @@ mod tests {
             "yw-2026030xT090507.123Z.db",
             "yw-+0260302T090507.123Z.db",
             "yw-20260302T250507.123Z.db",
+            "acme-20260302T090507.123Z.db",
             "notes.txt",
         ] {
             assert_eq!(SnapshotName::parse(other), None, "{other}");
@@ -508,6 +531,26 @@ mod tests {
         assert!(keep(5).doomed(&shuffled, now).is_empty());
         assert_eq!(keep(1).doomed(&shuffled, now), names[..4].to_vec());
         assert!(keep(1).doomed(&[], now).is_empty());
+
+        let older = |file: &str| SnapshotName::parse(file).unwrap();
+        let mixed = vec![
+            older("dibs-20260302T020000.000Z.db"),
+            names[4],
+            older("dibs-20260302T000000.000Z.db"),
+            names[3],
+            names[1],
+        ];
+        assert_eq!(
+            keep(3).doomed(&mixed, now),
+            [older("dibs-20260302T000000.000Z.db"), names[1]],
+            "one series by time, both names counted together"
+        );
+        let one_moment = [older("dibs-20260302T040000.000Z.db"), names[4], names[3]];
+        assert_eq!(
+            keep(2).doomed(&one_moment, now),
+            [names[3]],
+            "two files of one moment are two snapshots"
+        );
     }
 
     #[test]
@@ -541,6 +584,8 @@ mod tests {
             SnapshotName::parse_temporary(&taken.temporary_name()),
             Some(taken)
         );
+        let older = SnapshotName::parse_temporary(".dibs-20260302T090507.123Z.db.partial").unwrap();
+        assert_eq!(older.file_name(), "dibs-20260302T090507.123Z.db");
         for other in [
             "yw-20260302T090507.123Z.db",
             "yw-20260302T090507.123Z.db.partial",

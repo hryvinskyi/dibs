@@ -1,9 +1,10 @@
 //! Which `yw` clients the server serves, and which release it recommends.
 //!
-//! A client names its version in its `User-Agent` (`yw/<semver>`). A request of the API from a
+//! A client names its version in its `User-Agent` (`yw/<semver>`, or `dibs/<semver>` from a client
+//! started under the program's older name, which is judged the same). A request of the API from a
 //! client older than the oldest one accepted is answered `426 Upgrade Required`, with one sentence
-//! saying how to update, before anything else reads it. A request that names no `yw` version —
-//! a browser, a probe, another tool — is not judged. `/v1/version` is never refused, so a client
+//! saying how to update, before anything else reads it. A request that names no such version — a
+//! browser, a probe, another tool — is not judged. `/v1/version` is never refused, so a client
 //! too old for everything else can still learn what to update to.
 //!
 //! What a client older than a feature cannot read is left out of what it is served: the settings
@@ -22,6 +23,7 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use semver::Version;
 
+use yw_domain::program;
 use yw_domain::settings::{ProjectSettings, SettingsDocument};
 use yw_domain::slot::BranchPattern;
 
@@ -52,8 +54,8 @@ pub const CLAIM_ENDINGS_SINCE: Version = Version::new(0, 1, 11);
 /// nothing.
 pub const RECIPES_SINCE: Version = Version::new(0, 1, 11);
 
-/// What the caller's client can read, from the `yw/<semver>` of its `User-Agent`: everything for
-/// a current client and for any caller that names no `yw` version.
+/// What the caller's client can read, from the version its `User-Agent` names (see
+/// [`client_version`]): everything for a current client and for any caller that names none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientReads {
     protected_tags: bool,
@@ -192,10 +194,15 @@ impl ClientVersions {
     }
 }
 
-/// The version a `User-Agent` of the form `yw/<semver>` names, followed by nothing or by a space
-/// and more; `None` for any other agent.
+/// The version a `User-Agent` of the form `<name>/<semver>` names, where `<name>` is one of the
+/// program's names, followed by nothing or by a space and more; `None` for any other agent.
 pub fn client_version(user_agent: &str) -> Option<Version> {
-    let rest = user_agent.trim().strip_prefix("yw/")?;
+    let agent = user_agent.trim();
+    let rest = program::NAMES.into_iter().find_map(|name| {
+        agent
+            .strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix('/'))
+    })?;
     let version = rest.split_whitespace().next()?;
     Version::parse(version).ok()
 }
@@ -233,13 +240,21 @@ mod tests {
     }
 
     #[test]
-    fn only_a_yw_agent_names_a_version() {
+    fn only_an_agent_under_one_of_the_programs_names_names_a_version() {
         assert_eq!(client_version("yw/0.3.1"), Some(version("0.3.1")));
+        assert_eq!(client_version("dibs/0.3.1"), Some(version("0.3.1")));
         assert_eq!(
             client_version("yw/1.2.0-rc.1 (x86_64-unknown-linux-gnu)"),
             Some(version("1.2.0-rc.1"))
         );
-        for other in ["curl/8.5.0", "yw/", "yw/one", "Mozilla/5.0 yw/0.3.1", ""] {
+        for other in [
+            "curl/8.5.0",
+            "yw/",
+            "yw/one",
+            "Mozilla/5.0 yw/0.3.1",
+            "acme-yw/0.3.1",
+            "",
+        ] {
             assert_eq!(client_version(other), None, "{other}");
         }
     }
@@ -294,6 +309,7 @@ mod tests {
         assert_eq!(reads(Some("yw/0.1.1-rc.3")), (true, false, false, false));
         assert_eq!(reads(Some("yw/0.1.2-rc.1")), (true, true, false, false));
         assert_eq!(reads(Some("yw/0.1.10")), (true, true, false, false));
+        assert_eq!(reads(Some("dibs/0.1.10")), (true, true, false, false));
         assert_eq!(reads(Some("yw/0.1.11-rc.1")), (true, true, true, true));
         for agent in [
             Some("yw/0.1.11"),

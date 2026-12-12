@@ -50,6 +50,9 @@ async fn a_client_below_the_oldest_served_is_answered_426_with_how_to_update() {
         assert_eq!(answer.body["error"]["details"]["min_client"], "0.4.0");
         assert_eq!(answer.headers[header::CACHE_CONTROL], "no-store");
     }
+    let older_name = as_agent(&world, &alice, "/v1/me", Some("dibs/0.3.9")).await;
+    assert_error(&older_name, StatusCode::UPGRADE_REQUIRED, "client_too_old");
+    assert_eq!(older_name.body["error"]["details"]["min_client"], "0.4.0");
 }
 
 #[tokio::test]

@@ -11,11 +11,11 @@ use yw_domain::claim::Claim;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, MemberId, SessionId};
 use yw_domain::member::Role;
+use yw_domain::program;
 use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::error::{AppError, Duplicate, Missing};
-use crate::named::AuthorName;
 use crate::ports::{IdGen, TokenGenerator, TokenHasher};
 use crate::records::{ItemRecord, MemberRecord, SessionRecord, TokenRecord};
 use crate::token::SecretToken;
@@ -111,7 +111,8 @@ pub(crate) struct Enrolment {
 
 impl Enrolment {
     /// Stores a new member of the transaction's project, refusing a handle already taken there,
-    /// by a member present or removed, and the name yw itself writes under.
+    /// by a member present or removed, and every name the program goes by, since it writes as
+    /// itself under them.
     pub(crate) async fn add_member(
         &self,
         work: &mut Work,
@@ -120,7 +121,7 @@ impl Enrolment {
         at: OffsetDateTime,
     ) -> Result<MemberRecord, AppError> {
         let project = work.project_id();
-        let reserved = new.handle.as_str() == AuthorName::DIBS;
+        let reserved = program::is_name(new.handle.as_str());
         if reserved || work.member_by_handle(project, &new.handle).await?.is_some() {
             return Err(AppError::Duplicate(Duplicate::Handle(new.handle)));
         }

@@ -186,6 +186,49 @@ async fn an_unfinished_snapshot_a_crash_left_goes_after_an_hour_and_not_before()
 }
 
 #[tokio::test]
+async fn snapshots_under_either_name_are_one_series_for_timing_cleanup_and_retention() {
+    let place = Place::new();
+    let store = Arc::new(SqliteStore::open(&place.database()).await.unwrap());
+    let clock = Arc::new(FixedClock::new(datetime!(2026-03-02 09:00 UTC)));
+    let snapshots = Snapshots::new(
+        store.clone(),
+        clock.clone(),
+        &settings(&place.snapshots(), 4),
+    );
+    for file in [
+        "dibs-20260301T000000.000Z.db",
+        "yw-20260301T060000.000Z.db",
+        "dibs-20260301T120000.000Z.db",
+        "yw-20260301T120000.000Z.db",
+        "dibs-20260302T080000.000Z.db",
+        ".dibs-20260302T070000.000Z.db.partial",
+        ".yw-20260302T070000.000Z.db.partial",
+    ] {
+        std::fs::write(place.snapshots().join(file), b"a copy").unwrap();
+    }
+    let every = Duration::from_secs(6 * 60 * 60);
+    assert_eq!(
+        snapshots.first_wait(every),
+        Duration::from_secs(5 * 60 * 60),
+        "timed from the newest, which carries the older name"
+    );
+
+    let taken = snapshots.take().await.unwrap();
+    assert_eq!(taken.removed, 2);
+    assert_eq!(
+        place.snapshot_files(),
+        [
+            "dibs-20260301T120000.000Z.db",
+            "dibs-20260302T080000.000Z.db",
+            "yw-20260301T120000.000Z.db",
+            "yw-20260302T090000.000Z.db",
+        ],
+        "the newest four by time are kept, two of one moment among them; the old ones and both leftovers of a crash go"
+    );
+    store.close().await;
+}
+
+#[tokio::test]
 async fn a_snapshot_of_a_taken_moment_is_refused_and_replaces_nothing() {
     let place = Place::new();
     let store = Arc::new(SqliteStore::open(&place.database()).await.unwrap());

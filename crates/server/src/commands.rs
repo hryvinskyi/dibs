@@ -33,6 +33,7 @@ use yw_store_sqlite::SqliteStore;
 use crate::adapters::{BroadcastNotifier, SystemClock};
 use crate::cli::{AdminCommand, Cli, Command, MemberCommand, ThreadCommand, TokenCommand};
 use crate::config::{Config, ignored_names};
+use crate::database_file::DatabaseFile;
 use crate::hold::{DatabaseHold, HoldError};
 use crate::restore::restore;
 use crate::serve::{ServeError, serve, shutdown_signal, use_cases};
@@ -52,6 +53,10 @@ enum Failed {
 
 /// Runs the command `cli` names, reading the configuration through `lookup`.
 ///
+/// Every command that reads the configuration opens the database file in use for the configured
+/// one (see [`DatabaseFile::in_use`]), and logs once which file that is when it stands in for the
+/// configured one. A restore writes where its command line says, whatever the configuration.
+///
 /// `read_in_place` are the older variable names the environment was read under, and `ignored`
 /// the older names set beside new ones to other values: every command that reads the
 /// configuration refuses an ignored name of where the data lives, and logs a warning for each
@@ -64,14 +69,16 @@ pub async fn run(
 ) -> ExitCode {
     let configured = || {
         let warned = ignored_names(ignored).map_err(|error| Failed::Config(error.to_string()))?;
-        let config =
+        let mut config =
             Config::from_lookup(&lookup).map_err(|error| Failed::Config(error.to_string()))?;
+        let database = DatabaseFile::in_use(&config.database, Path::exists);
+        config.database.clone_from(&database.served);
         let notices: Vec<String> = read_in_place
             .iter()
             .map(ToString::to_string)
             .chain(warned.iter().map(ToString::to_string))
             .collect();
-        Ok::<_, Failed>((config, notices))
+        Ok::<_, Failed>((config, Notices { notices, database }))
     };
     let outcome = match cli.command.unwrap_or(Command::Serve) {
         Command::Serve => match configured() {
@@ -81,7 +88,7 @@ pub async fn run(
         Command::Migrate => match configured() {
             Ok((config, notices)) => {
                 log_to_stderr(config.log);
-                warn_of(&notices);
+                notices.log();
                 migrate(&config.database).await
             }
             Err(failed) => Err(failed),
@@ -89,7 +96,7 @@ pub async fn run(
         Command::Admin(command) => match configured() {
             Ok((config, notices)) => {
                 log_to_stderr(config.log);
-                warn_of(&notices);
+                notices.log();
                 admin(command, &config).await
             }
             Err(failed) => Err(failed),
@@ -112,16 +119,28 @@ pub async fn run(
     }
 }
 
-/// Logs each sentence about the environment's variable names as a warning.
-fn warn_of(notices: &[String]) {
-    for notice in notices {
-        tracing::warn!("{notice}");
+/// What a command logs about its configuration once its log is set up.
+struct Notices {
+    /// The sentences about the environment's variable names.
+    notices: Vec<String>,
+    /// The database file in use.
+    database: DatabaseFile,
+}
+
+impl Notices {
+    /// Logs each sentence about the environment's variable names as a warning, and which database
+    /// file is served when it stands in for the configured one.
+    fn log(&self) {
+        for notice in &self.notices {
+            tracing::warn!("{notice}");
+        }
+        self.database.announce();
     }
 }
 
-async fn serve_until_stopped(config: Config, notices: &[String]) -> Result<(), Failed> {
+async fn serve_until_stopped(config: Config, notices: &Notices) -> Result<(), Failed> {
     logger(config.log, std::io::stdout).init();
-    warn_of(notices);
+    notices.log();
     serve(config, shutdown_signal())
         .await
         .map_err(|error| match error {

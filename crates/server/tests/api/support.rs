@@ -17,7 +17,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 
 use yw_app::fakes::Fakes;
-use yw_app::ports::PublicUrl;
+use yw_app::ports::{PublicUrl, TokenGenerator};
 use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
 use yw_app::{Actor, Dependencies};
 use yw_domain::handle::Handle;
@@ -223,16 +223,37 @@ impl World {
         .await
     }
 
+    /// A world whose secrets, for members and browser sessions alike, come from `tokens`.
+    pub async fn with_tokens(tokens: Arc<dyn TokenGenerator>) -> Self {
+        Self::built(
+            HttpOptions::default(),
+            StreamOptions::default(),
+            None,
+            Some(tokens),
+        )
+        .await
+    }
+
     async fn composed(
         options: HttpOptions,
         stream: StreamOptions,
         notify: Option<&NotifyConfig>,
     ) -> Self {
+        Self::built(options, stream, notify, None).await
+    }
+
+    async fn built(
+        options: HttpOptions,
+        stream: StreamOptions,
+        notify: Option<&NotifyConfig>,
+        tokens: Option<Arc<dyn TokenGenerator>>,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let fakes = Fakes::new(START);
+        let tokens: Arc<dyn TokenGenerator> = tokens.unwrap_or_else(|| fakes.tokens.clone());
         let options = HttpOptions {
             clock: fakes.clock.clone(),
-            tokens: fakes.tokens.clone(),
+            tokens: tokens.clone(),
             ..options
         };
         let store = Arc::new(SqliteStore::open(&dir.path().join("yw.db")).await.unwrap());
@@ -244,6 +265,7 @@ impl World {
             channels: notify.channels,
             link_inbox: notify.link_inbox,
             public_url: notify.public_url,
+            tokens,
             ..fakes.dependencies()
         };
         let app = Arc::new(UseCases::new(&deps));

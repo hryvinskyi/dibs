@@ -1,9 +1,14 @@
 //! The admin routes: adding members, rotating and revoking tokens, applying settings, forcing a
 //! release, and the refusal every other role gets from each of them whatever it sends.
 
+use std::sync::Arc;
+
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 
+use yw_app::fakes::CountingTokens;
+use yw_app::ports::TokenGenerator;
+use yw_app::token::SecretToken;
 use yw_domain::member::Role;
 
 use crate::support::{Person, World, assert_error, request, two_repositories};
@@ -136,6 +141,41 @@ async fn a_token_is_revoked_by_its_prefix_once() {
             .await;
         assert_error(&missing, StatusCode::NOT_FOUND, "not_found");
     }
+}
+
+/// Secrets as an older release issued them: `dibs_` before the random part.
+#[derive(Default)]
+struct OlderMarkerTokens(CountingTokens);
+
+impl TokenGenerator for OlderMarkerTokens {
+    fn generate(&self) -> SecretToken {
+        let secret = self.0.generate();
+        let random = secret.expose().strip_prefix("yw_").unwrap();
+        SecretToken::parse(&format!("dibs_{random}")).unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_token_of_the_older_marker_authenticates_and_is_revoked_by_its_prefix() {
+    let world = World::with_tokens(Arc::new(OlderMarkerTokens::default())).await;
+    let alice = world.project("acme", "alice").await;
+    let bob = world.member(&alice, "bob", Role::Member).await;
+    assert!(bob.token.starts_with("dibs_"), "{}", bob.token);
+    let me = world.get(&bob, "/v1/me").await;
+    assert_eq!(me.status, StatusCode::OK, "{}", me.body);
+    assert_eq!(me.body["member"]["handle"], "bob");
+    let prefix = &bob.token["dibs_".len().."dibs_".len() + 8];
+    let revoked = world
+        .delete(&alice, &format!("/v1/admin/tokens/dibs_{prefix}"))
+        .await;
+    assert_eq!(revoked.status, StatusCode::OK, "{}", revoked.body);
+    assert_eq!(revoked.body["token"]["prefix"], prefix);
+    assert_eq!(revoked.body["token"]["member"], "bob");
+    assert_error(
+        &world.get(&bob, "/v1/me").await,
+        StatusCode::UNAUTHORIZED,
+        "unauthorized",
+    );
 }
 
 #[tokio::test]

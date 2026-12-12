@@ -126,7 +126,7 @@ variable, or remove it.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `YW_DATABASE` | none; required | The path of the SQLite database file. Created by `admin init` when it does not exist. |
+| `YW_DATABASE` | none; required | The path of the SQLite database file. Created by `admin init` when it does not exist. When it names a `yw.db` that does not exist and a `dibs.db` sits beside it, every command but `restore` opens that `dibs.db`, logs at start-up that it does, and never renames it. |
 | `YW_LISTEN` | `0.0.0.0:8080` | The address and port to listen on. |
 | `YW_TRUST_PROXY` | `0` | `1` to take the client's address from a proxy; needs `YW_TRUSTED_PROXIES`. |
 | `YW_TRUSTED_PROXIES` | none | The proxies' addresses, comma-separated, each an IP or a CIDR block (`172.31.250.0/24`). |
@@ -370,7 +370,10 @@ those older than 30 days too. The newest snapshot is never deleted, however old 
   is written under a hidden temporary name, flushed to disk and renamed, so a file with a final name is whole. A crash
   in the middle can leave a hidden `.yw-<UTC timestamp>.db.partial` file; the next snapshot removes such a file once
   it is more than an hour old.
-- Only files of that name form are counted or deleted; the directory may hold other files.
+- Only files of that name form are counted or deleted; the directory may hold other files. Snapshots named
+  `dibs-<UTC timestamp>.db` (and their `.dibs-…partial` files), written before 0.2.0, belong to the same series: they
+  are ordered by their timestamp with the `yw-` ones, count toward `YW_SNAPSHOT_KEEP` and the 30 days, and are deleted
+  like them.
 - `yw-server admin snapshot` writes one now (and applies the retention). The server logs each snapshot's size and
   duration.
 - Snapshots on the same disk as the database protect against a mistake, not against losing the machine. Copy the
