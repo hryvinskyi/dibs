@@ -69,6 +69,12 @@ wrong signature, or an archive that does not match, installs nothing. The new bi
 put in its place in one step. On Windows a running `yw.exe` cannot be overwritten, so it is renamed to
 `yw.old.exe` first and deleted the next time `yw` starts.
 
+`yw` also answers to its older name, `dibs`, and `--version` prints the name it was run by. Run as `dibs` from a
+directory that holds no `yw`, it first copies itself to `yw` there; on macOS and Linux `dibs` then becomes a link to
+`yw`. When it cannot write that directory, it prints one warning and runs the command all the same. When `yw` and
+`dibs` are two separate files in one directory (always on Windows), `self-update` run under either name replaces both;
+a file it cannot replace gets one warning and does not fail the update.
+
 It needs to write into the directory `yw` is installed in. When that directory is not yours (a system directory, a
 package manager's), it refuses and tells you to install the new release with the install script into a directory you
 own. Like the install script, it downloads from a process, so macOS sets no quarantine attribute on what it installs.

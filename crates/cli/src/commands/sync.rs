@@ -298,7 +298,16 @@ async fn install_recommended(latest: Version, policy: BackgroundUpdate, ctx: &Co
         return notify_only(&latest);
     }
     match self_update::install(Wanted::Exactly(latest.clone()), ctx).await {
-        Ok(Updated::Installed { from, to }) => format!("Updated yw from {from} to {to}."),
+        Ok(Updated::Installed {
+            from,
+            to,
+            other_kept,
+        }) => {
+            let kept = other_kept.map_or_else(String::new, |kept| {
+                format!(" {}", crate::failure::sentence(&kept.to_string()))
+            });
+            format!("Updated yw from {from} to {to}.{kept}")
+        }
         Ok(Updated::Current(version)) => format!("yw {version} is installed."),
         Err(failure) => {
             tracing::debug!(

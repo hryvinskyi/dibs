@@ -298,6 +298,67 @@ fn a_session_starts_with_the_brief_as_context() {
     assert!(brief.contains("alice, areas api:search"), "{brief}");
 }
 
+/// The built binary, copied into `dir` as `dibs`, the program a plugin from before the rename
+/// starts.
+fn installed_as_dibs(dir: &Path) -> std::path::PathBuf {
+    let dibs = dir.join(format!("dibs{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(env!("CARGO_BIN_EXE_yw"), &dibs).unwrap();
+    dibs
+}
+
+#[test]
+fn a_session_whose_plugin_starts_dibs_hears_first_to_switch_plugins_and_is_otherwise_guarded_alike()
+{
+    let setup = Setup::new();
+    let api = setup.api();
+    setup.claim("alice", &api, "gh:acme/api#6", &["billing"]);
+    let bin = tempfile::tempdir().unwrap();
+    let dibs = installed_as_dibs(bin.path());
+    let by_dibs = |event: &str, stdin: &str| {
+        let mut command = assert_cmd::Command::new(&dibs);
+        command.env_remove("YW_OFF").env_remove("DIBS_OFF");
+        setup.as_person("bob", &api, &mut command);
+        reply(
+            &command
+                .args(["hook", "claude-code", event])
+                .write_stdin(stdin.to_owned())
+                .timeout(Duration::from_secs(60))
+                .output()
+                .unwrap(),
+        )
+    };
+    let brief_of = |answer: &Value| {
+        answer["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap_or_else(|| panic!("no brief: {answer}"))
+            .to_owned()
+    };
+    let start = hook_input("SessionStart", &api, json!({"source": "startup"}));
+    let brief = brief_of(&by_dibs("session-start", &start));
+    let (first, rest) = brief.split_once('\n').unwrap();
+    assert!(first.contains("install the yw plugin"), "{first}");
+    assert!(first.contains("uninstall the dibs plugin"), "{first}");
+    let by_yw = brief_of(&reply(&setup.hook("bob", &api, "session-start", &start)));
+    assert_eq!(rest, by_yw, "the rest is the brief yw gives");
+    let edit = write_of(&api, "src/billing/a.rs");
+    let checked = by_dibs("pre-tool-use", &edit);
+    assert_eq!(decision(&checked), Some("deny"), "{checked}");
+    let reason = |answer: &Value| {
+        answer["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .unwrap_or_default()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert_eq!(
+        reason(&checked),
+        reason(&setup.write("bob", &api, "src/billing/a.rs")),
+        "an edit is judged as yw judges it; only the id each refusal gets differs"
+    );
+}
+
 #[test]
 fn an_unreachable_server_is_one_warning_and_then_a_minute_without_requests() {
     let setup = Setup::new();
@@ -517,6 +578,51 @@ fn doctor_lists_claude_code_with_what_it_carries() {
     assert_eq!(
         host["capabilities"]["push_to_idle"], true,
         "through its channel, once a session opts in"
+    );
+}
+
+#[test]
+fn doctor_finds_the_plugin_under_whichever_name_the_marketplace_was_added_with() {
+    let setup = Setup::new();
+    let api = setup.api();
+    let plugins_at = |present: &[&str]| {
+        let home = tempfile::tempdir().unwrap();
+        for dir in present {
+            fs::create_dir_all(home.path().join(dir)).unwrap();
+        }
+        let out = setup
+            .yw("bob", &api)
+            .args(["doctor", "--json"])
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let host = report["hosts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|host| host["id"] == "claude-code")
+            .cloned()
+            .unwrap();
+        let probe = host["installed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|probe| probe["what"].as_str().unwrap().contains("plugins"))
+            .cloned()
+            .unwrap_or_else(|| panic!("{host}"));
+        assert_eq!(probe["found"], true, "{probe}");
+        (home, probe["at"].as_str().map(std::path::PathBuf::from))
+    };
+    let (home, at) = plugins_at(&[".claude/plugins/cache/dibs"]);
+    assert_eq!(at, Some(home.path().join(".claude/plugins/cache/dibs")));
+    let (home, at) = plugins_at(&[".claude/plugins/cache/yw", ".claude/plugins/cache/dibs"]);
+    assert_eq!(
+        at,
+        Some(home.path().join(".claude/plugins/cache/yw")),
+        "the marketplace under the new name first"
     );
 }
 

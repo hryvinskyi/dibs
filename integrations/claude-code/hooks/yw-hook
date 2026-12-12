@@ -5,8 +5,17 @@
 # A hook must never stop the person's work because yw is missing, outdated or broken, and Claude
 # Code reads exit status 2 as a refusal. So this script exits 0 for every event but the one that
 # asks for a worktree:
-#   - without a yw on the PATH it gives the install hint: as a line for the person for the
-#     `check-binary` event, on standard error for every other event;
+#   - it starts only `yw`, never `dibs`, the program's older name, for an event. Without a yw on
+#     the PATH and with a dibs on it, it runs `dibs --version` once, before anything else: a dibs
+#     of the new program adds yw beside itself when it runs, so the PATH is looked at again and
+#     a yw found there now is used for the event as if it had been there from the start. Switched
+#     off, it skips that step, so it starts nothing and creates nothing;
+#   - without a yw on the PATH even then, it gives a hint: as a line for the person for the
+#     `check-binary` event, on standard error for every other event. The version dibs named
+#     chooses it: a dibs older than the plugin's `metadata.min_binary` is told to run
+#     `dibs self-update`, which installs the new program; a newer one could not add yw to its
+#     directory, so the hint names the install script. With no dibs either, it is the install
+#     hint;
 #   - when yw ends with any status but 0, its output is dropped and one warning is printed in
 #     its place;
 #   - `check-binary`, an event of this script alone, compares the plugin's `metadata.min_binary`
@@ -38,9 +47,10 @@ message() {
   printf '{"systemMessage":"%s"}\n' "$1"
 }
 
-# switched_off: whether YW_OFF switches yw off on this machine, as yw itself reads it.
+# switched_off: whether YW_OFF switches yw off on this machine, as yw itself reads it; DIBS_OFF
+# is read in its place when YW_OFF is unset or empty.
 switched_off() {
-  case $(printf '%s' "${YW_OFF-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]') in
+  case $(printf '%s' "${YW_OFF:-${DIBS_OFF-}}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]') in
     1 | true | yes | on) return 0 ;;
     *) return 1 ;;
   esac
@@ -158,6 +168,16 @@ own_worktree() {
   exit 0
 }
 
+# Without a yw on the PATH, a dibs on it is asked its version, the one time it is run: the new
+# program adds yw beside itself whenever it starts as dibs, so yw may be on the PATH afterwards.
+# Switched off, nothing is asked, and a missing yw gets the plain install hint.
+older_found=
+older_installed=
+if ! switched_off && ! command -v yw >/dev/null 2>&1 && command -v dibs >/dev/null 2>&1; then
+  older_found=1
+  older_installed=$(dibs --version 2>/dev/null | version_in)
+fi
+
 if [ "$event" = worktree-create ]; then
   input=$(cat)
   if usable; then
@@ -209,8 +229,23 @@ case $event in
     ;;
 esac
 
+# missing_hint: what to do without a yw on the PATH, chosen by the version the dibs on it named
+# (`older_installed`, empty when dibs named none), or the install hint without a dibs.
+missing_hint() {
+  if [ -z "$older_found" ]; then
+    printf 'yw: the yw command is not installed or not on the PATH, so this session is not coordinated. Install it: %s' "$install_url"
+    return
+  fi
+  needed=$(needed_version)
+  if [ -n "$older_installed" ] && [ -n "$needed" ] && older "$older_installed" "$needed"; then
+    printf 'yw: this plugin runs yw, and only dibs %s is installed, so this session is not coordinated. Run dibs self-update in a terminal: it installs the new release as yw.' "$older_installed"
+  else
+    printf 'yw: this plugin runs yw, and only dibs is on the PATH: yw could not be added to its directory, so this session is not coordinated. Install yw with the install script into a directory you own: %s' "$install_url"
+  fi
+}
+
 if ! command -v yw >/dev/null 2>&1; then
-  hint="yw: the yw command is not installed or not on the PATH, so this session is not coordinated. Install it: $install_url"
+  hint=$(missing_hint)
   if [ "$event" = check-binary ]; then
     switched_off || message "$hint"
   else

@@ -860,6 +860,18 @@ fn run_with(
     off: bool,
     pushes: bool,
 ) -> HookAnswer {
+    run_started_as(world, host, event, input, off, pushes, false)
+}
+
+fn run_started_as(
+    world: &World,
+    host: &str,
+    event: &str,
+    input: &[u8],
+    off: bool,
+    pushes: bool,
+    by_older_name: bool,
+) -> HookAnswer {
     let guard = Guard::new(world, world);
     guard.answer(
         &registry(),
@@ -869,6 +881,7 @@ fn run_with(
             input,
             switched_off: off,
             pushes,
+            by_older_name,
         },
     )
 }
@@ -2158,6 +2171,32 @@ fn the_brief_names_a_newer_release_the_server_recommends() {
         .unwrap()
         .to_owned();
     assert!(brief.contains("[YW] update yw: 0.1.0 → 0.3.0"), "{brief}");
+}
+
+#[test]
+fn a_session_started_by_the_older_name_hears_first_how_to_start_yw_and_then_the_same_brief() {
+    let world = World::new();
+    let answer = run_started_as(
+        &world,
+        "neutral",
+        "session-started",
+        &input(None),
+        false,
+        false,
+        true,
+    );
+    let brief = no_objection(&answer)["context"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (first, rest) = brief.split_once('\n').unwrap();
+    assert_eq!(first, crate::wording::STARTED_BY_OLDER_NAME);
+    let by_own_name = run(&World::new(), "neutral", "session-started", &input(None));
+    assert_eq!(
+        rest,
+        no_objection(&by_own_name)["context"].as_str().unwrap(),
+        "the rest of the brief is the one the own name gets"
+    );
 }
 
 #[test]

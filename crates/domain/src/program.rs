@@ -20,6 +20,28 @@ pub fn is_name(name: &str) -> bool {
     NAMES.contains(&name)
 }
 
+/// The name the program answers to when it is started from a file whose name without its
+/// extension is `stem`: that name when it is one of the program's, compared without regard to
+/// case as Windows compares file names, and the program's own name otherwise.
+pub fn started_as(stem: &str) -> &'static str {
+    NAMES
+        .into_iter()
+        .find(|name| name.eq_ignore_ascii_case(stem))
+        .unwrap_or(NAME)
+}
+
+/// The program's other name beside the one a file named `stem` carries: the older name beside
+/// its own and its own beside the older; none for a file of any other name.
+pub fn other_name(stem: &str) -> Option<&'static str> {
+    if NAME.eq_ignore_ascii_case(stem) {
+        Some(OLDER_NAME)
+    } else if OLDER_NAME.eq_ignore_ascii_case(stem) {
+        Some(NAME)
+    } else {
+        None
+    }
+}
+
 /// Which of a location's two names is in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InUse {

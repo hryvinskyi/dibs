@@ -19,12 +19,17 @@ fn wrapper() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integrations/claude-code/hooks/yw-hook")
 }
 
-/// The `PATH` with `first` in front and every directory that holds a `yw` of its own left out,
-/// so that the only `yw` the wrapper can find is the one a test puts there.
+/// The `PATH` with `first` in front and every directory that holds a `yw` or a `dibs` of its own
+/// left out, so that the only program of either name the wrapper can find is one a test puts
+/// there.
 fn path_with(first: &[&Path]) -> OsString {
     let original = std::env::var_os("PATH").unwrap_or_default();
-    let has_yw = |dir: &Path| dir.join("yw").exists() || dir.join("yw.exe").exists();
-    let kept = std::env::split_paths(&original).filter(|dir| !has_yw(dir));
+    let has_program = |dir: &Path| {
+        ["yw", "yw.exe", "dibs", "dibs.exe"]
+            .iter()
+            .any(|name| dir.join(name).exists())
+    };
+    let kept = std::env::split_paths(&original).filter(|dir| !has_program(dir));
     let dirs: Vec<PathBuf> = first
         .iter()
         .map(|dir| dir.to_path_buf())
@@ -35,8 +40,13 @@ fn path_with(first: &[&Path]) -> OsString {
 
 /// A directory holding a fake `yw`: a shell script with this body.
 fn fake_yw(body: &str) -> TempDir {
+    fake_program("yw", body)
+}
+
+/// A directory holding a fake program `name`: a shell script with this body.
+fn fake_program(name: &str, body: &str) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
-    let file = dir.path().join("yw");
+    let file = dir.path().join(name);
     fs::write(&file, format!("#!/bin/sh\n{body}\n")).unwrap();
     #[cfg(unix)]
     {
@@ -157,6 +167,171 @@ fn an_installed_yw_older_than_the_plugin_needs_gets_the_update_hint() {
     );
     let unknown = check("yw");
     assert!(line_for_the_person(&unknown).contains("did not name a version"));
+}
+
+/// A directory holding a fake `dibs` that names `version` and writes every command line it is
+/// given, one per line, to `calls` in its own directory.
+fn logging_dibs(version: &str) -> TempDir {
+    let dir = fake_program("dibs", "");
+    let calls = dir.path().join("calls");
+    fs::write(
+        dir.path().join("dibs"),
+        format!(
+            "#!/bin/sh\necho \"$*\" >> '{}'\n[ \"$1\" = --version ] && echo 'dibs {version}'\nexit 0\n",
+            calls.display()
+        ),
+    )
+    .unwrap();
+    dir
+}
+
+#[test]
+fn with_only_an_older_dibs_on_the_path_the_person_is_told_to_update_it_and_no_edit_is_refused() {
+    let cwd = tempfile::tempdir().unwrap();
+    let dibs = logging_dibs("0.0.1");
+    let path = path_with(&[dibs.path()]);
+    let check = reply(&output(run_wrapper(&path, cwd.path(), "check-binary", "")));
+    let hint = line_for_the_person(&check);
+    assert!(hint.contains("dibs self-update"), "{hint}");
+    assert!(!hint.contains("install script"), "{hint}");
+    let edit = output(run_wrapper(
+        &path,
+        cwd.path(),
+        "pre-tool-use",
+        &write_of(cwd.path(), "src/a.rs"),
+    ));
+    assert_eq!(edit.status.code(), Some(0));
+    assert_eq!(reply(&edit), Value::Null, "no decision");
+    let asked: Vec<String> = fs::read_to_string(dibs.path().join("calls"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    assert!(
+        asked.iter().all(|call| call == "--version"),
+        "dibs is asked its version and never runs a hook: {asked:?}"
+    );
+}
+
+#[test]
+fn switched_off_the_wrapper_never_starts_dibs_nor_adds_anything_beside_it() {
+    let cwd = tempfile::tempdir().unwrap();
+    let dibs = logging_dibs("0.0.1");
+    let path = path_with(&[dibs.path()]);
+    for (event, stdin) in [
+        (
+            "session-start",
+            hook_input(
+                "SessionStart",
+                cwd.path(),
+                serde_json::json!({"source": "startup"}),
+            ),
+        ),
+        ("pre-tool-use", write_of(cwd.path(), "src/a.rs")),
+    ] {
+        let mut command = run_wrapper(&path, cwd.path(), event, &stdin);
+        command.env("YW_OFF", "1");
+        let answered = output(command);
+        assert_eq!(answered.status.code(), Some(0), "{event}");
+        assert_eq!(reply(&answered), Value::Null, "{event}: no decision");
+    }
+    let names: Vec<String> = fs::read_dir(dibs.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(names, ["dibs"], "dibs never ran and nothing was added");
+}
+
+/// The program this crate built, copied into `dir` as `dibs`.
+fn built_as_dibs(dir: &Path) -> PathBuf {
+    let dibs = dir.join(format!("dibs{}", std::env::consts::EXE_SUFFIX));
+    fs::copy(env!("CARGO_BIN_EXE_yw"), &dibs).unwrap();
+    dibs
+}
+
+#[cfg(unix)]
+#[test]
+fn with_only_a_new_dibs_in_a_directory_it_cannot_write_the_hint_names_the_install_script() {
+    use std::os::unix::fs::PermissionsExt;
+    let cwd = tempfile::tempdir().unwrap();
+    let bin = tempfile::tempdir().unwrap();
+    built_as_dibs(bin.path());
+    fs::set_permissions(bin.path(), fs::Permissions::from_mode(0o555)).unwrap();
+    let writable = tempfile::tempfile_in(bin.path()).is_ok();
+    let path = path_with(&[bin.path()]);
+    let check = reply(&output(run_wrapper(&path, cwd.path(), "check-binary", "")));
+    let edit = output(run_wrapper(
+        &path,
+        cwd.path(),
+        "pre-tool-use",
+        &write_of(cwd.path(), "src/a.rs"),
+    ));
+    let names: Vec<String> = fs::read_dir(bin.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    fs::set_permissions(bin.path(), fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(!writable, "this test needs a user the directory refuses");
+    let hint = line_for_the_person(&check);
+    assert!(hint.contains("install script"), "{hint}");
+    assert!(!hint.contains("self-update"), "{hint}");
+    assert_eq!(edit.status.code(), Some(0));
+    assert_eq!(reply(&edit), Value::Null, "no decision");
+    assert_eq!(names, ["dibs"], "yw could not be added");
+}
+
+#[test]
+fn a_new_dibs_that_adds_yw_beside_itself_is_followed_by_yw_without_a_hint() {
+    let setup = Setup::new();
+    let api = setup.api();
+    let bin = tempfile::tempdir().unwrap();
+    built_as_dibs(bin.path());
+    let path = path_with(&[bin.path()]);
+    let mut command = run_wrapper(
+        &path,
+        &api,
+        "session-start",
+        &hook_input(
+            "SessionStart",
+            &api,
+            serde_json::json!({"source": "startup"}),
+        ),
+    );
+    setup.as_person("bob", &api, &mut command);
+    let started = output(command);
+    assert_eq!(started.status.code(), Some(0));
+    assert_eq!(text(&started.stderr), "", "no hint");
+    let answer = reply(&started);
+    let brief = answer["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap_or_else(|| panic!("not a coordinated session's answer: {answer}"));
+    assert!(
+        brief.starts_with("yw coordinates this checkout; you are bob."),
+        "{brief}"
+    );
+    assert!(
+        bin.path()
+            .join(format!("yw{}", std::env::consts::EXE_SUFFIX))
+            .is_file(),
+        "yw was added beside dibs"
+    );
+}
+
+#[test]
+fn dibs_off_switches_the_wrapper_off_unless_yw_off_says_otherwise() {
+    let cwd = tempfile::tempdir().unwrap();
+    let path = path_with(&[]);
+    let check = |yw_off: &str| {
+        let mut command = run_wrapper(&path, cwd.path(), "check-binary", "");
+        command.env("YW_OFF", yw_off).env("DIBS_OFF", "1");
+        reply(&output(command))
+    };
+    assert_eq!(check(""), Value::Null, "an empty YW_OFF is read as unset");
+    let on = check("0");
+    assert!(
+        line_for_the_person(&on).contains("not installed"),
+        "YW_OFF is read first: {on}"
+    );
 }
 
 /// The directory of the binary this crate built.

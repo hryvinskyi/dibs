@@ -90,6 +90,17 @@ impl ClaudeCode {
     /// there from the same constant.
     pub const WORKTREE_HOOK_TIMEOUT: Duration = WorktreeTerms::HOOK_TIMEOUT;
 
+    /// Where Claude Code keeps the plugins of yw's marketplace: under the name the marketplace
+    /// was first added with, which Claude Code keeps when the marketplace's manifest renames it.
+    /// A machine that added it as `dibs` installs the `yw` plugin under that name too.
+    pub const PLUGIN_CACHES: &'static [&'static str] =
+        &[".claude/plugins/cache/yw", ".claude/plugins/cache/dibs"];
+
+    /// What the brief says first when the plugin starts the program by its older name: the `dibs`
+    /// plugin, which the `yw` plugin of the same marketplace replaces. The marketplace is not
+    /// named: on a machine that added it as `dibs` it keeps that name.
+    pub const STARTED_BY_OLDER_NAME: &'static str = "[YW] This session's plugin still starts yw by its older name, dibs. The yw plugin replaces it: install the yw plugin from the same marketplace, then uninstall the dibs plugin.";
+
     /// Where Claude Code makes a worktree itself: `.claude/worktrees/<name>` at the top of the
     /// repository, on a new branch `worktree-<name>`.
     pub const OWN_WORKTREES: OwnWorktrees = OwnWorktrees {
@@ -133,10 +144,14 @@ impl HostAdapter for ClaudeCode {
                 meaning: "the Claude Code command line",
             },
             Probe::HomePath {
-                path: ".claude/plugins/cache/yw",
-                meaning: "plugins installed from the yw marketplace",
+                paths: Self::PLUGIN_CACHES,
+                meaning: "plugins installed from yw's marketplace",
             },
         ]
+    }
+
+    fn started_by_older_name(&self) -> &'static str {
+        Self::STARTED_BY_OLDER_NAME
     }
 
     fn push_extension(&self) -> Option<Box<dyn McpExtension>> {

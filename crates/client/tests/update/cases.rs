@@ -206,7 +206,8 @@ async fn a_signed_release_replaces_the_binary_on_every_platform() {
                 updated,
                 Updated::Installed {
                     from: Version::new(0, 1, 0),
-                    to: Version::new(0, 2, 0)
+                    to: Version::new(0, 2, 0),
+                    other_kept: None,
                 },
                 "{target} {wanted:?}"
             );

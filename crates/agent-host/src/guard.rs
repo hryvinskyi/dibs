@@ -86,6 +86,8 @@ pub struct HookRequest<'a> {
     pub switched_off: bool,
     /// Whether the session opted into pushes while it waits for its person.
     pub pushes: bool,
+    /// Whether the host's integration started the program by its older name.
+    pub by_older_name: bool,
 }
 
 /// What a hook run answers.
@@ -155,7 +157,12 @@ impl<'a> Guard<'a> {
                     GuardOutcome::silent()
                 }),
             _ if request.switched_off => GuardOutcome::silent(),
-            Ok(event) => self.decide(adapter, &event, request.pushes),
+            Ok(event) => {
+                let first = request
+                    .by_older_name
+                    .then(|| adapter.started_by_older_name());
+                self.decide(adapter, &event, request.pushes, first)
+            }
             Err(error) => GuardOutcome::notice(wording::unreadable(&error.to_string())),
         };
         HookAnswer {
@@ -181,12 +188,13 @@ impl<'a> Guard<'a> {
     }
 
     /// The outcome of one event of the host `adapter` speaks for, in a session that opted into
-    /// pushes or not.
+    /// pushes or not, the brief starting with `brief_first` when one is given.
     pub fn decide(
         &self,
         adapter: &dyn HostAdapter,
         event: &HostEvent,
         pushes: bool,
+        brief_first: Option<&'static str>,
     ) -> GuardOutcome {
         if let Some(outcome) = self.worktree_event(adapter, event, false) {
             return outcome;
@@ -211,6 +219,7 @@ impl<'a> Guard<'a> {
             session,
             now: self.clock.now(),
             push_notice,
+            brief_first,
         };
         run.event(event)
     }
@@ -224,6 +233,8 @@ struct Run<'w> {
     now: OffsetDateTime,
     /// What the brief says of pushes, when the session opted into them.
     push_notice: Option<&'static str>,
+    /// The line the brief starts with, when there is one.
+    brief_first: Option<&'static str>,
 }
 
 impl Run<'_> {
@@ -333,7 +344,10 @@ impl Run<'_> {
             newer: cache.newer_release(),
             now: self.now,
         };
-        let mut text = brief.text();
+        let mut text = self
+            .brief_first
+            .map_or_else(String::new, |first| format!("{first}\n"));
+        text.push_str(&brief.text());
         if let Some(refusal) = elsewhere {
             text.push('\n');
             text.push_str(&wording::started_where_not_the_holder(&refusal));

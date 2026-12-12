@@ -33,3 +33,24 @@ fn the_location_in_use_is_the_old_one_only_when_the_old_one_alone_exists() {
     assert_eq!(existing(InUse::Old), Some("old"));
     assert_eq!(existing(InUse::NewToCreate), None, "nothing exists to use");
 }
+
+#[test]
+fn the_program_answers_to_the_name_of_its_file_when_that_is_one_of_its_names_and_to_its_own_otherwise()
+ {
+    for (stem, name) in [
+        ("yw", "yw"),
+        ("dibs", "dibs"),
+        ("DIBS", "dibs"),
+        ("yw-dev", "yw"),
+    ] {
+        assert_eq!(started_as(stem), name, "{stem}");
+    }
+}
+
+#[test]
+fn each_name_has_the_other_as_its_twin_and_a_file_of_another_name_has_none() {
+    assert_eq!(other_name("yw"), Some("dibs"));
+    assert_eq!(other_name("dibs"), Some("yw"));
+    assert_eq!(other_name("YW"), Some("dibs"), "a Windows file name");
+    assert_eq!(other_name("yw-dev"), None);
+}

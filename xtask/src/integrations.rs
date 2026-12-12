@@ -29,6 +29,9 @@
 //! Rendering writes the value there, the file written back with its keys in order and indented by
 //! two spaces; checking fails when the file differs from that, so the file and the code cannot
 //! drift.
+//!
+//! `integrations/legacy/` holds integrations kept byte for byte as they were published, which
+//! neither rendering nor checking touches.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -43,6 +46,9 @@ pub const SOURCE: &str = "docs/agent-workflow.md";
 
 /// The directory holding one directory per integration.
 pub const INTEGRATIONS: &str = "integrations";
+
+/// The directory under [`INTEGRATIONS`] holding integrations kept as they were published.
+pub const LEGACY: &str = "legacy";
 
 /// The file each integration declares its rendered files in.
 pub const MANIFEST: &str = "workflow.toml";
@@ -132,7 +138,7 @@ pub fn render(root: &Path) -> Result<Vec<Rendered>, RenderError> {
         .map_err(|source| io_error(&integrations, source))?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
+        .filter(|path| path.is_dir() && !path.ends_with(LEGACY))
         .collect();
     dirs.sort();
     let mut rendered = Vec::new();
@@ -339,6 +345,25 @@ mod tests {
         assert!(
             write(dir.path()).unwrap().is_empty(),
             "a second run changes nothing"
+        );
+    }
+
+    #[test]
+    fn a_frozen_integration_under_legacy_is_neither_rendered_nor_checked() {
+        let dir = repo();
+        integration(dir.path(), "beta", "[[render]]\npath = \"AGENTS.md\"\n");
+        let frozen = dir.path().join(INTEGRATIONS).join("legacy/old-host");
+        fs::create_dir_all(&frozen).unwrap();
+        fs::write(frozen.join(MANIFEST), "[[render]]\npath = \"AGENTS.md\"\n").unwrap();
+        fs::write(frozen.join("AGENTS.md"), "as it was published").unwrap();
+        assert_eq!(
+            write(dir.path()).unwrap(),
+            [PathBuf::from("integrations/beta/AGENTS.md")]
+        );
+        assert!(stale(dir.path()).unwrap().is_empty());
+        assert_eq!(
+            fs::read_to_string(frozen.join("AGENTS.md")).unwrap(),
+            "as it was published"
         );
     }
 

@@ -78,6 +78,9 @@ pub enum Updated {
         from: Version,
         /// The version installed.
         to: Version,
+        /// Why the program's file under its other name in the same directory kept the version it
+        /// had, when it is a file of its own that could not be replaced.
+        other_kept: Option<UpdateError>,
     },
 }
 
@@ -148,6 +151,24 @@ pub enum UpdateError {
         /// The path looked for inside it.
         inner: String,
     },
+    /// The program's file under its other name could not be replaced beside the new binary.
+    #[error(
+        "the update installed the new yw, but {} could not be replaced and keeps the version it had; replace it with the install script ({INSTALL_URL})",
+        path.display()
+    )]
+    OtherName {
+        /// The file.
+        path: PathBuf,
+    },
+    /// The program, started under its older name, could not add itself under its own name.
+    #[error(
+        "the name yw could not be added beside dibs in {}, so the program runs there only as dibs; install yw with the install script ({INSTALL_URL})",
+        dir.display()
+    )]
+    OwnName {
+        /// The directory.
+        dir: PathBuf,
+    },
     /// The new binary could not be put in place of the installed one.
     #[error(
         "the new yw could not be put in place of the one in {}; the installed one was kept",
@@ -175,6 +196,8 @@ impl UpdateError {
             Self::Checksum { .. } => "checksum",
             Self::NoBinary { .. } => "no_binary",
             Self::Replace { .. } => "replace",
+            Self::OtherName { .. } => "other_name",
+            Self::OwnName { .. } => "own_name",
         }
     }
 
@@ -243,10 +266,11 @@ pub async fn update(
         return Err(UpdateError::Checksum { asset });
     }
     let binary = request.platform.binary_in(&archive, &asset, &version)?;
-    install::replace(&request.binary, &binary)?;
+    let other_kept = install::replace_under_both_names(&request.binary, &binary)?;
     Ok(Updated::Installed {
         from: request.installed.clone(),
         to: version,
+        other_kept,
     })
 }
 

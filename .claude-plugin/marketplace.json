@@ -10,6 +10,11 @@
       "name": "yw",
       "source": "./integrations/claude-code",
       "description": "Coordinates your edits with your team through yw: a brief when a session starts, a check before each file edit, heartbeats while you work, and the yw tools for claims and messages."
+    },
+    {
+      "name": "dibs",
+      "source": "./integrations/legacy/claude-code-dibs",
+      "description": "The plugin of yw under its older name, dibs, kept so that installations of it keep working. Install the yw plugin instead, then uninstall this one."
     }
   ]
 }

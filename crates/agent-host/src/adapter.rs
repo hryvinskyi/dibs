@@ -146,10 +146,12 @@ pub enum Probe {
         /// What it stands for, shown with the result.
         meaning: &'static str,
     },
-    /// A file or directory under the person's home directory.
+    /// A file or directory under the person's home directory, at any of several paths: the first
+    /// that exists is the one found.
     HomePath {
-        /// The path relative to the home directory, with `/` separators.
-        path: &'static str,
+        /// The paths relative to the home directory, with `/` separators, in the order they are
+        /// looked at.
+        paths: &'static [&'static str],
         /// What it stands for, shown with the result.
         meaning: &'static str,
     },
@@ -195,6 +197,12 @@ pub trait HostAdapter: Send + Sync {
     /// directly has that process as its parent.
     fn process_var(&self) -> Option<&'static str> {
         None
+    }
+
+    /// What the brief says first when the host's integration starts the program by its older
+    /// name: how to have it start the program by its own.
+    fn started_by_older_name(&self) -> &'static str {
+        crate::wording::STARTED_BY_OLDER_NAME
     }
 
     /// What the host adds to the tool server to wake a session waiting for its person: present

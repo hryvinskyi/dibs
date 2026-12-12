@@ -28,8 +28,15 @@ use crate::hosts;
 /// The most of standard input a hook reads; input beyond it is cut and fails to parse.
 const MAX_INPUT: u64 = 8 * 1024 * 1024;
 
-/// Runs one hook and answers its exit status.
-pub fn hook(host: &str, event: &str, env: &HashMap<String, String>, started: Instant) -> ExitCode {
+/// Runs one hook and answers its exit status; `by_older_name` when the host's integration started
+/// the program by its older name.
+pub fn hook(
+    host: &str,
+    event: &str,
+    env: &HashMap<String, String>,
+    started: Instant,
+    by_older_name: bool,
+) -> ExitCode {
     let mut input = Vec::new();
     if let Err(error) = std::io::stdin().take(MAX_INPUT).read_to_end(&mut input) {
         tracing::debug!(error = %error, "the hook's input could not be read");
@@ -47,6 +54,7 @@ pub fn hook(host: &str, event: &str, env: &HashMap<String, String>, started: Ins
             input: &input,
             switched_off: off,
             pushes: crate::mcp::opted_in(env.get(crate::mcp::PUSH_VAR).map(String::as_str)),
+            by_older_name,
         },
     );
     let mut stdout = std::io::stdout().lock();

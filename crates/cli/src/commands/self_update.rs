@@ -39,13 +39,21 @@ pub async fn self_update(args: SelfUpdateArgs, ctx: &Context) -> Result<(), Fail
         Some(text) => Wanted::Exactly(parse_version(text)?),
     };
     let updated = install(wanted, ctx).await?;
+    if let Updated::Installed {
+        other_kept: Some(kept),
+        ..
+    } = &updated
+    {
+        ctx.printer
+            .warn(&crate::failure::sentence(&kept.to_string()));
+    }
     let answer = match &updated {
         Updated::Current(version) => Answer {
             updated: false,
             from: version.to_string(),
             to: version.to_string(),
         },
-        Updated::Installed { from, to } => Answer {
+        Updated::Installed { from, to, .. } => Answer {
             updated: true,
             from: from.to_string(),
             to: to.to_string(),
@@ -53,7 +61,7 @@ pub async fn self_update(args: SelfUpdateArgs, ctx: &Context) -> Result<(), Fail
     };
     ctx.printer.show(&answer, || match updated {
         Updated::Current(version) => format!("yw {version} is installed; nothing to update."),
-        Updated::Installed { from, to } => format!("Updated yw from {from} to {to}."),
+        Updated::Installed { from, to, .. } => format!("Updated yw from {from} to {to}."),
     });
     Ok(())
 }

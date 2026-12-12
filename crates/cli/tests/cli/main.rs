@@ -29,6 +29,8 @@ mod messages;
 #[cfg(test)]
 mod notify;
 #[cfg(test)]
+mod older_name;
+#[cfg(test)]
 mod push;
 #[cfg(test)]
 mod report;

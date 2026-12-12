@@ -68,6 +68,9 @@ struct PushReport {
 struct ProbeReport {
     what: &'static str,
     found: bool,
+    /// Where it was found, for a probe of the home directory that found it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at: Option<PathBuf>,
 }
 
 /// Runs `yw doctor`.
@@ -160,11 +163,21 @@ fn probe_report(probe: &Probe, env: &HashMap<String, String>) -> ProbeReport {
         Probe::Program { name, meaning } => ProbeReport {
             what: meaning,
             found: on_path(name, env.get("PATH").map(String::as_str)),
+            at: None,
         },
-        Probe::HomePath { path, meaning } => ProbeReport {
-            what: meaning,
-            found: home(env).is_some_and(|home| home.join(path).exists()),
-        },
+        Probe::HomePath { paths, meaning } => {
+            let at = home(env).and_then(|home| {
+                paths
+                    .iter()
+                    .map(|path| home.join(path))
+                    .find(|path| path.exists())
+            });
+            ProbeReport {
+                what: meaning,
+                found: at.is_some(),
+                at,
+            }
+        }
     }
 }
 
@@ -255,12 +268,12 @@ fn text(report: &Report) -> String {
             );
         }
         for probe in &host.installed {
-            let _ = writeln!(
-                out,
-                "    {}: {}",
-                probe.what,
-                if probe.found { "found" } else { "not found" }
-            );
+            let found = match (&probe.at, probe.found) {
+                (Some(at), _) => format!("found at {}", at.display()),
+                (None, true) => "found".to_owned(),
+                (None, false) => "not found".to_owned(),
+            };
+            let _ = writeln!(out, "    {}: {found}", probe.what);
         }
     }
     if report.hook_p95_ms_today.is_empty() {
@@ -288,5 +301,38 @@ mod tests {
         assert!(on_path("tool", Some(&path)));
         assert!(!on_path("other", Some(&path)));
         assert!(!on_path("tool", None));
+    }
+
+    #[test]
+    fn a_home_path_probe_finds_the_first_of_its_paths_that_exists_and_names_it() {
+        let probe = Probe::HomePath {
+            paths: &[".tool/cache/yw", ".tool/cache/dibs"],
+            meaning: "plugins",
+        };
+        for (present, found) in [
+            (&[".tool/cache/dibs"][..], Some(".tool/cache/dibs")),
+            (&[".tool/cache/yw"], Some(".tool/cache/yw")),
+            (
+                &[".tool/cache/yw", ".tool/cache/dibs"],
+                Some(".tool/cache/yw"),
+            ),
+            (&[], None),
+        ] {
+            let home = tempfile::tempdir().unwrap();
+            for path in present {
+                std::fs::create_dir_all(home.path().join(path)).unwrap();
+            }
+            let env = HashMap::from([(
+                "HOME".to_owned(),
+                home.path().to_string_lossy().into_owned(),
+            )]);
+            let report = probe_report(&probe, &env);
+            assert_eq!(report.found, found.is_some(), "{present:?}");
+            assert_eq!(
+                report.at,
+                found.map(|path| home.path().join(path)),
+                "{present:?}"
+            );
+        }
     }
 }
