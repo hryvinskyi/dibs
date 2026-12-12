@@ -160,13 +160,27 @@ pub enum TokenPrefixError {
 }
 
 impl TokenPrefix {
-    /// Parses a prefix as a person types it; a leading marker of [`SECRET_MARKERS`] is accepted and
-    /// dropped.
+    /// Parses a prefix as a person types it. Text that is already 8 valid characters is the prefix
+    /// as it is, whatever characters it begins with; longer text is a marker of [`SECRET_MARKERS`]
+    /// followed by the 8 characters, and the marker is dropped.
     ///
     /// # Errors
-    /// [`TokenPrefixError::Malformed`] when the text is not 8 such characters.
+    /// [`TokenPrefixError::Malformed`] when the text is neither 8 such characters nor a marker
+    /// followed by 8 such characters.
     pub fn parse(value: &str) -> Result<Self, TokenPrefixError> {
-        let value = after_marker(value).unwrap_or(value);
+        Self::from_stored(value).or_else(|_| {
+            after_marker(value)
+                .ok_or(TokenPrefixError::Malformed)
+                .and_then(Self::from_stored)
+        })
+    }
+
+    /// Reads back a prefix exactly as it was stored: its 8 characters, which may themselves begin
+    /// with the characters of a marker, and which are never stripped.
+    ///
+    /// # Errors
+    /// [`TokenPrefixError::Malformed`] when the text is not 8 letters, digits, `_` or `-`.
+    pub fn from_stored(value: &str) -> Result<Self, TokenPrefixError> {
         if value.len() == PREFIX_CHARS && value.chars().all(is_secret_char) {
             Ok(Self(value.to_owned()))
         } else {
@@ -260,6 +274,36 @@ mod tests {
         );
         assert_eq!(
             TokenPrefix::parse("abcdefg!"),
+            Err(TokenPrefixError::Malformed)
+        );
+    }
+
+    #[test]
+    fn a_prefix_that_begins_with_a_marker_is_typed_as_it_is_or_after_a_marker() {
+        let cases: &[(&str, Option<&str>)] = &[
+            ("yw_abcde", Some("yw_abcde")),
+            ("dibs_abc", Some("dibs_abc")),
+            ("yw_yw_abcde", Some("yw_abcde")),
+            ("dibs_abcde", None),
+        ];
+        for (typed, prefix) in cases {
+            let parsed = TokenPrefix::parse(typed).ok();
+            assert_eq!(
+                parsed.as_ref().map(TokenPrefix::as_str),
+                *prefix,
+                "{typed:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_stored_prefix_is_read_back_as_it_was_written() {
+        let secret = SecretToken::parse("yw_yw_abcdefgh0123456789ABCDEFGHIJKLMNOP_-xyz").unwrap();
+        let stored = secret.prefix();
+        assert_eq!(stored.as_str(), "yw_abcde");
+        assert_eq!(TokenPrefix::from_stored(stored.as_str()), Ok(stored));
+        assert_eq!(
+            TokenPrefix::from_stored("yw_abcdefgh"),
             Err(TokenPrefixError::Malformed)
         );
     }

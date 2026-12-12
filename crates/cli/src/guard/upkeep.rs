@@ -140,7 +140,10 @@ impl DetachedSync {
 
     /// Starts `yw sync --quiet` with `args` in the background.
     fn spawn(&self, args: &[&str]) -> Result<(), PortError> {
-        let exe = std::env::current_exe().map_err(refused("Finding the yw binary"))?;
+        let exe = crate::release::program_file().map_err(|failure| {
+            tracing::debug!(error = %failure.message, "the background sync could not start");
+            PortError::Refused("Finding the yw binary failed on this machine.".to_owned())
+        })?;
         let mut command = Command::new(exe);
         command
             .args(["sync", "--quiet"])

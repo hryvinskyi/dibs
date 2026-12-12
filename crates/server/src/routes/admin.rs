@@ -223,8 +223,9 @@ struct TokenAnswer {
 }
 
 /// Revokes the project's token whose prefix is `prefix`: the 8 characters after the token's marker,
-/// given alone or after either marker a token may carry (`yw_`, or `dibs_` for a token issued
-/// under the program's older name). Revoking a revoked token changes nothing.
+/// given alone, as they are listed even when they begin with a marker's characters, or after
+/// either marker a token may carry (`yw_`, or `dibs_` for a token issued under the program's older
+/// name). Revoking a revoked token changes nothing.
 ///
 /// # Errors
 /// `forbidden` unless the caller is an admin; `not_found` for a prefix no token of the project has.

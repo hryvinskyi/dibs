@@ -3,9 +3,9 @@
 //! A client names its version in its `User-Agent` (`yw/<semver>`, or `dibs/<semver>` from a client
 //! started under the program's older name, which is judged the same). A request of the API from a
 //! client older than the oldest one accepted is answered `426 Upgrade Required`, with one sentence
-//! saying how to update, before anything else reads it. A request that names no such version — a
-//! browser, a probe, another tool — is not judged. `/v1/version` is never refused, so a client
-//! too old for everything else can still learn what to update to.
+//! saying how to update under the name the client sent, before anything else reads it. A request
+//! that names no such version — a browser, a probe, another tool — is not judged. `/v1/version` is
+//! never refused, so a client too old for everything else can still learn what to update to.
 //!
 //! What a client older than a feature cannot read is left out of what it is served: the settings
 //! of `GET /v1/me` (protected tags, branch patterns, the settings by which the server ends claims,
@@ -68,9 +68,13 @@ impl ClientReads {
     /// What a client whose `User-Agent` is `user_agent` reads: a pre-release reads what its release
     /// does (`0.1.2-rc.1` as `0.1.2`).
     pub fn of(user_agent: Option<&str>) -> Self {
-        let release = user_agent
-            .and_then(client_version)
-            .map(|client| Version::new(client.major, client.minor, client.patch));
+        let release = user_agent.and_then(client_version).map(|client| {
+            Version::new(
+                client.version.major,
+                client.version.minor,
+                client.version.patch,
+            )
+        });
         let since = |first: &Version| release.as_ref().is_none_or(|client| client >= first);
         Self {
             protected_tags: since(&PROTECTED_TAGS_SINCE),
@@ -176,8 +180,8 @@ impl ClientVersions {
     /// oldest one served.
     pub fn refusal(&self, user_agent: Option<&str>) -> Option<ApiError> {
         let min = self.min.as_ref()?;
-        let client = client_version(user_agent?)?;
-        if client >= *min {
+        let Client { program, version } = client_version(user_agent?)?;
+        if version >= *min {
             return None;
         }
         let target = self.latest.as_ref().unwrap_or(min);
@@ -186,7 +190,7 @@ impl ClientVersions {
                 StatusCode::UPGRADE_REQUIRED,
                 "client_too_old",
                 &format!(
-                    "this server serves yw {min} or newer and this yw is {client}; update it with yw self-update, or install {target} or newer from {INSTALL_URL}"
+                    "this server serves {program} {min} or newer and this {program} is {version}; update it with {program} self-update, or install {target} or newer from {INSTALL_URL}"
                 ),
             )
             .with_detail("min_client", min.to_string()),
@@ -194,17 +198,27 @@ impl ClientVersions {
     }
 }
 
-/// The version a `User-Agent` of the form `<name>/<semver>` names, where `<name>` is one of the
+/// A client of the program, as its `User-Agent` names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Client {
+    /// The name of the program the client was started as, the command it answers to.
+    pub program: &'static str,
+    /// Its version.
+    pub version: Version,
+}
+
+/// The client a `User-Agent` of the form `<name>/<semver>` names, where `<name>` is one of the
 /// program's names, followed by nothing or by a space and more; `None` for any other agent.
-pub fn client_version(user_agent: &str) -> Option<Version> {
+pub fn client_version(user_agent: &str) -> Option<Client> {
     let agent = user_agent.trim();
-    let rest = program::NAMES.into_iter().find_map(|name| {
+    let (program, rest) = program::NAMES.into_iter().find_map(|name| {
         agent
             .strip_prefix(name)
             .and_then(|rest| rest.strip_prefix('/'))
+            .map(|rest| (name, rest))
     })?;
-    let version = rest.split_whitespace().next()?;
-    Version::parse(version).ok()
+    let version = Version::parse(rest.split_whitespace().next()?).ok()?;
+    Some(Client { program, version })
 }
 
 /// Answers an API request from a client older than the oldest one served with the refusal, and
@@ -241,10 +255,11 @@ mod tests {
 
     #[test]
     fn only_an_agent_under_one_of_the_programs_names_names_a_version() {
-        assert_eq!(client_version("yw/0.3.1"), Some(version("0.3.1")));
-        assert_eq!(client_version("dibs/0.3.1"), Some(version("0.3.1")));
+        let named = |agent: &str| client_version(agent).map(|client| client.version);
+        assert_eq!(named("yw/0.3.1"), Some(version("0.3.1")));
+        assert_eq!(named("dibs/0.3.1"), Some(version("0.3.1")));
         assert_eq!(
-            client_version("yw/1.2.0-rc.1 (x86_64-unknown-linux-gnu)"),
+            named("yw/1.2.0-rc.1 (x86_64-unknown-linux-gnu)"),
             Some(version("1.2.0-rc.1"))
         );
         for other in [
@@ -255,22 +270,30 @@ mod tests {
             "acme-yw/0.3.1",
             "",
         ] {
-            assert_eq!(client_version(other), None, "{other}");
+            assert_eq!(named(other), None, "{other}");
         }
     }
 
     #[test]
-    fn a_client_below_the_oldest_served_is_refused_with_how_to_update() {
+    fn a_client_below_the_oldest_served_is_refused_with_how_to_update_under_its_own_name() {
         let gate = versions(Some("0.4.0"), Some("0.5.2"));
-        let refusal = gate.refusal(Some("yw/0.3.9")).unwrap();
-        assert_eq!(refusal.status(), StatusCode::UPGRADE_REQUIRED);
-        assert_eq!(refusal.code(), "client_too_old");
-        let message = refusal.message();
-        assert!(message.contains("0.4.0 or newer"), "{message}");
-        assert!(message.contains("this yw is 0.3.9"), "{message}");
-        assert!(message.contains("yw self-update"), "{message}");
-        assert!(message.contains("install 0.5.2 or newer"), "{message}");
-        assert!(message.ends_with('.'), "{message}");
+        for name in ["yw", "dibs"] {
+            let refusal = gate.refusal(Some(&format!("{name}/0.3.9"))).unwrap();
+            assert_eq!(refusal.status(), StatusCode::UPGRADE_REQUIRED);
+            assert_eq!(refusal.code(), "client_too_old");
+            let message = refusal.message();
+            assert!(message.contains("0.4.0 or newer"), "{message}");
+            assert!(
+                message.contains(&format!("this {name} is 0.3.9")),
+                "{message}"
+            );
+            assert!(
+                message.contains(&format!("update it with {name} self-update")),
+                "{message}"
+            );
+            assert!(message.contains("install 0.5.2 or newer"), "{message}");
+            assert!(message.ends_with('.'), "{message}");
+        }
         assert!(
             versions(Some("0.4.0"), None)
                 .refusal(Some("yw/0.4.0-rc.1"))

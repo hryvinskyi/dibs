@@ -17,10 +17,11 @@ use std::collections::BTreeSet;
 
 use time::OffsetDateTime;
 
-use yw_app::named::{AuthorName, NamedSummary};
+use yw_app::named::NamedSummary;
 use yw_app::use_cases::InboxView;
 use yw_domain::ids::ThreadId;
 use yw_domain::message::{Importance, Recipients};
+use yw_domain::program::Sender;
 
 use crate::ui::links::{ConversationView, LinkContext, PersonView, TicketView};
 
@@ -73,8 +74,15 @@ impl ConversationSummary {
         }
     }
 
-    /// The text a list's filter matches against: the subject, the author, the recipients and the
-    /// full reference of the ticket.
+    /// Who started it, by the word the screens name them with.
+    pub(crate) fn sender(&self) -> Sender<'_> {
+        self.author
+            .as_ref()
+            .map_or(Sender::Program, |person| Sender::Member(&person.handle))
+    }
+
+    /// The text a list's filter matches against: the subject, who started it, the recipients and
+    /// the full reference of the ticket.
     pub(crate) fn text(&self) -> String {
         let subject: String = self
             .subject
@@ -83,13 +91,8 @@ impl ConversationSummary {
             .iter()
             .map(|piece| piece.text.as_str())
             .collect();
-        let author = self
-            .author
-            .as_ref()
-            .map_or(AuthorName::DIBS, |person| person.handle.as_str());
-        [subject.as_str(), author]
+        [subject, self.sender().to_string()]
             .into_iter()
-            .map(str::to_owned)
             .chain(
                 self.recipients
                     .iter()
@@ -153,7 +156,7 @@ pub(crate) fn count_unread_among_people<'a>(
 mod tests {
     use time::macros::datetime;
 
-    use yw_app::named::NamedThread;
+    use yw_app::named::{AuthorName, NamedThread};
     use yw_app::records::ThreadRecord;
     use yw_domain::handle::Handle;
     use yw_domain::ids::MemberId;

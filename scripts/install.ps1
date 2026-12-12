@@ -1,6 +1,8 @@
 # Installs the yw command line from a release: picks the archive for this machine, checks it
 # against the release's SHA256SUMS, and puts yw.exe in %LOCALAPPDATA%\Programs\yw, which it adds
-# to your user PATH. A copy of it, dibs.exe, goes beside it.
+# to your user PATH. A copy of it, dibs.exe, goes beside it. Where an older install already put
+# dibs.exe in %LOCALAPPDATA%\Programs\dibs and there is no Programs\yw, it installs there instead,
+# so that the dibs on your PATH is the new one.
 #
 #   irm https://github.com/hryvinskyi/yardwright/releases/latest/download/install.ps1 | iex
 #
@@ -14,7 +16,8 @@
 #
 # Environment (each DIBS_ variable is read when its YW_ twin is unset or empty):
 #   YW_VERSION       the release to install (1.2.3 or v1.2.3); the latest when absent; or DIBS_VERSION
-#   YW_INSTALL_DIR   where yw.exe and dibs.exe go (default: %LOCALAPPDATA%\Programs\yw);
+#   YW_INSTALL_DIR   where yw.exe and dibs.exe go (default: %LOCALAPPDATA%\Programs\yw, or
+#                    %LOCALAPPDATA%\Programs\dibs when it holds dibs.exe and Programs\yw does not);
 #                    or DIBS_INSTALL_DIR
 #   YW_RELEASE_URL   where releases are downloaded from, laid out as GitHub lays them out
 #                    (default: https://github.com/hryvinskyi/yardwright/releases); or DIBS_RELEASE_URL
@@ -29,6 +32,9 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $ProgressPreference = 'SilentlyContinue'
+# Whether this is Windows, read the same way in Windows PowerShell and in PowerShell 6 and later.
+# Unblock-File, which clears the mark Windows sets on a downloaded file, runs only there.
+$onWindows = [Environment]::OSVersion.Platform -eq [PlatformID]::Win32NT
 
 function Stop-Install([string]$Message) {
     throw "yw install: $Message"
@@ -64,7 +70,20 @@ if ([string]::IsNullOrWhiteSpace($InstallDir)) {
     if ([string]::IsNullOrWhiteSpace($env:LOCALAPPDATA)) {
         Stop-Install 'LOCALAPPDATA is not set; pass -InstallDir or set YW_INSTALL_DIR.'
     }
-    $InstallDir = Join-Path $env:LOCALAPPDATA 'Programs\yw'
+    $programs = Join-Path $env:LOCALAPPDATA 'Programs'
+    $InstallDir = Join-Path $programs 'yw'
+    $older = Join-Path $programs 'dibs'
+    if (-not (Test-Path -LiteralPath $InstallDir -PathType Container) -and (Test-Path -LiteralPath (Join-Path $older 'dibs.exe') -PathType Leaf)) {
+        $InstallDir = $older
+        Write-Host "Found $older, so installing there."
+    }
+}
+
+# The scope whose PATH this script reads and changes. YW_PATH_SCOPE=Process confines the change to
+# this process, which is how the script is run under test.
+$pathScope = 'User'
+if ($env:YW_PATH_SCOPE -eq 'Process') {
+    $pathScope = 'Process'
 }
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
@@ -144,7 +163,7 @@ try {
 
     $unpacked = Join-Path $work 'unpacked'
     Expand-Archive -LiteralPath $zip -DestinationPath $unpacked
-    $binary = Join-Path $unpacked "yw-$Version-$target\yw.exe"
+    $binary = Join-Path (Join-Path $unpacked "yw-$Version-$target") 'yw.exe'
     if (-not (Test-Path -LiteralPath $binary)) {
         Stop-Install "$archive holds no yw.exe."
     }
@@ -164,7 +183,9 @@ try {
         }
     }
     Copy-Item -LiteralPath $binary -Destination $installed
-    Unblock-File -LiteralPath $installed
+    if ($onWindows) {
+        Unblock-File -LiteralPath $installed
+    }
 
     # dibs.exe is a copy of yw.exe. The copy is made under a temporary name and renamed over the
     # old dibs.exe, so that one of the two is always there; a running dibs.exe is renamed out of
@@ -173,7 +194,9 @@ try {
     $dibsNew = Join-Path $InstallDir 'dibs.new.exe'
     $dibsOld = Join-Path $InstallDir 'dibs.old.exe'
     Copy-Item -LiteralPath $installed -Destination $dibsNew -Force
-    Unblock-File -LiteralPath $dibsNew
+    if ($onWindows) {
+        Unblock-File -LiteralPath $dibsNew
+    }
     try {
         Move-Item -LiteralPath $dibsNew -Destination $dibs -Force
     } catch {
@@ -190,11 +213,12 @@ try {
     }
     Write-Host "Installed $installed, and $dibs, a copy of it."
 
-    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    $userPath = [Environment]::GetEnvironmentVariable('Path', $pathScope)
     if ($null -eq $userPath) {
         $userPath = ''
     }
-    $entries = @($userPath -split ';' | Where-Object { $_ -ne '' })
+    $separator = [string][IO.Path]::PathSeparator
+    $entries = @($userPath -split [regex]::Escape($separator) | Where-Object { $_ -ne '' })
     $onPath = $false
     foreach ($item in $entries) {
         if ($item.TrimEnd('\') -ieq $InstallDir.TrimEnd('\')) {
@@ -202,9 +226,9 @@ try {
         }
     }
     if (-not $onPath) {
-        $newPath = ($entries + $InstallDir) -join ';'
-        [Environment]::SetEnvironmentVariable('Path', $newPath, 'User')
-        $env:Path = "$env:Path;$InstallDir"
+        $newPath = ($entries + $InstallDir) -join $separator
+        [Environment]::SetEnvironmentVariable('Path', $newPath, $pathScope)
+        $env:Path = "$env:Path$separator$InstallDir"
         Write-Host "Added $InstallDir to your user PATH; terminals that are already open need restarting."
     }
     Write-Host 'Next: yw login --server <url>, inside a checkout that has a .yw.toml.'

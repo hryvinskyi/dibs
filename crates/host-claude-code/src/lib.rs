@@ -90,11 +90,14 @@ impl ClaudeCode {
     /// there from the same constant.
     pub const WORKTREE_HOOK_TIMEOUT: Duration = WorktreeTerms::HOOK_TIMEOUT;
 
-    /// Where Claude Code keeps the plugins of yw's marketplace: under the name the marketplace
-    /// was first added with, which Claude Code keeps when the marketplace's manifest renames it.
-    /// A machine that added it as `dibs` installs the `yw` plugin under that name too.
-    pub const PLUGIN_CACHES: &'static [&'static str] =
-        &[".claude/plugins/cache/yw", ".claude/plugins/cache/dibs"];
+    /// Where Claude Code keeps the `yw` plugin: `<marketplace>/<plugin>` under its plugin cache,
+    /// the marketplace under the name it was first added with, which Claude Code keeps when the
+    /// marketplace's manifest renames it. A machine that added it as `dibs` has the `yw` plugin
+    /// under that name too; the `dibs` plugin kept there is the older one and does not count.
+    pub const PLUGIN_CACHES: &'static [&'static str] = &[
+        ".claude/plugins/cache/yw/yw",
+        ".claude/plugins/cache/dibs/yw",
+    ];
 
     /// What the brief says first when the plugin starts the program by its older name: the `dibs`
     /// plugin, which the `yw` plugin of the same marketplace replaces. The marketplace is not
@@ -145,7 +148,7 @@ impl HostAdapter for ClaudeCode {
             },
             Probe::HomePath {
                 paths: Self::PLUGIN_CACHES,
-                meaning: "plugins installed from yw's marketplace",
+                meaning: "the yw plugin installed from its marketplace",
             },
         ]
     }

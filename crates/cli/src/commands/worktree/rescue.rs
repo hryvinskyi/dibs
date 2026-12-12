@@ -295,6 +295,26 @@ impl WorktreeGit {
     }
 }
 
+/// The latest of the rescue `branches` of the worktree `name`, by the time in its name and not by
+/// the whole name, whichever prefix it carries. When two share a time, the one under the prefix
+/// branches are made under wins. A branch under no known prefix is not a rescue of `name`.
+pub fn newest_rescue(name: &WorktreeName, branches: Vec<String>) -> Option<String> {
+    branches
+        .into_iter()
+        .filter_map(|branch| {
+            let (rank, time) = RESCUE_PREFIXES
+                .iter()
+                .enumerate()
+                .find_map(|(rank, prefix)| {
+                    let time = branch.strip_prefix(&format!("{prefix}{name}-"))?;
+                    Some((RESCUE_PREFIXES.len() - rank, time.to_owned()))
+                })?;
+            Some(((time, rank), branch))
+        })
+        .max_by(|(left, _), (right, _)| left.cmp(right))
+        .map(|(_, branch)| branch)
+}
+
 /// `yw/rescue/<name>-<yyyymmddThhmmss>`, the time in UTC.
 pub fn rescue_branch(name: &WorktreeName, at: OffsetDateTime) -> String {
     let at = at.to_offset(UtcOffset::UTC);
@@ -333,6 +353,33 @@ mod tests {
                 .unwrap(),
             "It committed 7 untracked files: a, b, c, d, e and 2 more; look at them before you push the branch."
         );
+    }
+
+    #[test]
+    fn the_newest_rescue_is_the_latest_by_time_under_either_prefix_and_the_new_prefix_wins_a_tie() {
+        let name = WorktreeName::parse("worktree1").unwrap();
+        let newest = |branches: &[&str]| {
+            newest_rescue(&name, branches.iter().map(|b| (*b).to_owned()).collect())
+        };
+        assert_eq!(
+            newest(&[
+                "yw/rescue/worktree1-20260110T080000",
+                "dibs/rescue/worktree1-20260210T080000",
+            ])
+            .as_deref(),
+            Some("dibs/rescue/worktree1-20260210T080000"),
+            "a later time under the older prefix beats an earlier one under the new prefix"
+        );
+        assert_eq!(
+            newest(&[
+                "dibs/rescue/worktree1-20260210T080000",
+                "yw/rescue/worktree1-20260210T080000",
+            ])
+            .as_deref(),
+            Some("yw/rescue/worktree1-20260210T080000"),
+            "on equal times the new prefix wins"
+        );
+        assert_eq!(newest(&[]), None);
     }
 
     #[test]

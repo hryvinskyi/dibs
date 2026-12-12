@@ -5,8 +5,10 @@
 //! server opens `dibs.db`. A server upgraded on its data directory goes on serving its data that
 //! way, and an older server started on the same directory opens the same file. Nothing renames,
 //! moves or copies a database file, and a new database is only ever created under the configured
-//! name.
+//! name. A file named after the program therefore has a second name beside it, the program's other
+//! name, under which the same database may be served.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use yw_domain::program::{self, InUse};
@@ -41,6 +43,22 @@ impl DatabaseFile {
             served,
             in_place_of,
         }
+    }
+
+    /// The database's file under the program's other name beside `database`, when `database` is
+    /// named after the program: `dibs.db` beside `yw.db` and `yw.db` beside `dibs.db`; none for a
+    /// file of any other name.
+    pub fn other_name(database: &Path) -> Option<PathBuf> {
+        let [own, older] = program::NAMES.map(file_name);
+        let name = database.file_name()?;
+        let other = if name == OsStr::new(&own) {
+            older
+        } else if name == OsStr::new(&older) {
+            own
+        } else {
+            return None;
+        };
+        Some(database.with_file_name(other))
     }
 
     /// Logs, when the file served stands in for the configured one, which file is served.

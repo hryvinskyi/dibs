@@ -610,20 +610,22 @@ fn doctor_finds_the_plugin_under_whichever_name_the_marketplace_was_added_with()
             .as_array()
             .unwrap()
             .iter()
-            .find(|probe| probe["what"].as_str().unwrap().contains("plugins"))
+            .find(|probe| probe["what"].as_str().unwrap().contains("yw plugin"))
             .cloned()
             .unwrap_or_else(|| panic!("{host}"));
-        assert_eq!(probe["found"], true, "{probe}");
-        (home, probe["at"].as_str().map(std::path::PathBuf::from))
+        let at = probe["at"].as_str().map(std::path::PathBuf::from);
+        assert_eq!(probe["found"], at.is_some(), "{probe}");
+        (home, at)
     };
-    let (home, at) = plugins_at(&[".claude/plugins/cache/dibs"]);
-    assert_eq!(at, Some(home.path().join(".claude/plugins/cache/dibs")));
-    let (home, at) = plugins_at(&[".claude/plugins/cache/yw", ".claude/plugins/cache/dibs"]);
-    assert_eq!(
-        at,
-        Some(home.path().join(".claude/plugins/cache/yw")),
-        "the marketplace under the new name first"
-    );
+    for found in [
+        ".claude/plugins/cache/dibs/yw",
+        ".claude/plugins/cache/yw/yw",
+    ] {
+        let (home, at) = plugins_at(&[found]);
+        assert_eq!(at, Some(home.path().join(found)), "{found}");
+    }
+    let (_home, at) = plugins_at(&[".claude/plugins/cache/dibs/dibs"]);
+    assert_eq!(at, None, "the older plugin alone is not the yw plugin");
 }
 
 /// The answer to a `WorktreeCreate` asking for the worktree `name`, from `cwd`, by `handle`.

@@ -54,3 +54,15 @@ fn each_name_has_the_other_as_its_twin_and_a_file_of_another_name_has_none() {
     assert_eq!(other_name("YW"), Some("dibs"), "a Windows file name");
     assert_eq!(other_name("yw-dev"), None);
 }
+
+#[test]
+fn the_program_is_shown_by_its_name_and_a_member_who_holds_one_of_its_names_with_a_mark() {
+    for (sender, shown) in [
+        (Sender::Program, "yw"),
+        (Sender::Member("alice"), "alice"),
+        (Sender::Member("yw"), "yw (member)"),
+        (Sender::Member("dibs"), "dibs (member)"),
+    ] {
+        assert_eq!(sender.to_string(), shown, "{sender:?}");
+    }
+}

@@ -3,7 +3,11 @@
 //! A restore never replaces a database: it refuses a target that exists, and a target whose
 //! write-ahead log or shared-memory file is still there, since SQLite would replay a stale log into
 //! the restored file. It holds the target's lock for its whole run, so it refuses while a server
-//! serves the target, and no server starts on the target until it is done. The snapshot is copied
+//! serves the target, and no server starts on the target until it is done. A target under one of
+//! the database's two names (`yw.db`, `dibs.db`) also has the lock of the other name beside it
+//! held, and the restore refuses while either is held: a server serves `dibs.db` in place of a
+//! missing `yw.db`, so the two names stand for one database, and a restore under either name waits
+//! for every server on that pair. The snapshot is copied
 //! under a hidden temporary name beside the target, opened there and brought up to the current
 //! schema, closed, and only then renamed to the target, so the target appears whole and migrated
 //! or not at all. The snapshot itself is never written to.
@@ -16,6 +20,7 @@ use thiserror::Error;
 
 use yw_store_sqlite::{OpenError, SqliteStore};
 
+use crate::database_file::DatabaseFile;
 use crate::hold::{DatabaseHold, HoldError};
 use crate::snapshot::sync_parent;
 
@@ -39,7 +44,8 @@ pub enum RestoreError {
         "{0} exists; a restore writes a new database and never replaces one, so move it away first"
     )]
     TargetExists(PathBuf),
-    /// A server, or another restore or migration, holds the target.
+    /// A server, or another restore or migration, holds the target or, for a target named after
+    /// the program, the file under the program's other name beside it.
     #[error(
         "a running server or another restore holds {0}; stop it first, a restore is done offline"
     )]
@@ -62,11 +68,10 @@ pub enum RestoreError {
 /// # Errors
 /// [`RestoreError`] saying why nothing was restored; the target does not exist afterwards.
 pub async fn restore(snapshot: &Path, target: &Path) -> Result<Restored, RestoreError> {
-    let hold = match DatabaseHold::take(target) {
-        Ok(hold) => hold,
-        Err(HoldError::Held { .. }) => return Err(RestoreError::Held(target.to_owned())),
-        Err(error) => return Err(RestoreError::Lock(target.to_owned(), error)),
-    };
+    let target_hold = hold(target)?;
+    let other_name_hold = DatabaseFile::other_name(target)
+        .map(|other| hold(&other))
+        .transpose()?;
     for existing in [
         target.to_owned(),
         with_suffix(target, "-wal"),
@@ -85,8 +90,16 @@ pub async fn restore(snapshot: &Path, target: &Path) -> Result<Restored, Restore
     if restored.is_err() {
         remove_database(&temporary);
     }
-    drop(hold);
+    drop((target_hold, other_name_hold));
     restored
+}
+
+/// Takes the hold on `database` for a restore.
+fn hold(database: &Path) -> Result<DatabaseHold, RestoreError> {
+    DatabaseHold::take(database).map_err(|error| match error {
+        HoldError::Held { .. } => RestoreError::Held(database.to_owned()),
+        error @ HoldError::Io { .. } => RestoreError::Lock(database.to_owned(), error),
+    })
 }
 
 async fn restore_into(

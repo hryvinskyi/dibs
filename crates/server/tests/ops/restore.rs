@@ -151,10 +151,39 @@ async fn a_restore_refuses_a_target_that_exists_or_left_a_journal() {
 }
 
 #[test]
-fn a_restore_refuses_while_a_server_holds_the_target() {
+fn a_restore_refuses_while_a_server_holds_the_target_under_either_name() {
     let place = Place::new();
     init(&place.database());
     let snapshot = snapshot(&place);
+
+    let older = Place::new();
+    let served = DatabaseHold::take(&older.path("dibs.db")).unwrap();
+    let ran = run(
+        &place.database(),
+        &[
+            "restore",
+            snapshot.to_str().unwrap(),
+            "--to",
+            older.database().to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert_eq!(
+        ran.code,
+        Some(1),
+        "a server serving dibs.db in place of a missing yw.db serves the restored yw.db at its next start: {ran:?}"
+    );
+    assert!(
+        ran.stderr
+            .contains("a running server or another restore holds"),
+        "{ran:?}"
+    );
+    assert!(
+        !older.database().exists(),
+        "the refused restore wrote nothing"
+    );
+    drop(served);
+
     let target = place.path("restored.db");
     let server = Server::spawn(&target, &[]);
     assert!(target.exists(), "the server created its database");

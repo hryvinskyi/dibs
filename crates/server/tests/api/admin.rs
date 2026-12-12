@@ -143,21 +143,32 @@ async fn a_token_is_revoked_by_its_prefix_once() {
     }
 }
 
-/// Secrets as an older release issued them: `dibs_` before the random part.
-#[derive(Default)]
-struct OlderMarkerTokens(CountingTokens);
+/// Secrets whose text starts with `start` in place of the usual marker, the random part after it.
+struct StartingWith {
+    start: &'static str,
+    tokens: CountingTokens,
+}
 
-impl TokenGenerator for OlderMarkerTokens {
+impl StartingWith {
+    fn tokens(start: &'static str) -> Arc<Self> {
+        Arc::new(Self {
+            start,
+            tokens: CountingTokens::default(),
+        })
+    }
+}
+
+impl TokenGenerator for StartingWith {
     fn generate(&self) -> SecretToken {
-        let secret = self.0.generate();
+        let secret = self.tokens.generate();
         let random = secret.expose().strip_prefix("yw_").unwrap();
-        SecretToken::parse(&format!("dibs_{random}")).unwrap()
+        SecretToken::parse(&format!("{}{random}", self.start)).unwrap()
     }
 }
 
 #[tokio::test]
 async fn a_token_of_the_older_marker_authenticates_and_is_revoked_by_its_prefix() {
-    let world = World::with_tokens(Arc::new(OlderMarkerTokens::default())).await;
+    let world = World::with_tokens(StartingWith::tokens("dibs_")).await;
     let alice = world.project("acme", "alice").await;
     let bob = world.member(&alice, "bob", Role::Member).await;
     assert!(bob.token.starts_with("dibs_"), "{}", bob.token);
@@ -167,6 +178,32 @@ async fn a_token_of_the_older_marker_authenticates_and_is_revoked_by_its_prefix(
     let prefix = &bob.token["dibs_".len().."dibs_".len() + 8];
     let revoked = world
         .delete(&alice, &format!("/v1/admin/tokens/dibs_{prefix}"))
+        .await;
+    assert_eq!(revoked.status, StatusCode::OK, "{}", revoked.body);
+    assert_eq!(revoked.body["token"]["prefix"], prefix);
+    assert_eq!(revoked.body["token"]["member"], "bob");
+    assert_error(
+        &world.get(&bob, "/v1/me").await,
+        StatusCode::UNAUTHORIZED,
+        "unauthorized",
+    );
+}
+
+/// A secret's random part may itself begin with the characters of a marker; its prefix is then
+/// those characters and the five after them, stored, shown and typed back as they are.
+#[tokio::test]
+async fn a_token_whose_random_part_begins_with_a_marker_authenticates_and_is_revoked_by_its_prefix()
+{
+    let world = World::with_tokens(StartingWith::tokens("yw_yw_")).await;
+    let alice = world.project("acme", "alice").await;
+    let bob = world.member(&alice, "bob", Role::Member).await;
+    let me = world.get(&bob, "/v1/me").await;
+    assert_eq!(me.status, StatusCode::OK, "{}", me.body);
+    assert_eq!(me.body["member"]["handle"], "bob");
+    let prefix = &bob.token["yw_".len().."yw_".len() + 8];
+    assert!(prefix.starts_with("yw_"), "{prefix}");
+    let revoked = world
+        .delete(&alice, &format!("/v1/admin/tokens/{prefix}"))
         .await;
     assert_eq!(revoked.status, StatusCode::OK, "{}", revoked.body);
     assert_eq!(revoked.body["token"]["prefix"], prefix);

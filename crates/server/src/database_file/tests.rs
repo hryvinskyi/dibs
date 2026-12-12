@@ -40,3 +40,19 @@ fn the_older_file_is_served_only_in_place_of_a_missing_one_of_the_new_name() {
         );
     }
 }
+
+#[test]
+fn a_database_named_after_the_program_has_its_other_name_beside_it() {
+    let rows: [(&str, Option<&str>); 3] = [
+        ("/data/yw.db", Some("/data/dibs.db")),
+        ("/data/dibs.db", Some("/data/yw.db")),
+        ("/data/custom.db", None),
+    ];
+    for (database, other) in rows {
+        assert_eq!(
+            DatabaseFile::other_name(Path::new(database)),
+            other.map(PathBuf::from),
+            "{database}"
+        );
+    }
+}

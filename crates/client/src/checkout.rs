@@ -389,9 +389,10 @@ impl Checkout {
             .collect();
         let dirs = GitDirs::around(&self.root);
         let mut sentence = format!(
-            "{} holds {}, which yw does not read from a .yw.toml: a command in a file a branch can carry would run on the machine of every member who checks it out.",
+            "{} holds {}, which yw does not read from a {}: a command in a file a branch can carry would run on the machine of every member who checks it out.",
             self.file.display(),
-            headers.join(" and ")
+            headers.join(" and "),
+            self.file_name().to_string_lossy()
         );
         if self.config.ignored.contains(&IgnoredTable::Worktrees) {
             let home = dirs.as_ref().map_or_else(
@@ -862,6 +863,15 @@ mod tests {
         ] {
             assert!(said.contains(part), "missing '{part}' in: {said}");
         }
+
+        fs::rename(root.join(FILE_NAME), root.join(OLDER_FILE_NAME)).unwrap();
+        let older = Checkout::discover(&root).unwrap().unwrap();
+        let said = older.ignored_tables().unwrap();
+        assert!(
+            said.contains("which yw does not read from a .dibs.toml"),
+            "names the file that holds them: {said}"
+        );
+        fs::remove_file(root.join(OLDER_FILE_NAME)).unwrap();
 
         write(&root.join(FILE_NAME), API);
         let plain = Checkout::discover(&root).unwrap().unwrap();

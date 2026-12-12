@@ -33,8 +33,9 @@ use crate::ui::render::{html, see_other};
 /// The cookie that carries the browser session's secret.
 pub const SESSION_COOKIE: &str = "dibs_ui";
 
-/// The label the form token is derived under.
-const FORM_TOKEN_LABEL: &[u8] = b"yw ui form token\0";
+/// The label the form token is derived under. Pages already open in a browser post tokens
+/// derived under it, so it keeps its spelling with the session cookie's.
+const FORM_TOKEN_LABEL: &[u8] = b"dibs ui form token\0";
 
 /// A signed-in browser: the member and the secret of its session.
 #[derive(Debug, Clone)]
@@ -191,6 +192,14 @@ mod tests {
         assert!(token.chars().all(|c| c.is_ascii_hexdigit()));
         assert!(!token.contains("abcdefgh"));
         assert_ne!(token, form_token("yw_another"));
+    }
+
+    #[test]
+    fn a_page_an_earlier_release_rendered_still_posts_its_form() {
+        assert_eq!(
+            form_token("dibs_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"),
+            "696b0795729b3af742d9ed2ec5c21f992d9ec2688b8ca250a23085325fefeeb0"
+        );
     }
 
     #[test]

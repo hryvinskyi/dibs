@@ -8,9 +8,13 @@
 //!
 //! The program also answers to its older name, `dibs`. The name it was started by is read once,
 //! here, from the file name of its first argument; `--version` and `--help` name it, and every
-//! other text names `yw`. Started from a file under the older name with nothing under its own name
-//! beside it, the program adds itself there before the command runs; a failure is one line and
-//! changes nothing else.
+//! other text names `yw`. Started as `dibs` (the file the first argument names, or the first of that
+//! name on the search path) with nothing under its own name beside it, the program adds itself
+//! there before the command runs; a failure is one line and changes nothing else.
+//!
+//! The file the program runs from is found once, here, before that, and recorded for everything
+//! that needs it later in the run; once the program has added itself under its own name, that file
+//! is the one added.
 
 mod cli;
 mod commands;
@@ -26,13 +30,15 @@ mod release;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::IsTerminal;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
 use clap::error::ErrorKind;
 use clap::{CommandFactory, FromArgMatches};
 use yw_client::checkout::Checkout;
+use yw_client::update::UpdateError;
+use yw_client::update::install;
 use yw_domain::config_names::{self, ConfigNames};
 use yw_domain::program;
 
@@ -46,19 +52,27 @@ const LOG_VAR: &str = "YW_LOG";
 
 fn main() -> ExitCode {
     let started = Instant::now();
-    remove_replaced_binary();
+    let running = std::env::current_exe().ok();
+    remove_replaced_binary(running.as_deref());
     let args: Vec<OsString> = std::env::args_os().collect();
     let started_as = started_as(&args);
     let by_older_name = started_as == program::OLDER_NAME;
-    let own_name_kept = by_older_name.then(add_own_name).flatten();
     let names = config_names::resolve(
         std::env::vars_os()
             .filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?)))
             .collect(),
     );
     let mut old_names = OldNames::of(&names);
-    old_names.notices.extend(own_name_kept);
     let env = names.variables;
+    if let Some(running) = running {
+        let (program_file, said) = if by_older_name {
+            add_own_name(args.first(), &env, running)
+        } else {
+            (running, None)
+        };
+        old_names.notices.extend(said);
+        release::record_program(program_file);
+    }
     if let Some(level) = env
         .get(LOG_VAR)
         .and_then(|level| level.parse::<tracing::Level>().ok())
@@ -134,20 +148,34 @@ fn started_as(args: &[OsString]) -> &'static str {
         .map_or(program::NAME, program::started_as)
 }
 
-/// Adds the program under its own name beside the file it runs from, when that file carries the
-/// older name alone; the sentence saying why it could not, when it could not.
-fn add_own_name() -> Option<String> {
-    let running = release::running_binary().ok()?;
-    yw_client::update::install::add_own_name(&running)
-        .err()
-        .map(|error| failure::sentence(&error.to_string()))
+/// Adds the program under its own name beside the `dibs` the person started, found from `first`,
+/// the program's first argument, and the search path in `env`, when that carries the older name
+/// alone. Answers the file the program runs from afterwards, `running` unless the own name was
+/// added, and the sentence saying what the person should know: why the own name could not be
+/// added, or that the older name stays a separate copy beside it.
+fn add_own_name(
+    first: Option<&OsString>,
+    env: &HashMap<String, String>,
+    running: PathBuf,
+) -> (PathBuf, Option<String>) {
+    let search_path = env
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("PATH"))
+        .map(|(_, value)| value.as_str());
+    let started = install::started_file(first.map(OsString::as_os_str), search_path, &running);
+    let said = |error: &UpdateError| failure::sentence(&error.to_string());
+    match install::add_own_name(&started, &running) {
+        Ok(Some(added)) => (added.path, added.older_kept.as_ref().map(said)),
+        Ok(None) => (running, None),
+        Err(error) => (running, Some(said(&error))),
+    }
 }
 
 /// What the older names came to: each variable read in place of an unset new one, each ignored
 /// because its new one is set to another value, a checkout's configuration file under its older
 /// name ignored beside the new one, the program's own name that could not be added beside its
-/// older one, and, for a person, that the program was started by its older name. It is said once
-/// per run.
+/// older one (or was, beside an older name that stays a copy), and, for a person, that the program
+/// was started by its older name. It is said once per run.
 struct OldNames {
     notices: Vec<String>,
 }
@@ -203,15 +231,15 @@ impl OldNames {
 /// Deletes the binary a self-update renamed aside on Windows, which cannot delete a running
 /// executable; on the next start it no longer runs.
 #[cfg(windows)]
-fn remove_replaced_binary() {
-    if let Ok(binary) = std::env::current_exe() {
-        yw_client::update::install::remove_previous(&binary);
+fn remove_replaced_binary(running: Option<&Path>) {
+    if let Some(binary) = running {
+        install::remove_previous(binary);
     }
 }
 
 /// Nothing is left aside where a running binary can be replaced in place.
 #[cfg(not(windows))]
-fn remove_replaced_binary() {}
+fn remove_replaced_binary(_running: Option<&Path>) {}
 
 fn run(command: Command, env: HashMap<String, String>, printer: Printer) -> Result<(), Failure> {
     let cwd = std::env::current_dir()

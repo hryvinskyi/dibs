@@ -47,7 +47,7 @@ use yw_domain::worktree::{AgentKey, WorktreeName};
 use crate::commands::worktree::DEFAULT_PURPOSE;
 use crate::commands::worktree::pool::Pool;
 use crate::commands::worktree::project::ShellCommands;
-use crate::commands::worktree::rescue::{Author, WorktreeGit};
+use crate::commands::worktree::rescue::{Author, WorktreeGit, newest_rescue};
 use crate::commands::worktree::take::{Ask, TakeError, Taken, Taker};
 use crate::failure::sentence;
 use crate::guard::SystemClock;
@@ -348,10 +348,10 @@ impl WorktreePool for ClientWorktreePool {
     }
 
     fn rescued(&self, name: &WorktreeName) -> Option<String> {
-        WorktreeGit::new(self.pool.checkout().root())
-            .rescue_branches(name)
-            .into_iter()
-            .max()
+        newest_rescue(
+            name,
+            WorktreeGit::new(self.pool.checkout().root()).rescue_branches(name),
+        )
     }
 
     fn touch(

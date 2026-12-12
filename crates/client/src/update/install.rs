@@ -12,7 +12,7 @@
 //! program started from a file under the older name alone adds itself under its own name beside
 //! it. Neither ever deletes a file to make room: a new file only ever takes a name by a rename.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -129,75 +129,193 @@ fn separate_file_under_other_name(binary: &Path) -> Option<PathBuf> {
     (!same).then_some(other)
 }
 
-/// Whether the older name becomes a link to the program's own name once that is added. Windows
-/// starts no program through a link, so there the two names stay files of their own, which an
-/// update replaces together.
-const OLDER_NAME_BECOMES_LINK: bool = cfg!(unix);
-
-/// Adds the program under its own name beside `running`, the file it runs from with its links
-/// resolved, when that file carries the older name and nothing carries the own name beside it: a
-/// copy is written under a temporary name and renamed to the own name, then, where links are made,
-/// a link to it is renamed over the older name. Anything else is left as it is, at the cost of one
-/// look at the own name when the older name is already beside it.
-///
-/// # Errors
-/// [`UpdateError::OwnName`] when the directory cannot be written or a step fails; no temporary
-/// file is left, and each name holds a whole program or nothing new.
-pub fn add_own_name(running: &Path) -> Result<(), UpdateError> {
-    add_own_name_as(running, OLDER_NAME_BECOMES_LINK)
+/// The program added under its own name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Added {
+    /// The program's file under its own name, which the running program is from then on.
+    pub path: PathBuf,
+    /// Why the older name stays a separate copy beside it, when it could not be made a link.
+    pub older_kept: Option<UpdateError>,
 }
 
-/// [`add_own_name`], making the older name a link to the own name or not.
-fn add_own_name_as(running: &Path, link: bool) -> Result<(), UpdateError> {
-    let older = running
+/// The `dibs` the person started: `first`, the program's first argument, when it is a path (made
+/// absolute from the current directory); otherwise the first file of that name, or of that name
+/// with the platform's program extension, in a directory of `search_path` (made absolute the same
+/// way, since a directory of the search path may be relative); otherwise `running`,
+/// the file the program runs from.
+pub fn started_file(first: Option<&OsStr>, search_path: Option<&str>, running: &Path) -> PathBuf {
+    let Some(first) = first.filter(|first| !first.is_empty()) else {
+        return running.to_path_buf();
+    };
+    let given = Path::new(first);
+    if given.components().count() > 1 {
+        return std::path::absolute(given).unwrap_or_else(|_| given.to_path_buf());
+    }
+    let mut with_extension = first.to_os_string();
+    with_extension.push(std::env::consts::EXE_SUFFIX);
+    let names: &[&OsStr] = if std::env::consts::EXE_SUFFIX.is_empty() {
+        &[first]
+    } else {
+        &[first, &with_extension]
+    };
+    std::env::split_paths(search_path.unwrap_or_default())
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .find(|candidate| candidate.is_file())
+        .map_or_else(
+            || running.to_path_buf(),
+            |found| std::path::absolute(&found).unwrap_or(found),
+        )
+}
+
+/// What opens the program's file to be copied.
+type Open<'a> = dyn Fn(&Path) -> io::Result<fs::File> + 'a;
+
+/// What puts a link to `target`, a name in `dir`, in place of `path` in one step.
+type LinkOver<'a> = dyn Fn(&Path, &OsStr, &Path) -> io::Result<()> + 'a;
+
+/// The steps of adding the own name that touch the platform.
+struct Steps<'a> {
+    open: &'a Open<'a>,
+    /// What makes the older name a link to the own name; `None` where the platform starts no
+    /// program through a link, so there the two names stay files of their own, which an update
+    /// replaces together.
+    link_over: Option<&'a LinkOver<'a>>,
+}
+
+/// Links are made on macOS and Linux; Windows starts no program through one.
+#[cfg(unix)]
+const PLATFORM: Steps<'static> = Steps {
+    open: &open_file,
+    link_over: Some(&link_over),
+};
+
+/// Links are made on macOS and Linux; Windows starts no program through one.
+#[cfg(not(unix))]
+const PLATFORM: Steps<'static> = Steps {
+    open: &open_file,
+    link_over: None,
+};
+
+fn open_file(path: &Path) -> io::Result<fs::File> {
+    fs::File::open(path)
+}
+
+/// Adds the program under its own name beside `started`, the `dibs` the person started (see
+/// [`started_file`]), when that carries the older name and nothing carries the own name beside it.
+/// When `started` is not the program that runs from `running`, it is left alone and the own name
+/// goes beside `running` instead.
+///
+/// A `started` that is a link, where links are made, gets the own name beside it as a link to the
+/// same file, and the link and its target are left as they are. Otherwise a copy is streamed into a
+/// temporary file made in the directory first, renamed to the own name, and then, where links are
+/// made, a link to it is renamed over the older name. Anything else is left as it is, at the cost of
+/// one look at the own name when it is already there.
+///
+/// # Errors
+/// [`UpdateError::OwnName`] when the directory cannot be written or a step before the own name
+/// exists fails; no temporary file is left, and each name holds a whole program or nothing new. A
+/// failure after the own name exists fails nothing: it is answered as [`Added::older_kept`].
+pub fn add_own_name(started: &Path, running: &Path) -> Result<Option<Added>, UpdateError> {
+    add_own_name_with(started, running, &PLATFORM)
+}
+
+/// [`add_own_name`], with the platform's steps given.
+fn add_own_name_with(
+    started: &Path,
+    running: &Path,
+    steps: &Steps<'_>,
+) -> Result<Option<Added>, UpdateError> {
+    let older = started
         .file_stem()
         .and_then(|stem| stem.to_str())
         .is_some_and(|stem| program::started_as(stem) == program::OLDER_NAME);
-    let Some(own) = other_name_of(running).filter(|_| older) else {
-        return Ok(());
+    let Some(own) = other_name_of(started).filter(|_| older) else {
+        return Ok(None);
     };
     if fs::symlink_metadata(&own).is_ok() {
-        return Ok(());
+        return Ok(None);
     }
-    let dir = directory_of(running)?;
+    if started != running && !same_file(started, running) {
+        return add_own_name_with(running, running, steps);
+    }
+    let dir = directory_of(started)?;
     let failed = |error: io::Error| {
         tracing::debug!(error = %error, "the program could not be added under its own name");
         UpdateError::OwnName { dir: dir.clone() }
     };
-    let bytes = fs::read(running).map_err(failed)?;
+    let is_link = fs::symlink_metadata(started)
+        .map_err(failed)?
+        .file_type()
+        .is_symlink();
+    if is_link && steps.link_over.is_some() {
+        return match link_beside(started, &own) {
+            Ok(()) => Ok(Some(Added {
+                path: own,
+                older_kept: None,
+            })),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(None),
+            Err(error) => Err(failed(error)),
+        };
+    }
     let mut temp = tempfile::Builder::new()
         .prefix(TEMP_PREFIX)
         .tempfile_in(&dir)
         .map_err(failed)?;
-    temp.write_all(&bytes).map_err(failed)?;
+    let mut source = (steps.open)(started).map_err(failed)?;
+    io::copy(&mut source, temp.as_file_mut()).map_err(failed)?;
     temp.as_file().sync_all().map_err(failed)?;
     make_executable(temp.path()).map_err(failed)?;
     match temp.persist_noclobber(&own) {
         Ok(_) => {}
-        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
+        Err(error) if error.error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
         Err(error) => return Err(failed(error.error)),
     }
-    if link {
-        let own_name = own.file_name().map(OsString::from).unwrap_or_default();
-        link_over(&dir, &own_name, running).map_err(failed)?;
+    let older_kept = steps.link_over.and_then(|link_over| {
+        let own_name = own.file_name().unwrap_or_default();
+        link_over(&dir, own_name, started).err().map(|error| {
+            tracing::debug!(error = %error, "the older name stays a copy beside the own name");
+            UpdateError::OlderNameKept {
+                path: started.to_path_buf(),
+            }
+        })
+    });
+    Ok(Some(Added {
+        path: own,
+        older_kept,
+    }))
+}
+
+/// Whether `one` and `other` are the same file once their links are resolved; not when either
+/// cannot be resolved.
+fn same_file(one: &Path, other: &Path) -> bool {
+    match (fs::canonicalize(one), fs::canonicalize(other)) {
+        (Ok(one), Ok(other)) => one == other,
+        _ => false,
     }
-    Ok(())
+}
+
+/// Makes `path` a link to what the link `link` points to, written as `link` writes it; both lie
+/// in one directory, so a relative target names the same file from either.
+#[cfg(unix)]
+fn link_beside(link: &Path, path: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(fs::read_link(link)?, path)
+}
+
+/// No link is made where the platform starts no program through one.
+#[cfg(not(unix))]
+fn link_beside(_link: &Path, _path: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// Puts a link to `target`, a name in `dir`, in place of `path` in one step: the link is made under
 /// a temporary name and renamed over `path`.
 #[cfg(unix)]
-fn link_over(dir: &Path, target: &std::ffi::OsStr, path: &Path) -> io::Result<()> {
+fn link_over(dir: &Path, target: &OsStr, path: &Path) -> io::Result<()> {
     let link = tempfile::Builder::new()
         .prefix(TEMP_PREFIX)
         .make_in(dir, |temp| std::os::unix::fs::symlink(target, temp))?;
     link.persist(path).map(drop).map_err(|error| error.error)
-}
-
-/// No link is made where the platform starts no program through one.
-#[cfg(not(unix))]
-fn link_over(_dir: &Path, _target: &std::ffi::OsStr, _path: &Path) -> io::Result<()> {
-    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// The name the installed binary is renamed to while the new one takes its place:
@@ -426,12 +544,26 @@ mod tests {
         assert_eq!(fs::read(&other).unwrap(), b"old");
     }
 
+    /// The platform's steps, with the older name never made a link.
+    const NO_LINK: Steps<'static> = Steps {
+        open: &open_file,
+        link_over: None,
+    };
+
     #[test]
     fn where_no_link_is_made_the_older_name_alone_gets_a_copy_under_the_own_name() {
         let dir = tempfile::tempdir().unwrap();
         let running = dir.path().join("dibs");
         fs::write(&running, b"the program").unwrap();
-        add_own_name_as(&running, false).unwrap();
+        let added = add_own_name_with(&running, &running, &NO_LINK).unwrap();
+        assert_eq!(
+            added,
+            Some(Added {
+                path: dir.path().join("yw"),
+                older_kept: None,
+            }),
+            "the program's file is the one added"
+        );
         assert_eq!(fs::read(dir.path().join("yw")).unwrap(), b"the program");
         assert!(
             fs::symlink_metadata(&running)
@@ -459,7 +591,7 @@ mod tests {
         let running = dir.path().join("dibs");
         fs::write(&running, b"the program").unwrap();
         fs::write(dir.path().join("yw"), b"another build").unwrap();
-        add_own_name(&running).unwrap();
+        assert_eq!(add_own_name(&running, &running).unwrap(), None);
         assert_eq!(fs::read(dir.path().join("yw")).unwrap(), b"another build");
         assert!(
             fs::symlink_metadata(&running)
@@ -468,6 +600,148 @@ mod tests {
                 .is_file()
         );
         assert_eq!(names_in(dir.path()), ["dibs", "yw"]);
+    }
+
+    #[test]
+    fn an_older_name_that_cannot_become_a_link_leaves_the_own_name_added_and_says_it_stays_a_copy()
+    {
+        let dir = tempfile::tempdir().unwrap();
+        let running = dir.path().join("dibs");
+        fs::write(&running, b"the program").unwrap();
+        let refuse = |_: &Path, _: &std::ffi::OsStr, _: &Path| -> io::Result<()> {
+            Err(io::ErrorKind::PermissionDenied.into())
+        };
+        let steps = Steps {
+            open: &open_file,
+            link_over: Some(&refuse),
+        };
+        let added = add_own_name_with(&running, &running, &steps).unwrap();
+        assert_eq!(
+            added,
+            Some(Added {
+                path: dir.path().join("yw"),
+                older_kept: Some(UpdateError::OlderNameKept {
+                    path: running.clone()
+                }),
+            })
+        );
+        assert_eq!(fs::read(dir.path().join("yw")).unwrap(), b"the program");
+        assert!(
+            fs::symlink_metadata(&running)
+                .unwrap()
+                .file_type()
+                .is_file(),
+            "the older name stays a file of its own"
+        );
+        assert_eq!(names_in(dir.path()), ["dibs", "yw"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_older_name_that_is_a_link_gets_the_own_name_as_a_link_to_the_same_file() {
+        let root = tempfile::tempdir().unwrap();
+        let tools = root.path().join("tools");
+        let bin = root.path().join("bin");
+        fs::create_dir_all(&tools).unwrap();
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(tools.join("dibs"), b"the program").unwrap();
+        std::os::unix::fs::symlink("../tools/dibs", bin.join("dibs")).unwrap();
+        let added = add_own_name(&bin.join("dibs"), &tools.join("dibs")).unwrap();
+        assert_eq!(
+            added,
+            Some(Added {
+                path: bin.join("yw"),
+                older_kept: None,
+            })
+        );
+        assert_eq!(
+            fs::read_link(bin.join("yw")).unwrap(),
+            PathBuf::from("../tools/dibs")
+        );
+        assert_eq!(
+            fs::read_link(bin.join("dibs")).unwrap(),
+            PathBuf::from("../tools/dibs"),
+            "the link started is left as it is"
+        );
+        assert_eq!(
+            names_in(&tools),
+            ["dibs"],
+            "nothing is added beside the target"
+        );
+        assert_eq!(names_in(&bin), ["dibs", "yw"]);
+    }
+
+    #[test]
+    fn an_older_name_found_that_is_another_program_is_left_and_the_running_file_gets_the_own_name()
+    {
+        let root = tempfile::tempdir().unwrap();
+        let elsewhere = root.path().join("elsewhere");
+        let installed = root.path().join("installed");
+        fs::create_dir_all(&elsewhere).unwrap();
+        fs::create_dir_all(&installed).unwrap();
+        fs::write(elsewhere.join("dibs"), b"another program").unwrap();
+        fs::write(installed.join("dibs"), b"the program").unwrap();
+        let added =
+            add_own_name_with(&elsewhere.join("dibs"), &installed.join("dibs"), &NO_LINK).unwrap();
+        assert_eq!(added.map(|added| added.path), Some(installed.join("yw")));
+        assert_eq!(fs::read(installed.join("yw")).unwrap(), b"the program");
+        assert_eq!(names_in(&elsewhere), ["dibs"]);
+    }
+
+    #[test]
+    fn the_older_name_started_is_the_path_given_else_the_first_on_the_search_path_else_the_running_file()
+     {
+        let root = tempfile::tempdir().unwrap();
+        let file = format!("dibs{}", std::env::consts::EXE_SUFFIX);
+        let [empty, second, third] = ["empty", "second", "third"].map(|dir| root.path().join(dir));
+        for dir in [&empty, &second, &third] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        fs::write(second.join(&file), b"the program").unwrap();
+        fs::write(third.join(&file), b"the program").unwrap();
+        let running = root.path().join("running").join(&file);
+        let search = |dirs: &[&PathBuf]| std::env::join_paths(dirs).unwrap().into_string().unwrap();
+        let on_path = search(&[&empty, &second, &third]);
+        let nowhere = search(&[&empty]);
+        let dibs = std::ffi::OsStr::new("dibs");
+        assert_eq!(
+            started_file(Some(dibs), Some(&on_path), &running),
+            second.join(&file),
+            "a bare name is the first file of that name on the search path"
+        );
+        assert_eq!(
+            started_file(Some(dibs), Some(&nowhere), &running),
+            running,
+            "a bare name on no directory of the search path is the running file"
+        );
+        let given = Path::new("bin").join("dibs");
+        assert_eq!(
+            started_file(Some(given.as_os_str()), Some(&on_path), &running),
+            std::env::current_dir().unwrap().join(&given),
+            "a path is taken as given, from the current directory"
+        );
+        // A directory relative to the current one reaches the temporary directory only where one
+        // root holds both; on Windows they may sit on two drives.
+        if cfg!(unix) {
+            let here = std::env::current_dir().unwrap();
+            let relative: PathBuf = here
+                .components()
+                .skip(1)
+                .map(|_| Path::new(".."))
+                .chain(
+                    second
+                        .components()
+                        .skip(1)
+                        .map(|part| Path::new(part.as_os_str())),
+                )
+                .collect();
+            let found = started_file(Some(dibs), Some(&search(&[&relative])), &running);
+            assert!(
+                found.is_absolute() && found.is_file(),
+                "a relative directory of the search path gives the file from the current directory: {}",
+                found.display()
+            );
+        }
     }
 
     #[test]
@@ -507,5 +781,37 @@ mod tests {
         ));
         assert_eq!(fs::read(&binary).unwrap(), b"old");
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_directory_this_user_cannot_write_refuses_the_own_name_before_the_program_is_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        let dibs = bin.join("dibs");
+        fs::write(&dibs, b"the program").unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o555)).unwrap();
+        if tempfile::tempfile_in(&bin).is_ok() {
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+            eprintln!("skipped: this user writes a directory whose mode refuses writes");
+            return;
+        }
+        let opened = std::cell::Cell::new(false);
+        let open = |path: &Path| {
+            opened.set(true);
+            open_file(path)
+        };
+        let steps = Steps {
+            open: &open,
+            link_over: Some(&link_over),
+        };
+        let refused = add_own_name_with(&dibs, &dibs, &steps);
+        let after = names_in(&bin);
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(refused, Err(UpdateError::OwnName { dir: bin.clone() }));
+        assert!(!opened.get(), "the program is not read");
+        assert_eq!(after, ["dibs"]);
     }
 }

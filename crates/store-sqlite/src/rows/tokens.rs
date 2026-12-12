@@ -16,7 +16,7 @@ fn token(row: &SqliteRow) -> StoreResult<TokenRecord> {
     let f = Fields::of(row, "tokens");
     Ok(TokenRecord {
         hash: TokenHash::new(f.text("hash")?),
-        prefix: f.parse("prefix", TokenPrefix::parse)?,
+        prefix: f.parse("prefix", TokenPrefix::from_stored)?,
         member: MemberId(f.number("member_id")?),
         created_at: f.time("created_at")?,
         revoked_at: f.opt_time("revoked_at")?,

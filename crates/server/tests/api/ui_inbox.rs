@@ -531,6 +531,29 @@ async fn the_text_narrows_the_list_by_a_subject_word_and_by_a_tickets_number() {
 }
 
 #[tokio::test]
+async fn yws_notices_are_found_by_the_name_the_screens_show_it_by() {
+    let seeded = Seeded::new().await;
+    let notices = seeded.notices().await;
+    let filtered = seeded.page("/ui/inbox?tab=dibs&q=yw").await;
+    assert_eq!(
+        notices
+            .iter()
+            .filter(|notice| lists(&filtered, &format!("/ui/inbox/{notice}?tab=dibs&#38;q=yw")))
+            .count(),
+        1,
+        "the row of the notices about the claimed item: {}",
+        list(&filtered)
+    );
+    let searched = seeded.browser.get(&seeded.world, "/ui/search?q=yw").await;
+    assert_eq!(searched.status, StatusCode::OK, "{}", searched.text);
+    assert!(
+        searched.text.contains(r#"<div class="u">yw to "#),
+        "the hit names yw as the conversation's sender: {}",
+        searched.text
+    );
+}
+
+#[tokio::test]
 async fn the_inspector_links_a_message_carries_what_its_live_view_needs_and_marks_it_read() {
     let seeded = Seeded::new().await;
     let thread = seeded

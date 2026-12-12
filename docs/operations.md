@@ -224,10 +224,11 @@ it:
   against the release key built into it. On Windows the background only tells, since a download there would hold
   the hook that started the sync; the person runs `yw self-update`. A client that cannot install it (a directory
   its user cannot write to, a build without a release key) keeps running and keeps saying so.
-- **`YW_MIN_CLIENT`** is the oldest client served. An older one is answered `426 client_too_old` with a sentence
-  saying how to update. Its hooks read that as a server that cannot be reached: no decision, one warning a minute,
-  and every edit goes through, so an old client never stops anyone's work; it is simply no longer coordinated. Its
-  daily check still works, because `GET /v1/version` is never refused.
+- **`YW_MIN_CLIENT`** is the oldest client served. An older one is answered `426 client_too_old` with a sentence saying
+  how to update, under the name the client was started as: `dibs self-update` for a client that reports itself as
+  `dibs`, `yw self-update` otherwise. Its hooks read that as a server that cannot be reached: no decision, one warning a
+  minute, and every edit goes through, so an old client never stops anyone's work; it is simply no longer coordinated.
+  Its daily check still works, because `GET /v1/version` is never refused.
 
 The order of an upgrade:
 
@@ -819,7 +820,9 @@ reads, page by page, so reading them holds up no heartbeat or edit check.
 ## Restoring
 
 A restore is offline and never replaces a database: it writes a new file. It refuses while a server holds the target
-(see the lock file below), and refuses a target, or a `-wal` or `-shm` file by its name, that exists.
+(see the lock file below), and refuses a target, or a `-wal` or `-shm` file by its name, that exists. A target named
+`yw.db` or `dibs.db` is held under both names: a restore to `/data/yw.db` also refuses while a server serves
+`/data/dibs.db` in place of a missing `yw.db`.
 
 ```sh
 docker compose stop yw
@@ -1083,9 +1086,10 @@ renames that default together with the other published names, and its notes will
    file is never renamed. Without that line, it serves the file `YW_DATABASE` names.
 
 **Restoring a snapshot** writes the file `--to` names, and the server serves the file the start-up log names. While it
-serves `dibs.db`, restore into a new file. `--to /data/yw.db` is one: a `yw.db` that exists is served, so the server
-serves the restored file with no change to `YW_DATABASE`, and `dibs.db` stays where it is. Any other path needs
-`YW_DATABASE` pointed at it, as [Restoring](#restoring) describes. A `yw.db` changes the way back to 0.1.x (below).
+serves `dibs.db`, stop it and restore into a new file. `--to /data/yw.db` is one: a `yw.db` that exists is served, so
+the server serves the restored file with no change to `YW_DATABASE`, and `dibs.db` stays where it is. Any other path
+needs `YW_DATABASE` pointed at it, as [Restoring](#restoring) describes. A `yw.db` changes the way back to 0.1.x
+(below).
 
 **Secrets of the repository**, for whoever publishes releases from a copy of it: the workflows read
 `YW_RELEASE_SIGNING_KEY` and `YW_DENYLIST`, or `DIBS_RELEASE_SIGNING_KEY` and `DIBS_DENYLIST` when the new ones are not
@@ -1132,10 +1136,11 @@ sign in again with `dibs login`.
 
 A server holds `<database>.lock` (`/data/yw.db.lock`) for as long as it runs, as an exclusive advisory lock on that
 file. `restore` and `migrate` take the same lock while they run, so they refuse a database a server is serving, and a
-second server refuses it too: *another process holds the database*. The operating system releases the lock when the
-process ends, however it ends, so a crashed server leaves nothing to clean up. The lock file itself stays and is reused;
-do not delete it while a process runs. The `admin` commands only read and write rows through SQLite and do not take it,
-which is why they work against a running server.
+second server refuses it too: *another process holds the database*. A restore into `yw.db` or `dibs.db` also takes the
+lock of the other name beside it (`/data/dibs.db.lock`), creating that lock file when it is not there. The operating
+system releases the lock when the process ends, however it ends, so a crashed server leaves nothing to clean up. The
+lock file itself stays and is reused; do not delete it while a process runs. The `admin` commands only read and write
+rows through SQLite and do not take it, which is why they work against a running server.
 
 Keep the database on a local disk. Locks and SQLite's write-ahead log are unreliable on network filesystems.
 

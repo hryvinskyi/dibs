@@ -506,7 +506,11 @@ impl<P: ProjectCommands> Taker<'_, P> {
     /// unless a worktree of the pool is locked; answers it when one was started.
     fn prepare_in_background(&self, facts: &[Facts]) -> Option<WorktreeName> {
         let name = select::to_prepare(facts)?;
-        match spawn_prepare(self.pool.checkout().root(), &name) {
+        let spawned = match crate::release::program_file() {
+            Ok(exe) => spawn_prepare(&exe, self.pool.checkout().root(), &name),
+            Err(failure) => Err(std::io::Error::other(failure.message)),
+        };
+        match spawned {
             Ok(()) => {
                 (self.notes)(&format!(
                     "{name} is not prepared yet; yw started preparing it in the background."
@@ -521,10 +525,13 @@ impl<P: ProjectCommands> Taker<'_, P> {
     }
 }
 
-/// Starts `yw worktree prepare <name>` in the checkout, in a process of its own that outlives
-/// this one, with nothing of this one's open.
-fn spawn_prepare(checkout: &std::path::Path, name: &WorktreeName) -> std::io::Result<()> {
-    let exe = std::env::current_exe()?;
+/// Starts `yw worktree prepare <name>` from the program's file `exe` in the checkout, in a process
+/// of its own that outlives this one, with nothing of this one's open.
+fn spawn_prepare(
+    exe: &std::path::Path,
+    checkout: &std::path::Path,
+    name: &WorktreeName,
+) -> std::io::Result<()> {
     let mut command = Command::new(exe);
     command
         .args(["worktree", "prepare", name.as_str()])

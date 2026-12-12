@@ -111,9 +111,13 @@ jobs:
         run: |
           scripts/tests/check-clean.test.sh
           scripts/tests/check-host-names.test.sh
+          for test in integrations/*/test_hook.py; do
+            python3 -B -m unittest discover -s "$(dirname "$test")" -p test_hook.py
+          done
           scripts/tests/check-domain-deps.test.sh
           scripts/tests/package-release.test.sh
           scripts/tests/install.test.sh
+          scripts/tests/install-ps1.test.sh
       - name: No agent host is named outside the adapters
         run: scripts/check-host-names.sh
       - name: No listed word appears in the tree or the history

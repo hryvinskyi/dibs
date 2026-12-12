@@ -20,6 +20,35 @@ pub fn is_name(name: &str) -> bool {
     NAMES.contains(&name)
 }
 
+/// What a member whose handle is one of the program's names is shown with after the handle.
+/// Nothing the program writes carries it.
+const MEMBER_MARK: &str = " (member)";
+
+/// Who wrote something, as every text a person or an agent reads names them.
+///
+/// Its display is the one word for the sender: the program is shown by its name; a member by
+/// their handle, except that a member whose handle is one of the program's names, which
+/// enrolment refuses to new members but a member enrolled earlier may still hold, is shown with
+/// ` (member)` after the handle (`yw (member)`), so a member's words never read as the
+/// program's. What is stored and sent over the wire for the program stays its older name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sender<'a> {
+    /// The program, writing in a project's name.
+    Program,
+    /// A member, by handle.
+    Member(&'a str),
+}
+
+impl std::fmt::Display for Sender<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Program => f.write_str(NAME),
+            Self::Member(handle) if is_name(handle) => write!(f, "{handle}{MEMBER_MARK}"),
+            Self::Member(handle) => f.write_str(handle),
+        }
+    }
+}
+
 /// The name the program answers to when it is started from a file whose name without its
 /// extension is `stem`: that name when it is one of the program's, compared without regard to
 /// case as Windows compares file names, and the program's own name otherwise.

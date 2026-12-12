@@ -169,6 +169,16 @@ pub enum UpdateError {
         /// The directory.
         dir: PathBuf,
     },
+    /// The program added itself under its own name, but its file under the older name could not be
+    /// made a link to it.
+    #[error(
+        "the name yw was added beside {}, which stays a separate copy of it; an update replaces both, and yw is the name to run",
+        path.display()
+    )]
+    OlderNameKept {
+        /// The file under the older name.
+        path: PathBuf,
+    },
     /// The new binary could not be put in place of the installed one.
     #[error(
         "the new yw could not be put in place of the one in {}; the installed one was kept",
@@ -198,6 +208,7 @@ impl UpdateError {
             Self::Replace { .. } => "replace",
             Self::OtherName { .. } => "other_name",
             Self::OwnName { .. } => "own_name",
+            Self::OlderNameKept { .. } => "older_name_kept",
         }
     }
 

@@ -13,6 +13,7 @@ use yw_client::api::{
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
+use yw_domain::program::Sender;
 use yw_domain::radar::OverlapKind;
 use yw_domain::review::PrRef;
 
@@ -307,9 +308,9 @@ pub fn verdict_line(verdict: &PathVerdict) -> String {
 pub fn thread_line(summary: &ThreadSummary) -> String {
     let thread = &summary.thread;
     let starter = if thread.system {
-        "yw"
+        Sender::Program
     } else {
-        thread.author.as_str()
+        Sender::Member(thread.author.as_str())
     };
     let mut line = format!("#{} {} (from {starter}", thread.id, thread.subject);
     if summary.importance.is_raised() {
@@ -371,23 +372,23 @@ pub fn unacked_line(unacked: &Unacked) -> String {
     line
 }
 
-/// Who wrote a message, by name: its author's handle, or `yw` for what yw wrote in the project's
-/// name.
-fn sender_name(message: &Message) -> &str {
+/// Who wrote a message: yw for what it wrote in the project's name, otherwise its author.
+fn sender_name(message: &Message) -> Sender<'_> {
     if message.system {
-        "yw"
+        Sender::Program
     } else {
-        message.author.as_str()
+        Sender::Member(message.author.as_str())
     }
 }
 
 /// Who a message is from, as a conversation shows it: `alice (laptop/cli)`, or `yw` for what
 /// yw wrote in the project's name, which comes from no session.
 pub fn author_text(message: &Message) -> String {
+    let sender = sender_name(message);
     if message.system {
-        "yw".to_owned()
+        sender.to_string()
     } else {
-        format!("{} ({})", message.author, message.label)
+        format!("{sender} ({})", message.label)
     }
 }
 
@@ -397,9 +398,9 @@ pub fn author_text(message: &Message) -> String {
 pub fn escalation_line(escalation: &OpenEscalation) -> String {
     let arbiters: Vec<&str> = escalation.arbiters.iter().map(Handle::as_str).collect();
     let by = if escalation.raised_by_dibs {
-        "yw"
+        Sender::Program
     } else {
-        escalation.by.as_str()
+        Sender::Member(escalation.by.as_str())
     };
     format!(
         "Escalated by {by}: {} — waiting for {} (conversation #{})",
@@ -553,6 +554,13 @@ mod tests {
             escalation_line(&escalation(serde_json::json!({"raised_by_dibs": true}))),
             "Escalated by yw: work item gh:acme/api#7 \"Invoices\" — waiting for carol, dave (conversation #31)"
         );
+        assert_eq!(
+            escalation_line(&escalation(
+                serde_json::json!({"by": "yw", "raised_by_dibs": false})
+            )),
+            "Escalated by yw (member): work item gh:acme/api#7 \"Invoices\" — waiting for carol, dave (conversation #31)",
+            "a member who holds the program's name"
+        );
     }
 
     /// A conversation alice started, with `unread` unread messages and `split` merged in.
@@ -601,7 +609,7 @@ mod tests {
     }
 
     #[test]
-    fn a_conversation_yw_started_names_yw_and_not_the_author_it_is_stored_under() {
+    fn a_conversation_yw_started_names_yw_and_one_a_member_who_holds_its_name_started_marks_them() {
         let mut started = summary(0, serde_json::json!({}));
         started.thread.author = Handle::parse("dibs").unwrap();
         started.thread.system = true;
@@ -609,6 +617,44 @@ mod tests {
             thread_line(&started),
             "#4 Billing rates (from yw, urgent, 1 to ack)"
         );
+        let mut by_member = summary(0, serde_json::json!({}));
+        by_member.thread.author = Handle::parse("yw").unwrap();
+        assert_eq!(
+            thread_line(&by_member),
+            "#4 Billing rates (from yw (member), urgent, 1 to ack)"
+        );
+    }
+
+    /// Message 12 in conversation #4, written by `author`, by yw when `system`.
+    fn unacked(author: &str, system: bool) -> Unacked {
+        serde_json::from_value(serde_json::json!({
+            "thread": {
+                "id": 4, "subject": "Staging is down", "item": null, "author": "alice",
+                "to_project": false, "to": ["bob"], "created_at": "2026-03-02T09:00:00Z"
+            },
+            "message": {
+                "id": 12, "thread": 4, "author": author, "system": system, "label": "laptop/cli",
+                "body": "Hold the deploy.", "importance": "urgent", "ack_required": true,
+                "created_at": "2026-03-02T09:00:00Z"
+            }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_message_names_yw_when_yw_wrote_it_and_marks_a_member_who_holds_its_name() {
+        let by_yw = unacked("dibs", true);
+        assert_eq!(
+            unacked_line(&by_yw),
+            "- message 12 from yw in #4 Staging is down [urgent]; yw ack 12"
+        );
+        assert_eq!(author_text(&by_yw.message), "yw");
+        let by_member = unacked("yw", false);
+        assert_eq!(
+            unacked_line(&by_member),
+            "- message 12 from yw (member) in #4 Staging is down [urgent]; yw ack 12"
+        );
+        assert_eq!(author_text(&by_member.message), "yw (member) (laptop/cli)");
     }
 
     #[test]

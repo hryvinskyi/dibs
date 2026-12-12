@@ -1,11 +1,12 @@
 //! What this binary is as a release: its version, the platform whose archive it came from, the
-//! release key it trusts, and where releases are downloaded from.
+//! release key it trusts, where releases are downloaded from, and the file it runs from.
 //!
 //! The key is the minisign public key in `keys/release.pub`, compiled in. While that file holds
 //! the placeholder instead of a key, every update refuses.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use semver::Version;
 
@@ -76,20 +77,45 @@ pub fn releases_url(env: &HashMap<String, String>) -> String {
         .unwrap_or_else(|| DEFAULT_RELEASES.to_owned())
 }
 
-/// The file of the running binary, with its links resolved, which an update replaces.
+/// The file the program runs from, found once at start. A process started through a file that is
+/// renamed over while it runs cannot find its own file again (on Linux it reads as deleted), so
+/// nothing asks the operating system a second time.
+static PROGRAM: OnceLock<PathBuf> = OnceLock::new();
+
+/// Records `file` as the file the program runs from: `main` does, once, at start, after adding the
+/// program under its own name, which is the program's file from then on. A later call changes
+/// nothing.
+pub fn record_program(file: PathBuf) {
+    if PROGRAM.set(file).is_err() {
+        tracing::debug!("the file the program runs from was already recorded");
+    }
+}
+
+/// The file the program runs from, as recorded at start: what a process it starts in the
+/// background runs.
+///
+/// # Errors
+/// A configuration [`Failure`] when none was found at start.
+pub fn program_file() -> Result<PathBuf, Failure> {
+    PROGRAM.get().cloned().ok_or_else(no_binary)
+}
+
+/// The file the program runs from, with its links resolved, which an update replaces.
 ///
 /// # Errors
 /// A configuration [`Failure`] when it cannot be found.
 pub fn running_binary() -> Result<PathBuf, Failure> {
-    std::env::current_exe()
-        .and_then(std::fs::canonicalize)
-        .map_err(|error| {
-            tracing::debug!(error = %error, "the running binary could not be found");
-            Failure::config(
-                "no_binary",
-                "yw could not find the file it runs from, so it cannot update itself.",
-            )
-        })
+    std::fs::canonicalize(program_file()?).map_err(|error| {
+        tracing::debug!(error = %error, "the running binary could not be found");
+        no_binary()
+    })
+}
+
+fn no_binary() -> Failure {
+    Failure::config(
+        "no_binary",
+        "yw could not find the file it runs from, so it cannot update itself.",
+    )
 }
 
 #[cfg(test)]

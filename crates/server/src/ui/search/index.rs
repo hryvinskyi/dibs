@@ -497,12 +497,7 @@ fn conversations(corpus: &Corpus<'_>) -> Vec<Entry> {
         .iter()
         .map(|summary| {
             let conversation = ConversationSummary::of(summary, sources.links);
-            let author = conversation
-                .author
-                .as_ref()
-                .map_or(yw_app::named::AuthorName::DIBS, |person| {
-                    person.handle.as_str()
-                });
+            let author = conversation.sender().to_string();
             let to = conversation.recipients.as_ref().map_or_else(
                 || "everyone".to_owned(),
                 |people| {

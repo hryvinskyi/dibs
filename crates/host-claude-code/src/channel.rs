@@ -92,14 +92,9 @@ fn meta(pending: &Pending) -> Map<String, Value> {
             meta.insert(key.to_owned(), Value::String(value));
         }
     };
+    put("from", wording::sender_word(pending));
     match pending {
         Pending::Message(message) => {
-            let from = if message.from_dibs {
-                "yw".to_owned()
-            } else {
-                message.sender.to_string()
-            };
-            put("from", from);
             put("thread", message.thread.to_string());
             if let Some(item) = message.item {
                 put("item", item.to_string());
@@ -107,7 +102,6 @@ fn meta(pending: &Pending) -> Map<String, Value> {
             put("importance", message.importance.to_string());
         }
         Pending::Offer(_) => {
-            put("from", "yw".to_owned());
             put("importance", "urgent".to_owned());
         }
     }
@@ -215,6 +209,17 @@ mod tests {
         assert_eq!(
             ClaudeChannel.notification(&urgent(None, true)).params["meta"],
             json!({"from": "yw", "thread": "3", "importance": "urgent"})
+        );
+        let Pending::Message(mut by_member) = urgent(None, false) else {
+            unreachable!("a message")
+        };
+        by_member.sender = Handle::parse("yw").unwrap();
+        assert_eq!(
+            ClaudeChannel
+                .notification(&Pending::Message(by_member))
+                .params["meta"]["from"],
+            "member:yw",
+            "a member holding one of the program's names is never from the program"
         );
     }
 

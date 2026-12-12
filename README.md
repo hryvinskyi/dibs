@@ -30,7 +30,7 @@ A particular release: `… | sh -s -- --version 1.2.3`. Set `YW_INSTALL_DIR` to 
 link to it on macOS and Linux, a copy `dibs.exe` on Windows. Coming from `dibs` 0.1.x: run `dibs self-update`, then
 switch the Claude Code plugin, as [Upgrading from dibs](docs/operations.md#upgrading-from-dibs) describes.
 
-Windows, in PowerShell, into `%LOCALAPPDATA%\Programs\yw` (which the script adds to your user `PATH`):
+Windows, in PowerShell, into `%LOCALAPPDATA%\Programs\yw` (which the script adds to your user `PATH`), or into `%LOCALAPPDATA%\Programs\dibs` when a 0.1.x install put `dibs.exe` there and there is no `Programs\yw`:
 
 ```powershell
 irm https://github.com/hryvinskyi/yardwright/releases/latest/download/install.ps1 | iex
@@ -72,9 +72,11 @@ wrong signature, or an archive that does not match, installs nothing. The new bi
 put in its place in one step. On Windows a running `yw.exe` cannot be overwritten, so it is renamed to
 `yw.old.exe` first and deleted the next time `yw` starts.
 
-`yw` also answers to its older name, `dibs`, and `--version` prints the name it was run by. Run as `dibs` from a
-directory that holds no `yw`, it first copies itself to `yw` there; on macOS and Linux `dibs` then becomes a link to
-`yw`. When it cannot write that directory, it prints one warning and runs the command all the same. When `yw` and
+`yw` also answers to its older name, `dibs`, and `--version` prints the name it was run by. Run as `dibs` (the one your
+shell finds on your `PATH`, or the path you typed) from a directory that holds no `yw`, it first copies itself to `yw`
+there; on macOS and Linux `dibs` then becomes a link to `yw`. A `dibs` that is itself a link gets a `yw`
+beside it that links to the same file. When it cannot write that directory, it prints one warning and runs the command
+all the same; when `dibs` cannot be made a link, the warning says `dibs` stays a separate copy of `yw`. When `yw` and
 `dibs` are two separate files in one directory (always on Windows), `self-update` run under either name replaces both;
 a file it cannot replace gets one warning and does not fail the update.
 
