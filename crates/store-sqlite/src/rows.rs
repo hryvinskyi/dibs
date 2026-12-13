@@ -9,6 +9,7 @@ mod escalations;
 mod events;
 mod grant_asks;
 mod grants;
+mod item_index;
 mod items;
 mod members;
 mod notify;

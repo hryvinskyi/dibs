@@ -37,6 +37,7 @@ tower = { version = "0.5.3", features = ["timeout", "util"] }
 tower-http = { version = "0.7.1", features = ["trace", "set-header", "catch-panic"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json", "fmt"] }
+yw-search = { path = "../search" }
 
 [dev-dependencies]
 yw-app = { path = "../app", features = ["fakes"] }

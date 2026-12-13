@@ -6,7 +6,8 @@
 //! [`crate::hold`]), so a second server, a restore or a migration refuses that file meanwhile.
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
 //! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep
-//! stops, finishing a sweep it is running, the notifier stops, finishing a pass it is running and
+//! stops, finishing a sweep it is running, the search indexer stops, finishing a pass it is
+//! running, the notifier stops, finishing a pass it is running and
 //! recording what it sent, the retention stops, finishing a pass it is running, and the snapshot
 //! schedule stops, finishing a snapshot it is writing; the write-ahead log is checkpointed into
 //! the database; the store closes.
@@ -19,9 +20,11 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 
 use yw_app::Dependencies;
+use yw_app::ports::Meaning;
 use yw_app::use_cases::UseCases;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_search::Indexer;
 use yw_store_sqlite::SqliteStore;
 
 use crate::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds};
@@ -29,6 +32,7 @@ use crate::client_ip::ClientIpPolicy;
 use crate::config::Config;
 use crate::hold::{DatabaseHold, HoldError};
 use crate::http::{HttpOptions, router};
+use crate::indexing::{INDEX_EVERY, run_indexer};
 use crate::notifier::{NOTIFY_EVERY, run_notifier};
 use crate::notify::{ChannelSetupError, NotifyParts, notify_parts};
 use crate::retention::{RETAIN_EVERY, run_retention};
@@ -143,6 +147,12 @@ pub async fn serve(
     ));
     let stopping = Shutdown::new();
     let sweeper = tokio::spawn(run_sweeper(app.clone(), SWEEP_EVERY, stopping.signal()));
+    let indexer = tokio::spawn(run_indexer(
+        Arc::new(Indexer::new(store.clone(), Meaning::Off)),
+        INDEX_EVERY,
+        notifier.subscribe(),
+        stopping.signal(),
+    ));
     let sender =
         telling.then(|| tokio::spawn(run_notifier(app.clone(), NOTIFY_EVERY, stopping.signal())));
     let retention = tokio::spawn(run_retention(app.clone(), RETAIN_EVERY, stopping.signal()));
@@ -200,6 +210,9 @@ pub async fn serve(
     stopping.stop();
     if let Err(error) = sweeper.await {
         tracing::error!(error = %error, "the sweep ended abnormally");
+    }
+    if let Err(error) = indexer.await {
+        tracing::error!(error = %error, "the search indexer ended abnormally");
     }
     if let Some(sender) = sender
         && let Err(error) = sender.await

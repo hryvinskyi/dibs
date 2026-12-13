@@ -9,6 +9,8 @@ mod support;
 #[cfg(test)]
 mod admin;
 #[cfg(test)]
+mod indexing;
+#[cfg(test)]
 mod logs;
 #[cfg(test)]
 mod restore;

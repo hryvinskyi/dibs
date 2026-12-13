@@ -4017,6 +4017,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "yw-search"
+version = "0.2.0"
+dependencies = [
+ "async-trait",
+ "tempfile",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "yw-app",
+ "yw-domain",
+ "yw-store-sqlite",
+]
+
+[[package]]
 name = "yw-server"
 version = "0.2.0"
 dependencies = [
@@ -4043,6 +4058,7 @@ dependencies = [
  "yw-domain",
  "yw-fake-endpoints",
  "yw-notify",
+ "yw-search",
  "yw-store-sqlite",
 ]
 

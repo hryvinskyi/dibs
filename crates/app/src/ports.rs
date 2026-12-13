@@ -2,11 +2,16 @@
 //! implement them and the composition roots inject them; no use case names an adapter.
 
 mod notify;
+mod search;
 mod store;
 
 pub use notify::{
     ChannelRegistry, ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, PublicUrl,
     PublicUrlError, SendFailure,
+};
+pub use search::{
+    EmbedError, Embedder, IndexedText, ItemIndexRows, ItemScope, ItemSimilarity, Meaning, ModelId,
+    ModelIdError, SimilarItem, SimilarTo, SimilarityError, TextRole, Vector, VectorError,
 };
 pub use store::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,

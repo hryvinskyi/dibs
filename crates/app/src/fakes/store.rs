@@ -41,6 +41,10 @@ use yw_domain::slot::SlotBoard;
 use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
+mod index;
+
+use index::IndexState;
+
 use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
 use crate::ports::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
@@ -126,6 +130,7 @@ struct State {
     hook_reports: BTreeMap<(ProjectId, ReportDay, MemberId, MachineId), (HostName, DayCounts)>,
     pr_states: BTreeMap<(ProjectId, PrRef), (bool, OffsetDateTime)>,
     ui_sessions: BTreeMap<TokenHash, InProject<UiSessionRecord>>,
+    index: IndexState,
 }
 
 /// What an item holds beyond the facts of its record: the fields members set, its place in the
@@ -342,7 +347,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 38] = [
+        let checks: [(&'static str, bool); 39] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -374,6 +379,10 @@ impl State {
                         && self.sessions.contains_key(&(*p, c.session))
                         && c.pending.values().all(|pending| item(*p, pending.from))
                 }),
+            ),
+            (
+                "an item's index row",
+                self.index.items().all(|(p, i)| item(p, i)),
             ),
             (
                 "a dependency",

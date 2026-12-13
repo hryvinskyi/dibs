@@ -50,6 +50,7 @@ use yw_domain::slot::SlotBoard;
 use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
+use super::search::ItemIndexRows;
 use crate::item_facts::ComputedLinks;
 use crate::records::{
     AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
@@ -110,6 +111,7 @@ pub trait Tx:
     + ItemRows
     + ItemAggregateRows
     + ItemFacts
+    + ItemIndexRows
     + ClaimRows
     + RadarRows
     + DependencyRows

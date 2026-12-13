@@ -24,8 +24,9 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::dependencies::Dependencies;
 use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, EventNotifier, IdGen, LinkInbox, LinkUpdate, Outgoing,
-    SendFailure, TokenGenerator, TokenHasher,
+    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, IdGen, ItemScope,
+    ItemSimilarity, LinkInbox, LinkUpdate, ModelId, Outgoing, SendFailure, SimilarItem, SimilarTo,
+    SimilarityError, TextRole, TokenGenerator, TokenHasher, Vector,
 };
 use crate::token::{SecretToken, TokenHash};
 
@@ -258,6 +259,141 @@ impl LinkInbox for ScriptedInbox {
             .unwrap_or_else(PoisonError::into_inner)
             .pop_front()
             .unwrap_or_else(|| Ok(Vec::new()))
+    }
+}
+
+/// A model whose vectors a test chooses: a text lies on the axis of the first group of phrases it
+/// holds (compared without case), and at the origin, close to no text, when it holds none; so texts
+/// sharing no word lie together when the test puts their phrases in one group. It remembers every
+/// text it embedded and the role it was given.
+#[derive(Debug)]
+pub struct KeywordEmbedder {
+    model: ModelId,
+    axes: Vec<Vec<String>>,
+    embedded: Mutex<Vec<(String, TextRole)>>,
+}
+
+impl KeywordEmbedder {
+    /// A model of this id over these groups of phrases, one axis per group.
+    pub fn new(model: ModelId, axes: &[&[&str]]) -> Self {
+        Self {
+            model,
+            axes: axes
+                .iter()
+                .map(|phrases| phrases.iter().map(|phrase| phrase.to_lowercase()).collect())
+                .collect(),
+            embedded: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Every text embedded so far, oldest first.
+    pub fn embedded(&self) -> Vec<String> {
+        self.calls().into_iter().map(|(text, _)| text).collect()
+    }
+
+    /// Every text embedded so far with the role it was given, oldest first.
+    pub fn calls(&self) -> Vec<(String, TextRole)> {
+        self.embedded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn place(&self, text: &str) -> Result<Vector, EmbedError> {
+        let text = text.to_lowercase();
+        let axis = self
+            .axes
+            .iter()
+            .position(|phrases| phrases.iter().any(|phrase| text.contains(phrase.as_str())));
+        let mut values = vec![0.0; self.axes.len()];
+        if let Some(value) = axis.and_then(|axis| values.get_mut(axis)) {
+            *value = 1.0;
+        }
+        Vector::new(values).map_err(|error| EmbedError::Failed(Box::new(error)))
+    }
+}
+
+#[async_trait]
+impl Embedder for KeywordEmbedder {
+    fn model(&self) -> ModelId {
+        self.model.clone()
+    }
+
+    async fn embed(&self, texts: &[String], role: TextRole) -> Result<Vec<Vector>, EmbedError> {
+        self.embedded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(texts.iter().map(|text| (text.clone(), role)));
+        texts.iter().map(|text| self.place(text)).collect()
+    }
+}
+
+/// One question a [`ScriptedSimilarity`] was asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimilarityAsk {
+    /// The project.
+    pub project: ProjectId,
+    /// What similar items were looked for to.
+    pub to: SimilarTo,
+    /// Which items were looked at.
+    pub scope: ItemScope,
+    /// How many were wanted at most.
+    pub limit: usize,
+}
+
+/// Similar items as a test scripted them: every question is answered with the scripted items in
+/// the scope asked, up to the limit asked, and remembered.
+#[derive(Debug, Default)]
+pub struct ScriptedSimilarity {
+    answers: Mutex<Vec<(ItemScope, SimilarItem)>>,
+    asked: Mutex<Vec<SimilarityAsk>>,
+}
+
+impl ScriptedSimilarity {
+    /// Answers `item` with `score` to every question that looks at `scope`.
+    pub fn answer(&self, scope: ItemScope, item: SimilarItem) {
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((scope, item));
+    }
+
+    /// Every question asked so far, oldest first.
+    pub fn asked(&self) -> Vec<SimilarityAsk> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait]
+impl ItemSimilarity for ScriptedSimilarity {
+    async fn similar(
+        &self,
+        project: ProjectId,
+        to: &SimilarTo,
+        scope: ItemScope,
+        limit: usize,
+    ) -> Result<Vec<SimilarItem>, SimilarityError> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(SimilarityAsk {
+                project,
+                to: to.clone(),
+                scope,
+                limit,
+            });
+        Ok(self
+            .answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(answered, _)| *answered == scope)
+            .map(|(_, item)| *item)
+            .take(limit)
+            .collect())
     }
 }
 
