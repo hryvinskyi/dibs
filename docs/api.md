@@ -28,7 +28,9 @@ members `alice` and `bob`.
   without the protected refs and the frozen refs that are patterns (the branches named exactly stay), and the slots in
   the answers of `GET /v1/status` and the slot routes without the frozen refs that are patterns. A client older
   than 0.1.11 cannot read `release_after`, `idle_area_after`, `free_areas_at`, `grant_after` or a hot-file rule's
-  `recipe`, so `GET /v1/me` serves it the settings without them (the hot-file rules stay, without their recipes). Every
+  `recipe`, so `GET /v1/me` serves it the settings without them (the hot-file rules stay, without their recipes). A
+  client older than 0.3.0 (a pre-release of 0.3.0 reads them) cannot read `lists`, the names an item's module,
+  environment and work type take, so `GET /v1/me` serves it the settings without them. Every
   other caller gets them whole.
 - **Retries.** The `yw` command line, run by a person, gives each sending of a request 5 seconds to connect and 20
   seconds in all, so a request sent once more may take up to 40 seconds. It sends once more: a read (`GET`) whose connection timed out opening or was reset; and, only when its connection timed
@@ -103,13 +105,13 @@ cause of an internal failure and answers `internal`.
 | `400` | `invalid_json` (the body is not JSON of the shape the route expects), `invalid_query` |
 | `401` | `unauthorized` |
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
-| `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm` |
+| `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable` |
+| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted` |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted` |
+| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself` |
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
 | `500` | `internal` |
@@ -132,18 +134,28 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/sessions` | people | Register a session, or update the one of the same label. |
 | `POST /v1/heartbeat` | people | A session's sign of life, the checkout it works in and its branch, the edits its machine let through unchecked, and what it counted. |
 | `POST /v1/sessions/{id}/end` | people | A session of yours ended: the worktree holds it and its agents have end. |
-| `GET /v1/items` | any | List work items. |
-| `POST /v1/items` | any | Create a work item, or return the one a reference names. |
+| `GET /v1/items` | any | A page of work items in queue order, filtered; or the one item a reference names. |
+| `POST /v1/items` | any | Create a work item, or return the one a reference or an import key names. |
 | `PUT /v1/items` | import | Create and update the items an outside source lists, and their imported dependencies. |
-| `GET /v1/items/{id}` | any | One item and its claim. |
+| `GET /v1/items/{id}` | any | One item, its claim, and its context, within 8 KiB. |
+| `PATCH /v1/items/{id}` | people | Change an item's fields, for a reason. |
+| `POST /v1/items/{id}/move` | people | Move an item in the queue, for a reason. |
+| `POST /v1/items/{id}/holds` | people | Hold an item until something happens; waiting until another item is done records a dependency. |
+| `DELETE /v1/items/{id}/holds/{hold}` | people | Lift one of an item's holds, for a reason. |
+| `POST /v1/items/{id}/notes` | people | Add a note to an item. |
+| `POST /v1/items/{id}/stage` | people | Move a claimed item's work to another stage, for a reason. |
+| `POST /v1/items/{id}/drop` | people | Drop an open item nobody will do, for a reason. |
+| `POST /v1/items/{id}/evidence` | people | Give evidence to a completed item. |
+| `POST /v1/items/{id}/links` | people | Link an item to another. |
+| `GET /v1/items/{id}/history` | any | A page of an item's history, newest first. |
 | `POST /v1/items/{id}/dependencies` | people | Record that the item is blocked by another. |
 | `DELETE /v1/items/{id}/dependencies` | people | Remove that the item is blocked by another. |
-| `GET /v1/ready` | any | The work the caller can pick up now, and why the other open items wait. |
+| `GET /v1/ready` | any | A page of the work the caller can pick up now, and why the other open items among it wait. |
 | `POST /v1/items/{id}/claim` | people | Claim an item, or renew your claim; with `wide`, a wide claim over many areas; with `kind: "debt"`, debt work a feature may take areas from. |
 | `POST /v1/items/{id}/claim/narrow` | people | Give areas of your claim up; one another claim waits for is handed over to it. |
 | `POST /v1/items/{id}/takeover` | people | Take over another member's stale claim. |
 | `POST /v1/items/{id}/release` | people | Release your claim. |
-| `POST /v1/items/{id}/done` | people | Complete your claim. |
+| `POST /v1/items/{id}/done` | people | Complete your claim, with evidence when given. |
 | `POST /v1/items/{id}/review` | people | Record a pull request of your claim; the claim waits in review. |
 | `POST /v1/items/{id}/review/drop` | people | Remove a pull request you recorded by mistake. |
 | `POST /v1/prs/merged` | import | A pull request was merged: the claim that recorded it moves on, or completes. |
@@ -468,16 +480,136 @@ by pool and worktree, empty when it held nothing, so it may be sent again. `not_
 
 ### Items
 
-`GET /v1/items` takes optional filters, all of which must match: `status` (`open`, `claimed`, `done`, `dropped`),
-`holder` (a handle) and `ref` (an exact reference). It answers `{ "items": [item, …] }` ordered by id.
+`GET /v1/items?ref=gh%3Aacme%2Fwidgets%2342` looks one reference up: it answers `{ "items": [item] }`, or no item.
+A request that asks for no page — no `limit`, no `cursor`, and no filter but `status` and `holder` — from a caller
+that does not read pages (a `yw` client before 0.3.0, or any caller whose `User-Agent` names no `yw` version) is
+answered as before pages: every item that matches `status` and `holder`, by id, as `{ "items": [item, …] }`, with no
+other key. Otherwise it answers a page of the items in queue order (by rank, then id), every filter given matching: `stage` (one stage or several, comma-separated: `open`, `claimed`, `in_review`, `ready_for_qa`,
+`closed`), `status` (`open`, `claimed`, `done`, `dropped`), `module`, `severity`, `holder` (a handle; one no member has
+matches nothing) and `held` (`true` or `false`). `limit` is the number of items a page holds, 1 to 100, 20 unless given;
+`cursor` is the `next` of the page before.
 
-`POST /v1/items`, body `{ "ref": "gh:acme/widgets#42", "title": "Refund rounding" }` (`title` required, `ref`
-optional; an item without a reference is local). Answers `201 { "item": …, "created": true }`, or `200` with
-`"created": false` and the existing item when the reference already names one. In a project that lists its repositories, a
-person's reference that names a repository the project does not list is refused with `unlisted_repository` (`422`, so
-a typo never opens a second item beside the real one); an integration is not refused.
+```json
+{
+  "items": [
+    { …item, "stage": "claimed", "severity": "S2", "module": "billing", "environment": null, "work_type": null,
+      "holds": ["Finance decides the rule"], "link": "https://github.com/acme/widgets/issues/42" }
+  ],
+  "next": "a0.42",
+  "shrunk": false
+}
+```
 
-`GET /v1/items/{id}` answers `{ "item": item, "claim": claim | null }`; the claim may be live or stale.
+Each entry is an item with every key it has always had, and beside them its work fields. `next` is `null` on the last
+page; a cursor is opaque: pass it on as it came. A page never holds more than 16 KiB: one that would holds fewer items,
+says `"shrunk": true`, and its cursor continues after the last item it holds. `status=done` and `status=dropped` both
+read the `closed` stage, so such a page may hold fewer items than `limit` and still have a `next`. Refusals:
+`invalid_request` naming `stage`, `status`, `severity`, `held`, `limit` or `cursor`; `unknown_module`.
+
+`POST /v1/items`, body `{ "ref": "gh:acme/widgets#42", "title": "Refund rounding" }` (`title` required, the rest
+optional; an item without a reference is local). It also takes `priority` (0 to 4, default 2; it places the item in
+the queue), `severity` (`S1` to `S4`), `module`, `environment` and `work_type` (each a name the project's settings list
+under `[lists]`, else `unknown_module`, `unknown_environment` or `unknown_work_type`, whose message names the allowed
+names), `summary`, and `import_key` (an admin's key for a scripted import: a second create with the same key answers
+the item it made; a member who is not an admin is refused with `forbidden`). Unknown fields are refused. Answers
+`201 { "item": …, "created": true }`, or `200` with `"created": false` and the existing item when the import key or the
+reference already names one. In a project that lists its repositories, a person's reference that names a repository the
+project does not list is refused with `unlisted_repository` (`422`, so a typo never opens a second item beside the real
+one); an integration is not refused.
+
+`GET /v1/items/{id}` answers the item, its claim (live or stale), and its context:
+
+```json
+{
+  "item": item,
+  "claim": claim | null,
+  "context": {
+    "stage": "in_review", "severity": "S2", "module": "billing", "environment": null, "work_type": null,
+    "summary": "Refunds round half-cents down.", "link": "https://github.com/acme/widgets/issues/42",
+    "holds": [{ "id": 3, "kind": "needs_person", "text": "Finance decides the rule", "set_at": "…" }],
+    "holds_left_out": 0,
+    "pull_requests": [{ "pr": "acme/widgets#7", "state": "merged" }, { "pr": "acme/widgets#8", "state": "open" }],
+    "pull_requests_left_out": 0,
+    "links": [{ "from": 42, "to": 40, "kind": "follow_up", "at": "…" }],
+    "links_left_out": 0,
+    "footprints": [{ "repo": "default", "branch": "bob/42-refunds", "path_count": 3, "truncated": false }],
+    "footprints_left_out": 0,
+    "evidence": [{ "by": "bob", "at": "…", "head": "Verified on staging: totals match.", "size": 35 }],
+    "evidence_left_out": 0,
+    "notes": [{ "id": 9, "author": "bob", "at": "…", "text": "Reproduced with two lines of 0.005.", "published": false }],
+    "notes_left_out": 12
+  }
+}
+```
+
+`item` and `claim` keep every key they have always had. A hold's `kind` is `until_item` (with `item` and `reaches`,
+`merged` or `deployed:<environment>`), `until_commit` (`repo`, `commit`, `environment`) or `needs_person`. A pull
+request is `open` until it is reported merged or closed. `evidence` holds the first 1,000 bytes of each piece and its
+whole `size`, oldest first; `notes` are the newest first. The answer never holds more than 8 KiB: it leaves out the
+oldest notes first, then the oldest evidence, the last footprints, the last links, the oldest pull requests and the last
+holds, one at a time until it fits, and each `…_left_out` says how many of its list were left out.
+
+`PATCH /v1/items/{id}`, body `{ "severity": "S2", "module": "billing", "summary": "…", "reason": "triage" }`, changes the
+fields given: `title`, `priority`, `severity`, `module`, `environment`, `work_type` (each of the last four `null` to
+take the value away) and `summary` (an empty one takes it away). `reason`, one line of up to 300 characters, is
+required. A name off the project's lists is refused (`unknown_module`, …, naming the allowed names) and nothing changes;
+an unknown field is refused with `invalid_json`. It answers the item's fields and each field that changed:
+
+```json
+{
+  "item": { "id": 42, "title": "Refund rounding", "priority": 2, "stage": "open", "severity": "S2",
+            "module": "billing", "environment": null, "work_type": null, "summary": "…" },
+  "changes": [{ "field": "module", "before": null, "after": "billing" }]
+}
+```
+
+The change is one event `item_edited` with the reason and each value before and after; an edit that changes nothing
+records nothing.
+
+`POST /v1/items/{id}/move`, body with one place — `{ "before": 40 }`, `{ "after": 40 }`, `{ "top": true }` or
+`{ "bottom": true }` — and `reason`, moves an open item in the queue. It answers `{ "item": 42, "moved": true }`, with
+`moved: false` when the item was there already. Refusals: `invalid_request` for no place or two, `item_not_open`.
+
+`POST /v1/items/{id}/holds`, body `{ "until": { "kind": "needs_person" }, "text": "Finance decides the rule" }`, holds
+the item: it leaves the ready list, with the reason `held`, until the hold is lifted. `until` is
+`{ "kind": "until_item", "item": 40, "reaches": "merged" | "deployed:<environment>" }` (lifted when that item's pull
+request merges or its work is deployed there), `{ "kind": "until_commit", "repo": "default", "commit": "abc1234",
+"environment": "production" }` (lifted when a deployment there contains the commit) or `{ "kind": "needs_person" }`
+(lifted only by a member). It answers `201 { "recorded": "hold", "hold": hold, "existing": false }`. Waiting until
+another item is **done** — `"reaches": "done"` — is what a dependency means: it is recorded as one, and the answer is
+`200 { "recorded": "dependency", "dependency": { "item": item, "blocked_by": item, "changed": true } }`. An admin may
+give `source_key`, the key of a scripted hold: a hold sent again with the same key answers `200` with the hold it made
+and `existing: true`; a member who is not an admin is refused with `forbidden`.
+
+`DELETE /v1/items/{id}/holds/{hold}?reason=Finance%20answered` lifts a hold of any kind and answers `{ "item": 42,
+"hold": 3 }`; a hold the item does not hold is `hold_not_found` (`404`).
+
+`POST /v1/items/{id}/notes`, body `{ "text": "Reproduced with two lines of 0.005.", "publish": false }`, adds a note and
+answers `201 { "note": { "id": 9, "at": "…", "text": "…", "published": false }, "existing": false }`. `publish: true`
+means the note for the item's issue in the tracker too. An admin may give `source_key`, as for a hold.
+
+`POST /v1/items/{id}/stage`, body `{ "stage": "ready_for_qa", "reason": "merged and deployed" }`, moves a claimed item's
+work to `claimed`, `in_review` or `ready_for_qa`; another stage is `invalid_stage_move` (`409`). With `"only_from":
+["in_review"]` the move is made only from one of those stages: an item at another stays where it is, and the answer
+says so with `from` equal to `to`. It answers `{ "item": 42, "from": "claimed", "to": "ready_for_qa" }`.
+
+`POST /v1/items/{id}/drop`, body `{ "reason": "nobody needs it" }`, drops an open item and answers `{ "item": 42 }`.
+An item somebody holds is `claimed_item_cannot_be_dropped` (`409`); a closed one is `item_not_open`.
+
+`POST /v1/items/{id}/evidence`, body `{ "evidence": "Checked in production." }` (1 byte to 60,000), gives evidence to a
+completed item and answers `{ "item": 42, "recorded": true }`, with `recorded: false` when the item holds the same
+evidence already. An item that is not done is `evidence_not_accepted` (`409`).
+
+`POST /v1/items/{id}/links`, body `{ "to": 40, "kind": "same" }`, links the item to another. `kind` is `same` (the same
+work: the newer of the two is dropped when it is open, and the answer names it in `dropped`), `follow_up`, `sibling`,
+`twin`, `found_at` or `differs`. It answers `201 { "link": { "from": 42, "to": 40, "kind": "same", "at": "…" },
+"dropped": 42, "existing": false }`, or `200` with `existing: true` when the two were linked so already. A link to the
+item itself is `link_to_itself`.
+
+`GET /v1/items/{id}/history?limit=20&cursor=…` answers a page of the item's events, newest first:
+`{ "events": [event, …], "next": "118" | null, "shrunk": false }`. Each event is shaped as in the event log
+([Events](#events)). `next` reads the page of older events; it is set whenever a page is full, so the page it reads may
+be empty. A page never holds more than 16 KiB: one that would holds fewer events and says `"shrunk": true`.
 
 `PUT /v1/items` is how an integration worker feeds the project from an outside tracker (an admin may call it too). Its
 body is the whole view the worker read:
@@ -565,7 +697,8 @@ admin naming a repository the project does not list); `dropped_hints` lists `{ a
 
 ### Ready work and dependencies
 
-`GET /v1/ready` answers the caller's ready list and, beside it, every other open item with why it waits:
+`GET /v1/ready?limit=20&cursor=…` answers a page of the caller's ready list and, beside it, the other open items among
+it with why each waits:
 
 ```json
 {
@@ -577,9 +710,21 @@ admin naming a repository the project does not list); `dropped_hints` lists `{ a
       { "reason": "blocked_by", "items": [item ref] },
       { "reason": "area_held", "area": "default:billing", "holder": "bob", "item": item ref }
     ] }
-  ]
+  ],
+  "excluded_left_out": 0,
+  "next": "a0.41",
+  "shrunk": false
 }
 ```
+
+A page holds `limit` ready items (1 to 100, 20 unless given) after `cursor`, the `next` of the page before; `excluded`
+holds the open items that are not ready between them, and on the last page every one left. `next` is `null` on the last
+page. A page never holds more than 16 KiB: it leaves out the last of the items that are not ready first, one at a time,
+counting them in `excluded_left_out`; one that still would holds fewer ready items, says `"shrunk": true`, and its
+cursor continues after the last ready item it holds. A request with no `limit` and no `cursor` from a caller that
+does not read pages (a `yw` client before 0.3.0, or any caller whose `User-Agent` names no `yw` version) is answered as
+before pages: every ready item and every other open item, as `{ "ready": […], "excluded": […] }`, with no other key.
+The `yw` client always sends `limit`. Refusals: `invalid_request` naming `limit` or `cursor`.
 
 An item is weighed when it is open — not done, not dropped, not closed by its tracker. It is *ready* when no live claim
 holds it, it has no hold, nothing it waits for is still unfinished (a blocker stops blocking when it is done or closed),
@@ -765,8 +910,11 @@ holder is not told to look there (the field stays for older clients). Answers
 `{ "claim": …, "previous_holder": "bob", "dropped_areas": [], "thread_id": 31, "item": item ref, "announced": [] }`. Refusals: `not_stale` (the claim is
 live), `own_claim`, `nothing_to_take`, `area_held`, `wide_overlap`.
 
-`POST /v1/items/{id}/release` and `POST /v1/items/{id}/done` take no body and answer
-`{ "claim": claim, "item": item ref }`, the claim that ended and its item; the item is open again, or done. Refusals: `not_holder` (`403`), `no_claim` (`409`).
+`POST /v1/items/{id}/release` takes no body; `POST /v1/items/{id}/done` takes none or `{ "evidence": "…" }` (1 byte to
+60,000), the proof the work is done, which is kept on the item (`GET /v1/items/{id}` shows its start; an item done
+already takes more with `POST /v1/items/{id}/evidence`). `session_id` is accepted and ignored, as it always was; any
+other field is refused with `invalid_json`. Both answer
+`{ "claim": claim, "item": item ref }`, the claim that ended and its item; the item is open again, or done. Refusals: `not_holder` (`403`), `no_claim` (`409`), `invalid_request` for invalid evidence.
 
 A claim carries `state`: `working` while its holder works on it, `in_review` while its work waits in pull requests, with
 `review: { "prs": ["acme/api#12"], "since": "…", "more": false }` (`null` while it is worked on).

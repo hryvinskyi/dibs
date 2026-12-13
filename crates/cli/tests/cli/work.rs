@@ -2,7 +2,7 @@
 
 use time::Duration;
 
-use crate::support::{API_REMOTE, Setup, json, status, text};
+use crate::support::{API_REMOTE, Setup, json, status, text, write};
 
 #[test]
 fn an_item_is_created_claimed_listed_and_completed() {
@@ -942,5 +942,80 @@ fn a_takeover_names_the_kind_of_the_new_claim_and_a_renewal_cannot_change_it() {
             .contains("The claim was made as feature; release it and claim again to change it"),
         "{}",
         text(&changed.stderr)
+    );
+}
+
+#[test]
+fn evidence_for_an_item_already_done_is_given_to_it_instead_of_refused() {
+    let setup = Setup::new();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
+    alice(&["new", "gh:acme/api#7", "--title", "Fix billing rounding"]);
+    alice(&["claim", "gh:acme/api#7", "--area", "billing"]);
+    write(&api, "evidence.md", "Verified on staging: totals match.");
+    let done = alice(&["done", "gh:acme/api#7", "--evidence", "evidence.md"]);
+    assert_eq!(status(&done), 0, "{}", text(&done.stderr));
+
+    let bare = alice(&["done", "gh:acme/api#7"]);
+    assert_ne!(
+        status(&bare),
+        0,
+        "with no evidence there is nothing to give"
+    );
+    write(&api, "later.md", "Checked again in production.");
+    let later = alice(&["done", "gh:acme/api#7", "--evidence", "later.md", "--json"]);
+    assert_eq!(status(&later), 0, "{}", text(&later.stderr));
+    assert_eq!(json(&later)["recorded"], true, "{}", text(&later.stdout));
+
+    let shown = alice(&["item", "gh:acme/api#7", "--json"]);
+    assert_eq!(status(&shown), 0, "{}", text(&shown.stderr));
+    let heads: Vec<String> = json(&shown)["context"]["evidence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|given| given["head"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        heads,
+        [
+            "Verified on staging: totals match.",
+            "Checked again in production."
+        ]
+    );
+}
+
+#[test]
+fn a_hold_until_a_commit_names_its_repository_commit_and_environment() {
+    let setup = Setup::new();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
+    alice(&["new", "gh:acme/api#7", "--title", "Fix billing rounding"]);
+    let held = alice(&[
+        "hold",
+        "gh:acme/api#7",
+        "--until-commit",
+        "api@abc1234",
+        "--env",
+        "production",
+        "--text",
+        "Waits for the fix in production",
+        "--json",
+    ]);
+    assert_eq!(status(&held), 0, "{}", text(&held.stderr));
+    let hold = &json(&held)["hold"];
+    assert_eq!(
+        (
+            &hold["kind"],
+            &hold["repo"],
+            &hold["commit"],
+            &hold["environment"]
+        ),
+        (
+            &serde_json::json!("until_commit"),
+            &serde_json::json!("api"),
+            &serde_json::json!("abc1234"),
+            &serde_json::json!("production")
+        ),
+        "{hold}"
     );
 }

@@ -19,6 +19,8 @@ mod handover;
 #[cfg(test)]
 mod hooks;
 #[cfg(test)]
+mod item_answers;
+#[cfg(test)]
 mod people;
 #[cfg(test)]
 mod pilot;

@@ -23,7 +23,7 @@ use serde::de::DeserializeOwned;
 
 use yw_domain::edit::ReportedEdits;
 use yw_domain::handle::Handle;
-use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::ids::{EventId, GrantId, HoldId, ItemId, MessageId, SessionId, ThreadId};
 use yw_domain::item::{ExternalRef, ItemKey};
 use yw_domain::notify::ChannelKind;
 use yw_domain::report::{DayReport, MachineId};
@@ -46,6 +46,11 @@ use crate::api::{
     WorktreesBeaten,
 };
 use crate::api::{ConfirmAnswer, ConfirmChannel, NotifyChannels, SetChannel, SetChannelAnswer};
+use crate::api::{
+    Dropped, EditRequest, Edited, EvidenceGiven, EvidenceRequest, Finished, History, HoldRecorded,
+    HoldRequest, ItemsPage, ItemsQuery, Lifted, LinkRequest, Linked, MoveRequest, Moved,
+    NoteRequest, Noted, PageRequest, ReasonRequest, StageRequest, Staged,
+};
 use crate::api::{
     Escalated, EscalationRequest, FeedbackGiven, FeedbackRequest, ForceReleaseSlotRequest,
     MemberRemoved, ReleaseSlotRequest, SlotAnswer, SlotForced, SlotReleased, SlotTakenOver, Slots,
@@ -315,6 +320,16 @@ impl Client {
         Ok(answer.items)
     }
 
+    /// `GET /v1/items` page by page: a page of the items every given filter matches, in queue
+    /// order.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn items_page(&self, query: &ItemsQuery) -> Result<ItemsPage, ClientError> {
+        self.send(self.request(Method::GET, "/v1/items").query(query))
+            .await
+    }
+
     /// The item carrying this reference, if one does.
     ///
     /// # Errors
@@ -421,13 +436,179 @@ impl Client {
             .await
     }
 
-    /// `POST /v1/items/{id}/done`: completes the caller's claim.
+    /// `POST /v1/items/{id}/done`: completes the caller's claim, with the evidence when given.
     ///
     /// # Errors
     /// [`ClientError`].
-    pub async fn done(&self, id: ItemId) -> Result<Ended, ClientError> {
-        self.send(self.request(Method::POST, &format!("/v1/items/{id}/done")))
-            .await
+    pub async fn done(
+        &self,
+        id: ItemId,
+        evidence: Option<&EvidenceRequest>,
+    ) -> Result<Ended, ClientError> {
+        let request = self.request(Method::POST, &format!("/v1/items/{id}/done"));
+        let request = match evidence {
+            Some(evidence) => request.json(evidence),
+            None => request,
+        };
+        self.send(request).await
+    }
+
+    /// `POST /v1/items/{id}/evidence`: gives evidence to a completed item.
+    ///
+    /// # Errors
+    /// [`ClientError`]; `evidence_not_accepted` for an item that is not done.
+    pub async fn give_evidence(
+        &self,
+        id: ItemId,
+        evidence: &EvidenceRequest,
+    ) -> Result<EvidenceGiven, ClientError> {
+        self.send_repeatable(
+            self.request(Method::POST, &format!("/v1/items/{id}/evidence"))
+                .json(evidence),
+        )
+        .await
+    }
+
+    /// Completes the caller's claim with the evidence; an item that has no claim to complete
+    /// takes the evidence as further proof when it is done already. An item that is neither is
+    /// refused as the completion refused it.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn finish(
+        &self,
+        id: ItemId,
+        evidence: &EvidenceRequest,
+    ) -> Result<Finished, ClientError> {
+        match self.done(id, Some(evidence)).await {
+            Ok(ended) => Ok(Finished::Completed(Box::new(ended))),
+            Err(refused) if refused.code() == "no_claim" => {
+                match self.give_evidence(id, evidence).await {
+                    Ok(given) => Ok(Finished::EvidenceGiven(given)),
+                    Err(not_done) if not_done.code() == "evidence_not_accepted" => Err(refused),
+                    Err(error) => Err(error),
+                }
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// `PATCH /v1/items/{id}`: changes the item's fields, for a reason.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn edit_item(&self, id: ItemId, edit: &EditRequest) -> Result<Edited, ClientError> {
+        self.send(
+            self.request(Method::PATCH, &format!("/v1/items/{id}"))
+                .json(edit),
+        )
+        .await
+    }
+
+    /// `POST /v1/items/{id}/move`: moves the item in the queue, for a reason.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn move_item(&self, id: ItemId, to: &MoveRequest) -> Result<Moved, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/move"))
+                .json(to),
+        )
+        .await
+    }
+
+    /// `POST /v1/items/{id}/holds`: holds the item, or records the dependency waiting until
+    /// another item is done means.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn hold(&self, id: ItemId, hold: &HoldRequest) -> Result<HoldRecorded, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/holds"))
+                .json(hold),
+        )
+        .await
+    }
+
+    /// `DELETE /v1/items/{id}/holds/{hold}`: lifts one of the item's holds, for a reason.
+    ///
+    /// # Errors
+    /// [`ClientError`]; `hold_not_found` for a hold the item does not hold.
+    pub async fn lift(
+        &self,
+        id: ItemId,
+        hold: HoldId,
+        reason: &ReasonRequest,
+    ) -> Result<Lifted, ClientError> {
+        self.send(
+            self.request(Method::DELETE, &format!("/v1/items/{id}/holds/{hold}"))
+                .query(reason),
+        )
+        .await
+    }
+
+    /// `POST /v1/items/{id}/notes`: adds a note to the item.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn note(&self, id: ItemId, note: &NoteRequest) -> Result<Noted, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/notes"))
+                .json(note),
+        )
+        .await
+    }
+
+    /// `POST /v1/items/{id}/stage`: moves a claimed item's work to another stage, for a reason.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn set_stage(&self, id: ItemId, stage: &StageRequest) -> Result<Staged, ClientError> {
+        self.send_repeatable(
+            self.request(Method::POST, &format!("/v1/items/{id}/stage"))
+                .json(stage),
+        )
+        .await
+    }
+
+    /// `POST /v1/items/{id}/drop`: drops an open item, for a reason.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn drop_item(
+        &self,
+        id: ItemId,
+        reason: &ReasonRequest,
+    ) -> Result<Dropped, ClientError> {
+        self.send(
+            self.request(Method::POST, &format!("/v1/items/{id}/drop"))
+                .json(reason),
+        )
+        .await
+    }
+
+    /// `POST /v1/items/{id}/links`: links the item to another.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn link(&self, id: ItemId, link: &LinkRequest) -> Result<Linked, ClientError> {
+        self.send_repeatable(
+            self.request(Method::POST, &format!("/v1/items/{id}/links"))
+                .json(link),
+        )
+        .await
+    }
+
+    /// `GET /v1/items/{id}/history`: a page of the item's history, newest first.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn history(&self, id: ItemId, page: &PageRequest) -> Result<History, ClientError> {
+        self.send(
+            self.request(Method::GET, &format!("/v1/items/{id}/history"))
+                .query(page),
+        )
+        .await
     }
 
     /// `POST /v1/items/{id}/review`: records a pull request on the caller's claim, which waits in
@@ -460,12 +641,13 @@ impl Client {
         .await
     }
 
-    /// `GET /v1/ready`: the caller's ready list and the open items left out of it.
+    /// `GET /v1/ready`: a page of the caller's ready list and the open items left out of it.
     ///
     /// # Errors
     /// [`ClientError`].
-    pub async fn ready(&self) -> Result<ReadyList, ClientError> {
-        self.send(self.request(Method::GET, "/v1/ready")).await
+    pub async fn ready(&self, page: &PageRequest) -> Result<ReadyList, ClientError> {
+        self.send(self.request(Method::GET, "/v1/ready").query(page))
+            .await
     }
 
     /// `POST /v1/items/{id}/dependencies`: records that the item is blocked by another.

@@ -326,3 +326,30 @@ async fn a_client_older_than_recipes_is_served_the_hot_rules_without_them() {
         );
     }
 }
+
+#[tokio::test]
+async fn a_client_older_than_item_lists_is_served_the_settings_without_them() {
+    let world = World::new().await;
+    let alice = world.project("acme", "alice").await;
+    world
+        .settings(
+            &alice,
+            serde_json::json!({"lists": {"modules": ["billing", "search"]}}),
+        )
+        .await;
+    let lists = serde_json::json!({"modules": ["billing", "search"]});
+    for (agent, expected) in [
+        (Some("yw/0.2.9"), &serde_json::Value::Null),
+        (Some("yw/0.3.0-rc.1"), &lists),
+        (Some("yw/0.3.0"), &lists),
+        (Some("curl/8.0"), &lists),
+        (None, &lists),
+    ] {
+        let me = as_agent(&world, &alice, "/v1/me", agent).await;
+        assert_eq!(me.status, StatusCode::OK, "{agent:?}: {}", me.body);
+        assert_eq!(
+            &me.body["settings"]["lists"], expected,
+            "an older client refuses settings with a field it does not know: {agent:?}"
+        );
+    }
+}

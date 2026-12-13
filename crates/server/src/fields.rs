@@ -6,7 +6,7 @@ use std::fmt::Display;
 use yw_app::AppError;
 use yw_app::error::Missing;
 use yw_app::use_cases::EventCursor;
-use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::ids::{EventId, GrantId, HoldId, ItemId, MessageId, SessionId, ThreadId};
 
 use crate::error::ApiError;
 
@@ -75,6 +75,18 @@ pub fn item_in_path(text: &str) -> Result<ItemId, ApiError> {
         .and_then(record_id)
         .map(ItemId)
         .ok_or_else(|| not_found_text(&format!("there is no work item '{text}'")))
+}
+
+/// The hold a path segment names. Text that is not an id names no hold.
+///
+/// # Errors
+/// The not-found refusal for text that is not an id.
+pub fn hold_in_path(text: &str) -> Result<HoldId, ApiError> {
+    text.parse::<u64>()
+        .ok()
+        .and_then(record_id)
+        .map(HoldId)
+        .ok_or_else(|| not_found_text(&format!("there is no hold '{text}'")))
 }
 
 /// The grant a path segment names. Text that is not an id names no grant.

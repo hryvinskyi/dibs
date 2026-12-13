@@ -8,12 +8,14 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use yw_app::named::{EndedClaim, NamedClaim};
 use yw_app::use_cases::{
-    Announced, ClaimItemInput, NarrowClaimInput, PendingNote, TakeOverInput, WideInput, WideNote,
+    Announced, ClaimItemInput, CompleteInput, NarrowClaimInput, PendingNote, TakeOverInput,
+    WideInput, WideNote,
 };
 use yw_domain::area::QualifiedArea;
 use yw_domain::claim::ClaimOutcome;
@@ -21,6 +23,7 @@ use yw_domain::grant::GrantDecision;
 use yw_domain::handle::Handle;
 use yw_domain::handover::ClaimKind;
 use yw_domain::ids::{ItemId, MessageId, ThreadId};
+use yw_domain::item::Evidence;
 use yw_domain::message::Body;
 use yw_domain::radar::BranchName;
 use yw_domain::wide::WideReason;
@@ -402,19 +405,39 @@ pub async fn release(
     Ok(answer_ended(ended))
 }
 
-/// Completes the caller's claim; the item is done.
+/// The body of `POST /v1/items/{id}/done`, which may be left out. `session_id`, which callers
+/// send with every claim action, is accepted and ignored: a completion ends the claim whichever
+/// session sends it. Any other field is refused.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoneBody {
+    evidence: Option<String>,
+    #[serde(rename = "session_id")]
+    _session: Option<IgnoredAny>,
+}
+
+/// Completes the caller's claim; the item is done. Evidence given with it is kept on the item.
 ///
 /// # Errors
-/// `forbidden` for an integration;
+/// `forbidden` for an integration; `invalid_request` for invalid evidence;
 /// `not_holder` (`403`, naming the holder), `no_claim` (`409`), `not_found`.
 pub async fn done(
     State(state): State<AppState>,
     Authed(actor): Authed,
     path: Result<Path<String>, PathRejection>,
+    body: Result<Option<Json<DoneBody>>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     actor.require_person()?;
     let item = path_item(path)?;
-    let ended = state.app.complete.execute(&actor, item).await?;
+    let evidence = body?
+        .and_then(|Json(body)| body.evidence)
+        .map(|text| parse("evidence", &text, Evidence::parse))
+        .transpose()?;
+    let ended = state
+        .app
+        .complete
+        .execute(&actor, CompleteInput { item, evidence })
+        .await?;
     Ok(answer_ended(ended))
 }
 

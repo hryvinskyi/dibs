@@ -28,7 +28,7 @@ use yw_domain::handle::Handle;
 use yw_domain::hot_rule::{HotRuleKind, Note, Recipe};
 use yw_domain::ids::{EventId, GrantId, ItemId, MemberId, MessageId, SessionId, ThreadId};
 use yw_domain::item::{
-    ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceStatus, Title,
+    ExternalRef, ItemRepository, ItemState, ItemStatus, Priority, SourceId, SourceStatus, Title,
 };
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::message::{Body, Importance, Recipients, SessionLabel, Subject};
@@ -40,6 +40,7 @@ use yw_domain::session::{AgentLabel, HostName};
 
 use crate::error::ApiError;
 
+pub mod items;
 pub mod notify;
 pub mod slots;
 pub mod worktrees;
@@ -176,6 +177,30 @@ impl ItemView {
             source: item.source,
             created_by: named.created_by,
             created_at: item.created_at,
+        }
+    }
+
+    /// The view of an item as its aggregate holds it, with its creator's handle.
+    pub fn of_state(state: ItemState, created_by: Handle) -> Self {
+        let (repo, unlisted_remote) = match state.repository {
+            ItemRepository::Listed(repo) => (Some(repo), None),
+            ItemRepository::Unlisted(remote) => (None, Some(remote)),
+            ItemRepository::Unnamed => (None, None),
+        };
+        Self {
+            id: state.id,
+            external_ref: state.external_ref,
+            title: state.title,
+            status: state.status,
+            repo,
+            unlisted_remote,
+            priority: state.priority,
+            areas_hint: state.areas_hint,
+            source_status: state.source_status,
+            closed: state.closed,
+            source: state.source,
+            created_by,
+            created_at: state.created_at,
         }
     }
 }

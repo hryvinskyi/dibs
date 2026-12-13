@@ -8,9 +8,14 @@ use std::path::PathBuf;
 use yw_client::Client;
 use yw_client::api::{
     Acked, ClaimRequest, Claimed, ConfirmAnswer, ConfirmChannel, CreatedItem, DropPrRequest,
-    EditCheck, Ended, GrantAsked, Granted, Inbox, InboxRequest, Items, MarkedRead, NarrowRequest,
+    EditCheck, Ended, GrantAsked, Granted, Inbox, InboxRequest, MarkedRead, NarrowRequest,
     Narrowed, PostMessage, Posted, ReadTogether, ReadyList, ReviewRequest, Reviewed, Revoked,
     StartThread, Started, Status, TakeOverRequest, TakenOver, ThreadDetail,
+};
+use yw_client::api::{
+    Dropped, Edited, EvidenceRequest, Finished, History, HoldRecorded, HoldRequest, HoldUntil,
+    ItemDetail, ItemsPage, Lifted, LinkRequest, Linked, MoveRequest, Moved, NoteRequest, Noted,
+    PageRequest, ReasonRequest, StageRequest, Staged,
 };
 use yw_client::api::{
     Escalated, EscalationRequest, FeedbackGiven, HoldMode, NotifyChannels, ReleaseSlotRequest,
@@ -20,7 +25,7 @@ use yw_client::api::{
 use yw_client::locations::Locations;
 use yw_client::state::WorktreeHoldRecord;
 use yw_domain::escalation::EscalationSubject;
-use yw_domain::ids::{ItemId, SessionId};
+use yw_domain::ids::{HoldId, ItemId, SessionId};
 use yw_domain::message::SessionLabel;
 use yw_domain::report::MachineId;
 use yw_domain::worktree::WorktreeName;
@@ -43,6 +48,10 @@ use crate::mcp::inputs::{
     NotifyInput, NotifyRequest, ReadInput, Reading, Releasing, ReviewInput, RevokeGrantInput,
     SendInput, Sending, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput, WorktreeReleaseInput,
     WorktreeTakeInput,
+};
+use crate::mcp::inputs::{
+    DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
+    NoteInput, PageInput, Place, StageInput, Wait,
 };
 
 /// The kind of agent the sessions of a tool server that pushes nothing report.
@@ -188,22 +197,176 @@ impl Link {
         self.call(self.connection.client.status()).await
     }
 
-    /// The work the caller can pick up now, and why the other open items wait.
+    /// A page of the work the caller can pick up now, and why the other open items among it wait.
     ///
     /// # Errors
     /// The [`Failure`] of the call.
-    pub async fn ready(&self) -> Result<ReadyList, Failure> {
-        self.call(self.connection.client.ready()).await
+    pub async fn ready(&self, input: PageInput) -> Result<ReadyList, Failure> {
+        self.call(self.connection.client.ready(&input.page())).await
     }
 
-    /// The work items that match the filter.
+    /// A page of the work items that match the filter.
     ///
     /// # Errors
-    /// The [`Failure`] of the call.
-    pub async fn items(&self, input: ItemsInput) -> Result<Items, Failure> {
-        let filter = input.filter(&self.connection.me.member.handle);
-        let items = self.call(self.connection.client.items(&filter)).await?;
-        Ok(Items { items })
+    /// A [`Failure`] for an invalid input, or of the call.
+    pub async fn items(&self, input: ItemsInput) -> Result<ItemsPage, Failure> {
+        let query = input.query(&self.connection.me.member.handle)?;
+        self.call(self.connection.client.items_page(&query)).await
+    }
+
+    /// An item as an agent reads it: its fields, claim and context.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, or of the call.
+    pub async fn item(&self, input: KeyInput) -> Result<ItemDetail, Failure> {
+        let item = self.resolve(&input.key.key("key")?).await?;
+        self.call(self.connection.client.item(item)).await
+    }
+
+    /// Changes an item's fields, for a reason.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn edit(&self, input: EditInput) -> Result<Edited, Failure> {
+        let request = input.request()?;
+        let item = self.resolve(&input.key.key("key")?).await?;
+        self.call(self.connection.client.edit_item(item, &request))
+            .await
+    }
+
+    /// Moves an item in the queue, for a reason.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn move_item(&self, input: MoveInput) -> Result<Moved, Failure> {
+        let (place, reason) = input.place()?;
+        let item = self.resolve(&input.key.key("key")?).await?;
+        let mut request = MoveRequest {
+            reason,
+            ..MoveRequest::default()
+        };
+        match place {
+            Place::Before(key) => request.before = Some(self.resolve(&key).await?),
+            Place::After(key) => request.after = Some(self.resolve(&key).await?),
+            Place::Top => request.top = true,
+            Place::Bottom => request.bottom = true,
+        }
+        self.call(self.connection.client.move_item(item, &request))
+            .await
+    }
+
+    /// Holds an item, or records the dependency waiting until another item is done means.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn hold(&self, input: HoldInput) -> Result<HoldRecorded, Failure> {
+        let wait = input.wait()?;
+        let item = self.resolve(&input.key.key("key")?).await?;
+        let until = match wait {
+            Wait::UntilItem(other, reaches) => HoldUntil::UntilItem {
+                item: self.resolve(&other).await?,
+                reaches,
+            },
+            Wait::UntilCommit(repo, commit, environment) => HoldUntil::UntilCommit {
+                repo,
+                commit,
+                environment,
+            },
+            Wait::NeedsPerson => HoldUntil::NeedsPerson {},
+        };
+        let request = HoldRequest {
+            until,
+            text: input.text,
+        };
+        self.call(self.connection.client.hold(item, &request)).await
+    }
+
+    /// Lifts one of an item's holds, for a reason.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn lift(&self, input: LiftInput) -> Result<Lifted, Failure> {
+        let reason = ReasonRequest {
+            reason: input.reason()?,
+        };
+        let item = self.resolve(&input.key.key("key")?).await?;
+        self.call(
+            self.connection
+                .client
+                .lift(item, HoldId(input.hold), &reason),
+        )
+        .await
+    }
+
+    /// Adds a note to an item.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, or of the call.
+    pub async fn note(&self, input: NoteInput) -> Result<Noted, Failure> {
+        let item = self.resolve(&input.key.key("key")?).await?;
+        let request = NoteRequest {
+            text: input.text,
+            publish: input.publish.unwrap_or(false),
+        };
+        self.call(self.connection.client.note(item, &request)).await
+    }
+
+    /// Moves a claimed item's work to another stage, for a reason.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn stage(&self, input: StageInput) -> Result<Staged, Failure> {
+        let (stage, reason, only_from) = input.checked()?;
+        let item = self.resolve(&input.key.key("key")?).await?;
+        let request = StageRequest {
+            stage,
+            reason,
+            only_from,
+        };
+        self.call(self.connection.client.set_stage(item, &request))
+            .await
+    }
+
+    /// Drops an open item, for a reason.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn drop_item(&self, input: DropInput) -> Result<Dropped, Failure> {
+        let reason = ReasonRequest {
+            reason: input.reason()?,
+        };
+        let item = self.resolve(&input.key.key("key")?).await?;
+        self.call(self.connection.client.drop_item(item, &reason))
+            .await
+    }
+
+    /// Links an item to another.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn link(&self, input: LinkInput) -> Result<Linked, Failure> {
+        let kind = input.kind()?;
+        let item = self.resolve(&input.key.key("key")?).await?;
+        let other = self.resolve(&input.other.key("other")?).await?;
+        self.call(
+            self.connection
+                .client
+                .link(item, &LinkRequest { to: other, kind }),
+        )
+        .await
+    }
+
+    /// A page of an item's history, newest first.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, or of the call.
+    pub async fn history(&self, input: HistoryInput) -> Result<History, Failure> {
+        let item = self.resolve(&input.key.key("key")?).await?;
+        let page = PageRequest {
+            limit: input.limit,
+            cursor: input.cursor,
+        };
+        self.call(self.connection.client.history(item, &page)).await
     }
 
     /// Creates the item a reference names, or finds the one that exists.
@@ -279,13 +442,27 @@ impl Link {
         self.call(self.connection.client.release(item)).await
     }
 
-    /// Completes the caller's claim.
+    /// Completes the caller's claim, with the evidence when given; an item done already takes
+    /// the evidence instead.
     ///
     /// # Errors
     /// A [`Failure`] for an invalid input, or of the call.
-    pub async fn done(&self, input: KeyInput) -> Result<Ended, Failure> {
+    pub async fn done(&self, input: DoneInput) -> Result<Finished, Failure> {
         let item = self.resolve(&input.key.key("key")?).await?;
-        self.call(self.connection.client.done(item)).await
+        match input.evidence {
+            None => self
+                .call(self.connection.client.done(item, None))
+                .await
+                .map(|ended| Finished::Completed(Box::new(ended))),
+            Some(evidence) => {
+                self.call(
+                    self.connection
+                        .client
+                        .finish(item, &EvidenceRequest { evidence }),
+                )
+                .await
+            }
+        }
     }
 
     /// Records a pull request on the caller's claim, which waits in review from then on, or

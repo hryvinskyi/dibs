@@ -553,7 +553,7 @@ fn a_stale_claim_is_taken_over_released_and_done() {
         ));
         let released = bob.release(item).await.unwrap();
         assert_eq!(released.claim.item, item);
-        let no_claim = bob.done(item).await.unwrap_err();
+        let no_claim = bob.done(item, None).await.unwrap_err();
         assert_eq!(no_claim.code(), "no_claim");
         bob.claim(
             item,
@@ -573,7 +573,7 @@ fn a_stale_claim_is_taken_over_released_and_done() {
             .await
             .unwrap();
         assert_eq!(heartbeat.refreshed, [item], "an edit outside every area");
-        bob.done(item).await.unwrap();
+        bob.done(item, None).await.unwrap();
         assert_eq!(bob.item(item).await.unwrap().item.status, ItemStatus::Done);
         let heartbeat = bob
             .heartbeat(bob_session, None, None, None, &[], &edited)
@@ -667,7 +667,10 @@ fn the_ready_list_and_the_dependencies_are_read_and_written() {
         let cycle = bob.add_dependency(blocker, waiting).await.unwrap_err();
         assert_eq!(cycle.code(), "dependency_cycle");
         assert!(matches!(cycle, ClientError::Conflict { .. }));
-        let ready = bob.ready().await.unwrap();
+        let ready = bob
+            .ready(&yw_client::api::PageRequest::default())
+            .await
+            .unwrap();
         let ready_ids: Vec<ItemId> = ready.ready.iter().map(|entry| entry.item.id).collect();
         assert_eq!(ready_ids, [blocker]);
         assert_eq!(

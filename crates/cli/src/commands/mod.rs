@@ -7,6 +7,7 @@ pub mod doctor;
 pub mod feedback;
 pub mod graph;
 pub mod hook;
+pub mod item;
 pub mod login;
 pub mod messages;
 pub mod notify;
@@ -30,7 +31,17 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Whoami => login::whoami(ctx).await,
         Command::Status => work::status(ctx).await,
         Command::Items(args) => work::items(args, ctx).await,
-        Command::Ready => graph::ready(ctx).await,
+        Command::Ready(args) => graph::ready(args, ctx).await,
+        Command::Item(args) => item::show(args, ctx).await,
+        Command::Edit(args) => item::edit(args, ctx).await,
+        Command::Move(args) => item::move_item(args, ctx).await,
+        Command::Hold(args) => item::hold(args, ctx).await,
+        Command::Lift(args) => item::lift(args, ctx).await,
+        Command::Note(args) => item::note(args, ctx).await,
+        Command::Stage(args) => item::stage(args, ctx).await,
+        Command::Drop(args) => item::drop(args, ctx).await,
+        Command::Link(args) => item::link(args, ctx).await,
+        Command::History(args) => item::history(args, ctx).await,
         Command::Dep(command) => graph::dep(command, ctx).await,
         Command::New(args) => work::new(args, ctx).await,
         Command::Claim(args) => work::claim(*args, ctx).await,

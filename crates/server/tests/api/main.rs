@@ -24,9 +24,13 @@ mod grants;
 #[cfg(test)]
 mod handover;
 #[cfg(test)]
+mod item_contract;
+#[cfg(test)]
 mod items;
 #[cfg(test)]
 mod notify;
+#[cfg(test)]
+mod older_callers;
 #[cfg(test)]
 mod people;
 #[cfg(test)]

@@ -33,12 +33,13 @@ async fn another_projects_records_are_not_found() {
     let get = world.get(&dave, &format!("/v1/items/{item}")).await;
     assert_error(&get, StatusCode::NOT_FOUND, "not_found");
     for action in ["claim", "takeover", "release", "done"] {
+        let body = if action == "done" {
+            json!({"session_id": dave_session})
+        } else {
+            json!({"session_id": dave_session, "reason": "mine now"})
+        };
         let answer = world
-            .post(
-                &dave,
-                &format!("/v1/items/{item}/{action}"),
-                json!({"session_id": dave_session, "reason": "mine now"}),
-            )
+            .post(&dave, &format!("/v1/items/{item}/{action}"), body)
             .await;
         assert_error(&answer, StatusCode::NOT_FOUND, "not_found");
     }

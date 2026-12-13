@@ -159,7 +159,22 @@ pub fn router(app: Arc<UseCases>, streams: EventStreams, options: HttpOptions) -
                 .merge(put(routes::items::upsert).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT))),
         )
         .route("/v1/ready", get(routes::ready::list))
-        .route("/v1/items/{id}", get(routes::items::get))
+        .route(
+            "/v1/items/{id}",
+            get(routes::items::get).patch(routes::item_work::edit),
+        )
+        .route("/v1/items/{id}/move", post(routes::item_work::move_item))
+        .route("/v1/items/{id}/holds", post(routes::item_work::hold))
+        .route(
+            "/v1/items/{id}/holds/{hold}",
+            delete(routes::item_work::lift),
+        )
+        .route("/v1/items/{id}/notes", post(routes::item_work::note))
+        .route("/v1/items/{id}/stage", post(routes::item_work::stage))
+        .route("/v1/items/{id}/drop", post(routes::item_work::drop))
+        .route("/v1/items/{id}/evidence", post(routes::item_work::evidence))
+        .route("/v1/items/{id}/links", post(routes::item_work::link))
+        .route("/v1/items/{id}/history", get(routes::item_work::history))
         .route(
             "/v1/items/{id}/dependencies",
             post(routes::dependencies::add).delete(routes::dependencies::remove),

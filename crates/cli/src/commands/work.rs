@@ -9,17 +9,18 @@ use time::OffsetDateTime;
 
 use yw_client::api::{
     Announcement, AskOutcome, ClaimKind, ClaimOutcome, ClaimRequest, DropPrRequest, Ended,
-    GrantAskRequest, GrantAsked, GrantRequest, HeldItem, ItemFilter, Items, NarrowRequest, NewItem,
-    ReviewRequest, TakeOverRequest, WideAreaState, WideClaim, WideRequest,
+    EvidenceRequest, Finished, GrantAskRequest, GrantAsked, GrantRequest, HeldItem, ItemsQuery,
+    NarrowRequest, NewItem, ReviewRequest, TakeOverRequest, WideAreaState, WideClaim, WideRequest,
 };
 use yw_domain::grant::GrantDecision;
 use yw_domain::message::Body;
 use yw_domain::wide::WideReason;
 
 use crate::cli::{
-    AskGrantArgs, ClaimAction, ClaimArgs, GrantArgs, ItemsArgs, KeyArgs, NarrowArgs, NewArgs,
-    ReviewArgs, RevokeGrantArgs, TakeoverArgs,
+    AskGrantArgs, ClaimAction, ClaimArgs, DoneArgs, GrantArgs, ItemsArgs, KeyArgs, NarrowArgs,
+    NewArgs, ReviewArgs, RevokeGrantArgs, TakeoverArgs,
 };
+use crate::commands::item::{next_page_line, page_request};
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
 use crate::output::{
@@ -101,33 +102,49 @@ pub async fn status(ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Lists work items: all of them, the caller's, or those in one state.
+/// Lists a page of work items in queue order: all of them, the caller's or a member's, those in
+/// one state or at some stages.
 ///
 /// # Errors
 /// The [`Failure`] of the call.
 pub async fn items(args: ItemsArgs, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
-    let filter = ItemFilter {
+    let query = ItemsQuery {
         status: args.status.map(Into::into),
-        holder: args.mine.then(|| connection.me.member.handle.clone()),
-        external_ref: None,
+        stage: (!args.stage.is_empty()).then(|| {
+            args.stage
+                .iter()
+                .map(|stage| stage.as_str())
+                .collect::<Vec<_>>()
+                .join(",")
+        }),
+        holder: if args.mine {
+            Some(connection.me.member.handle.clone())
+        } else {
+            args.holder
+        },
+        page: page_request(args.page),
     };
-    let items = connection
+    let answer = connection
         .client
-        .items(&filter)
+        .items_page(&query)
         .await
         .map_err(|error| connection.failed(error))?;
-    let answer = Items { items };
     ctx.printer.show(&answer, || {
-        if answer.items.is_empty() {
-            return "No work items match.".to_owned();
-        }
-        answer
+        let mut lines: Vec<String> = answer
             .items
             .iter()
-            .map(item_line)
-            .collect::<Vec<_>>()
-            .join("\n")
+            .map(|listed| item_line(&listed.item))
+            .collect();
+        if lines.is_empty() {
+            lines.push("No work items match.".to_owned());
+        }
+        lines.extend(next_page_line(
+            "items",
+            answer.next.as_deref(),
+            answer.shrunk,
+        ));
+        lines.join("\n")
     });
     Ok(())
 }
@@ -474,19 +491,55 @@ pub async fn release(args: KeyArgs, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Completes the caller's claim.
+/// Completes the caller's claim, with the evidence a file holds when one is named; an item done
+/// already takes the evidence instead.
 ///
 /// # Errors
-/// The [`Failure`] of the call.
-pub async fn done(args: KeyArgs, ctx: &Context) -> Result<(), Failure> {
+/// A [`Failure`] for an evidence file that cannot be read; the [`Failure`] of the call.
+pub async fn done(args: DoneArgs, ctx: &Context) -> Result<(), Failure> {
+    let evidence = match &args.evidence {
+        Some(path) => Some(EvidenceRequest {
+            evidence: std::fs::read_to_string(path).map_err(|_| {
+                Failure::config(
+                    "evidence_unreadable",
+                    format!(
+                        "The evidence file {} cannot be read; name a text file that exists.",
+                        path.display()
+                    ),
+                )
+            })?,
+        }),
+        None => None,
+    };
     let connection = ctx.connect().await?;
     let item = connection.resolve(&args.key).await?;
-    let ended = connection
+    let Some(evidence) = evidence else {
+        let ended = connection
+            .client
+            .done(item, None)
+            .await
+            .map_err(|error| connection.failed(error))?;
+        show_ended(ctx, &ended, "Completed");
+        return Ok(());
+    };
+    let finished = connection
         .client
-        .done(item)
+        .finish(item, &evidence)
         .await
         .map_err(|error| connection.failed(error))?;
-    show_ended(ctx, &ended, "Completed");
+    match &finished {
+        Finished::Completed(ended) => show_ended(ctx, ended, "Completed"),
+        Finished::EvidenceGiven(given) => ctx.printer.show(given, || {
+            if given.recorded {
+                format!(
+                    "#{} was done already; the evidence is kept on it.",
+                    given.item
+                )
+            } else {
+                format!("#{} holds this evidence already.", given.item)
+            }
+        }),
+    }
     Ok(())
 }
 

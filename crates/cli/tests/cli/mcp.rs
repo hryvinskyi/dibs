@@ -16,19 +16,28 @@ use crate::support::{API_REMOTE, Setup, make_checkout, status, text};
 const WAIT: Duration = Duration::from_secs(30);
 
 /// The tools the server offers, by name.
-const TOOLS: [&str; 29] = [
+const TOOLS: [&str; 39] = [
     "yw_ack",
     "yw_ask_grant",
     "yw_check",
     "yw_claim",
     "yw_done",
+    "yw_drop",
+    "yw_edit",
     "yw_escalate",
     "yw_feedback",
     "yw_grant",
+    "yw_history",
+    "yw_hold",
     "yw_inbox",
+    "yw_item",
     "yw_items",
+    "yw_lift",
+    "yw_link",
+    "yw_move",
     "yw_narrow",
     "yw_new",
+    "yw_note",
     "yw_notify",
     "yw_read",
     "yw_ready",
@@ -40,6 +49,7 @@ const TOOLS: [&str; 29] = [
     "yw_slot_release",
     "yw_slot_take",
     "yw_slots",
+    "yw_stage",
     "yw_status",
     "yw_takeover",
     "yw_thread",
@@ -437,6 +447,42 @@ fn a_held_claim_is_a_tool_error_naming_the_holder() {
         "{}",
         unknown.text
     );
+}
+
+#[test]
+fn an_item_is_noted_held_and_read_through_the_tools_and_the_ready_list_pages() {
+    let setup = Setup::new();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let mut alice = Mcp::start(&setup, "alice", &api);
+    alice.tool("yw_new", json!({"ref": "gh:acme/api#1", "title": "First"}));
+    alice.tool("yw_new", json!({"ref": "gh:acme/api#2", "title": "Second"}));
+    alice.tool("yw_new", json!({"ref": "gh:acme/api#3", "title": "Third"}));
+
+    let noted = alice.tool(
+        "yw_note",
+        json!({"key": "gh:acme/api#1", "text": "Seen on staging only"}),
+    );
+    assert_eq!(noted.ok()["note"]["text"], "Seen on staging only");
+    let held = alice.tool(
+        "yw_hold",
+        json!({"key": "gh:acme/api#3", "needs_person": true, "text": "Waits for a decision"}),
+    );
+    assert_eq!(held.ok()["recorded"], "hold");
+
+    let item = alice.tool("yw_item", json!({"key": "gh:acme/api#1"}));
+    let shown = item.ok();
+    assert_eq!(shown["item"]["ref"], "gh:acme/api#1");
+    assert_eq!(shown["context"]["notes"][0]["text"], "Seen on staging only");
+
+    let first = alice.tool("yw_ready", json!({"limit": 1}));
+    let page = first.ok();
+    assert_eq!(page["ready"][0]["item"]["ref"], "gh:acme/api#1");
+    let cursor = page["next"].as_str().unwrap().to_owned();
+    let second = alice.tool("yw_ready", json!({"limit": 1, "cursor": cursor}));
+    let page = second.ok();
+    assert_eq!(page["ready"][0]["item"]["ref"], "gh:acme/api#2");
+    assert_eq!(page["excluded"][0]["item"]["ref"], "gh:acme/api#3");
+    assert_eq!(page["next"], Value::Null);
 }
 
 #[test]

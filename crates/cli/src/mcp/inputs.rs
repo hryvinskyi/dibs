@@ -8,7 +8,8 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
 use yw_client::api::{
-    ClaimKind, GrantAskRequest, GrantRequest, ItemFilter, NewItem, Recipients, WideRequest,
+    ClaimKind, GrantAskRequest, GrantRequest, ItemsQuery, NewItem, PageRequest, Recipients,
+    WideRequest,
 };
 use yw_domain::escalation::EscalationReason;
 use yw_domain::handle::Handle;
@@ -27,8 +28,13 @@ use crate::commands::work::branch::NamedBranch;
 use crate::failure::{Failure, sentence};
 
 mod notify;
+mod work_items;
 
 pub use notify::{NotifyInput, NotifyRequest};
+pub use work_items::{
+    DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
+    NoteInput, PageInput, Place, StageInput, Wait,
+};
 
 /// A work item: its local id or its reference.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -92,18 +98,56 @@ impl From<StatusInput> for ItemStatus {
 pub struct ItemsInput {
     /// Only the items in this state.
     pub status: Option<StatusInput>,
+    /// Only the items at one of these stages: open, claimed, in_review, ready_for_qa, closed.
+    pub stage: Option<Vec<String>>,
     /// Only the items you hold.
     pub mine: Option<bool>,
+    /// Only the items this member holds, by handle.
+    pub holder: Option<String>,
+    /// How many items the page holds, 1 to 100; 20 unless given.
+    pub limit: Option<usize>,
+    /// The `next` cursor the page before answered; leave it out for the first page.
+    pub cursor: Option<String>,
 }
 
 impl ItemsInput {
-    /// The filter, `me` being the caller's handle.
-    pub fn filter(&self, me: &Handle) -> ItemFilter {
-        ItemFilter {
+    /// The query, `me` being the caller's handle.
+    ///
+    /// # Errors
+    /// A [`Failure`] naming the field at fault.
+    pub fn query(self, me: &Handle) -> Result<ItemsQuery, Failure> {
+        let holder = if self.mine.unwrap_or(false) {
+            Some(me.clone())
+        } else {
+            self.holder
+                .as_deref()
+                .map(|text| {
+                    Handle::parse(text).map_err(|error| invalid("holder", &error.to_string()))
+                })
+                .transpose()?
+        };
+        let stage = self
+            .stage
+            .as_deref()
+            .map(|names| work_items::stages("stage", names))
+            .transpose()?
+            .filter(|stages| !stages.is_empty())
+            .map(|stages| {
+                stages
+                    .iter()
+                    .map(|stage| stage.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            });
+        Ok(ItemsQuery {
             status: self.status.map(Into::into),
-            holder: self.mine.unwrap_or(false).then(|| me.clone()),
-            external_ref: None,
-        }
+            stage,
+            holder,
+            page: PageRequest {
+                limit: self.limit,
+                cursor: self.cursor,
+            },
+        })
     }
 }
 
@@ -326,7 +370,7 @@ impl ReviewInput {
     }
 }
 
-/// `yw_release` and `yw_done`.
+/// `yw_release` and `yw_item`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KeyInput {
@@ -1092,16 +1136,21 @@ mod tests {
     }
 
     #[test]
-    fn items_filter_by_state_and_by_the_caller() {
+    fn items_filter_by_state_stages_and_the_caller() {
         let me: Handle = "alice".parse().unwrap();
-        let all = parse::<ItemsInput>(json!({})).filter(&me);
-        assert_eq!((all.status, all.holder), (None, None));
-        let mine = parse::<ItemsInput>(json!({"status": "claimed", "mine": true})).filter(&me);
+        let query = |input| parse::<ItemsInput>(input).query(&me);
+        let all = query(json!({})).unwrap();
+        assert_eq!((all.status, all.holder, all.stage), (None, None, None));
+        let mine = query(json!({"status": "claimed", "mine": true})).unwrap();
         assert_eq!(mine.status, Some(ItemStatus::Claimed));
         assert_eq!(mine.holder, Some(me.clone()));
-        let not_mine = parse::<ItemsInput>(json!({"mine": false})).filter(&me);
+        let not_mine = query(json!({"mine": false})).unwrap();
         assert_eq!(not_mine.holder, None);
         assert!(serde_json::from_value::<ItemsInput>(json!({"status": "finished"})).is_err());
+        let staged = query(json!({"stage": ["open", "ready_for_qa"]})).unwrap();
+        assert_eq!(staged.stage.as_deref(), Some("open,ready_for_qa"));
+        let waiting = query(json!({"stage": ["waiting"]})).unwrap_err();
+        assert!(waiting.message.contains("`stage`"), "{}", waiting.message);
     }
 
     #[test]

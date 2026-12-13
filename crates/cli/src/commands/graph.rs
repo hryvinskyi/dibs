@@ -5,22 +5,37 @@ use std::fmt::Write as _;
 
 use yw_client::api::{DependencyChange, ExcludedItem, Item, NotReady, ReadyItem, ReadyList};
 
-use crate::cli::{DepArgs, DepCommand};
+use crate::cli::{DepArgs, DepCommand, PageArgs};
+use crate::commands::item::{next_page_line, page_request};
 use crate::context::Context;
 use crate::failure::Failure;
 
-/// Shows the caller's ready list, soonest first, and the open items that are not ready with why.
+/// Shows a page of the caller's ready list, soonest first, and the open items among it that are
+/// not ready with why.
 ///
 /// # Errors
 /// The [`Failure`] of the call.
-pub async fn ready(ctx: &Context) -> Result<(), Failure> {
+pub async fn ready(args: PageArgs, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
     let list = connection
         .client
-        .ready()
+        .ready(&page_request(args))
         .await
         .map_err(|error| connection.failed(error))?;
-    ctx.printer.show(&list, || ready_text(&list));
+    ctx.printer.show(&list, || {
+        let mut text = ready_text(&list);
+        if list.excluded_left_out > 0 {
+            let _ = write!(
+                text,
+                "\n({} more waiting items left out to keep the page small)",
+                list.excluded_left_out
+            );
+        }
+        if let Some(line) = next_page_line("ready", list.next.as_deref(), list.shrunk) {
+            let _ = write!(text, "\n{line}");
+        }
+        text
+    });
     Ok(())
 }
 
@@ -138,6 +153,7 @@ fn reason_text(reason: &NotReady) -> Option<String> {
             Some(format!("{area} is held by {holder} for {}", item.label()))
         }
         NotReady::Claimed { holder } => Some(format!("claimed by {holder}")),
+        NotReady::Held { holds } => Some(format!("held: {}", holds.join("; "))),
         NotReady::Other => None,
     }
 }
