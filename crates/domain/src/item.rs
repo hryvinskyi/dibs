@@ -1,5 +1,13 @@
-//! Work items: how they are keyed, titled and created, and the facts an importer reports about
-//! them.
+//! Work items: how they are keyed, titled and created, the facts an importer reports about
+//! them, and the item aggregate with its fields, order, stage, holds, links and evidence.
+
+mod aggregate;
+mod error;
+mod hold;
+mod link;
+mod rank;
+mod stage;
+mod values;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -14,6 +22,23 @@ use crate::ref_scheme::{RefSchemeRegistry, shipped_canonical};
 use crate::repo::{RemoteUrl, RepoId};
 use crate::settings::{AreaLookupError, ProjectSettings};
 use crate::text::{has_control, is_slug, string_value};
+
+pub use aggregate::{
+    FieldChange, FieldEdit, Item, ItemChanges, ItemField, ItemState, Note, Queued, placement,
+};
+pub use error::ItemError;
+pub use hold::{
+    DeploymentContents, Fact, Hold, HoldKind, ItemMilestone, LiftReason, Lifts, NeedsPerson,
+    Reaches, UntilCommit, UntilItem, WaitFor, wait_for,
+};
+pub use link::{Link, LinkKind};
+pub use rank::Rank;
+pub use stage::{Stage, stage_after};
+pub use values::{
+    ChangeReason, DropReason, Environment, EnvironmentName, Environments, Evidence, EvidenceDigest,
+    HoldText, Listed, ModuleName, Modules, NameList, NoteText, Severity, Summary, WorkType,
+    WorkTypes,
+};
 
 /// A reference to a work item in an outside tracker, `scheme:value` (`gh:acme/web#12`).
 ///
@@ -527,6 +552,17 @@ pub fn decide_create_item(
         Ok(ItemRepository::Unlisted(remote))
     }
 }
+
+#[cfg(test)]
+mod aggregate_tests;
+#[cfg(test)]
+mod hold_tests;
+#[cfg(test)]
+mod rank_tests;
+#[cfg(test)]
+mod stage_tests;
+#[cfg(test)]
+mod values_tests;
 
 #[cfg(test)]
 mod tests {

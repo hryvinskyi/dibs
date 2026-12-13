@@ -1,0 +1,623 @@
+//! The item aggregate: an item's fields, order, stage and holds, and every change made to them.
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+
+use super::error::ItemError;
+use super::hold::{Fact, Hold, HoldKind, LiftReason};
+use super::link::LinkKind;
+use super::rank::Rank;
+use super::stage::Stage;
+use super::values::{
+    ChangeReason, DropReason, EnvironmentName, Evidence, EvidenceDigest, HoldText, ModuleName,
+    NoteText, Severity, Summary, WorkType,
+};
+use super::{ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceStatus, Title};
+use crate::area::QualifiedArea;
+use crate::event::{
+    EventKind, EvidenceGiven, HoldLifted, HoldSet, ItemChanged, ItemDropped, ItemMoved, Linked,
+    NoteAdded, StageChanged,
+};
+use crate::ids::{HoldId, ItemId, MemberId, NoteId};
+
+/// Everything an item holds, as it is stored. [`Item::restore`] checks it before any change is
+/// made to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemState {
+    /// Its local id.
+    pub id: ItemId,
+    /// Its reference in an outside tracker; unique within the project.
+    pub external_ref: Option<ExternalRef>,
+    /// Its title.
+    pub title: Title,
+    /// Its claim state.
+    pub status: ItemStatus,
+    /// The repository it belongs to, as its reference said when it was created.
+    pub repository: ItemRepository,
+    /// The areas the work will probably touch.
+    pub areas_hint: BTreeSet<QualifiedArea>,
+    /// How soon it should be done; it decides where a new item is placed, and nothing after.
+    pub priority: Priority,
+    /// The outside tracker's own state of it.
+    pub source_status: Option<SourceStatus>,
+    /// Whether the outside tracker closed it.
+    pub closed: bool,
+    /// The source an importer listed it from.
+    pub source: Option<SourceId>,
+    /// Who created it.
+    pub created_by: MemberId,
+    /// When it was created.
+    pub created_at: OffsetDateTime,
+    /// How severe the problem is.
+    pub severity: Option<Severity>,
+    /// The module it belongs to.
+    pub module: Option<ModuleName>,
+    /// Where its symptom was reported.
+    pub environment: Option<EnvironmentName>,
+    /// The kind of work it is.
+    pub work_type: Option<WorkType>,
+    /// What it is about.
+    pub summary: Summary,
+    /// Its place in the queue.
+    pub rank: Rank,
+    /// Why it is not ready, in the order the holds were set.
+    pub holds: Vec<Hold>,
+    /// How far its work got.
+    pub stage: Stage,
+    /// The digests of the evidence given on it.
+    pub evidence: BTreeSet<EvidenceDigest>,
+}
+
+/// A field of an item a member may change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ItemField {
+    /// The title.
+    Title,
+    /// The priority.
+    Priority,
+    /// The severity.
+    Severity,
+    /// The module.
+    Module,
+    /// The environment.
+    Environment,
+    /// The work type.
+    WorkType,
+    /// The summary.
+    Summary,
+    /// The areas hint.
+    AreasHint,
+}
+
+/// One field of a change: its value before and after, in text, `None` for no value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldChange {
+    /// The field.
+    pub field: ItemField,
+    /// Its value before.
+    pub before: Option<String>,
+    /// Its value after.
+    pub after: Option<String>,
+}
+
+/// What to do with a field that may have no value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldEdit<T> {
+    /// Give it this value.
+    Set(T),
+    /// Take its value away.
+    Clear,
+}
+
+impl<T> FieldEdit<T> {
+    fn into_value(self) -> Option<T> {
+        match self {
+            Self::Set(value) => Some(value),
+            Self::Clear => None,
+        }
+    }
+}
+
+/// The fields a member asks to change; a field left `None` is not touched. An empty summary takes
+/// the summary away.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItemChanges {
+    /// The title.
+    pub title: Option<Title>,
+    /// The priority.
+    pub priority: Option<Priority>,
+    /// The severity.
+    pub severity: Option<FieldEdit<Severity>>,
+    /// The module.
+    pub module: Option<FieldEdit<ModuleName>>,
+    /// The environment.
+    pub environment: Option<FieldEdit<EnvironmentName>>,
+    /// The work type.
+    pub work_type: Option<FieldEdit<WorkType>>,
+    /// The summary.
+    pub summary: Option<Summary>,
+    /// The areas hint.
+    pub areas_hint: Option<BTreeSet<QualifiedArea>>,
+}
+
+/// A note written on an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Note {
+    /// Its id.
+    pub id: NoteId,
+    /// The item.
+    pub item: ItemId,
+    /// What it says.
+    pub text: NoteText,
+    /// Its author.
+    pub by: MemberId,
+    /// When it was written.
+    pub at: OffsetDateTime,
+    /// Whether it is also posted on the item's issue in the tracker.
+    pub publish: bool,
+}
+
+/// An open item as the queue holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Queued<'a> {
+    /// How soon it should be done.
+    pub priority: Priority,
+    /// Its place.
+    pub rank: &'a Rank,
+}
+
+/// The neighbours a new item of `priority` goes between, given the project's open items in queue
+/// order: after the last of them whose priority is the same or higher (a lower number), and
+/// before the one after it. With none such it goes first; an empty queue gives no neighbours.
+/// The queue's order is followed as it is, even where members moved items out of priority order.
+pub fn placement<'a>(
+    priority: Priority,
+    queue: &[Queued<'a>],
+) -> (Option<&'a Rank>, Option<&'a Rank>) {
+    match queue.iter().rposition(|queued| queued.priority <= priority) {
+        Some(last) => (
+            Some(queue[last].rank),
+            queue.get(last + 1).map(|queued| queued.rank),
+        ),
+        None => (None, queue.first().map(|queued| queued.rank)),
+    }
+}
+
+/// A work item. Every change goes through a method that checks it, applies it whole or not at
+/// all, and returns the events it causes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    state: ItemState,
+}
+
+impl Item {
+    /// The item, from its stored state.
+    ///
+    /// # Errors
+    /// [`ItemError::StageMismatch`] when its stage does not go with its claim state.
+    pub fn restore(state: ItemState) -> Result<Self, ItemError> {
+        if state.stage.admits(state.status) {
+            Ok(Self { state })
+        } else {
+            Err(ItemError::StageMismatch {
+                stage: state.stage,
+                status: state.status,
+            })
+        }
+    }
+
+    /// What it holds.
+    pub fn state(&self) -> &ItemState {
+        &self.state
+    }
+
+    /// What it holds, to store.
+    pub fn into_state(self) -> ItemState {
+        self.state
+    }
+
+    /// Its id.
+    pub fn id(&self) -> ItemId {
+        self.state.id
+    }
+
+    /// Changes the fields `changes` names to the values it gives. Every field whose value
+    /// differs is recorded in one change, with its value before and after; a change that alters
+    /// nothing records nothing.
+    pub fn edit(
+        &mut self,
+        changes: ItemChanges,
+        by: MemberId,
+        reason: ChangeReason,
+        _now: OffsetDateTime,
+    ) -> Vec<EventKind> {
+        let state = &mut self.state;
+        let mut recorded = Vec::new();
+        if let Some(title) = changes.title {
+            swap(
+                &mut recorded,
+                ItemField::Title,
+                &mut state.title,
+                title,
+                |t| Some(t.to_string()),
+            );
+        }
+        if let Some(priority) = changes.priority {
+            swap(
+                &mut recorded,
+                ItemField::Priority,
+                &mut state.priority,
+                priority,
+                |p| Some(p.to_string()),
+            );
+        }
+        if let Some(edit) = changes.severity {
+            swap(
+                &mut recorded,
+                ItemField::Severity,
+                &mut state.severity,
+                edit.into_value(),
+                |s| s.map(|s| s.to_string()),
+            );
+        }
+        if let Some(edit) = changes.module {
+            swap(
+                &mut recorded,
+                ItemField::Module,
+                &mut state.module,
+                edit.into_value(),
+                |m| m.as_ref().map(ToString::to_string),
+            );
+        }
+        if let Some(edit) = changes.environment {
+            swap(
+                &mut recorded,
+                ItemField::Environment,
+                &mut state.environment,
+                edit.into_value(),
+                |e| e.as_ref().map(ToString::to_string),
+            );
+        }
+        if let Some(edit) = changes.work_type {
+            swap(
+                &mut recorded,
+                ItemField::WorkType,
+                &mut state.work_type,
+                edit.into_value(),
+                |w| w.as_ref().map(ToString::to_string),
+            );
+        }
+        if let Some(summary) = changes.summary {
+            swap(
+                &mut recorded,
+                ItemField::Summary,
+                &mut state.summary,
+                summary,
+                |s| (!s.is_none()).then(|| s.to_string()),
+            );
+        }
+        if let Some(areas) = changes.areas_hint {
+            swap(
+                &mut recorded,
+                ItemField::AreasHint,
+                &mut state.areas_hint,
+                areas,
+                |areas| {
+                    (!areas.is_empty()).then(|| {
+                        areas
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    })
+                },
+            );
+        }
+        if recorded.is_empty() {
+            return Vec::new();
+        }
+        vec![EventKind::ItemChanged(ItemChanged {
+            item: state.id,
+            by,
+            reason,
+            changes: recorded,
+        })]
+    }
+
+    /// Moves the item between two neighbours of the queue. Only its own rank changes.
+    ///
+    /// # Errors
+    /// [`ItemError::RanksOutOfOrder`] when `lower` does not come before `upper`.
+    pub fn move_between(
+        &mut self,
+        lower: Option<&Rank>,
+        upper: Option<&Rank>,
+        by: MemberId,
+        reason: ChangeReason,
+        _now: OffsetDateTime,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        let after = Rank::between(lower, upper)?;
+        let before = std::mem::replace(&mut self.state.rank, after.clone());
+        Ok(vec![EventKind::ItemMoved(ItemMoved {
+            item: self.state.id,
+            by,
+            reason,
+            before,
+            after,
+        })])
+    }
+
+    /// Holds the item until what `kind` waits for happens, or a member lifts the hold.
+    pub fn hold(
+        &mut self,
+        id: HoldId,
+        kind: HoldKind,
+        text: HoldText,
+        by: MemberId,
+        now: OffsetDateTime,
+    ) -> Vec<EventKind> {
+        self.state.holds.push(Hold {
+            id,
+            kind: kind.clone(),
+            text: text.clone(),
+            set_by: by,
+            set_at: now,
+        });
+        vec![EventKind::HoldSet(HoldSet {
+            item: self.state.id,
+            hold: id,
+            kind,
+            text,
+            by,
+        })]
+    }
+
+    /// A member lifts a hold, of whatever kind.
+    ///
+    /// # Errors
+    /// [`ItemError::HoldNotFound`] when the item holds no such hold.
+    pub fn lift(
+        &mut self,
+        hold: HoldId,
+        by: MemberId,
+        reason: ChangeReason,
+        _now: OffsetDateTime,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        let at = self
+            .state
+            .holds
+            .iter()
+            .position(|held| held.id == hold)
+            .ok_or(ItemError::HoldNotFound { hold })?;
+        self.state.holds.remove(at);
+        Ok(vec![EventKind::HoldLifted(HoldLifted {
+            item: self.state.id,
+            hold,
+            by: Some(by),
+            reason: LiftReason::Member { reason },
+        })])
+    }
+
+    /// Lifts every hold `fact` meets, each with the fact as its reason. A hold that needs a
+    /// person is met by no fact.
+    pub fn apply_fact(&mut self, fact: &Fact<'_>) -> Vec<EventKind> {
+        let item = self.state.id;
+        let (lifted, kept): (Vec<Hold>, Vec<Hold>) = std::mem::take(&mut self.state.holds)
+            .into_iter()
+            .partition(|hold| hold.kind.lifted_by(fact));
+        self.state.holds = kept;
+        lifted
+            .into_iter()
+            .map(|hold| {
+                EventKind::HoldLifted(HoldLifted {
+                    item,
+                    hold: hold.id,
+                    by: None,
+                    reason: fact.reason(),
+                })
+            })
+            .collect()
+    }
+
+    /// Writes a note on the item.
+    pub fn add_note(
+        &self,
+        id: NoteId,
+        text: NoteText,
+        publish: bool,
+        by: MemberId,
+        now: OffsetDateTime,
+    ) -> (Note, Vec<EventKind>) {
+        let note = Note {
+            id,
+            item: self.state.id,
+            text,
+            by,
+            at: now,
+            publish,
+        };
+        let event = EventKind::NoteAdded(NoteAdded {
+            item: self.state.id,
+            note: id,
+            by,
+            publish,
+        });
+        (note, vec![event])
+    }
+
+    /// Links the item to `other`. A `same` link drops the newer of the two (the one created
+    /// later, or with the higher id when both were created at once) into the older, unless the
+    /// newer is already closed; it is refused while the newer is claimed, so no claim stands on
+    /// a dropped item.
+    ///
+    /// # Errors
+    /// [`ItemError::LinkToItself`] for a link from an item to itself;
+    /// [`ItemError::ClaimedItemCannotBeDropped`] for a `same` link whose newer item is claimed.
+    pub fn link(
+        &mut self,
+        other: &mut Self,
+        kind: LinkKind,
+        by: MemberId,
+        _now: OffsetDateTime,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        if self.id() == other.id() {
+            return Err(ItemError::LinkToItself);
+        }
+        let linked = EventKind::Linked(Linked {
+            from: self.id(),
+            to: other.id(),
+            kind,
+            by,
+        });
+        if !kind.drops_newer() {
+            return Ok(vec![linked]);
+        }
+        let self_newer = self.is_newer_than(other);
+        let older = if self_newer { other.id() } else { self.id() };
+        let newer: &mut Self = if self_newer { self } else { other };
+        match newer.state.status {
+            ItemStatus::Claimed => Err(ItemError::ClaimedItemCannotBeDropped),
+            ItemStatus::Done | ItemStatus::Dropped => Ok(vec![linked]),
+            ItemStatus::Open => {
+                newer.close_as_dropped();
+                Ok(vec![
+                    linked,
+                    EventKind::ItemDropped(ItemDropped {
+                        item: newer.id(),
+                        by,
+                        into: Some(older),
+                        reason: None,
+                    }),
+                ])
+            }
+        }
+    }
+
+    /// A member drops an open item, giving a reason.
+    ///
+    /// # Errors
+    /// [`ItemError::ClaimedItemCannotBeDropped`] for a claimed item, whose holder releases it
+    /// first; [`ItemError::ItemNotOpen`] for one already done or dropped.
+    pub fn drop_item(
+        &mut self,
+        reason: DropReason,
+        by: MemberId,
+        _now: OffsetDateTime,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        match self.state.status {
+            ItemStatus::Claimed => Err(ItemError::ClaimedItemCannotBeDropped),
+            status @ (ItemStatus::Done | ItemStatus::Dropped) => {
+                Err(ItemError::ItemNotOpen { status })
+            }
+            ItemStatus::Open => {
+                self.close_as_dropped();
+                Ok(vec![EventKind::ItemDropped(ItemDropped {
+                    item: self.state.id,
+                    by,
+                    into: None,
+                    reason: Some(reason),
+                })])
+            }
+        }
+    }
+
+    /// A member moves a claimed item's stage to `claimed`, `in_review` or `ready_for_qa`. With
+    /// `only_from`, an item at any other stage is left as it is and nothing is refused, so asking
+    /// again is harmless; moving to the stage the item is at changes nothing.
+    ///
+    /// # Errors
+    /// [`ItemError::InvalidStageMove`] for another target, or for an item nobody claims.
+    pub fn set_stage(
+        &mut self,
+        target: Stage,
+        only_from: Option<&[Stage]>,
+        by: MemberId,
+        reason: ChangeReason,
+        _now: OffsetDateTime,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        let from = self.state.stage;
+        let refused = ItemError::InvalidStageMove { from, to: target };
+        if !target.is_member_target() {
+            return Err(refused);
+        }
+        if only_from.is_some_and(|stages| !stages.contains(&from)) {
+            return Ok(Vec::new());
+        }
+        if self.state.status != ItemStatus::Claimed {
+            return Err(refused);
+        }
+        if from == target {
+            return Ok(Vec::new());
+        }
+        self.state.stage = target;
+        Ok(vec![EventKind::StageChanged(StageChanged {
+            item: self.state.id,
+            by,
+            reason,
+            from,
+            to: target,
+        })])
+    }
+
+    /// Takes evidence, known by `digest`, on a claimed item as it is completed, or on a done item
+    /// whose work was completed before it was checked. Evidence whose digest the item already
+    /// holds is taken once.
+    ///
+    /// # Errors
+    /// [`ItemError::EvidenceNotAccepted`] for an open or dropped item.
+    pub fn add_evidence(
+        &mut self,
+        _evidence: &Evidence,
+        digest: EvidenceDigest,
+        by: MemberId,
+        _now: OffsetDateTime,
+    ) -> Result<Vec<EventKind>, ItemError> {
+        match self.state.status {
+            ItemStatus::Claimed | ItemStatus::Done => {}
+            status @ (ItemStatus::Open | ItemStatus::Dropped) => {
+                return Err(ItemError::EvidenceNotAccepted { status });
+            }
+        }
+        if !self.state.evidence.insert(digest.clone()) {
+            return Ok(Vec::new());
+        }
+        Ok(vec![EventKind::EvidenceGiven(EvidenceGiven {
+            item: self.state.id,
+            by,
+            digest,
+        })])
+    }
+
+    fn is_newer_than(&self, other: &Self) -> bool {
+        (self.state.created_at, self.state.id) > (other.state.created_at, other.state.id)
+    }
+
+    fn close_as_dropped(&mut self) {
+        self.state.status = ItemStatus::Dropped;
+        self.state.stage = Stage::Closed;
+    }
+}
+
+/// Puts `value` into `field`, recording the change when the value differs.
+fn swap<T: PartialEq>(
+    recorded: &mut Vec<FieldChange>,
+    name: ItemField,
+    field: &mut T,
+    value: T,
+    text: impl Fn(&T) -> Option<String>,
+) {
+    if *field == value {
+        return;
+    }
+    let before = text(field);
+    let after = text(&value);
+    *field = value;
+    recorded.push(FieldChange {
+        field: name,
+        before,
+        after,
+    });
+}

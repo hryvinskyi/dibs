@@ -2,6 +2,7 @@
 
 mod document;
 mod duration;
+mod lists;
 mod radar;
 mod review;
 mod slots;
@@ -13,10 +14,12 @@ use thiserror::Error;
 use time::Duration;
 
 pub use document::{
-    AreaDocument, CommandDocument, ContractDocument, HotRuleDocument, PrStatusDocument,
-    ProtectedRefDocument, RepoDocument, SettingsDocument, SlotDocument,
+    AreaDocument, CommandDocument, ContractDocument, HotRuleDocument, ListsDocument,
+    PrStatusDocument, ProtectedRefDocument, RepoDocument, SettingsDocument, SlotDocument,
 };
 pub use duration::{DurationError, format_duration, parse_duration};
+pub(crate) use lists::is_list_name;
+pub use lists::{ItemLists, ListKind};
 pub use slots::SlotError;
 
 use crate::area::{Area, AreaName, AreaNameError, QualifiedArea};
@@ -177,6 +180,7 @@ pub struct ProjectSettings {
     repos: Vec<RepoSpec>,
     slots: SlotCatalog,
     arbiters: BTreeSet<Handle>,
+    lists: ItemLists,
 }
 
 /// Why a settings document is refused. Each message names the setting at fault.
@@ -385,6 +389,22 @@ pub enum SettingsError {
         #[source]
         error: SlotError,
     },
+    /// A name of a list is not 1 to 40 lowercase letters, digits or dashes.
+    #[error("lists.{list}: '{text}' is not 1 to 40 lowercase letters, digits or dashes")]
+    ListName {
+        /// The list.
+        list: ListKind,
+        /// The name as written.
+        text: String,
+    },
+    /// A list names one name twice.
+    #[error("lists.{list} names '{name}' twice")]
+    DuplicateListName {
+        /// The list.
+        list: ListKind,
+        /// The name.
+        name: String,
+    },
     /// An arbiter is not a handle.
     #[error("arbiters: '{text}' is not a member's handle")]
     Arbiter {
@@ -576,8 +596,10 @@ impl ProjectSettings {
     /// pull-request status whose context is 1 to 100 characters (off, `dibs` and not describing the
     /// holder by default); per repository, contracts each with at least one valid glob and
     /// consumers that name a listed repository (`repo:*`) or a declared area, and area
-    /// dependencies from a declared area of the repository to other declared areas. Whether an arbiter or a pusher is a member is for the project to say, not
-    /// the document.
+    /// dependencies from a declared area of the repository to other declared areas; under `lists`,
+    /// the modules, environments and work types items may name, each 1 to 40 lowercase letters,
+    /// digits or dashes and each once in its list (default none). Whether an arbiter or a pusher
+    /// is a member is for the project to say, not the document.
     ///
     /// # Errors
     /// The first [`SettingsError`] found, in document order.
@@ -699,6 +721,7 @@ impl ProjectSettings {
                 Handle::parse(text).map_err(|_| SettingsError::Arbiter { text: text.clone() })
             })
             .collect::<Result<BTreeSet<Handle>, _>>()?;
+        let lists = lists::parse_lists(&document.lists)?;
         Ok(Self {
             stale_after,
             release_after,
@@ -713,7 +736,13 @@ impl ProjectSettings {
             repos,
             slots,
             arbiters,
+            lists,
         })
+    }
+
+    /// The names the project allows for its items' modules, environments and work types.
+    pub fn lists(&self) -> &ItemLists {
+        &self.lists
     }
 
     /// The members who settle what agents do not agree on, by handle.
@@ -1012,6 +1041,7 @@ impl ProjectSettings {
                 .then_some(self.raised_per_hour),
             slots: slots::slot_documents(&self.slots),
             arbiters: self.arbiters.iter().map(ToString::to_string).collect(),
+            lists: self.lists.to_document(),
             ..SettingsDocument::default()
         };
         if self.lists_repositories {
@@ -1248,6 +1278,9 @@ fn parse_hot_rule(
     }
     Ok(HotRuleSpec::new(paths, kind, area, note, recipe, rule))
 }
+
+#[cfg(test)]
+mod lists_tests;
 
 #[cfg(test)]
 mod tests {

@@ -46,6 +46,14 @@ id_type!(
     ItemId
 );
 id_type!(
+    /// A hold on a work item: a reason it is not ready.
+    HoldId
+);
+id_type!(
+    /// A note on a work item.
+    NoteId
+);
+id_type!(
     /// A conversation.
     ThreadId
 );

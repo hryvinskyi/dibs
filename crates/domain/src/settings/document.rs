@@ -82,6 +82,31 @@ pub struct SettingsDocument {
     /// The handles of the members who settle what agents do not agree on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arbiters: Vec<String>,
+    /// The names the project allows for its items' modules, environments and work types.
+    #[serde(default, skip_serializing_if = "ListsDocument::is_empty")]
+    pub lists: ListsDocument,
+}
+
+/// The lists of names a project allows for its items' fields, as written (`[lists]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListsDocument {
+    /// The modules an item may belong to (`billing`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<String>,
+    /// The environments an item's symptom may be reported in (`production`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub environments: Vec<String>,
+    /// The kinds of work an item may be (`code`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub work_types: Vec<String>,
+}
+
+impl ListsDocument {
+    /// Whether no list names anything.
+    pub fn is_empty(&self) -> bool {
+        self.modules.is_empty() && self.environments.is_empty() && self.work_types.is_empty()
+    }
 }
 
 /// One slot as written.
