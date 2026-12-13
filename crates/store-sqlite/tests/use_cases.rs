@@ -128,12 +128,10 @@ mod use_cases {
         app.create_item
             .execute(
                 actor,
-                CreateItemInput {
-                    external_ref: Some(
-                        ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap(),
-                    ),
-                    title: Title::parse("Contested").unwrap(),
-                },
+                CreateItemInput::new(
+                    Some(ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap()),
+                    Title::parse("Contested").unwrap(),
+                ),
             )
             .await
             .unwrap()

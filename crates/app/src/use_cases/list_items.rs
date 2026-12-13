@@ -1,5 +1,6 @@
 //! Finding work items.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use crate::actor::Actor;
@@ -7,10 +8,13 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::Store;
 use yw_domain::handle::Handle;
-use yw_domain::item::{ExternalRef, ItemStatus};
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::item::{ExternalRef, ItemState, ItemStatus, Listed, Severity, Stage};
+use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::named::{NamedItem, Names};
-use crate::records::ItemFilter;
+use crate::paging::{Page, QueueCursor};
+use crate::records::{ItemFilter, QueueFilter, QueuePosition};
 use crate::work::Work;
 
 /// Which items to list, as a person asks. Every filter given must match.
@@ -25,10 +29,49 @@ pub struct ItemQuery {
     pub external_ref: Option<ExternalRef>,
 }
 
-/// Lists the project's items matching a query, ordered by id, each with its creator's handle. A
-/// filter on the reference is an exact lookup: it answers the one item of that reference, or none.
+/// Which items to list in queue order, as a person asks. Every filter given must match.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItemListQuery {
+    /// Only items at one of these stages; every stage when empty.
+    pub stages: BTreeSet<Stage>,
+    /// Only items of this module, one of those the project's settings list.
+    pub module: Option<String>,
+    /// Only items of this severity.
+    pub severity: Option<Severity>,
+    /// Only items the member of this handle holds a claim on, live or stale. A handle no member of
+    /// the project has matches no item.
+    pub holder: Option<Handle>,
+    /// Only items that hold a hold (`true`) or hold none (`false`).
+    pub held: Option<bool>,
+}
+
+/// An item as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedItem {
+    /// The item, with its fields, stage and holds.
+    pub state: ItemState,
+    /// The handle of the member who created it.
+    pub created_by: Handle,
+    /// The tracker's page for it.
+    pub link: Option<String>,
+}
+
+/// One page of a list of items in queue order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ItemsPage {
+    /// Up to a page of the items, in queue order, after the page's cursor.
+    pub items: Vec<ListedItem>,
+    /// Where the next page starts; `None` on the last page.
+    pub next: Option<QueueCursor>,
+}
+
+/// Lists the project's items matching a query, each with its creator's handle: whole and ordered
+/// by id ([`ListItems::execute`]), or page by page in queue order ([`ListItems::page`]). A filter on
+/// the reference is an exact lookup: it answers the one item of that reference, or none.
 pub struct ListItems {
     store: Arc<dyn Store>,
+    hot_rules: Arc<HotRuleRegistry>,
+    ref_schemes: Arc<RefSchemeRegistry>,
 }
 
 impl ListItems {
@@ -36,7 +79,72 @@ impl ListItems {
     pub fn new(deps: &Dependencies) -> Self {
         Self {
             store: deps.store.clone(),
+            hot_rules: deps.hot_rules.clone(),
+            ref_schemes: deps.ref_schemes.clone(),
         }
+    }
+
+    /// One page of the items matching `query`, in queue order (by rank, then id), after the page's
+    /// cursor.
+    ///
+    /// # Errors
+    /// [`AppError::Item`] for a module the project's settings do not list; [`AppError::Store`]
+    /// when the store fails.
+    pub async fn page(
+        &self,
+        actor: &Actor,
+        query: ItemListQuery,
+        page: Page<QueueCursor>,
+    ) -> Result<ItemsPage, AppError> {
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let settings = work.project_settings(&self.hot_rules).await?;
+        let module = query
+            .module
+            .as_deref()
+            .map(|name| Listed::parse(name, settings.lists()))
+            .transpose()?;
+        let names = Names::load(&mut work).await?;
+        let holder = match &query.holder {
+            None => None,
+            Some(handle) => match names.member(handle) {
+                Some(member) => Some(member),
+                None => return Ok(ItemsPage::default()),
+            },
+        };
+        let filter = QueueFilter {
+            stages: query.stages,
+            module,
+            severity: query.severity,
+            holder,
+            held: query.held,
+        };
+        let size = page.size.get();
+        let after = page.after.as_ref().map(QueueCursor::position);
+        let mut states = work
+            .items_in_queue(actor.project, &filter, after, size + 1)
+            .await?;
+        let more = states.len() > size;
+        states.truncate(size);
+        let next = states.last().filter(|_| more).map(|state| {
+            QueueCursor::from(QueuePosition {
+                rank: state.rank.clone(),
+                id: state.id,
+            })
+        });
+        let items = states
+            .into_iter()
+            .map(|state| {
+                Ok(ListedItem {
+                    created_by: names.handle(state.created_by)?,
+                    link: state
+                        .external_ref
+                        .as_ref()
+                        .and_then(|reference| self.ref_schemes.link(reference)),
+                    state,
+                })
+            })
+            .collect::<Result<_, AppError>>()?;
+        Ok(ItemsPage { items, next })
     }
 
     /// The matching items.

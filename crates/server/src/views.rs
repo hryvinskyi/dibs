@@ -226,6 +226,11 @@ pub enum NotReadyView {
         /// The holder.
         holder: Handle,
     },
+    /// It is held until something happens or someone decides.
+    Held {
+        /// What each hold says, in the order they were set.
+        holds: Vec<String>,
+    },
     /// Items it waits for are neither done nor closed.
     BlockedBy {
         /// Those items.
@@ -247,6 +252,12 @@ impl NotReadyView {
     pub fn of(reason: NamedNotReady) -> Self {
         match reason {
             NamedNotReady::Claimed { holder } => Self::Claimed { holder },
+            NamedNotReady::Held { holds } => Self::Held {
+                holds: holds
+                    .into_iter()
+                    .map(|hold| hold.text.as_str().to_owned())
+                    .collect(),
+            },
             NamedNotReady::BlockedBy { items } => Self::BlockedBy {
                 items: items.into_iter().map(ItemNameView::of).collect(),
             },

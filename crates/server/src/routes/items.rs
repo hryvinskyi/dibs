@@ -111,14 +111,13 @@ pub async fn create(
     body: Result<Json<CreateBody>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let Json(body) = body?;
-    let input = CreateItemInput {
-        external_ref: body
-            .external_ref
+    let input = CreateItemInput::new(
+        body.external_ref
             .as_deref()
             .map(|text| parse("ref", text, ExternalRef::parse))
             .transpose()?,
-        title: parse_required("title", body.title.as_deref(), Title::parse)?,
-    };
+        parse_required("title", body.title.as_deref(), Title::parse)?,
+    );
     let created = state.app.create_item.execute(&actor, input).await?;
     let status = if created.created {
         StatusCode::CREATED

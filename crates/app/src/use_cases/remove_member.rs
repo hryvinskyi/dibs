@@ -584,12 +584,10 @@ mod tests {
             let item = CreateItem::new(&env.deps)
                 .execute(
                     &env.alice.actor,
-                    CreateItemInput {
-                        external_ref: Some(
-                            ExternalRef::parse(&format!("gh:acme/widgets#{}", 1000 + n)).unwrap(),
-                        ),
-                        title: Title::parse(&title).unwrap(),
-                    },
+                    CreateItemInput::new(
+                        Some(ExternalRef::parse(&format!("gh:acme/widgets#{}", 1000 + n)).unwrap()),
+                        Title::parse(&title).unwrap(),
+                    ),
                 )
                 .await
                 .unwrap()

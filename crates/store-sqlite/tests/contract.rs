@@ -206,6 +206,7 @@ mod contract {
         a_notify_row_naming_a_missing_record_fails_the_commit,
     );
 
+    mod item_reads;
     mod work_items;
 
     const A: ProjectId = ProjectId(1);

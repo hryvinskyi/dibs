@@ -804,10 +804,7 @@ mod tests {
         let theirs = CreateItem::new(&env.deps)
             .execute(
                 &dave,
-                CreateItemInput {
-                    external_ref: None,
-                    title: yw_domain::item::Title::parse("Theirs").unwrap(),
-                },
+                CreateItemInput::new(None, yw_domain::item::Title::parse("Theirs").unwrap()),
             )
             .await
             .unwrap()

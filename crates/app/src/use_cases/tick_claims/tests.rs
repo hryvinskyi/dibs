@@ -285,10 +285,10 @@ async fn a_project_whose_settings_do_not_parse_fails_alone() {
     let gadget = CreateItem::new(&env.deps)
         .execute(
             &carol,
-            CreateItemInput {
-                external_ref: Some(ExternalRef::parse("gh:acme/gadgets#1").unwrap()),
-                title: Title::parse("Gadget work").unwrap(),
-            },
+            CreateItemInput::new(
+                Some(ExternalRef::parse("gh:acme/gadgets#1").unwrap()),
+                Title::parse("Gadget work").unwrap(),
+            ),
         )
         .await
         .unwrap()

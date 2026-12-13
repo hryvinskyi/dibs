@@ -59,6 +59,11 @@ pub(crate) enum Readiness {
 /// One reason a ticket cannot be claimed now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum ReasonView {
+    /// It is held until something happens or someone decides.
+    Held {
+        /// What each hold says, in the order they were set.
+        holds: Vec<String>,
+    },
     /// It waits for other tickets to be finished.
     BlockedBy {
         /// Those tickets.
@@ -179,6 +184,12 @@ impl ReasonView {
     ) -> Option<Self> {
         match reason {
             NamedNotReady::Claimed { .. } => None,
+            NamedNotReady::Held { holds } => Some(Self::Held {
+                holds: holds
+                    .iter()
+                    .map(|hold| hold.text.as_str().to_owned())
+                    .collect(),
+            }),
             NamedNotReady::BlockedBy { items } => Some(Self::BlockedBy {
                 items: items.iter().map(|item| ticket_of(item, links)).collect(),
             }),
@@ -194,6 +205,7 @@ impl ReasonView {
     /// The words of the reason a list's filter matches.
     fn words(&self) -> Vec<&str> {
         match self {
+            Self::Held { holds } => holds.iter().map(String::as_str).collect(),
             Self::BlockedBy { items } => items.iter().map(|item| item.title.as_str()).collect(),
             Self::AreaHeld { holder, item, .. } => {
                 vec![holder.handle.as_str(), item.title.as_str()]

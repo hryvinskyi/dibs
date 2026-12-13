@@ -50,12 +50,14 @@ use yw_domain::slot::SlotBoard;
 use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
+use crate::item_facts::ComputedLinks;
 use crate::records::{
     AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
-    GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
-    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueuedItem, RaisedMessage,
-    ReadMark, SendGroup, SendRecord, SessionRecord, SourceKey, ThreadActivity, ThreadRecord,
-    ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
+    GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
+    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueueFilter, QueuePosition,
+    QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord, SessionRecord, SourceKey,
+    ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord,
+    WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -107,6 +109,7 @@ pub trait Tx:
     + SessionRows
     + ItemRows
     + ItemAggregateRows
+    + ItemFacts
     + ClaimRows
     + RadarRows
     + DependencyRows
@@ -400,6 +403,60 @@ pub trait ItemAggregateRows: Send {
         before: Option<EventId>,
         limit: usize,
     ) -> StoreResult<Vec<Event>>;
+    /// Up to `limit` items matching `filter`, in queue order (by rank, then id), after the place
+    /// `after` when one is given, each with its holds and the digests of its evidence.
+    async fn items_in_queue(
+        &mut self,
+        project: ProjectId,
+        filter: &QueueFilter,
+        after: Option<&QueuePosition>,
+        limit: usize,
+    ) -> StoreResult<Vec<ItemState>>;
+    /// Every hold of the project with its item: by item id, each item's holds in the order they
+    /// were set.
+    async fn all_holds(&mut self, project: ProjectId) -> StoreResult<Vec<(ItemId, Hold)>>;
+    /// The item an import key was given to.
+    async fn item_by_import_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<ItemId>>;
+    /// Gives an item the key the scripted write that made it carried; [`StoreError::Duplicate`]
+    /// when another item of the project has it.
+    async fn set_item_import_key(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+        key: &SourceKey,
+    ) -> StoreResult<()>;
+    /// Keeps evidence given on an item; [`StoreError::Duplicate`] when the item already holds
+    /// evidence of that digest.
+    async fn insert_evidence(
+        &mut self,
+        project: ProjectId,
+        evidence: &GivenEvidence,
+    ) -> StoreResult<()>;
+    /// The evidence given on an item, in the order it was given (by time, then as it was kept).
+    async fn evidence_given(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<Vec<GivenEvidence>>;
+}
+
+/// What yw computes about an item from what the store was told of it. Each store answers from
+/// what it holds; nothing of it is stored on the item.
+#[async_trait]
+pub trait ItemFacts: Send {
+    /// The item's pull requests as the events that name it report them
+    /// ([`crate::item_facts::pull_requests`] over its events of the kinds
+    /// [`crate::item_facts::PULL_REQUEST_EVENTS`] names, oldest first), and the footprints of its
+    /// claim's branches, ordered by repository.
+    async fn computed_links(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<ComputedLinks>;
 }
 
 /// The project's work graph: which item is blocked by which.

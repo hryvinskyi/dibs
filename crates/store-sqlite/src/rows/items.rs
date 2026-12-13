@@ -76,6 +76,27 @@ pub(super) const STATE: &str = concat!(
      FROM items WHERE project_id = ?1 AND id = ?2"
 );
 
+/// The statement that reads a project's items (`?1`) as their aggregate holds them, in queue
+/// order: by rank, then id. Each filter matches every item when its argument is null: the stages
+/// a JSON array of stage names (`?2`), the module (`?3`), the severity (`?4`), the member holding a
+/// claim on it (`?5`), whether it holds a hold (`?6`, 0 or 1), and the place in the queue it comes
+/// after, a rank (`?7`) and an id (`?8`). At most `?9` items.
+pub(super) const QUEUE: &str = concat!(
+    "SELECT ",
+    columns!(),
+    ", severity, module, environment, work_type, summary, rank, stage FROM items \
+     WHERE project_id = ?1 \
+     AND (?2 IS NULL OR stage IN (SELECT value FROM json_each(?2))) \
+     AND (?3 IS NULL OR module = ?3) \
+     AND (?4 IS NULL OR severity = ?4) \
+     AND (?5 IS NULL OR EXISTS (SELECT 1 FROM claims c WHERE c.project_id = items.project_id \
+          AND c.item_id = items.id AND c.member_id = ?5)) \
+     AND (?6 IS NULL OR EXISTS (SELECT 1 FROM item_holds h WHERE h.project_id = items.project_id \
+          AND h.item_id = items.id) = ?6) \
+     AND (?7 IS NULL OR rank > ?7 OR (rank = ?7 AND id > ?8)) \
+     ORDER BY rank, id LIMIT ?9"
+);
+
 /// An item read with [`STATE`], with the holds and evidence digests read beside it.
 pub(super) fn state(
     row: &SqliteRow,

@@ -1,5 +1,5 @@
-//! Ready work: the items a member can pick up now, soonest first, and why each of the others cannot
-//! be picked up.
+//! Ready work: the items a member can pick up now, in queue order, and why each of the others
+//! cannot be picked up.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -9,7 +9,7 @@ use crate::area::QualifiedArea;
 use crate::claim::{Claim, held_by_other};
 use crate::dependency::{Dependency, blockers};
 use crate::ids::{ItemId, MemberId};
-use crate::item::{ItemStatus, Priority};
+use crate::item::{Hold, ItemStatus, Priority, Rank};
 use crate::settings::ProjectSettings;
 
 /// An item as the ready list weighs it.
@@ -27,6 +27,10 @@ pub struct Candidate<'a> {
     pub areas_hint: &'a BTreeSet<QualifiedArea>,
     /// When it was created.
     pub created_at: OffsetDateTime,
+    /// Its place in the queue.
+    pub rank: &'a Rank,
+    /// Why it waits, in the order the holds were set.
+    pub holds: &'a [Hold],
 }
 
 /// An item a member can pick up now.
@@ -48,6 +52,11 @@ pub enum NotReady {
     Claimed {
         /// The member.
         member: MemberId,
+    },
+    /// It is held until something happens or someone decides.
+    Held {
+        /// Its holds, in the order they were set.
+        holds: Vec<Hold>,
     },
     /// Items it waits for are neither done nor closed.
     BlockedBy {
@@ -72,14 +81,15 @@ pub struct Excluded {
     pub item: ItemId,
     /// How soon.
     pub priority: Priority,
-    /// The reasons: its claim first, then its blockers, then the held areas in area order.
+    /// The reasons: its claim first, then its holds, then its blockers, then the held areas in
+    /// area order.
     pub reasons: Vec<NotReady>,
 }
 
 /// The ready list and, beside it, the open items left out.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReadyList {
-    /// The items `me` can pick up, by priority, then oldest first, then by id.
+    /// The items `me` can pick up, in queue order: by rank, then by id.
     pub ready: Vec<ReadyItem>,
     /// The open items that are not ready, in the same order.
     pub excluded: Vec<Excluded>,
@@ -88,9 +98,10 @@ pub struct ReadyList {
 /// The ready list as `me` sees it at `now`.
 ///
 /// An item is weighed when it is open — not done, not dropped, not closed by its tracker. It is
-/// ready when no live claim holds it (a stale claim does not hide it), nothing it waits for still
-/// blocks it, and no area of its hint is held by another member's live claim. Every other open item
-/// goes to the excluded list with its reasons.
+/// ready when no live claim holds it (a stale claim does not hide it), it has no hold, nothing it
+/// waits for still blocks it, and no area of its hint is held by another member's live claim.
+/// Every other open item goes to the excluded list with its reasons. Both lists follow the queue:
+/// by rank, then by id; an item's priority places it when it is created and orders nothing here.
 pub fn ready_items(
     items: &[Candidate<'_>],
     claims: &[Claim],
@@ -112,7 +123,7 @@ pub fn ready_items(
             !item.closed && matches!(item.status, ItemStatus::Open | ItemStatus::Claimed)
         })
         .collect();
-    open.sort_by_key(|item| (item.priority, item.created_at, item.id));
+    open.sort_by(|a, b| (a.rank, a.id).cmp(&(b.rank, b.id)));
     let mut list = ReadyList::default();
     for item in open {
         let claim = claim_of.get(&item.id).copied();
@@ -120,6 +131,11 @@ pub fn ready_items(
         if let Some(live) = claim.filter(|claim| claim.is_live(now, stale_after)) {
             reasons.push(NotReady::Claimed {
                 member: live.member,
+            });
+        }
+        if !item.holds.is_empty() {
+            reasons.push(NotReady::Held {
+                holds: item.holds.to_vec(),
             });
         }
         let waiting = blockers(item.id, dependencies, |id| states.get(&id).copied());
@@ -159,6 +175,8 @@ mod tests {
 
     use super::*;
     use crate::dependency::DependencySource;
+    use crate::ids::HoldId;
+    use crate::item::{HoldKind, HoldText, NeedsPerson};
     use crate::testing::{ALICE, BOB, CAROL, area, areas, at, claim, two_repo_settings};
 
     struct Item {
@@ -168,8 +186,11 @@ mod tests {
         priority: u8,
         hint: BTreeSet<QualifiedArea>,
         created: i64,
+        rank: Rank,
+        holds: Vec<Hold>,
     }
 
+    /// An open item placed in the queue by its id: ranks of one width sort as their ids do.
     fn item(id: u64, priority: u8, created: i64, hint: &[&str]) -> Item {
         Item {
             id,
@@ -178,6 +199,18 @@ mod tests {
             priority,
             hint: areas(hint),
             created,
+            rank: Rank::parse(&format!("{id:03}1")).unwrap(),
+            holds: Vec::new(),
+        }
+    }
+
+    fn needs_person(id: u64) -> Hold {
+        Hold {
+            id: HoldId(id),
+            kind: HoldKind::NeedsPerson(NeedsPerson {}),
+            text: HoldText::parse("the customer decides").unwrap(),
+            set_by: BOB,
+            set_at: at(0),
         }
     }
 
@@ -191,6 +224,8 @@ mod tests {
                 priority: Priority::new(item.priority).unwrap(),
                 areas_hint: &item.hint,
                 created_at: at(item.created),
+                rank: &item.rank,
+                holds: &item.holds,
             })
             .collect()
     }
@@ -208,14 +243,15 @@ mod tests {
     }
 
     #[test]
-    fn ready_work_is_ordered_by_priority_then_age_then_id() {
-        let items = [
-            item(1, 2, 30, &[]),
-            item(2, 0, 50, &[]),
+    fn ready_work_is_ordered_by_rank_then_id_whatever_its_priority_and_age() {
+        let mut items = [
+            item(1, 0, 0, &[]),
+            item(2, 4, 50, &[]),
             item(3, 2, 10, &[]),
-            item(4, 4, 0, &[]),
-            item(5, 2, 10, &[]),
+            item(4, 1, 30, &[]),
         ];
+        items[0].rank = Rank::parse("3").unwrap();
+        items[2].rank = items[1].rank.clone();
         let list = ready_items(
             &candidates(&items),
             &[],
@@ -224,8 +260,34 @@ mod tests {
             at(60),
             &two_repo_settings(),
         );
-        assert_eq!(ready_ids(&list), [2, 3, 5, 1, 4]);
+        assert_eq!(ready_ids(&list), [2, 3, 4, 1]);
         assert!(list.excluded.is_empty());
+    }
+
+    #[test]
+    fn a_held_item_is_excluded_with_its_holds_and_one_without_holds_is_ready() {
+        let mut held = item(1, 2, 0, &[]);
+        held.holds = vec![needs_person(71), needs_person(72)];
+        let items = [held, item(2, 2, 0, &[])];
+        let list = ready_items(
+            &candidates(&items),
+            &[],
+            &[],
+            ALICE,
+            at(1),
+            &two_repo_settings(),
+        );
+        assert_eq!(ready_ids(&list), [2]);
+        assert_eq!(
+            list.excluded,
+            [Excluded {
+                item: ItemId(1),
+                priority: Priority::new(2).unwrap(),
+                reasons: vec![NotReady::Held {
+                    holds: vec![needs_person(71), needs_person(72)]
+                }],
+            }]
+        );
     }
 
     #[test]
@@ -381,6 +443,7 @@ mod tests {
         let settings = two_repo_settings();
         let mut target = item(1, 1, 0, &["web:checkout", "api:billing"]);
         target.status = ItemStatus::Claimed;
+        target.holds = vec![needs_person(71)];
         let mut other = item(9, 2, 0, &[]);
         other.status = ItemStatus::Claimed;
         let items = [target, item(2, 2, 0, &[]), other];
@@ -401,6 +464,9 @@ mod tests {
             first.reasons,
             [
                 NotReady::Claimed { member: CAROL },
+                NotReady::Held {
+                    holds: vec![needs_person(71)]
+                },
                 NotReady::BlockedBy {
                     items: vec![ItemId(2)]
                 },

@@ -532,10 +532,10 @@ mod tests {
         let bobs = crate::use_cases::CreateItem::new(&env.deps)
             .execute(
                 &env.bob.actor,
-                crate::use_cases::CreateItemInput {
-                    external_ref: None,
-                    title: yw_domain::item::Title::parse("Refund rounding").unwrap(),
-                },
+                crate::use_cases::CreateItemInput::new(
+                    None,
+                    yw_domain::item::Title::parse("Refund rounding").unwrap(),
+                ),
             )
             .await
             .unwrap()

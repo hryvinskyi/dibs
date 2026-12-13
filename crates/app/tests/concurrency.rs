@@ -106,12 +106,10 @@ mod concurrency {
                 .create_item
                 .execute(
                     &self.racers[0].actor,
-                    CreateItemInput {
-                        external_ref: Some(
-                            ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap(),
-                        ),
-                        title: Title::parse("Contested").unwrap(),
-                    },
+                    CreateItemInput::new(
+                        Some(ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap()),
+                        Title::parse("Contested").unwrap(),
+                    ),
                 )
                 .await
                 .unwrap()

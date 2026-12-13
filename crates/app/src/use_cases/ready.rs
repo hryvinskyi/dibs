@@ -1,5 +1,5 @@
-//! The ready list: the work the caller can pick up now, soonest first, and why each other open item
-//! cannot be picked up.
+//! The ready list: the work the caller can pick up now, in queue order, and why each other open
+//! item cannot be picked up.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -10,6 +10,7 @@ use yw_domain::area::QualifiedArea;
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::item::{Hold, Rank};
 use yw_domain::ready::{NotReady, ReadyList, ready_items};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::settings::ProjectSettings;
@@ -18,8 +19,9 @@ use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{ItemName, NamedItem, Names};
+use crate::paging::{Page, QueueCursor};
 use crate::ports::{Clock, Store, StoreError};
-use crate::records::{ItemFilter, ItemRecord};
+use crate::records::{ItemFilter, ItemRecord, QueuePosition};
 use crate::work::Work;
 
 /// An item the caller can pick up now.
@@ -41,6 +43,11 @@ pub enum NamedNotReady {
     Claimed {
         /// The holder.
         holder: Handle,
+    },
+    /// It is held until something happens or someone decides.
+    Held {
+        /// Its holds, in the order they were set.
+        holds: Vec<Hold>,
     },
     /// Items it waits for are neither done nor closed.
     BlockedBy {
@@ -65,17 +72,30 @@ pub struct ExcludedEntry {
     pub item: NamedItem,
     /// The tracker's page for it.
     pub link: Option<String>,
-    /// Why it is not ready: its claim first, then its blockers, then the held areas.
+    /// Why it is not ready: its claim first, then its holds, then its blockers, then the held
+    /// areas.
     pub reasons: Vec<NamedNotReady>,
 }
 
 /// The ready list and the open items left out of it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ReadyView {
-    /// The items the caller can pick up: by priority, then oldest first.
+    /// The items the caller can pick up, in queue order.
     pub ready: Vec<ReadyEntry>,
     /// The open items that are not ready, in the same order.
     pub excluded: Vec<ExcludedEntry>,
+}
+
+/// One page of the ready list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReadyPage {
+    /// Up to a page of the items the caller can pick up, in queue order, after the page's cursor.
+    pub ready: Vec<ReadyEntry>,
+    /// The open items that are not ready and sit between the page's cursor and its last ready
+    /// item, in queue order; on the last page, every one after the cursor.
+    pub excluded: Vec<ExcludedEntry>,
+    /// Where the next page starts; `None` on the last page.
+    pub next: Option<QueueCursor>,
 }
 
 /// Shows the ready list as the caller sees it. Every role may read it, the importer included.
@@ -102,20 +122,92 @@ impl Ready {
     /// # Errors
     /// [`AppError::Store`] when the store fails.
     pub async fn execute(&self, actor: &Actor) -> Result<ReadyView, AppError> {
+        Ok(self.read(actor).await?.0)
+    }
+
+    /// One page of the ready list now: up to the page's size of the items the caller can pick up
+    /// after its cursor, with the items left out among them. The list is worked out whole each
+    /// time, so a page read later follows the queue as it is then.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub async fn page(
+        &self,
+        actor: &Actor,
+        page: Page<QueueCursor>,
+    ) -> Result<ReadyPage, AppError> {
+        let (view, positions) = self.read(actor).await?;
+        let place = |id: ItemId| {
+            positions.get(&id).cloned().ok_or_else(|| {
+                AppError::Store(StoreError::Corrupt {
+                    what: format!("the ready list names item {id}, which has no place"),
+                })
+            })
+        };
+        let ready = view
+            .ready
+            .into_iter()
+            .map(|entry| Ok((place(entry.item.item.id)?, entry)))
+            .collect::<Result<Vec<_>, AppError>>()?;
+        let excluded = view
+            .excluded
+            .into_iter()
+            .map(|entry| Ok((place(entry.item.item.id)?, entry)))
+            .collect::<Result<Vec<_>, AppError>>()?;
+        let after = page.after.as_ref().map(QueueCursor::position);
+        let (ready, excluded, next) = page_span(ready, excluded, after, page.size.get());
+        Ok(ReadyPage {
+            ready,
+            excluded,
+            next: next.map(QueueCursor::from),
+        })
+    }
+
+    async fn read(
+        &self,
+        actor: &Actor,
+    ) -> Result<(ReadyView, BTreeMap<ItemId, QueuePosition>), AppError> {
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
         let names = Names::load(&mut work).await?;
-        let view = ReadyScope {
+        let scope = ReadyScope {
             me: actor.member,
             now,
             settings: &settings,
             schemes: &self.ref_schemes,
-        }
-        .view(&mut work, &names)
-        .await?;
-        Ok(view)
+        };
+        scope.view_with_places(&mut work, &names).await
     }
+}
+
+/// The ready entries after `after`, up to `size` of them, with the left-out entries after `after`
+/// and at or before the last ready entry taken, and the place the next page starts after. When no
+/// ready entry follows the ones taken, the page is the last: it takes every left-out entry after
+/// `after` and has no next place. Both lists are in queue order.
+fn page_span<R, E>(
+    ready: Vec<(QueuePosition, R)>,
+    excluded: Vec<(QueuePosition, E)>,
+    after: Option<&QueuePosition>,
+    size: usize,
+) -> (Vec<R>, Vec<E>, Option<QueuePosition>) {
+    let past = |position: &QueuePosition| after.is_none_or(|after| position > after);
+    let mut following = ready.into_iter().filter(|(position, _)| past(position));
+    let taken: Vec<(QueuePosition, R)> = following.by_ref().take(size).collect();
+    let more = following.next().is_some();
+    let next = if more {
+        taken.last().map(|(position, _)| position.clone())
+    } else {
+        None
+    };
+    let excluded = excluded
+        .into_iter()
+        .filter(|(position, _)| past(position))
+        .filter(|(position, _)| next.as_ref().is_none_or(|last| position <= last))
+        .map(|(_, entry)| entry)
+        .collect();
+    let ready = taken.into_iter().map(|(_, entry)| entry).collect();
+    (ready, excluded, next)
 }
 
 /// Whose ready list, when, under which settings, with which reference schemes.
@@ -133,11 +225,41 @@ pub(crate) struct ReadyScope<'a> {
 impl ReadyScope<'_> {
     /// The ready list, read inside the transaction's project.
     pub(crate) async fn view(&self, work: &mut Work, names: &Names) -> Result<ReadyView, AppError> {
+        Ok(self.view_with_places(work, names).await?.0)
+    }
+
+    /// The ready list, with the place in the queue of every item it names.
+    async fn view_with_places(
+        &self,
+        work: &mut Work,
+        names: &Names,
+    ) -> Result<(ReadyView, BTreeMap<ItemId, QueuePosition>), AppError> {
         let project = work.project_id();
         let items = work.items(project, &ItemFilter::default()).await?;
         let claims = work.claims(project).await?;
         let graph = work.dependencies(project).await?;
-        let candidates: Vec<_> = items.iter().map(ItemRecord::candidate).collect();
+        let ranks: BTreeMap<ItemId, Rank> = work
+            .queue(project)
+            .await?
+            .into_iter()
+            .map(|queued| (queued.id, queued.rank))
+            .collect();
+        let mut holds: BTreeMap<ItemId, Vec<Hold>> = BTreeMap::new();
+        for (item, hold) in work.all_holds(project).await? {
+            holds.entry(item).or_default().push(hold);
+        }
+        let candidates = items
+            .iter()
+            .map(|item| {
+                let rank = ranks.get(&item.id).ok_or_else(|| {
+                    AppError::Store(StoreError::Corrupt {
+                        what: format!("item {} has no place in the queue", item.id),
+                    })
+                })?;
+                let held = holds.get(&item.id).map_or(&[][..], Vec::as_slice);
+                Ok(item.candidate(rank, held))
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
         let list = ready_items(
             &candidates,
             &claims,
@@ -148,12 +270,17 @@ impl ReadyScope<'_> {
         );
         let by_id: BTreeMap<ItemId, &ItemRecord> =
             items.iter().map(|item| (item.id, item)).collect();
-        Naming {
+        let view = Naming {
             by_id,
             names,
             schemes: self.schemes,
         }
-        .view(list)
+        .view(list)?;
+        let places = ranks
+            .into_iter()
+            .map(|(id, rank)| (id, QueuePosition { rank, id }))
+            .collect();
+        Ok((view, places))
     }
 }
 
@@ -205,6 +332,7 @@ impl Naming<'_> {
             NotReady::Claimed { member } => NamedNotReady::Claimed {
                 holder: self.names.handle(member)?,
             },
+            NotReady::Held { holds } => NamedNotReady::Held { holds },
             NotReady::BlockedBy { items } => NamedNotReady::BlockedBy {
                 items: items
                     .into_iter()
@@ -235,6 +363,9 @@ impl Naming<'_> {
         ItemName::of(record, self.schemes).link
     }
 }
+
+#[cfg(test)]
+mod page_tests;
 
 #[cfg(test)]
 mod tests {

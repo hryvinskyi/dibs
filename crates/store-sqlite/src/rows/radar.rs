@@ -110,6 +110,24 @@ fn overlap(row: &SqliteRow) -> StoreResult<Overlap> {
         .map_err(|error| f.bad("order_first", error))
 }
 
+impl SqliteTx {
+    /// The footprints of an item's claim, by repository.
+    pub(super) async fn footprints_of(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<Vec<Footprint>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            footprint_columns!(),
+            " FROM footprints WHERE project_id = ?1 AND item_id = ?2 ORDER BY repo"
+        ))
+        .bind(int(project.get())?)
+        .bind(int(item.get())?);
+        self.all(statement).await?.iter().map(footprint).collect()
+    }
+}
+
 #[async_trait]
 impl RadarRows for SqliteTx {
     async fn footprints(&mut self, project: ProjectId) -> StoreResult<Vec<Footprint>> {

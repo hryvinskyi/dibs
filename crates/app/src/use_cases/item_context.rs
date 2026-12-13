@@ -1,0 +1,184 @@
+//! An item as an agent reads it: its fields, holds, links, evidence and newest notes, and what yw
+//! computes about it, in an answer whose notes fit the budget the reader gives.
+
+use std::sync::Arc;
+
+use time::OffsetDateTime;
+
+use yw_domain::handle::Handle;
+use yw_domain::ids::ItemId;
+use yw_domain::item::{ItemState, Link, Note};
+use yw_domain::ref_scheme::RefSchemeRegistry;
+
+use crate::actor::Actor;
+use crate::dependencies::Dependencies;
+use crate::error::{AppError, Missing};
+use crate::item_facts::ComputedLinks;
+use crate::named::Names;
+use crate::ports::Store;
+use crate::work::Work;
+
+/// The most bytes of one piece of evidence the context shows.
+pub const EVIDENCE_HEAD: usize = 1_000;
+
+/// Which item to read, and how many bytes of note text the answer may hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ItemContextInput {
+    /// The item.
+    pub item: ItemId,
+    /// The bytes of note text the answer may hold at most.
+    pub notes_budget: usize,
+}
+
+/// An item as an agent reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemContext {
+    /// Its fields, stage, reference, summary and holds.
+    pub state: ItemState,
+    /// The handle of the member who created it.
+    pub created_by: Handle,
+    /// The tracker's page for it.
+    pub link: Option<String>,
+    /// Every link from or to it, in the order they were recorded.
+    pub links: Vec<Link>,
+    /// The evidence given on it, in the order it was given.
+    pub evidence: Vec<EvidenceExcerpt>,
+    /// Its newest notes, newest first, as many as the budget holds.
+    pub notes: Vec<NamedNote>,
+    /// How many older notes the budget left out.
+    pub notes_left_out: usize,
+    /// Its pull requests and footprints.
+    pub computed: ComputedLinks,
+}
+
+/// The start of a piece of evidence, and its whole size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EvidenceExcerpt {
+    /// The handle of the member who gave it.
+    pub by: Handle,
+    /// When.
+    pub at: OffsetDateTime,
+    /// Its first [`EVIDENCE_HEAD`] bytes at most, cut before a character they would split.
+    pub head: String,
+    /// Its whole size in bytes.
+    pub size: usize,
+}
+
+/// A note with its author's handle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamedNote {
+    /// The note.
+    pub note: Note,
+    /// The handle of its author.
+    pub author: Handle,
+}
+
+/// Reads one item of the caller's project as an agent reads it.
+pub struct GetItemContext {
+    store: Arc<dyn Store>,
+    ref_schemes: Arc<RefSchemeRegistry>,
+}
+
+impl GetItemContext {
+    /// Builds the use case.
+    pub fn new(deps: &Dependencies) -> Self {
+        Self {
+            store: deps.store.clone(),
+            ref_schemes: deps.ref_schemes.clone(),
+        }
+    }
+
+    /// The item's context.
+    ///
+    /// # Errors
+    /// [`AppError::NotFound`] when the project has no such item; [`AppError::Store`] when the store
+    /// fails.
+    pub async fn execute(
+        &self,
+        actor: &Actor,
+        input: ItemContextInput,
+    ) -> Result<ItemContext, AppError> {
+        let project = actor.project;
+        let id = input.item;
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let state = work
+            .item_state(project, id)
+            .await?
+            .ok_or(AppError::NotFound(Missing::Item(id)))?;
+        let links = work.links_of(project, id).await?;
+        let given = work.evidence_given(project, id).await?;
+        let notes = work.notes_of(project, id).await?;
+        let computed = work.computed_links(project, id).await?;
+        let names = Names::load(&mut work).await?;
+        let (notes, notes_left_out) = newest_within(notes, input.notes_budget);
+        let notes = notes
+            .into_iter()
+            .map(|note| {
+                Ok(NamedNote {
+                    author: names.handle(note.by)?,
+                    note,
+                })
+            })
+            .collect::<Result<_, AppError>>()?;
+        let evidence = given
+            .into_iter()
+            .map(|given| {
+                let text = given.text.as_str();
+                Ok(EvidenceExcerpt {
+                    by: names.handle(given.by)?,
+                    at: given.at,
+                    head: head(text).to_owned(),
+                    size: text.len(),
+                })
+            })
+            .collect::<Result<_, AppError>>()?;
+        Ok(ItemContext {
+            created_by: names.handle(state.created_by)?,
+            link: state
+                .external_ref
+                .as_ref()
+                .and_then(|reference| self.ref_schemes.link(reference)),
+            state,
+            links,
+            evidence,
+            notes,
+            notes_left_out,
+            computed,
+        })
+    }
+}
+
+/// The newest notes whose text fits `budget` bytes together, newest first, and how many are left
+/// out. The notes are taken newest first and the first that does not fit ends the list, so an
+/// older note is never shown while a newer one is not.
+fn newest_within(newest_first: Vec<Note>, budget: usize) -> (Vec<Note>, usize) {
+    let total = newest_first.len();
+    let mut left = budget;
+    let shown: Vec<Note> = newest_first
+        .into_iter()
+        .take_while(|note| match left.checked_sub(note.text.as_str().len()) {
+            Some(rest) => {
+                left = rest;
+                true
+            }
+            None => false,
+        })
+        .collect();
+    let left_out = total - shown.len();
+    (shown, left_out)
+}
+
+/// The first [`EVIDENCE_HEAD`] bytes of `text` at most, cut before a character they would split.
+fn head(text: &str) -> &str {
+    if text.len() <= EVIDENCE_HEAD {
+        return text;
+    }
+    let mut end = EVIDENCE_HEAD;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+#[cfg(test)]
+mod tests;

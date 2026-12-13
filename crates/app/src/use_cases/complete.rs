@@ -8,7 +8,7 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::claim::decide_complete;
 use yw_domain::event::{self, EventKind};
 use yw_domain::ids::ItemId;
-use yw_domain::item::ItemStatus;
+use yw_domain::item::{Evidence, ItemStatus};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -17,11 +17,31 @@ use crate::named::{EndedClaim, ItemName, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::use_cases::claim_ending::{Ending, end_claim};
 use crate::use_cases::common::existing_item;
+use crate::use_cases::give_evidence::take_evidence;
 use crate::use_cases::handover::Handovers;
 use crate::work::Work;
 
-/// Completes the caller's claim on an item; the item is done. In the same transaction every area
-/// another claim waited for it to hand over moves to that claim.
+/// The claim to complete, with the evidence of its work when there is some.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompleteInput {
+    /// The item.
+    pub item: ItemId,
+    /// What was verified, where, with what result.
+    pub evidence: Option<Evidence>,
+}
+
+impl From<ItemId> for CompleteInput {
+    fn from(item: ItemId) -> Self {
+        Self {
+            item,
+            evidence: None,
+        }
+    }
+}
+
+/// Completes the caller's claim on an item; the item is done. Evidence given with it is taken
+/// first, in the same transaction, so it is recorded before the completion. In the same
+/// transaction every area another claim waited for it to hand over moves to that claim.
 pub struct Complete {
     ref_schemes: Arc<RefSchemeRegistry>,
     store: Arc<dyn Store>,
@@ -47,18 +67,27 @@ impl Complete {
     /// Completes the claim, answering the claim that ended with its holder's handle.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an unknown item; [`AppError::HolderOnly`] when nobody or another
-    /// member holds it; [`AppError::Store`] when the store fails.
-    pub async fn execute(&self, actor: &Actor, item: ItemId) -> Result<EndedClaim, AppError> {
+    /// [`AppError::Forbidden`] for an integration; [`AppError::NotFound`] for an unknown item;
+    /// [`AppError::HolderOnly`] when nobody or another member holds it; [`AppError::Store`] when
+    /// the store fails.
+    pub async fn execute(
+        &self,
+        actor: &Actor,
+        input: impl Into<CompleteInput>,
+    ) -> Result<EndedClaim, AppError> {
         actor.require_person()?;
+        let input = input.into();
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        let item = existing_item(&mut work, item).await?;
+        let item = existing_item(&mut work, input.item).await?;
         let current = work.claim(actor.project, item.id).await?;
         let completed = match decide_complete(current.as_ref(), actor.member) {
             Ok(completed) => completed,
             Err(reason) => return Err(refuse(&mut work, reason).await),
         };
+        if let Some(evidence) = &input.evidence {
+            take_evidence(&mut work, item.id, evidence, actor.member, now).await?;
+        }
         let ending = Ending {
             status: ItemStatus::Done,
             event: EventKind::Completed(event::Completed {

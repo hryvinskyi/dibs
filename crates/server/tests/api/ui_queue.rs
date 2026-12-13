@@ -8,6 +8,9 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
+use yw_app::use_cases::{HoldAsk, HoldItemInput};
+use yw_domain::ids::ItemId;
+use yw_domain::item::HoldText;
 use yw_domain::member::Role;
 
 use crate::support::{Person, World};
@@ -389,6 +392,21 @@ async fn a_ticket_that_touches_an_area_another_member_holds_says_who_and_for_whi
 #[tokio::test]
 async fn a_ticket_that_waits_for_others_names_them_and_one_with_several_reasons_counts_them() {
     let seeded = Seeded::new().await;
+    seeded
+        .world
+        .app
+        .hold_item
+        .execute(
+            &seeded.alice.actor,
+            HoldItemInput {
+                item: ItemId(seeded.bold),
+                wait: HoldAsk::NeedsPerson,
+                text: HoldText::parse("the customer picks the wording").unwrap(),
+                source_key: None,
+            },
+        )
+        .await
+        .unwrap();
     let page = seeded.page("/ui/queue").await;
     let blocked = row(&page, seeded.blocked);
     assert!(
@@ -397,6 +415,11 @@ async fn a_ticket_that_waits_for_others_names_them_and_one_with_several_reasons_
             seeded.plain
         )),
         "{blocked}"
+    );
+    let held = row(&page, seeded.bold);
+    assert!(
+        held.contains("<span>on hold: the customer picks the wording</span>"),
+        "{held}"
     );
     let more = seeded
         .world

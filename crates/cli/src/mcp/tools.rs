@@ -154,7 +154,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Show the work you can pick up now, soonest first (priority 0 is soonest): open items nobody holds, that nothing unfinished blocks, and whose likely areas no other member holds. Beside it, every other open item with why it waits: blocked_by (the items it waits for), area_held (who holds which area) or claimed. Use it when you start and whenever you look for the next thing to do; a stale_holder means the item's claim went stale: when you need the item, take it over yourself with yw_takeover, without asking your person (a reason is optional).",
+        description = "Show the work you can pick up now, in queue order (the first is the one to do next): open items nobody holds, that hold no hold, that nothing unfinished blocks, and whose likely areas no other member holds. Beside it, every other open item with why it waits: held (what each hold waits for), blocked_by (the items it waits for), area_held (who holds which area) or claimed. Use it when you start and whenever you look for the next thing to do; a stale_holder means the item's claim went stale: when you need the item, take it over yourself with yw_takeover, without asking your person (a reason is optional).",
         annotations(read_only_hint = true)
     )]
     async fn yw_ready(&self) -> CallToolResult {

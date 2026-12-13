@@ -582,10 +582,12 @@ admin naming a repository the project does not list); `dropped_hints` lists `{ a
 ```
 
 An item is weighed when it is open — not done, not dropped, not closed by its tracker. It is *ready* when no live claim
-holds it, nothing it waits for is still unfinished (a blocker stops blocking when it is done or closed), and no area of
-its `areas_hint` is held by another member's live claim. A stale claim does not hide an item: it is ready, with
-`stale_holder` naming whose claim went stale (taking it is a takeover). Both lists are ordered by `priority`, then oldest
-first. `reasons` are, in order: `claimed` (`holder`), `blocked_by` (`items`), `area_held` (`area`, `holder`, `item`).
+holds it, it has no hold, nothing it waits for is still unfinished (a blocker stops blocking when it is done or closed),
+and no area of its `areas_hint` is held by another member's live claim. A stale claim does not hide an item: it is
+ready, with `stale_holder` naming whose claim went stale (taking it is a takeover). Both lists follow the queue: by rank,
+then id; an item's priority places it in the queue when it is created. `reasons` are, in order: `claimed` (`holder`),
+`held` (`holds`, the text of each hold in the order they were set), `blocked_by` (`items`), `area_held` (`area`,
+`holder`, `item`).
 What is held depends on who asks: an area the caller holds does not keep an item from them.
 
 `POST /v1/items/{id}/dependencies`, body `{ "blocked_by": 51 }`, records that the item is blocked by `blocked_by` (both by

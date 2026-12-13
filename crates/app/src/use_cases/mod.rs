@@ -26,6 +26,7 @@ mod escalate;
 mod follow_events;
 mod force_release;
 mod get_item;
+mod give_evidence;
 mod give_feedback;
 mod grant;
 mod grant_endings;
@@ -34,6 +35,8 @@ mod heartbeat;
 mod hold_item;
 mod inbox;
 mod init_project;
+mod item_context;
+mod item_history;
 mod link_items;
 mod list_claims;
 mod list_completed;
@@ -48,6 +51,7 @@ mod move_item;
 mod no_session;
 mod notify;
 mod on_behalf;
+mod open_queue;
 mod open_ui_session;
 mod operate_project;
 mod post_message;
@@ -95,7 +99,7 @@ pub use authenticate::Authenticate;
 pub use claim_item::{ClaimItem, ClaimItemInput, ClaimMade, PendingNote, WideInput, WideNote};
 pub use close_ui_session::CloseUiSession;
 pub use common::NewMember;
-pub use complete::Complete;
+pub use complete::{Complete, CompleteInput};
 pub use create_item::{CreateItem, CreateItemInput, CreatedItem};
 pub use create_member::{CreateMember, CreateMemberInput, CreatedMember};
 pub use delete_thread::{DeleteThread, DeletedThread};
@@ -107,6 +111,7 @@ pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
 pub use force_release::ForceRelease;
 pub use get_item::{GetItem, ItemView};
+pub use give_evidence::{EvidenceTaken, GiveEvidence, GiveEvidenceInput};
 pub use give_feedback::{FeedbackAbout, FeedbackInput, GiveFeedback};
 pub use grant::{Grant, GrantInput, GrantResult};
 pub use handover::{
@@ -121,11 +126,15 @@ pub use inbox::{
     MAX_GRANT_ASKS, PendingGrantAsk, PendingOffer, UnreadConversations,
 };
 pub use init_project::{InitProject, InitProjectInput, InitializedProject};
+pub use item_context::{
+    EVIDENCE_HEAD, EvidenceExcerpt, GetItemContext, ItemContext, ItemContextInput, NamedNote,
+};
+pub use item_history::{HistoryPage, ItemHistory};
 pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
 pub use list_completed::{CompletedItem, ListCompleted, MAX_COMPLETED};
 pub use list_events::{EventCursor, EventPage, ListEvents, MAX_PAGE};
-pub use list_items::{ItemQuery, ListItems};
+pub use list_items::{ItemListQuery, ItemQuery, ItemsPage, ListItems, ListedItem};
 pub use list_members::ListMembers;
 pub use list_threads::ListThreads;
 pub use mark_read::MarkRead;
@@ -147,7 +156,7 @@ pub use radar::{
 };
 pub use read_stats::{MAX_STATS_EVENTS, ReadStats, StatsView};
 pub use read_thread::{ReadThread, RecipientAck, ThreadView};
-pub use ready::{ExcludedEntry, NamedNotReady, Ready, ReadyEntry, ReadyView};
+pub use ready::{ExcludedEntry, NamedNotReady, Ready, ReadyEntry, ReadyPage, ReadyView};
 pub use register_session::{RegisterSession, RegisterSessionInput};
 pub use release::Release;
 pub use remove_dependency::RemoveDependency;
@@ -207,6 +216,10 @@ pub struct UseCases {
     pub list_completed: ListCompleted,
     /// See [`GetItem`].
     pub get_item: GetItem,
+    /// See [`GetItemContext`].
+    pub item_context: GetItemContext,
+    /// See [`ItemHistory`].
+    pub item_history: ItemHistory,
     /// See [`UpsertItems`].
     pub upsert_items: UpsertItems,
     /// See [`EditItem`].
@@ -243,6 +256,8 @@ pub struct UseCases {
     pub narrow_claim: NarrowClaim,
     /// See [`Complete`].
     pub complete: Complete,
+    /// See [`GiveEvidence`].
+    pub give_evidence: GiveEvidence,
     /// See [`StartReview`].
     pub start_review: StartReview,
     /// See [`DropPr`].
@@ -390,6 +405,8 @@ impl UseCases {
             list_items: ListItems::new(deps),
             list_completed: ListCompleted::new(deps),
             get_item: GetItem::new(deps),
+            item_context: GetItemContext::new(deps),
+            item_history: ItemHistory::new(deps),
             upsert_items: UpsertItems::new(deps),
             edit_item: EditItem::new(deps),
             move_item: MoveItem::new(deps),
@@ -408,6 +425,7 @@ impl UseCases {
             release: Release::new(deps),
             narrow_claim: NarrowClaim::new(deps),
             complete: Complete::new(deps),
+            give_evidence: GiveEvidence::new(deps),
             start_review: StartReview::new(deps),
             drop_pr: DropPr::new(deps),
             report_pr: ReportPr::new(deps),

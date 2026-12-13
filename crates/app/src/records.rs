@@ -16,8 +16,9 @@ use yw_domain::ids::{
 };
 use yw_domain::import::KnownItem;
 use yw_domain::item::{
-    ClaimOpening, ExternalRef, ItemMeta, ItemRepository, ItemShut, ItemStatus, Priority, Rank,
-    SourceId, SourceStatus, Title, claim_opening,
+    ClaimOpening, Evidence, EvidenceDigest, ExternalRef, Hold, ItemMeta, ItemRepository, ItemShut,
+    ItemStatus, ModuleName, Priority, Rank, Severity, SourceId, SourceStatus, Stage, Title,
+    claim_opening,
 };
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
@@ -33,6 +34,47 @@ use yw_domain::project::ProjectSlug;
 use yw_domain::session::AgentLabel;
 
 pub use crate::source_key::{SourceKey, SourceKeyError};
+
+/// A place in a project's queue: items are read by rank, then by id, so an item sharing a rank
+/// with another still has a place of its own.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct QueuePosition {
+    /// The rank.
+    pub rank: Rank,
+    /// The item.
+    pub id: ItemId,
+}
+
+/// Which items to read in queue order. Every filter given must match; an empty set of stages
+/// matches every stage.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QueueFilter {
+    /// Only items at one of these stages.
+    pub stages: BTreeSet<Stage>,
+    /// Only items of this module.
+    pub module: Option<ModuleName>,
+    /// Only items of this severity.
+    pub severity: Option<Severity>,
+    /// Only items this member holds a claim on, live or stale.
+    pub holder: Option<MemberId>,
+    /// Only items that hold a hold (`true`) or hold none (`false`).
+    pub held: Option<bool>,
+}
+
+/// Evidence given on an item, as it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GivenEvidence {
+    /// The item.
+    pub item: ItemId,
+    /// Who gave it.
+    pub by: MemberId,
+    /// When.
+    pub at: OffsetDateTime,
+    /// What it says.
+    pub text: Evidence,
+    /// The digest it is known by: the same text given again is the same evidence.
+    pub digest: EvidenceDigest,
+}
 
 /// An item's place in its project's queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,8 +306,8 @@ impl ItemRecord {
         }
     }
 
-    /// The item as the ready list weighs it.
-    pub fn candidate(&self) -> Candidate<'_> {
+    /// The item as the ready list weighs it, at its place in the queue and with its holds.
+    pub fn candidate<'a>(&'a self, rank: &'a Rank, holds: &'a [Hold]) -> Candidate<'a> {
         Candidate {
             id: self.id,
             status: self.status,
@@ -273,6 +315,8 @@ impl ItemRecord {
             priority: self.priority,
             areas_hint: &self.areas_hint,
             created_at: self.created_at,
+            rank,
+            holds,
         }
     }
 }

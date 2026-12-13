@@ -1,24 +1,25 @@
-//! Work items as their aggregate holds them: fields, rank, stage and holds, and the notes, links
-//! and history written on them.
+//! Work items as their aggregate holds them: fields, rank, stage and holds, the notes, links,
+//! evidence and history written on them, and what is computed about them.
 
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
-use yw_app::ports::{ItemAggregateRows, StoreResult};
-use yw_app::records::{QueuedItem, SourceKey};
+use yw_app::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
+use yw_app::ports::{ItemAggregateRows, ItemFacts, StoreResult};
+use yw_app::records::{GivenEvidence, QueueFilter, QueuePosition, QueuedItem, SourceKey};
 use yw_domain::event::Event;
 use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, NoteId, ProjectId};
 use yw_domain::item::{
-    EvidenceDigest, Hold, HoldText, ItemState, Link, LinkKind, Note, NoteText, Priority, Rank,
-    Stage,
+    Evidence, EvidenceDigest, Hold, HoldText, ItemState, Link, LinkKind, Note, NoteText, Priority,
+    Rank, Stage,
 };
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, name, nanos};
 use crate::rows::events::event;
-use crate::rows::items::{STATE, state};
+use crate::rows::items::{QUEUE, STATE, state};
 
 fn hold(row: &SqliteRow) -> StoreResult<Hold> {
     let f = Fields::of(row, "item_holds");
@@ -28,6 +29,17 @@ fn hold(row: &SqliteRow) -> StoreResult<Hold> {
         text: f.parse("text", HoldText::parse)?,
         set_by: MemberId(f.number("set_by")?),
         set_at: f.time("set_at")?,
+    })
+}
+
+fn given(row: &SqliteRow) -> StoreResult<GivenEvidence> {
+    let f = Fields::of(row, "item_evidence");
+    Ok(GivenEvidence {
+        item: ItemId(f.number("item_id")?),
+        by: MemberId(f.number("author")?),
+        at: f.time("at")?,
+        text: f.parse("text", Evidence::parse)?,
+        digest: f.parse("hash", EvidenceDigest::parse)?,
     })
 }
 
@@ -391,6 +403,153 @@ impl ItemAggregateRows for SqliteTx {
         .bind(before.map(|id| int(id.get())).transpose()?)
         .bind(i64::try_from(limit).unwrap_or(i64::MAX));
         self.all(statement).await?.iter().map(event).collect()
+    }
+
+    async fn items_in_queue(
+        &mut self,
+        project: ProjectId,
+        filter: &QueueFilter,
+        after: Option<&QueuePosition>,
+        limit: usize,
+    ) -> StoreResult<Vec<ItemState>> {
+        let project = int(project.get())?;
+        let stages = if filter.stages.is_empty() {
+            None
+        } else {
+            let names: Vec<&str> = filter.stages.iter().map(|stage| stage.as_str()).collect();
+            Some(json(&names)?)
+        };
+        let statement = sqlx::query(QUEUE)
+            .bind(project)
+            .bind(stages)
+            .bind(filter.module.as_ref().map(|m| m.as_str().to_owned()))
+            .bind(filter.severity.as_ref().map(ToString::to_string))
+            .bind(filter.holder.map(|member| int(member.get())).transpose()?)
+            .bind(filter.held.map(i64::from))
+            .bind(after.map(|place| place.rank.as_str().to_owned()))
+            .bind(after.map(|place| int(place.id.get())).transpose()?)
+            .bind(i64::try_from(limit).unwrap_or(i64::MAX));
+        let rows = self.all(statement).await?;
+        let mut states = Vec::with_capacity(rows.len());
+        for row in &rows {
+            let id = Fields::of(row, "items").int("id")?;
+            let holds = self.holds_of(project, id).await?;
+            let evidence = self.evidence_of(project, id).await?;
+            states.push(state(row, holds, evidence)?);
+        }
+        Ok(states)
+    }
+
+    async fn all_holds(&mut self, project: ProjectId) -> StoreResult<Vec<(ItemId, Hold)>> {
+        let statement = sqlx::query(
+            "SELECT id, item_id, kind, text, set_by, set_at FROM item_holds \
+             WHERE project_id = ?1 ORDER BY item_id, set_at, id",
+        )
+        .bind(int(project.get())?);
+        self.all(statement)
+            .await?
+            .iter()
+            .map(|row| {
+                let item = ItemId(Fields::of(row, "item_holds").number("item_id")?);
+                Ok((item, hold(row)?))
+            })
+            .collect()
+    }
+
+    async fn item_by_import_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<ItemId>> {
+        let statement =
+            sqlx::query("SELECT id FROM items WHERE project_id = ?1 AND import_key = ?2")
+                .bind(int(project.get())?)
+                .bind(key.as_str().to_owned());
+        self.optional(statement)
+            .await?
+            .as_ref()
+            .map(|row| Ok(ItemId(Fields::of(row, "items").number("id")?)))
+            .transpose()
+    }
+
+    async fn set_item_import_key(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+        key: &SourceKey,
+    ) -> StoreResult<()> {
+        self.run(
+            sqlx::query("UPDATE items SET import_key = ?3 WHERE project_id = ?1 AND id = ?2")
+                .bind(int(project.get())?)
+                .bind(int(id.get())?)
+                .bind(key.as_str().to_owned()),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn insert_evidence(
+        &mut self,
+        project: ProjectId,
+        evidence: &GivenEvidence,
+    ) -> StoreResult<()> {
+        self.run(
+            sqlx::query(
+                "INSERT INTO item_evidence (project_id, item_id, author, at, text, hash) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            )
+            .bind(int(project.get())?)
+            .bind(int(evidence.item.get())?)
+            .bind(int(evidence.by.get())?)
+            .bind(nanos(evidence.at)?)
+            .bind(evidence.text.as_str().to_owned())
+            .bind(evidence.digest.as_str().to_owned()),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn evidence_given(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<Vec<GivenEvidence>> {
+        let statement = sqlx::query(
+            "SELECT item_id, author, at, text, hash FROM item_evidence \
+             WHERE project_id = ?1 AND item_id = ?2 ORDER BY at, rowid",
+        )
+        .bind(int(project.get())?)
+        .bind(int(item.get())?);
+        self.all(statement).await?.iter().map(given).collect()
+    }
+}
+
+#[async_trait]
+impl ItemFacts for SqliteTx {
+    async fn computed_links(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<ComputedLinks> {
+        let statement = sqlx::query(
+            "SELECT e.id, e.project_id, e.kind, e.payload, e.at \
+             FROM event_items x JOIN events e ON e.id = x.event_id \
+             WHERE x.project_id = ?1 AND x.item_id = ?2 \
+             AND e.kind IN (SELECT value FROM json_each(?3)) ORDER BY x.event_id",
+        )
+        .bind(int(project.get())?)
+        .bind(int(item.get())?)
+        .bind(json(&PULL_REQUEST_EVENTS)?);
+        let kinds = self
+            .all(statement)
+            .await?
+            .iter()
+            .map(|row| event(row).map(|event| event.kind))
+            .collect::<StoreResult<Vec<_>>>()?;
+        Ok(ComputedLinks {
+            pull_requests: pull_requests(&kinds),
+            footprints: self.footprints_of(project, item).await?,
+        })
     }
 }
 

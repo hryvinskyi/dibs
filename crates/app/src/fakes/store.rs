@@ -41,18 +41,21 @@ use yw_domain::slot::SlotBoard;
 use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
+use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
 use crate::ports::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
-    EscalationRows, EventRows, GrantRows, ItemAggregateRows, ItemRows, MemberRows, NotifyRows,
-    ProjectRows, RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows, SlotRows, Store,
-    StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
+    EscalationRows, EventRows, GrantRows, ItemAggregateRows, ItemFacts, ItemRows, MemberRows,
+    NotifyRows, ProjectRows, RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows,
+    SlotRows, Store, StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows,
+    WideAskRows, WorktreeRows,
 };
 use crate::records::{
     AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
-    EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
-    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueuedItem, RaisedMessage,
-    ReadMark, SendGroup, SendRecord, SendState, SessionRecord, SourceKey, ThreadActivity,
-    ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
+    EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
+    MessageRecord, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueueFilter,
+    QueuePosition, QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord, SendState,
+    SessionRecord, SourceKey, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
+    UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -90,6 +93,8 @@ struct State {
     hold_keys: BTreeMap<(ProjectId, SourceKey), HoldId>,
     notes: Vec<(ProjectId, Note, Option<SourceKey>)>,
     links: Vec<(ProjectId, Link)>,
+    import_keys: BTreeMap<(ProjectId, SourceKey), ItemId>,
+    evidence: Vec<(ProjectId, GivenEvidence)>,
     claims: BTreeMap<(ProjectId, ItemId), Claim>,
     dependencies: BTreeMap<(ProjectId, ItemId, ItemId), Dependency>,
     shared: BTreeSet<(ProjectId, SharedPath)>,
@@ -1278,6 +1283,159 @@ impl ItemAggregateRows for MemoryTx {
             .take(limit)
             .cloned()
             .collect())
+    }
+
+    async fn items_in_queue(
+        &mut self,
+        project: ProjectId,
+        filter: &QueueFilter,
+        after: Option<&QueuePosition>,
+        limit: usize,
+    ) -> StoreResult<Vec<ItemState>> {
+        let mut states = Vec::new();
+        let ids: Vec<ItemId> = self
+            .work
+            .items
+            .keys()
+            .filter(|(p, _)| *p == project)
+            .map(|(_, id)| *id)
+            .collect();
+        for id in ids {
+            let Some(state) = self.item_state(project, id).await? else {
+                continue;
+            };
+            let place = QueuePosition {
+                rank: state.rank.clone(),
+                id,
+            };
+            let holder = self
+                .work
+                .claims
+                .get(&(project, id))
+                .map(|claim| claim.member);
+            let matches = after.is_none_or(|after| place > *after)
+                && (filter.stages.is_empty() || filter.stages.contains(&state.stage))
+                && filter
+                    .module
+                    .as_ref()
+                    .is_none_or(|module| state.module.as_ref() == Some(module))
+                && filter
+                    .severity
+                    .is_none_or(|severity| state.severity == Some(severity))
+                && filter.holder.is_none_or(|member| holder == Some(member))
+                && filter
+                    .held
+                    .is_none_or(|held| held != state.holds.is_empty());
+            if matches {
+                states.push(state);
+            }
+        }
+        states.sort_by(|a, b| (&a.rank, a.id).cmp(&(&b.rank, b.id)));
+        states.truncate(limit);
+        Ok(states)
+    }
+
+    async fn all_holds(&mut self, project: ProjectId) -> StoreResult<Vec<(ItemId, Hold)>> {
+        Ok(self
+            .work
+            .item_parts
+            .iter()
+            .filter(|((p, _), _)| *p == project)
+            .flat_map(|((_, id), parts)| parts.holds.iter().map(|hold| (*id, hold.clone())))
+            .collect())
+    }
+
+    async fn item_by_import_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<ItemId>> {
+        Ok(self.work.import_keys.get(&(project, key.clone())).copied())
+    }
+
+    async fn set_item_import_key(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+        key: &SourceKey,
+    ) -> StoreResult<()> {
+        let slot = (project, key.clone());
+        if self
+            .work
+            .import_keys
+            .get(&slot)
+            .is_some_and(|held| *held != id)
+        {
+            return Err(StoreError::Duplicate);
+        }
+        self.work
+            .import_keys
+            .retain(|(p, _), held| *p != project || *held != id);
+        self.work.import_keys.insert(slot, id);
+        Ok(())
+    }
+
+    async fn insert_evidence(
+        &mut self,
+        project: ProjectId,
+        evidence: &GivenEvidence,
+    ) -> StoreResult<()> {
+        let held = self.work.evidence.iter().any(|(p, kept)| {
+            *p == project && kept.item == evidence.item && kept.digest == evidence.digest
+        });
+        if held {
+            return Err(StoreError::Duplicate);
+        }
+        self.work.evidence.push((project, evidence.clone()));
+        if let Some(parts) = self.work.item_parts.get_mut(&(project, evidence.item)) {
+            parts.evidence.insert(evidence.digest.clone());
+        }
+        Ok(())
+    }
+
+    async fn evidence_given(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<Vec<GivenEvidence>> {
+        let mut given: Vec<GivenEvidence> = self
+            .work
+            .evidence
+            .iter()
+            .filter(|(p, kept)| *p == project && kept.item == item)
+            .map(|(_, kept)| kept.clone())
+            .collect();
+        given.sort_by_key(|kept| kept.at);
+        Ok(given)
+    }
+}
+
+#[async_trait]
+impl ItemFacts for MemoryTx {
+    async fn computed_links(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<ComputedLinks> {
+        let kinds: Vec<EventKind> = self
+            .work
+            .events
+            .iter()
+            .filter(|e| e.project == project && e.kind.items().contains(&item))
+            .filter(|e| PULL_REQUEST_EVENTS.contains(&e.kind.name()))
+            .map(|e| e.kind.clone())
+            .collect();
+        let footprints = self
+            .work
+            .footprints
+            .iter()
+            .filter(|((p, of, _), _)| *p == project && *of == item)
+            .map(|(_, (footprint, _))| footprint.clone())
+            .collect();
+        Ok(ComputedLinks {
+            pull_requests: pull_requests(&kinds),
+            footprints,
+        })
     }
 }
 

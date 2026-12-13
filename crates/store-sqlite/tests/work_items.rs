@@ -134,12 +134,10 @@ mod work_items {
                 .create_item
                 .execute(
                     &self.alice,
-                    CreateItemInput {
-                        external_ref: Some(
-                            ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap(),
-                        ),
-                        title: Title::parse(&format!("Work {n}")).unwrap(),
-                    },
+                    CreateItemInput::new(
+                        Some(ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap()),
+                        Title::parse(&format!("Work {n}")).unwrap(),
+                    ),
                 )
                 .await
                 .unwrap()
@@ -1079,4 +1077,6 @@ mod work_items {
             "{refused:?}"
         );
     }
+
+    mod reads;
 }
