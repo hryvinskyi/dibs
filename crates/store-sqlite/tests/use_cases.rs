@@ -1732,7 +1732,11 @@ mod use_cases {
             .map(|summary| summary.thread.record.subject.to_string())
             .collect();
         assert_eq!(left, ["About the open item"]);
-        assert_eq!(world.event_names(alice.project).await, ["pruned"]);
+        assert_eq!(
+            world.event_names(alice.project).await,
+            ["item_created", "claimed", "pruned"],
+            "the item's events outlive the retention"
+        );
         let behind = app
             .list_events
             .execute(&alice, EventCursor::After(yw_domain::ids::EventId(1)), 10)

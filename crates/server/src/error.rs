@@ -22,7 +22,7 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::import::BatchRefused;
-use yw_domain::item::CreateRefused;
+use yw_domain::item::{CreateRefused, ItemError};
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::AreaLookupError;
@@ -273,6 +273,37 @@ pub(crate) fn sentence(text: &str) -> String {
     out
 }
 
+/// The HTTP status of a refusal of an item's value or change: a value the request got wrong is
+/// unprocessable, a hold the item does not have is not found, and a change the item's state does
+/// not allow conflicts with it; a stored item whose stage does not go with its claim state is the
+/// service's failure.
+fn item_status(refused: &ItemError) -> StatusCode {
+    match refused {
+        ItemError::HoldNotFound { .. } => StatusCode::NOT_FOUND,
+        ItemError::ClaimedItemCannotBeDropped
+        | ItemError::ItemNotOpen { .. }
+        | ItemError::InvalidStageMove { .. }
+        | ItemError::EvidenceNotAccepted { .. } => StatusCode::CONFLICT,
+        ItemError::StageMismatch { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+        ItemError::Severity
+        | ItemError::NotInList { .. }
+        | ItemError::ListedName
+        | ItemError::Summary
+        | ItemError::Note
+        | ItemError::Reason
+        | ItemError::Evidence
+        | ItemError::EvidenceDigest
+        | ItemError::Environment
+        | ItemError::HoldText
+        | ItemError::Milestone
+        | ItemError::LinkKind
+        | ItemError::StageName
+        | ItemError::Rank
+        | ItemError::RanksOutOfOrder { .. }
+        | ItemError::LinkToItself => StatusCode::UNPROCESSABLE_ENTITY,
+    }
+}
+
 /// The HTTP status of each refusal and failure.
 fn status_of(error: &AppError) -> StatusCode {
     match error {
@@ -367,6 +398,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::ChannelUnavailable
         | AppError::SelfRemoval => StatusCode::CONFLICT,
         AppError::CursorExpired { .. } => StatusCode::GONE,
+        AppError::Item(refused) => item_status(refused),
         AppError::NotARecipient(_)
         | AppError::Claim(Refusal {
             reason: ClaimRefused::UnknownArea { .. } | ClaimRefused::WideAndHeld { .. },

@@ -2,15 +2,17 @@
 
 use std::sync::Arc;
 
+use time::OffsetDateTime;
 use yw_domain::dependency::{Dependency, DependencySource, add_dependency};
 use yw_domain::event::{DependencyAdded, EventKind};
-use yw_domain::ids::ItemId;
+use yw_domain::ids::{ItemId, MemberId};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{NamedItem, Names};
 use crate::ports::{Clock, EventNotifier, Store};
+use crate::records::ItemRecord;
 use crate::use_cases::common::existing_item;
 use crate::work::Work;
 
@@ -69,45 +71,61 @@ impl AddDependency {
     ) -> Result<DependencyChange, AppError> {
         actor.require_person()?;
         let now = self.clock.now();
-        let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let item = existing_item(&mut work, input.item).await?;
         let blocked_by = existing_item(&mut work, input.blocked_by).await?;
-        let graph = work.dependencies(project).await?;
-        let edge = Dependency {
-            item: item.id,
-            blocked_by: blocked_by.id,
-            source: DependencySource::Manual,
-        };
-        let existing = graph
-            .iter()
-            .find(|known| known.item == edge.item && known.blocked_by == edge.blocked_by)
-            .copied();
-        let changed = existing.is_none();
-        if changed {
-            add_dependency(&graph, &edge)?;
-            work.record(
-                now,
-                EventKind::DependencyAdded(DependencyAdded {
-                    item: edge.item,
-                    blocked_by: edge.blocked_by,
-                    by: actor.member,
-                }),
-            )
-            .await?;
-        }
-        if existing.is_none_or(|known| known.source != DependencySource::Manual) {
-            work.save_dependency(project, &edge).await?;
-        }
-        let names = Names::load(&mut work).await?;
-        let change = DependencyChange {
-            item: names.item(item)?,
-            blocked_by: names.item(blocked_by)?,
-            changed,
-        };
+        let change = record_dependency(&mut work, actor.member, item, blocked_by, now).await?;
         work.commit(&*self.notifier).await?;
         Ok(change)
     }
+}
+
+/// Records inside the transaction that `item` is blocked by `blocked_by`, by a member: an edge
+/// the graph has is answered unchanged, and one an importer recorded becomes the member's.
+///
+/// # Errors
+/// [`AppError::Dependency`] for an edge that would close a cycle; [`AppError::Store`] when the
+/// store fails.
+pub(crate) async fn record_dependency(
+    work: &mut Work,
+    by: MemberId,
+    item: ItemRecord,
+    blocked_by: ItemRecord,
+    now: OffsetDateTime,
+) -> Result<DependencyChange, AppError> {
+    let project = work.project_id();
+    let graph = work.dependencies(project).await?;
+    let edge = Dependency {
+        item: item.id,
+        blocked_by: blocked_by.id,
+        source: DependencySource::Manual,
+    };
+    let existing = graph
+        .iter()
+        .find(|known| known.item == edge.item && known.blocked_by == edge.blocked_by)
+        .copied();
+    let changed = existing.is_none();
+    if changed {
+        add_dependency(&graph, &edge)?;
+        work.record(
+            now,
+            EventKind::DependencyAdded(DependencyAdded {
+                item: edge.item,
+                blocked_by: edge.blocked_by,
+                by,
+            }),
+        )
+        .await?;
+    }
+    if existing.is_none_or(|known| known.source != DependencySource::Manual) {
+        work.save_dependency(project, &edge).await?;
+    }
+    let names = Names::load(work).await?;
+    Ok(DependencyChange {
+        item: names.item(item)?,
+        blocked_by: names.item(blocked_by)?,
+        changed,
+    })
 }
 
 #[cfg(test)]

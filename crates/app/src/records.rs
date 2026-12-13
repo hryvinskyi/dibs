@@ -16,8 +16,8 @@ use yw_domain::ids::{
 };
 use yw_domain::import::KnownItem;
 use yw_domain::item::{
-    ClaimOpening, ExternalRef, ItemMeta, ItemRepository, ItemShut, ItemStatus, Priority, SourceId,
-    SourceStatus, Title, claim_opening,
+    ClaimOpening, ExternalRef, ItemMeta, ItemRepository, ItemShut, ItemStatus, Priority, Rank,
+    SourceId, SourceStatus, Title, claim_opening,
 };
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
@@ -31,6 +31,21 @@ use yw_domain::member::DisplayName;
 use yw_domain::member::ExternalLogin;
 use yw_domain::project::ProjectSlug;
 use yw_domain::session::AgentLabel;
+
+pub use crate::source_key::{SourceKey, SourceKeyError};
+
+/// An item's place in its project's queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueuedItem {
+    /// The item.
+    pub id: ItemId,
+    /// Its place.
+    pub rank: Rank,
+    /// How soon it should be done.
+    pub priority: Priority,
+    /// Its claim state.
+    pub status: ItemStatus,
+}
 
 /// A record found without knowing its project beforehand, together with the project it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]

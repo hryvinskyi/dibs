@@ -3,6 +3,8 @@
 mod ack;
 mod acks;
 mod add_dependency;
+mod add_note;
+mod apply_fact;
 mod apply_settings;
 mod ask_grant;
 mod authenticate;
@@ -17,7 +19,9 @@ mod create_item;
 mod create_member;
 mod delete_thread;
 mod deliver;
+mod drop_item;
 mod edit_check;
+mod edit_item;
 mod escalate;
 mod follow_events;
 mod force_release;
@@ -27,8 +31,10 @@ mod grant;
 mod grant_endings;
 mod handover;
 mod heartbeat;
+mod hold_item;
 mod inbox;
 mod init_project;
+mod link_items;
 mod list_claims;
 mod list_completed;
 mod list_events;
@@ -38,6 +44,7 @@ mod list_threads;
 mod mark_read;
 mod mark_read_together;
 mod me;
+mod move_item;
 mod no_session;
 mod notify;
 mod on_behalf;
@@ -61,6 +68,7 @@ mod revoke_grant;
 mod revoke_token;
 mod rotate_token;
 mod sent_status;
+mod set_stage;
 mod slots;
 mod start_thread;
 mod status;
@@ -79,6 +87,8 @@ pub(crate) mod testing;
 
 pub use ack::{AckMessage, Acknowledged};
 pub use add_dependency::{AddDependency, DependencyChange, DependencyInput};
+pub use add_note::{AddNote, AddNoteInput, NoteMade};
+pub use apply_fact::{ApplyFact, DeploymentFact, FactApplied};
 pub use apply_settings::{AppliedSettings, ApplySettings};
 pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, GrantedByDibs};
 pub use authenticate::Authenticate;
@@ -90,7 +100,9 @@ pub use create_item::{CreateItem, CreateItemInput, CreatedItem};
 pub use create_member::{CreateMember, CreateMemberInput, CreatedMember};
 pub use delete_thread::{DeleteThread, DeletedThread};
 pub use deliver::{ClaimDelivery, DeliveryAsk};
+pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
+pub use edit_item::{EditItem, EditItemInput, EditedItem};
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
 pub use force_release::ForceRelease;
@@ -101,11 +113,15 @@ pub use handover::{
     HandedOver, HandoverSweep, NarrowClaim, NarrowClaimInput, NarrowedClaim, TickHandovers,
 };
 pub use heartbeat::{Heartbeat, HeartbeatOutcome};
+pub use hold_item::{
+    HoldAsk, HoldItem, HoldItemInput, HoldMade, LiftHold, LiftHoldInput, LiftedHold,
+};
 pub use inbox::{
     DELIVERABLE_FOR, DeliverableMessage, Inbox, InboxQuery, InboxView, MAX_DELIVERABLE,
     MAX_GRANT_ASKS, PendingGrantAsk, PendingOffer, UnreadConversations,
 };
 pub use init_project::{InitProject, InitProjectInput, InitializedProject};
+pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
 pub use list_completed::{CompletedItem, ListCompleted, MAX_COMPLETED};
 pub use list_events::{EventCursor, EventPage, ListEvents, MAX_PAGE};
@@ -115,6 +131,7 @@ pub use list_threads::ListThreads;
 pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
 pub use me::{Me, MeView};
+pub use move_item::{MoveItem, MoveItemInput, MoveTo, MovedItem};
 pub use no_session::{AT_WORK_WITHIN, NoSessionAtWork};
 pub use notify::{
     CODE_RESEND_AFTER, ChannelSet, ChannelStanding, ChannelView, ConfirmedChannel, GROUPS_PER_PASS,
@@ -145,6 +162,7 @@ pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;
 pub use rotate_token::{RotateToken, RotatedToken};
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
+pub use set_stage::{SetStage, SetStageInput, StageSet};
 pub use slots::{
     EndedHold, ForceReleaseSlot, ForceReleaseSlotInput, ForcedHold, HoldMode, LeaveSlotQueue,
     NamedHold, NamedOffer, NamedWaiter, ReleaseSlot, ReleaseSlotInput, RunFinishedInput, SlotLine,
@@ -191,6 +209,24 @@ pub struct UseCases {
     pub get_item: GetItem,
     /// See [`UpsertItems`].
     pub upsert_items: UpsertItems,
+    /// See [`EditItem`].
+    pub edit_item: EditItem,
+    /// See [`MoveItem`].
+    pub move_item: MoveItem,
+    /// See [`HoldItem`].
+    pub hold_item: HoldItem,
+    /// See [`LiftHold`].
+    pub lift_hold: LiftHold,
+    /// See [`AddNote`].
+    pub add_note: AddNote,
+    /// See [`LinkItems`].
+    pub link_items: LinkItems,
+    /// See [`DropItem`].
+    pub drop_item: DropItem,
+    /// See [`SetStage`].
+    pub set_stage: SetStage,
+    /// See [`ApplyFact`].
+    pub apply_fact: ApplyFact,
     /// See [`Ready`].
     pub ready: Ready,
     /// See [`AddDependency`].
@@ -355,6 +391,15 @@ impl UseCases {
             list_completed: ListCompleted::new(deps),
             get_item: GetItem::new(deps),
             upsert_items: UpsertItems::new(deps),
+            edit_item: EditItem::new(deps),
+            move_item: MoveItem::new(deps),
+            hold_item: HoldItem::new(deps),
+            lift_hold: LiftHold::new(deps),
+            add_note: AddNote::new(deps),
+            link_items: LinkItems::new(deps),
+            drop_item: DropItem::new(deps),
+            set_stage: SetStage::new(deps),
+            apply_fact: ApplyFact::new(deps),
             ready: Ready::new(deps),
             add_dependency: AddDependency::new(deps),
             remove_dependency: RemoveDependency::new(deps),

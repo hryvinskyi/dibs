@@ -20,10 +20,13 @@ use yw_domain::event::{Event, EventKind};
 use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    BatchId, EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId,
-    ThreadId,
+    BatchId, EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NotificationId, ProjectId,
+    SessionId, ThreadId,
 };
-use yw_domain::item::{ExternalRef, ItemStatus};
+use yw_domain::item::{
+    EnvironmentName, EvidenceDigest, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link,
+    ModuleName, Note, Rank, Severity, Stage, Summary, WorkType,
+};
 use yw_domain::message::{Ack, Importance, Recipients, SessionLabel, speaks_for};
 use yw_domain::notify::{ChannelKind, NotifySubject};
 use yw_domain::paths::{RelPath, RepoPath};
@@ -40,16 +43,16 @@ use yw_domain::worktree::{PoolKey, WorktreePool};
 
 use crate::ports::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
-    EscalationRows, EventRows, GrantRows, ItemRows, MemberRows, NotifyRows, ProjectRows, RadarRows,
-    RaisedRows, ReportRows, SessionRows, SettingsRows, SlotRows, Store, StoreError, StoreResult,
-    ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
+    EscalationRows, EventRows, GrantRows, ItemAggregateRows, ItemRows, MemberRows, NotifyRows,
+    ProjectRows, RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows, SlotRows, Store,
+    StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
 };
 use crate::records::{
     AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
     EscalationRecord, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
-    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, RaisedMessage, ReadMark,
-    SendGroup, SendRecord, SendState, SessionRecord, ThreadActivity, ThreadRecord, ThreadSummary,
-    TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
+    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueuedItem, RaisedMessage,
+    ReadMark, SendGroup, SendRecord, SendState, SessionRecord, SourceKey, ThreadActivity,
+    ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -83,6 +86,10 @@ struct State {
     sessions: BTreeMap<(ProjectId, SessionId), SessionRecord>,
     session_checkouts: BTreeMap<(ProjectId, SessionId, CheckoutToken), SessionCheckout>,
     items: BTreeMap<(ProjectId, ItemId), ItemRecord>,
+    item_parts: BTreeMap<(ProjectId, ItemId), ItemParts>,
+    hold_keys: BTreeMap<(ProjectId, SourceKey), HoldId>,
+    notes: Vec<(ProjectId, Note, Option<SourceKey>)>,
+    links: Vec<(ProjectId, Link)>,
     claims: BTreeMap<(ProjectId, ItemId), Claim>,
     dependencies: BTreeMap<(ProjectId, ItemId, ItemId), Dependency>,
     shared: BTreeSet<(ProjectId, SharedPath)>,
@@ -114,6 +121,49 @@ struct State {
     hook_reports: BTreeMap<(ProjectId, ReportDay, MemberId, MachineId), (HostName, DayCounts)>,
     pr_states: BTreeMap<(ProjectId, PrRef), (bool, OffsetDateTime)>,
     ui_sessions: BTreeMap<TokenHash, InProject<UiSessionRecord>>,
+}
+
+/// What an item holds beyond the facts of its record: the fields members set, its place in the
+/// queue, its stage, its holds and the digests of the evidence given on it.
+#[derive(Debug, Clone)]
+struct ItemParts {
+    severity: Option<Severity>,
+    module: Option<ModuleName>,
+    environment: Option<EnvironmentName>,
+    work_type: Option<WorkType>,
+    summary: Summary,
+    rank: Rank,
+    holds: Vec<Hold>,
+    stage: Stage,
+    evidence: BTreeSet<EvidenceDigest>,
+}
+
+impl ItemParts {
+    /// The parts of a new item placed after `last`, at the stage its claim state goes with.
+    fn new(status: ItemStatus, last: Option<&Rank>) -> StoreResult<Self> {
+        let rank = Rank::between(last, None).map_err(|error| StoreError::Corrupt {
+            what: format!("the queue: {error}"),
+        })?;
+        Ok(Self {
+            severity: None,
+            module: None,
+            environment: None,
+            work_type: None,
+            summary: Summary::default(),
+            rank,
+            holds: Vec::new(),
+            stage: first_stage(status),
+            evidence: BTreeSet::new(),
+        })
+    }
+}
+
+/// The first stage, in the order work goes through them, an item in this claim state may be at.
+fn first_stage(status: ItemStatus) -> Stage {
+    Stage::ALL
+        .into_iter()
+        .find(|stage| stage.admits(status))
+        .unwrap_or(Stage::Open)
 }
 
 /// What tells one revoke that sticks from another: the asker, their item and when they claimed it,
@@ -287,7 +337,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 35] = [
+        let checks: [(&'static str, bool); 38] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -495,6 +545,24 @@ impl State {
                             .tokens
                             .get(&s.record.token)
                             .is_some_and(|t| t.project == s.project)
+                }),
+            ),
+            (
+                "a note",
+                self.notes
+                    .iter()
+                    .all(|(p, n, _)| item(*p, n.item) && member(*p, n.by)),
+            ),
+            (
+                "a link",
+                self.links
+                    .iter()
+                    .all(|(p, l)| item(*p, l.from) && item(*p, l.to) && member(*p, l.by)),
+            ),
+            (
+                "an item's parts",
+                self.item_parts.iter().all(|((p, i), parts)| {
+                    item(*p, *i) && parts.holds.iter().all(|hold| member(*p, hold.set_by))
                 }),
             ),
         ];
@@ -854,6 +922,15 @@ impl ItemRows for MemoryTx {
         if taken {
             return Err(StoreError::Duplicate);
         }
+        let last = self
+            .work
+            .item_parts
+            .iter()
+            .filter(|((p, _), _)| *p == project)
+            .map(|(_, parts)| &parts.rank)
+            .max();
+        let parts = ItemParts::new(item.status, last)?;
+        self.work.item_parts.insert((project, item.id), parts);
         self.work.items.insert((project, item.id), item.clone());
         Ok(())
     }
@@ -933,6 +1010,274 @@ impl ItemRows for MemoryTx {
             stored.source = item.source.clone();
         }
         Ok(())
+    }
+}
+
+impl MemoryTx {
+    /// The parts of a stored item.
+    fn parts(&self, project: ProjectId, id: ItemId) -> StoreResult<&ItemParts> {
+        self.work
+            .item_parts
+            .get(&(project, id))
+            .ok_or_else(|| StoreError::Corrupt {
+                what: format!("item {id} has no rank or stage"),
+            })
+    }
+}
+
+#[async_trait]
+impl ItemAggregateRows for MemoryTx {
+    async fn item_state(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+    ) -> StoreResult<Option<ItemState>> {
+        let Some(item) = self.work.items.get(&(project, id)).cloned() else {
+            return Ok(None);
+        };
+        let parts = self.parts(project, id)?.clone();
+        Ok(Some(ItemState {
+            id: item.id,
+            external_ref: item.external_ref,
+            title: item.title,
+            status: item.status,
+            repository: item.repository,
+            areas_hint: item.areas_hint,
+            priority: item.priority,
+            source_status: item.source_status,
+            closed: item.closed,
+            source: item.source,
+            created_by: item.created_by,
+            created_at: item.created_at,
+            severity: parts.severity,
+            module: parts.module,
+            environment: parts.environment,
+            work_type: parts.work_type,
+            summary: parts.summary,
+            rank: parts.rank,
+            holds: parts.holds,
+            stage: parts.stage,
+            evidence: parts.evidence,
+        }))
+    }
+
+    async fn save_item_state(&mut self, project: ProjectId, state: &ItemState) -> StoreResult<()> {
+        let Some(item) = self.work.items.get_mut(&(project, state.id)) else {
+            return Ok(());
+        };
+        item.title = state.title.clone();
+        item.status = state.status;
+        item.areas_hint = state.areas_hint.clone();
+        item.priority = state.priority;
+        if let Some(parts) = self.work.item_parts.get_mut(&(project, state.id)) {
+            parts.severity = state.severity;
+            parts.module = state.module.clone();
+            parts.environment = state.environment.clone();
+            parts.work_type = state.work_type.clone();
+            parts.summary = state.summary.clone();
+            parts.rank = state.rank.clone();
+            parts.holds = state.holds.clone();
+            parts.stage = state.stage;
+        }
+        let kept: BTreeSet<HoldId> = self
+            .work
+            .item_parts
+            .iter()
+            .filter(|((p, _), _)| *p == project)
+            .flat_map(|(_, parts)| parts.holds.iter().map(|hold| hold.id))
+            .collect();
+        self.work
+            .hold_keys
+            .retain(|(p, _), hold| *p != project || kept.contains(hold));
+        Ok(())
+    }
+
+    async fn item_stage(&mut self, project: ProjectId, id: ItemId) -> StoreResult<Option<Stage>> {
+        Ok(self
+            .work
+            .item_parts
+            .get(&(project, id))
+            .map(|parts| parts.stage))
+    }
+
+    async fn set_item_stage(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+        stage: Stage,
+    ) -> StoreResult<()> {
+        if let Some(parts) = self.work.item_parts.get_mut(&(project, id)) {
+            parts.stage = stage;
+        }
+        Ok(())
+    }
+
+    async fn queue(&mut self, project: ProjectId) -> StoreResult<Vec<QueuedItem>> {
+        let mut queue = Vec::new();
+        for ((p, id), item) in &self.work.items {
+            if *p != project {
+                continue;
+            }
+            queue.push(QueuedItem {
+                id: *id,
+                rank: self.parts(project, *id)?.rank.clone(),
+                priority: item.priority,
+                status: item.status,
+            });
+        }
+        queue.sort_by(|a, b| (&a.rank, a.id).cmp(&(&b.rank, b.id)));
+        Ok(queue)
+    }
+
+    async fn items_waiting_for(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<Vec<ItemId>> {
+        Ok(self
+            .work
+            .item_parts
+            .iter()
+            .filter(|((p, _), parts)| {
+                *p == project
+                    && parts.holds.iter().any(|hold| {
+                        matches!(&hold.kind, HoldKind::UntilItem(until) if until.item == item)
+                    })
+            })
+            .map(|((_, id), _)| *id)
+            .collect())
+    }
+
+    async fn held_items(&mut self, project: ProjectId) -> StoreResult<Vec<ItemId>> {
+        Ok(self
+            .work
+            .item_parts
+            .iter()
+            .filter(|((p, _), parts)| *p == project && !parts.holds.is_empty())
+            .map(|((_, id), _)| *id)
+            .collect())
+    }
+
+    async fn hold_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<(ItemId, Hold)>> {
+        let Some(id) = self.work.hold_keys.get(&(project, key.clone())).copied() else {
+            return Ok(None);
+        };
+        Ok(self
+            .work
+            .item_parts
+            .iter()
+            .filter(|((p, _), _)| *p == project)
+            .find_map(|((_, item), parts)| {
+                parts
+                    .holds
+                    .iter()
+                    .find(|hold| hold.id == id)
+                    .map(|hold| (*item, hold.clone()))
+            }))
+    }
+
+    async fn set_hold_source_key(
+        &mut self,
+        project: ProjectId,
+        hold: HoldId,
+        key: &SourceKey,
+    ) -> StoreResult<()> {
+        let slot = (project, key.clone());
+        if self
+            .work
+            .hold_keys
+            .get(&slot)
+            .is_some_and(|held| *held != hold)
+        {
+            return Err(StoreError::Duplicate);
+        }
+        self.work.hold_keys.insert(slot, hold);
+        Ok(())
+    }
+
+    async fn insert_note(
+        &mut self,
+        project: ProjectId,
+        note: &Note,
+        key: Option<&SourceKey>,
+    ) -> StoreResult<()> {
+        let taken = self.work.notes.iter().any(|(p, stored, stored_key)| {
+            *p == project && (stored.id == note.id || (key.is_some() && stored_key.as_ref() == key))
+        });
+        if taken {
+            return Err(StoreError::Duplicate);
+        }
+        self.work.notes.push((project, note.clone(), key.cloned()));
+        Ok(())
+    }
+
+    async fn note_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<Note>> {
+        Ok(self
+            .work
+            .notes
+            .iter()
+            .find(|(p, _, stored)| *p == project && stored.as_ref() == Some(key))
+            .map(|(_, note, _)| note.clone()))
+    }
+
+    async fn notes_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Note>> {
+        let mut notes: Vec<Note> = self
+            .work
+            .notes
+            .iter()
+            .filter(|(p, note, _)| *p == project && note.item == item)
+            .map(|(_, note, _)| note.clone())
+            .collect();
+        notes.sort_by_key(|note| std::cmp::Reverse((note.at, note.id)));
+        Ok(notes)
+    }
+
+    async fn insert_link(&mut self, project: ProjectId, link: &Link) -> StoreResult<bool> {
+        let stored = self.work.links.iter().any(|(p, known)| {
+            *p == project && known.kind == link.kind && known.answers(link.from, link.to)
+        });
+        if stored {
+            return Ok(false);
+        }
+        self.work.links.push((project, link.clone()));
+        Ok(true)
+    }
+
+    async fn links_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Link>> {
+        Ok(self
+            .work
+            .links
+            .iter()
+            .filter(|(p, link)| *p == project && (link.from == item || link.to == item))
+            .map(|(_, link)| link.clone())
+            .collect())
+    }
+
+    async fn item_events(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        before: Option<EventId>,
+        limit: usize,
+    ) -> StoreResult<Vec<Event>> {
+        Ok(self
+            .work
+            .events
+            .iter()
+            .rev()
+            .filter(|e| e.project == project && before.is_none_or(|before| e.id < before))
+            .filter(|e| e.kind.items().contains(&item))
+            .take(limit)
+            .cloned()
+            .collect())
     }
 }
 
@@ -2646,12 +2991,12 @@ impl EventRows for MemoryTx {
             .work
             .events
             .iter()
-            .filter(|e| e.project == project && e.at < before)
+            .filter(|e| e.project == project && e.at < before && !e.kind.kept())
             .map(|e| e.id)
             .collect();
         self.work
             .events
-            .retain(|e| !(e.project == project && e.at < before));
+            .retain(|e| !(e.project == project && e.at < before && !e.kind.kept()));
         let through = gone.iter().max().copied();
         if let Some(through) = through {
             let mark = self.work.pruned_through.entry(project).or_insert(through);

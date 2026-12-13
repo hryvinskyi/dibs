@@ -271,7 +271,8 @@ mod tests {
         assert!(
             kinds
                 .iter()
-                .all(|kind| !matches!(kind, EventKind::Claimed(_)))
+                .all(|kind| !matches!(kind, EventKind::ThreadStarted(_))),
+            "every thread was started before the log's date"
         );
         assert_eq!(kinds.last(), Some(&EventKind::Pruned(Pruned { counts })));
         assert!(

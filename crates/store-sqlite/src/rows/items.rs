@@ -9,12 +9,14 @@ use yw_app::ports::{ItemRows, StoreResult};
 use yw_app::records::{ItemFilter, ItemRecord};
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
 use yw_domain::item::{
-    ExternalRef, ItemRepository, ItemStatus, Priority, SourceId, SourceStatus, Title,
+    EvidenceDigest, ExternalRef, Hold, ItemRepository, ItemState, ItemStatus, Listed, Priority,
+    Rank, Severity, SourceId, SourceStatus, Stage, Summary, Title,
 };
 use yw_domain::repo::{RemoteUrl, RepoId};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, name, nanos};
+use crate::error::corrupt;
 
 /// The columns an item is read from.
 macro_rules! columns {
@@ -66,14 +68,73 @@ fn item(row: &SqliteRow) -> StoreResult<ItemRecord> {
     })
 }
 
+/// The statement that reads an item as its aggregate holds it, by project (`?1`) and id (`?2`).
+pub(super) const STATE: &str = concat!(
+    "SELECT ",
+    columns!(),
+    ", severity, module, environment, work_type, summary, rank, stage \
+     FROM items WHERE project_id = ?1 AND id = ?2"
+);
+
+/// An item read with [`STATE`], with the holds and evidence digests read beside it.
+pub(super) fn state(
+    row: &SqliteRow,
+    holds: Vec<Hold>,
+    evidence: BTreeSet<EvidenceDigest>,
+) -> StoreResult<ItemState> {
+    let record = item(row)?;
+    let f = Fields::of(row, "items");
+    Ok(ItemState {
+        id: record.id,
+        external_ref: record.external_ref,
+        title: record.title,
+        status: record.status,
+        repository: record.repository,
+        areas_hint: record.areas_hint,
+        priority: record.priority,
+        source_status: record.source_status,
+        closed: record.closed,
+        source: record.source,
+        created_by: record.created_by,
+        created_at: record.created_at,
+        severity: f.opt_parse("severity", Severity::parse)?,
+        module: f.opt_parse("module", Listed::restore)?,
+        environment: f.opt_parse("environment", Listed::restore)?,
+        work_type: f.opt_parse("work_type", Listed::restore)?,
+        summary: f.parse("summary", Summary::parse)?,
+        rank: f.parse("rank", Rank::parse)?,
+        holds,
+        stage: f.parse("stage", Stage::parse)?,
+        evidence,
+    })
+}
+
+/// The first stage, in the order work goes through them, an item in this claim state may be at.
+fn first_stage(status: ItemStatus) -> Stage {
+    Stage::ALL
+        .into_iter()
+        .find(|stage| stage.admits(status))
+        .unwrap_or(Stage::Open)
+}
+
 #[async_trait]
 impl ItemRows for SqliteTx {
     async fn insert_item(&mut self, project: ProjectId, record: &ItemRecord) -> StoreResult<()> {
         let (repo, remote) = repository_columns(&record.repository);
+        let last = self
+            .one(
+                sqlx::query("SELECT MAX(rank) AS rank FROM items WHERE project_id = ?1")
+                    .bind(int(project.get())?),
+            )
+            .await?;
+        let last = Fields::of(&last, "items").opt_parse("rank", Rank::parse)?;
+        let rank =
+            Rank::between(last.as_ref(), None).map_err(|error| corrupt(error.to_string()))?;
         let statement = sqlx::query(
             "INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, \
-             created_by, created_at, areas_hint, priority, source_status, closed, source) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+             created_by, created_at, areas_hint, priority, source_status, closed, source, rank, \
+             stage) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         )
         .bind(int(project.get())?)
         .bind(int(record.id.get())?)
@@ -88,7 +149,9 @@ impl ItemRows for SqliteTx {
         .bind(i64::from(record.priority.get()))
         .bind(record.source_status.as_ref().map(|s| s.as_str().to_owned()))
         .bind(i64::from(record.closed))
-        .bind(record.source.as_ref().map(|s| s.as_str().to_owned()));
+        .bind(record.source.as_ref().map(|s| s.as_str().to_owned()))
+        .bind(rank.as_str().to_owned())
+        .bind(first_stage(record.status).as_str());
         self.run(statement).await?;
         Ok(())
     }

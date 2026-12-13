@@ -18,10 +18,12 @@ mod reports;
 mod sessions;
 mod settings;
 mod slots;
+mod store_steps;
 mod threads;
 mod tokens;
 mod ui_sessions;
 mod wide_asks;
+mod work_items;
 mod worktrees;
 
 use sqlx::Sqlite;

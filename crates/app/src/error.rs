@@ -11,7 +11,7 @@ use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{CreateRefused, ItemStatus};
+use yw_domain::item::{CreateRefused, ItemError, ItemStatus};
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
@@ -158,6 +158,9 @@ pub enum AppError {
     /// The dependency may not be added.
     #[error(transparent)]
     Dependency(#[from] DependencyRefused),
+    /// A value of an item is invalid, or the change asked of it is refused.
+    #[error(transparent)]
+    Item(#[from] ItemError),
     /// The import batch is refused as a whole.
     #[error(transparent)]
     Batch(#[from] BatchRefused),
@@ -352,6 +355,7 @@ impl AppError {
                 DependencyRefused::SelfDependency => "self_dependency",
                 DependencyRefused::Cycle => "dependency_cycle",
             },
+            Self::Item(refused) => refused.code(),
             Self::Batch(refused) => match refused {
                 BatchRefused::TooMany { .. } => "batch_too_large",
                 BatchRefused::CompleteWithoutSource => "invalid_batch",

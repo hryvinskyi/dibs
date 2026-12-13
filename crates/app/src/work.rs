@@ -7,13 +7,15 @@ use time::OffsetDateTime;
 
 use yw_domain::event::EventKind;
 use yw_domain::hot_rule::HotRuleRegistry;
-use yw_domain::ids::{EventId, MemberId, ProjectId};
+use yw_domain::ids::{EventId, ItemId, MemberId, ProjectId};
+use yw_domain::item::{Fact, Item, stage_after};
+use yw_domain::review::PrRef;
 use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::authority::AdminAuthority;
-use crate::error::AppError;
-use crate::ports::{EventNotifier, Store, Tx};
+use crate::error::{AppError, Missing};
+use crate::ports::{EventNotifier, Store, StoreError, Tx};
 
 /// A transaction scoped to one project that remembers the newest event it appended.
 pub(crate) struct Work {
@@ -125,15 +127,89 @@ impl Work {
         self.project
     }
 
-    /// Appends an event to the project's log inside the transaction.
+    /// Appends an event to the project's log inside the transaction, with what follows from it in
+    /// the same transaction: the item the event is about moves to the stage the event takes it to,
+    /// and the holds a completion or a merge it records meets are lifted. Every use case records
+    /// through here, so no change of an item leaves its stage or its holds behind.
     pub(crate) async fn record(
         &mut self,
         at: OffsetDateTime,
         kind: EventKind,
     ) -> Result<EventId, AppError> {
-        let id = self.tx.append_event(self.project, at, &kind).await?;
+        let id = self.append(at, &kind).await?;
+        if let Some(item) = kind.items().first().copied() {
+            self.move_stage(item, &kind).await?;
+        }
+        if let Some(met) = Met::of(&kind) {
+            self.lift_holds(at, &met).await?;
+        }
+        Ok(id)
+    }
+
+    async fn append(&mut self, at: OffsetDateTime, kind: &EventKind) -> Result<EventId, AppError> {
+        let id = self.tx.append_event(self.project, at, kind).await?;
         self.last_event = Some(id);
         Ok(id)
+    }
+
+    /// Stores the stage `kind` takes the item to, when it moves it.
+    async fn move_stage(&mut self, item: ItemId, kind: &EventKind) -> Result<(), AppError> {
+        let Some(stage) = self.tx.item_stage(self.project, item).await? else {
+            return Ok(());
+        };
+        let next = stage_after(stage, kind);
+        if next != stage {
+            self.tx.set_item_stage(self.project, item, next).await?;
+        }
+        Ok(())
+    }
+
+    /// Lifts every hold that waits for the item `met` is about and that it meets.
+    async fn lift_holds(&mut self, at: OffsetDateTime, met: &Met) -> Result<(), AppError> {
+        for held in self.tx.items_waiting_for(self.project, met.item()).await? {
+            let mut item = self.aggregate(held).await?;
+            let lifted = item.apply_fact(&met.fact());
+            if lifted.is_empty() {
+                continue;
+            }
+            self.tx.save_item_state(self.project, item.state()).await?;
+            for event in lifted {
+                self.append(at, &event).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The item of this id as its aggregate, read for a change.
+    ///
+    /// # Errors
+    /// [`AppError::NotFound`] for an id the project has no item of; [`AppError::Store`] when the
+    /// store fails or holds an item whose stage does not go with its claim state.
+    pub(crate) async fn aggregate(&mut self, id: ItemId) -> Result<Item, AppError> {
+        let state = self
+            .tx
+            .item_state(self.project, id)
+            .await?
+            .ok_or(AppError::NotFound(Missing::Item(id)))?;
+        Item::restore(state).map_err(|error| {
+            AppError::Store(StoreError::Corrupt {
+                what: format!("item {id}: {error}"),
+            })
+        })
+    }
+
+    /// Stores the item's state and records the events its change caused, in order.
+    pub(crate) async fn save_item(
+        &mut self,
+        item: &Item,
+        at: OffsetDateTime,
+        events: Vec<EventKind>,
+    ) -> Result<(), AppError> {
+        self.tx.save_item_state(self.project, item.state()).await?;
+        for event in events {
+            self.record(at, event).await?;
+        }
+        Ok(())
     }
 
     /// The project's settings: the stored document, or the defaults when none was ever applied.
@@ -173,5 +249,45 @@ impl Deref for Work {
 impl DerefMut for Work {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut *self.tx
+    }
+}
+
+/// What an event records that may lift holds: an item's completion, however its claim was
+/// completed, or the merge of one of its pull requests.
+enum Met {
+    /// The item was completed.
+    Completed(ItemId),
+    /// A pull request of the item was merged.
+    Merged(ItemId, PrRef),
+}
+
+impl Met {
+    /// What `kind` records that may lift holds; other events record nothing.
+    fn of(kind: &EventKind) -> Option<Self> {
+        if let Some((item, _)) = kind.completion() {
+            return Some(Self::Completed(item));
+        }
+        if let EventKind::PrMerged(merged) = kind {
+            return Some(Self::Merged(merged.item, merged.pr.clone()));
+        }
+        None
+    }
+
+    /// The item it is about.
+    fn item(&self) -> ItemId {
+        match self {
+            Self::Completed(item) | Self::Merged(item, _) => *item,
+        }
+    }
+
+    /// It as the fact an item's holds are checked against.
+    fn fact(&self) -> Fact<'static> {
+        match self {
+            Self::Completed(item) => Fact::ItemCompleted { item: *item },
+            Self::Merged(item, pr) => Fact::PrMerged {
+                item: *item,
+                pr: pr.clone(),
+            },
+        }
     }
 }

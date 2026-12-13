@@ -32,9 +32,10 @@ use yw_domain::event::{Event, EventKind};
 use yw_domain::grant::{AskedGrant, GrantAsk, GrantBlock, GrantDecision};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{
-    EventId, GrantId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId, ThreadId,
+    EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NotificationId, ProjectId, SessionId,
+    ThreadId,
 };
-use yw_domain::item::{ExternalRef, ItemStatus};
+use yw_domain::item::{ExternalRef, Hold, ItemState, ItemStatus, Link, Note, Stage};
 use yw_domain::message::{Ack, SessionLabel};
 use yw_domain::notify::{ChannelKind, NotifySubject};
 use yw_domain::paths::RelPath;
@@ -52,9 +53,9 @@ use yw_domain::worktree::{PoolKey, WorktreePool};
 use crate::records::{
     AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
     GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
-    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, RaisedMessage, ReadMark,
-    SendGroup, SendRecord, SessionRecord, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
-    UiSessionRecord, WideAskRecord, WrittenBy,
+    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueuedItem, RaisedMessage,
+    ReadMark, SendGroup, SendRecord, SessionRecord, SourceKey, ThreadActivity, ThreadRecord,
+    ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -105,6 +106,7 @@ pub trait Tx:
     + TokenRows
     + SessionRows
     + ItemRows
+    + ItemAggregateRows
     + ClaimRows
     + RadarRows
     + DependencyRows
@@ -284,7 +286,8 @@ pub trait SessionRows: Send {
 /// Work items.
 #[async_trait]
 pub trait ItemRows: Send {
-    /// Stores a new item.
+    /// Stores a new item, placed after every item the project has, at the stage its status goes
+    /// with.
     async fn insert_item(&mut self, project: ProjectId, item: &ItemRecord) -> StoreResult<()>;
     /// The item of this local id.
     async fn item(&mut self, project: ProjectId, id: ItemId) -> StoreResult<Option<ItemRecord>>;
@@ -317,6 +320,86 @@ pub trait ItemRows: Send {
     /// state, whether the tracker closed it, and its source — leaving its reference, status,
     /// repository and creation as they are.
     async fn update_item(&mut self, project: ProjectId, item: &ItemRecord) -> StoreResult<()>;
+}
+
+/// Work items as their aggregate holds them: the fields, rank, stage, holds and evidence of each,
+/// and the notes and links written on them.
+#[async_trait]
+pub trait ItemAggregateRows: Send {
+    /// The item of this local id, with its holds in the order they were set and the digests of
+    /// the evidence given on it.
+    async fn item_state(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+    ) -> StoreResult<Option<ItemState>>;
+    /// Stores what `state` holds over the stored item of its id: its fields, status, rank and
+    /// stage, and its holds — a hold it no longer holds goes, a new one is added. Its reference,
+    /// repository, creation, tracker facts and evidence are left as they are.
+    async fn save_item_state(&mut self, project: ProjectId, state: &ItemState) -> StoreResult<()>;
+    /// The stage of the item of this id.
+    async fn item_stage(&mut self, project: ProjectId, id: ItemId) -> StoreResult<Option<Stage>>;
+    /// Sets the stage of an item.
+    async fn set_item_stage(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+        stage: Stage,
+    ) -> StoreResult<()>;
+    /// Every item of the project in queue order (by rank, then id), with its priority and status.
+    async fn queue(&mut self, project: ProjectId) -> StoreResult<Vec<QueuedItem>>;
+    /// The items holding a hold that waits for `item`, ordered by id, each once.
+    async fn items_waiting_for(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<Vec<ItemId>>;
+    /// The items holding any hold, ordered by id, each once.
+    async fn held_items(&mut self, project: ProjectId) -> StoreResult<Vec<ItemId>>;
+    /// The hold stored under a source key, with its item.
+    async fn hold_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<(ItemId, Hold)>>;
+    /// Gives a stored hold its source key; [`StoreError::Duplicate`] when another hold of the
+    /// project has it.
+    async fn set_hold_source_key(
+        &mut self,
+        project: ProjectId,
+        hold: HoldId,
+        key: &SourceKey,
+    ) -> StoreResult<()>;
+    /// Stores a note, with the source key of the write that made it when it has one;
+    /// [`StoreError::Duplicate`] when another note of the project has that key.
+    async fn insert_note(
+        &mut self,
+        project: ProjectId,
+        note: &Note,
+        key: Option<&SourceKey>,
+    ) -> StoreResult<()>;
+    /// The note stored under a source key.
+    async fn note_by_source_key(
+        &mut self,
+        project: ProjectId,
+        key: &SourceKey,
+    ) -> StoreResult<Option<Note>>;
+    /// Every note of an item, newest first.
+    async fn notes_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Note>>;
+    /// Stores a link unless one of the same kind between the same two items is stored; a
+    /// `differs` link is one link whichever way it was given. Answers whether it was stored.
+    async fn insert_link(&mut self, project: ProjectId, link: &Link) -> StoreResult<bool>;
+    /// Every link from or to an item, in the order they were stored.
+    async fn links_of(&mut self, project: ProjectId, item: ItemId) -> StoreResult<Vec<Link>>;
+    /// Up to `limit` events that name the item, newest first, before the event `before` when one
+    /// is given. Read from the index of the items each event names, not from the whole log.
+    async fn item_events(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+        before: Option<EventId>,
+        limit: usize,
+    ) -> StoreResult<Vec<Event>>;
 }
 
 /// The project's work graph: which item is blocked by which.
@@ -1051,8 +1134,9 @@ pub trait EventRows: Send {
     ) -> StoreResult<Vec<Event>>;
     /// The id of the newest event.
     async fn latest_event(&mut self, project: ProjectId) -> StoreResult<Option<EventId>>;
-    /// Removes the project's events appended before `before` and remembers the newest id among
-    /// them as the point a reader's cursor must not be behind; answers how many went.
+    /// Removes the project's events appended before `before` that the retention does not keep
+    /// ([`EventKind::kept`]) and remembers the newest id among those removed as the point a
+    /// reader's cursor must not be behind; answers how many went.
     async fn delete_events_before(
         &mut self,
         project: ProjectId,

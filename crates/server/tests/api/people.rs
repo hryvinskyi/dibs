@@ -405,6 +405,12 @@ async fn a_cursor_behind_what_the_retention_removed_is_refused_and_reading_again
     let world = &team.world;
     let first = world.get(&team.alice, "/v1/events?limit=1").await;
     let early = first.body["next"].as_u64().unwrap();
+    world
+        .settings(
+            &team.alice,
+            json!({"areas": [{"name": "billing", "paths": ["src/**"]}]}),
+        )
+        .await;
     world.fakes.clock.advance(Duration::days(91));
     let report = world.app.prune.execute().await.unwrap();
     assert_eq!(report.pruned.len(), 1);
@@ -421,5 +427,9 @@ async fn a_cursor_behind_what_the_retention_removed_is_refused_and_reading_again
         .iter()
         .map(|event| event["kind"].as_str().unwrap())
         .collect();
-    assert_eq!(kinds, ["pruned"]);
+    assert_eq!(
+        kinds,
+        ["item_created", "claimed", "pruned"],
+        "the item's events outlive the retention"
+    );
 }

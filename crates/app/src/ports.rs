@@ -10,9 +10,9 @@ pub use notify::{
 };
 pub use store::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
-    EscalationRows, EventRows, GrantRows, ItemRows, MemberRows, NotifyRows, ProjectRows, RadarRows,
-    RaisedRows, ReportRows, SessionRows, SettingsRows, SlotRows, Store, StoreError, StoreResult,
-    ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
+    EscalationRows, EventRows, GrantRows, ItemAggregateRows, ItemRows, MemberRows, NotifyRows,
+    ProjectRows, RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows, SlotRows, Store,
+    StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
 };
 
 use time::OffsetDateTime;
