@@ -11,7 +11,7 @@ use yw_domain::ids::ItemId;
 pub const RRF_K: f64 = 60.0;
 
 /// The least cosine between a phrase's vector and an item's at which the item matches by meaning.
-pub const MIN_COSINE: f64 = 0.6;
+pub const MIN_COSINE: f64 = 0.55;
 
 /// The items of every list, best first, each with the sum of its reciprocal ranks; items of equal
 /// score in the order of their ids.

@@ -34,12 +34,13 @@ fn an_items_score_is_one_over_sixty_plus_its_rank_summed_over_the_lists_it_is_in
 
 #[test]
 fn a_meaning_hit_below_the_least_cosine_is_dropped_and_one_at_it_is_kept() {
-    let query = vector(&[1.0, 0.0]);
+    // The second item lies at 11 / 20 exactly, its length 20 (121 + 225 + 25 + 25 + 4 = 400).
+    let query = vector(&[1.0, 0.0, 0.0, 0.0, 0.0]);
     let rows = vec![
-        (ItemId(1), vector(&[3.0, 4.01])),
-        (ItemId(2), vector(&[3.0, 4.0])),
-        (ItemId(3), vector(&[2.0, 0.1])),
-        (ItemId(4), vector(&[0.0, 1.0])),
+        (ItemId(1), vector(&[11.0, 15.0, 5.0, 5.0, 2.01])),
+        (ItemId(2), vector(&[11.0, 15.0, 5.0, 5.0, 2.0])),
+        (ItemId(3), vector(&[2.0, 0.1, 0.0, 0.0, 0.0])),
+        (ItemId(4), vector(&[0.0, 1.0, 0.0, 0.0, 0.0])),
     ];
 
     let ranked = meaning_list(&query, &rows);
