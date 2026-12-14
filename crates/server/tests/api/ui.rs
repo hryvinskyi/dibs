@@ -529,6 +529,7 @@ async fn every_page_answer_carries_the_security_headers() {
         "/ui/".to_owned(),
         "/ui/claims".to_owned(),
         format!("/ui/claims/{silent}"),
+        format!("/ui/items/{silent}"),
         "/ui/queue".to_owned(),
         "/ui/areas".to_owned(),
         "/ui/inbox".to_owned(),

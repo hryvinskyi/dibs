@@ -478,7 +478,10 @@ async fn the_inspector_shows_the_ticket_its_areas_and_the_command_with_every_ref
         "{shown}"
     );
     assert!(
-        shown.contains(r#"<h2 data-inspector-heading tabindex="-1">Touches billing</h2>"#),
+        shown.contains(&format!(
+            r#"<h2 data-inspector-heading tabindex="-1"><a class="lnk" href="/ui/items/{}">Touches billing</a></h2>"#,
+            seeded.touches
+        )),
         "{shown}"
     );
     assert!(

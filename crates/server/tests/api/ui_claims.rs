@@ -451,7 +451,10 @@ async fn a_claim_in_review_links_its_pull_request_branch_and_the_files_it_shares
         "{shown}"
     );
     assert!(
-        shown.contains(r#"<h2 data-inspector-heading tabindex="-1">Refunds</h2>"#),
+        shown.contains(&format!(
+            r#"<h2 data-inspector-heading tabindex="-1"><a class="lnk" href="/ui/items/{}">Refunds</a></h2>"#,
+            seeded.review
+        )),
         "{shown}"
     );
 

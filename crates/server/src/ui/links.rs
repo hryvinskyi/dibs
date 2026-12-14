@@ -46,6 +46,8 @@ pub enum Place {
     Claims,
     /// On Queue: it waits to be claimed.
     Queue,
+    /// On its own page, which shows the item whatever its claim.
+    Item,
 }
 
 impl Place {
@@ -54,6 +56,7 @@ impl Place {
         match self {
             Self::Claims => format!("/ui/claims/{id}"),
             Self::Queue => format!("/ui/queue/{id}"),
+            Self::Item => format!("/ui/items/{id}"),
         }
     }
 }

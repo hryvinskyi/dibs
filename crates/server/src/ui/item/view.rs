@@ -1,0 +1,375 @@
+//! What the item page shows, as plain data the template prints: the fields, the claim, the
+//! summary, and a row for each hold, link, pull request, branch, piece of evidence and note.
+
+use std::collections::BTreeSet;
+
+use time::OffsetDateTime;
+
+use yw_app::item_facts::{PrState, ReportedPr};
+use yw_app::use_cases::{EvidenceExcerpt, ItemContext, NamedNote};
+use yw_domain::ids::ItemId;
+use yw_domain::item::{ItemRepository, ItemStatus, Stage};
+use yw_domain::radar::Footprint;
+
+use crate::ui::item::history::HistoryView;
+use crate::ui::item::holds::{HoldRow, short, waits_on};
+use crate::ui::item::links::LinkRow;
+use crate::ui::links::{
+    AreaView, BranchView, LinkContext, LinkedText, PersonView, PullRequestView, TicketView,
+};
+use crate::ui::moments::{Moment, moment};
+
+/// The item page.
+#[derive(Debug)]
+pub(super) struct ItemPageView {
+    /// The title with the references in it linked.
+    pub title: LinkedText,
+    /// The title alone.
+    pub title_text: String,
+    /// The stage, in words.
+    pub stage: &'static str,
+    /// The item as a ticket.
+    pub ticket: TicketView,
+    /// Who holds it, or where it stands when nobody does.
+    pub claim: ClaimLine,
+    /// The issue it has in the tracker, when it is published.
+    pub published: Option<TicketView>,
+    /// Whether the tracker closed it.
+    pub closed_in_tracker: bool,
+    /// Its fields, each with the words for a missing value.
+    pub fields: Vec<FieldRow>,
+    /// The areas the work will probably touch.
+    pub areas: Vec<AreaView>,
+    /// Who created it.
+    pub created_by: PersonView,
+    /// When.
+    pub created: Moment,
+    /// What it is about; none when nobody wrote it.
+    pub summary: Option<LinkedText>,
+    /// Why it is not ready.
+    pub holds: Vec<HoldRow>,
+    /// Its links to other items.
+    pub links: Vec<LinkRow>,
+    /// Its pull requests.
+    pub pull_requests: Vec<PullRequestRow>,
+    /// What its claim's branches change.
+    pub branches: Vec<BranchRow>,
+    /// The evidence given on it.
+    pub evidence: Vec<EvidenceRow>,
+    /// Its newest notes.
+    pub notes: Vec<NoteRow>,
+    /// How many older notes are not shown.
+    pub notes_left_out: usize,
+    /// Its history.
+    pub history: Option<HistoryView>,
+}
+
+/// Who holds the item, or where it stands.
+#[derive(Debug)]
+pub(super) enum ClaimLine {
+    /// A member's claim.
+    Held {
+        /// The holder.
+        holder: PersonView,
+        /// The host of the claim's session.
+        host: String,
+        /// When it was taken.
+        since: Moment,
+        /// The claim in Claims.
+        href: String,
+    },
+    /// No claim: where the item stands in words.
+    Words(&'static str),
+}
+
+/// A field of the item.
+#[derive(Debug)]
+pub(super) struct FieldRow {
+    /// The field's name.
+    pub label: &'static str,
+    /// Its value.
+    pub value: Option<String>,
+    /// What it says without one.
+    pub none: &'static str,
+}
+
+/// A pull request of the item.
+#[derive(Debug)]
+pub(super) struct PullRequestRow {
+    /// The pull request.
+    pub pr: PullRequestView,
+    /// `open`, `merged` or `closed`.
+    pub state: &'static str,
+    /// The first characters of the commit it was merged as.
+    pub merge_commit: Option<String>,
+    /// The environments that commit reached.
+    pub deployed_to: Vec<String>,
+}
+
+/// What a branch of the claim changes.
+#[derive(Debug)]
+pub(super) struct BranchRow {
+    /// The branch.
+    pub branch: BranchView,
+    /// How many paths it changes.
+    pub paths: usize,
+    /// Whether the list of paths was cut short.
+    pub truncated: bool,
+}
+
+/// A piece of evidence.
+#[derive(Debug)]
+pub(super) struct EvidenceRow {
+    /// Who gave it.
+    pub by: PersonView,
+    /// When.
+    pub at: Moment,
+    /// Its first part.
+    pub head: LinkedText,
+    /// Its whole size in bytes.
+    pub size: usize,
+    /// Whether `head` is only a part of it.
+    pub cut: bool,
+}
+
+/// A note.
+#[derive(Debug)]
+pub(super) struct NoteRow {
+    /// Who wrote it.
+    pub author: PersonView,
+    /// When.
+    pub at: Moment,
+    /// What it says.
+    pub text: LinkedText,
+    /// Whether it is also posted on the item's issue.
+    pub published: bool,
+    /// The tracker login it was written under, when its writer there is no member.
+    pub tracker_author: Option<String>,
+}
+
+/// The stage in words.
+pub(super) const fn stage_words(stage: Stage) -> &'static str {
+    match stage {
+        Stage::Open => "Open",
+        Stage::Claimed => "Claimed",
+        Stage::InReview => "In review",
+        Stage::ReadyForQa => "Ready for QA",
+        Stage::Closed => "Closed",
+    }
+}
+
+/// The items the item's holds wait for and its links name, each once.
+pub(super) fn related(context: &ItemContext) -> BTreeSet<ItemId> {
+    let id = context.state.id;
+    let waited = context.state.holds.iter().filter_map(waits_on);
+    let linked = context
+        .links
+        .iter()
+        .map(|link| if link.from == id { link.to } else { link.from });
+    waited.chain(linked).collect()
+}
+
+impl ItemPageView {
+    /// The page of the item `context` describes, held by `claim` when someone holds it.
+    pub fn of(
+        context: &ItemContext,
+        claim: Option<&yw_app::named::NamedClaim>,
+        links: &LinkContext,
+        now: OffsetDateTime,
+    ) -> Self {
+        let state = &context.state;
+        let title = LinkedText::of(state.title.as_str(), None, links);
+        let summary = state.summary.as_str();
+        Self {
+            title_text: state.title.as_str().to_owned(),
+            title,
+            stage: stage_words(state.stage),
+            ticket: TicketView::of(state.id, state.external_ref.as_ref(), links),
+            claim: claim_line(state.status, claim, state.id, now),
+            published: context
+                .published
+                .as_ref()
+                .map(|issue| TicketView::of(state.id, Some(issue), links)),
+            closed_in_tracker: state.closed,
+            fields: vec![
+                FieldRow {
+                    label: "Priority",
+                    value: Some(format!("P{}", state.priority)),
+                    none: "",
+                },
+                FieldRow {
+                    label: "Severity",
+                    value: state.severity.map(|severity| severity.to_string()),
+                    none: "not set",
+                },
+                FieldRow {
+                    label: "Module",
+                    value: state.module.as_ref().map(|name| name.as_str().to_owned()),
+                    none: "not set",
+                },
+                FieldRow {
+                    label: "Environment",
+                    value: state
+                        .environment
+                        .as_ref()
+                        .map(|name| name.as_str().to_owned()),
+                    none: "not set",
+                },
+                FieldRow {
+                    label: "Work type",
+                    value: state
+                        .work_type
+                        .as_ref()
+                        .map(|name| name.as_str().to_owned()),
+                    none: "not set",
+                },
+                FieldRow {
+                    label: "Tracker status",
+                    value: state.source_status.as_ref().map(ToString::to_string),
+                    none: "none reported",
+                },
+                FieldRow {
+                    label: "Repository",
+                    value: repository(&state.repository),
+                    none: "none named",
+                },
+            ],
+            areas: state.areas_hint.iter().map(AreaView::of).collect(),
+            created_by: PersonView::of(&context.created_by),
+            created: moment(state.created_at, now),
+            summary: (!summary.is_empty()).then(|| LinkedText::of(summary, None, links)),
+            holds: state
+                .holds
+                .iter()
+                .map(|hold| HoldRow::of(hold, links, now))
+                .collect(),
+            links: context
+                .links
+                .iter()
+                .map(|link| LinkRow::of(link, state.id, links))
+                .collect(),
+            pull_requests: context
+                .computed
+                .pull_requests
+                .iter()
+                .map(|reported| PullRequestRow::of(reported, links))
+                .collect(),
+            branches: context
+                .computed
+                .footprints
+                .iter()
+                .map(|footprint| BranchRow::of(footprint, links))
+                .collect(),
+            evidence: context
+                .evidence
+                .iter()
+                .map(|given| EvidenceRow::of(given, links, now))
+                .collect(),
+            notes: context
+                .notes
+                .iter()
+                .map(|named| NoteRow::of(named, links, now))
+                .collect(),
+            notes_left_out: context.notes_left_out,
+            history: None,
+        }
+    }
+
+    /// The page with its history.
+    #[must_use]
+    pub fn with_history(self, history: HistoryView) -> Self {
+        Self {
+            history: Some(history),
+            ..self
+        }
+    }
+}
+
+/// Who holds the item, or where its claim state leaves it.
+fn claim_line(
+    status: ItemStatus,
+    claim: Option<&yw_app::named::NamedClaim>,
+    item: ItemId,
+    now: OffsetDateTime,
+) -> ClaimLine {
+    match claim {
+        Some(held) => ClaimLine::Held {
+            holder: PersonView::of(&held.holder),
+            host: held.claim.host.to_string(),
+            since: moment(held.claim.claimed_at, now),
+            href: format!("/ui/claims/{item}"),
+        },
+        None => ClaimLine::Words(match status {
+            ItemStatus::Open => "Not claimed",
+            ItemStatus::Claimed => "Claimed",
+            ItemStatus::Done => "Done",
+            ItemStatus::Dropped => "Dropped",
+        }),
+    }
+}
+
+/// The repository an item belongs to, in words.
+fn repository(repository: &ItemRepository) -> Option<String> {
+    match repository {
+        ItemRepository::Listed(repo) => Some(repo.to_string()),
+        ItemRepository::Unlisted(remote) => Some(remote.to_string()),
+        ItemRepository::Unnamed => None,
+    }
+}
+
+impl PullRequestRow {
+    /// The row of a pull request with the state last reported of it.
+    pub fn of(reported: &ReportedPr, links: &LinkContext) -> Self {
+        Self {
+            pr: PullRequestView::of(&reported.pr, None, None, links),
+            state: match reported.state {
+                PrState::Open => "open",
+                PrState::Merged => "merged",
+                PrState::Closed => "closed",
+            },
+            merge_commit: reported.merge_commit.as_ref().map(short),
+            deployed_to: reported
+                .deployed_to
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
+        }
+    }
+}
+
+impl BranchRow {
+    fn of(footprint: &Footprint, links: &LinkContext) -> Self {
+        Self {
+            branch: BranchView::of(&footprint.repo, &footprint.branch, links),
+            paths: footprint.path_count,
+            truncated: footprint.truncated,
+        }
+    }
+}
+
+impl EvidenceRow {
+    fn of(given: &EvidenceExcerpt, links: &LinkContext, now: OffsetDateTime) -> Self {
+        Self {
+            by: PersonView::of(&given.by),
+            at: moment(given.at, now),
+            head: LinkedText::of(&given.head, None, links),
+            size: given.size,
+            cut: given.size > given.head.len(),
+        }
+    }
+}
+
+impl NoteRow {
+    fn of(named: &NamedNote, links: &LinkContext, now: OffsetDateTime) -> Self {
+        Self {
+            author: PersonView::of(&named.author),
+            at: moment(named.note.at, now),
+            text: LinkedText::of(named.note.text.as_str(), None, links),
+            published: named.note.publish,
+            tracker_author: named.note.tracker_author.as_ref().map(ToString::to_string),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

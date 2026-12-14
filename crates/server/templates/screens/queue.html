@@ -18,7 +18,7 @@
 </div></aside>
 {% when Inspector::Ticket(view) %}<aside class="insp" data-region="inspector" data-selected="true" aria-label="Ticket {{ view.item.ticket.title }}"><div class="insp__in">
 <div class="insp__top">{% call links::ticket(view.item.ticket) %}{% endcall %}<span class="pri pri--{{ view.item.priority }}">P{{ view.item.priority }}</span>{% if view.item.is_ready() %}<span class="tag">Ready</span>{% else %}<span class="tag tag--warn">Not ready</span>{% endif %}<span class="r"><button class="mini" type="button" data-copy-link hidden>Copy link</button><a class="x" data-inspect href="{{ list.close }}" aria-label="Close">×</a></span></div>
-<h2 data-inspector-heading tabindex="-1">{% call links::linked(view.item.title) %}{% endcall %}</h2>
+<h2 data-inspector-heading tabindex="-1"><a class="lnk" href="/ui/items/{{ view.item.id }}">{%- for piece in view.item.title.pieces -%}{{ piece.text }}{%- endfor -%}</a></h2>
 <dl class="kv">
 <dt>Ticket</dt><dd>{% call links::ticket(view.item.ticket) %}{% endcall %}{% if let Some(source) = view.item.tracker_status %}<span class="tag">{{ source }}</span>{% else %}<span class="faint">no tracker status</span>{% endif %}</dd>
 {% if let crate::ui::queue::view::Readiness::Ready { was_held_by: Some(person) } = view.item.readiness %}<dt>Was held by</dt><dd>{% call links::person(person, false) %}{% endcall %}<span class="faint">a silent claim, open to a take-over</span></dd>{% endif %}
