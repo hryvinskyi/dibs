@@ -1,13 +1,16 @@
 //! What yw keeps of the outside tracker beyond its actions: each token's allowance and the writes
-//! made under it, the row last written for each item, and where each reading left off.
+//! made under it, the row last written for each item, where each reading left off, and the hold
+//! and last end of each scheduled pass.
 
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
-use yw_app::ports::{StoreResult, TrackerStateRows};
+use yw_app::ports::{PassRecord, StoreResult, TrackerStateRows};
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
-use yw_domain::tracker::{BoardFieldName, ColumnName, RowProjection, TokenAllowance, WrittenRow};
+use yw_domain::tracker::{
+    BoardFieldName, ColumnName, RowProjection, TokenAllowance, TrackerPass, WrittenRow,
+};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos, opt_nanos};
@@ -71,6 +74,15 @@ impl TrackerStateRows for SqliteTx {
             .as_ref()
             .map(allowance)
             .transpose()
+    }
+
+    async fn tracker_allowances(&mut self, project: ProjectId) -> StoreResult<Vec<TokenAllowance>> {
+        let statement = sqlx::query(
+            "SELECT member_id, paused_until, pause_repeats, rest_remaining, graphql_remaining, \
+             reset_at FROM tracker_token_state WHERE project_id = ?1 ORDER BY member_id",
+        )
+        .bind(int(project.get())?);
+        self.all(statement).await?.iter().map(allowance).collect()
     }
 
     async fn put_tracker_allowance(
@@ -217,5 +229,68 @@ impl TrackerStateRows for SqliteTx {
         .bind(nanos(at)?);
         self.run(statement).await?;
         Ok(())
+    }
+
+    async fn take_tracker_lease(
+        &mut self,
+        project: ProjectId,
+        pass: TrackerPass,
+        now: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> StoreResult<bool> {
+        let statement = sqlx::query(
+            "INSERT INTO tracker_passes (project_id, pass, leased_until, last_ended_at) \
+             VALUES (?1, ?2, ?4, NULL) \
+             ON CONFLICT (project_id, pass) DO UPDATE SET leased_until = excluded.leased_until \
+             WHERE tracker_passes.leased_until IS NULL OR tracker_passes.leased_until <= ?3",
+        )
+        .bind(int(project.get())?)
+        .bind(pass.key())
+        .bind(nanos(now)?)
+        .bind(nanos(until)?);
+        Ok(self.run(statement).await? == 1)
+    }
+
+    async fn end_tracker_pass(
+        &mut self,
+        project: ProjectId,
+        pass: TrackerPass,
+        at: OffsetDateTime,
+    ) -> StoreResult<()> {
+        let statement = sqlx::query(
+            "INSERT INTO tracker_passes (project_id, pass, leased_until, last_ended_at) \
+             VALUES (?1, ?2, NULL, ?3) \
+             ON CONFLICT (project_id, pass) DO UPDATE SET leased_until = NULL, \
+             last_ended_at = excluded.last_ended_at",
+        )
+        .bind(int(project.get())?)
+        .bind(pass.key())
+        .bind(nanos(at)?);
+        self.run(statement).await?;
+        Ok(())
+    }
+
+    async fn tracker_pass(
+        &mut self,
+        project: ProjectId,
+        pass: TrackerPass,
+    ) -> StoreResult<Option<PassRecord>> {
+        let statement = sqlx::query(
+            "SELECT leased_until, last_ended_at FROM tracker_passes \
+             WHERE project_id = ?1 AND pass = ?2",
+        )
+        .bind(int(project.get())?)
+        .bind(pass.key());
+        self.optional(statement)
+            .await?
+            .as_ref()
+            .map(|row| {
+                let f = Fields::of(row, "tracker_passes");
+                Ok(PassRecord {
+                    leased_until: f.opt_time("leased_until")?,
+                    last_ended_at: f.opt_time("last_ended_at")?,
+                })
+            })
+            .transpose()
     }
 }

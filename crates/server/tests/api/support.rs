@@ -27,7 +27,7 @@ use yw_domain::handle::Handle;
 use yw_domain::member::{DisplayName, Role};
 use yw_domain::project::ProjectSlug;
 use yw_domain::settings::SettingsDocument;
-use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
+use yw_fake_endpoints::{FakeGitHub, FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
 use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_server::adapters::BroadcastNotifier;
@@ -37,6 +37,7 @@ use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
 use yw_store_sqlite::SqliteStore;
 use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
+use yw_tracker_github::{GitHubSettings, GitHubTracker};
 
 /// When every test starts.
 pub const START: OffsetDateTime = datetime!(2026-03-02 09:00:00 UTC);
@@ -265,6 +266,34 @@ impl World {
         world
     }
 
+    /// A world whose server reaches GitHub at `github`, as the production server does: the
+    /// adapter checks stored tokens, writes to the tracker and reads its boards there, and the
+    /// tokens are kept under a key of its own.
+    pub async fn on_github(github: &FakeGitHub) -> Self {
+        let mut world = Self::new().await;
+        let adapter = Arc::new(
+            GitHubTracker::new(
+                GitHubSettings::new(&github.url()),
+                world.fakes.clock.clone(),
+            )
+            .unwrap(),
+        );
+        let tracker = TrackerTokens::On(TokenTools {
+            sealer: Arc::new(XChaChaSealer::new(
+                TokenKey::from_bytes(&[3; 32]).unwrap(),
+                Arc::new(OsNonces),
+            )),
+            verifier: adapter.clone(),
+        });
+        let mut wiring = world.wiring(&tracker, true);
+        wiring.github = Some(adapter);
+        let (app, credentials, router) = wiring.wire();
+        world.app = app;
+        world.credentials = credentials;
+        world.router = router;
+        world
+    }
+
     /// The same database, clock and ids, wired again with the tracker tokens `tracker` says: a
     /// server restarted with another key, say.
     pub fn rewired(&self, tracker: TrackerTokens) -> Self {
@@ -297,6 +326,7 @@ impl World {
             meaning: self.meaning.clone(),
             tracker,
             connected,
+            github: None,
         }
     }
 
@@ -372,6 +402,7 @@ impl World {
             meaning: meaning.clone(),
             tracker: &tracker,
             connected: true,
+            github: None,
         }
         .wire();
         Self {
@@ -473,6 +504,18 @@ impl World {
     pub async fn put(&self, who: &Person, path: &str, body: Value) -> Answer {
         self.call(Method::PUT, path, Some(&who.token), Some(body))
             .await
+    }
+
+    /// `PUT` with a plain-text body as `who`.
+    pub async fn put_text(&self, who: &Person, path: &str, body: &str) -> Answer {
+        let request = Request::builder()
+            .method(Method::PUT)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {}", who.token))
+            .header(header::CONTENT_TYPE, "text/plain")
+            .body(Body::from(body.to_owned()))
+            .unwrap();
+        self.send(request, PEER).await
     }
 
     /// `DELETE` as `who`.
@@ -581,6 +624,7 @@ struct Wiring<'a> {
     meaning: Meaning,
     tracker: &'a TrackerTokens,
     connected: bool,
+    github: Option<Arc<GitHubTracker>>,
 }
 
 impl Wiring<'_> {
@@ -609,7 +653,13 @@ impl Wiring<'_> {
             tracker_tokens: self.tracker.clone(),
             ..self.fakes.dependencies()
         };
-        let deps = if self.connected {
+        let deps = if let Some(github) = self.github {
+            Dependencies {
+                tracker: Some(github.clone()),
+                board_catalog: Some(github),
+                ..deps
+            }
+        } else if self.connected {
             deps
         } else {
             Dependencies {

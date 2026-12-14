@@ -6,7 +6,7 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
-    BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox,
+    BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Pacer,
     PublicUrl, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerTokens,
 };
 use crate::use_cases::StoredCredentials;
@@ -50,6 +50,8 @@ pub struct Dependencies {
     /// Reads the outside tracker's boards, to check a project's tracker settings against its
     /// board; `None` when the server cannot read one.
     pub board_catalog: Option<Arc<dyn BoardCatalog>>,
+    /// Waits between two writes under one token, for the worker that writes to the tracker.
+    pub pacer: Arc<dyn Pacer>,
 }
 
 impl Dependencies {

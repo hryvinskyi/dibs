@@ -1,6 +1,8 @@
 //! A stand-in for GitHub's API: the signed-in user, and the issues and comments of repositories,
 //! kept as GitHub keeps them and answered as its REST interface answers them; its graph interface
-//! answers what the test queued for it.
+//! answers what the test queued for it, or else from the boards the test made.
+
+mod board;
 
 use std::collections::VecDeque;
 use std::io;
@@ -11,6 +13,9 @@ use serde_json::{Value, json};
 
 use crate::http::{FakeHttp, HttpAnswer, HttpRequest};
 use crate::lock;
+
+use board::FakeBoard;
+pub use board::{BoardWrite, GitHubBoardRow};
 
 /// How many entries a page holds when the request names no size, as GitHub's default.
 const DEFAULT_PAGE: usize = 30;
@@ -50,6 +55,8 @@ pub struct GitHubIssue {
     pub updated_at: String,
     /// Whether it is a pull request.
     pub pull_request: bool,
+    /// The login whose token closed it, once a token did.
+    pub closed_by: Option<String>,
 }
 
 /// A comment, as the stand-in keeps it.
@@ -77,6 +84,14 @@ struct User {
     scopes: Option<String>,
 }
 
+/// A failure the test queued for the next request of a method to a path.
+#[derive(Debug, Clone)]
+struct Failure {
+    method: String,
+    path: String,
+    status: u16,
+}
+
 /// Everything the stand-in keeps.
 #[derive(Debug)]
 struct State {
@@ -88,13 +103,18 @@ struct State {
     stall_next_write: Option<Duration>,
     graphql: VecDeque<HttpAnswer>,
     base: String,
+    boards: Vec<FakeBoard>,
+    rows: Vec<GitHubBoardRow>,
+    failures: Vec<Failure>,
 }
 
 /// A stand-in for GitHub on an ephemeral port of the loopback address. It takes the tokens the
 /// test names and refuses any other with a 401, opens and closes issues, posts and lists
 /// comments, lists a repository's issues by creator, state and time with GitHub's paging, and
-/// answers its graph interface from a queue. Every answer says what is left of the allowance. An
-/// answer queued with [`FakeGitHub::then_answer`] is given to the next request, whatever it asks.
+/// answers its graph interface from a queue, or else from the boards the test made: their
+/// fields, their rows and the values written on them. Every answer says what is left of the
+/// allowance. An answer queued with [`FakeGitHub::then_answer`] is given to the next request,
+/// whatever it asks.
 pub struct FakeGitHub {
     http: FakeHttp,
     state: Arc<Mutex<State>>,
@@ -115,6 +135,9 @@ impl FakeGitHub {
             stall_next_write: None,
             graphql: VecDeque::new(),
             base: String::new(),
+            boards: Vec::new(),
+            rows: Vec::new(),
+            failures: Vec::new(),
         }));
         let serving = Arc::clone(&state);
         let http = FakeHttp::responding(Arc::new(move |request: &HttpRequest| {
@@ -137,6 +160,34 @@ impl FakeGitHub {
             token: token.to_owned(),
             login: login.to_owned(),
             scopes: scopes.map(str::to_owned),
+        });
+    }
+
+    /// Refuses `token` with a 401 from now on, as GitHub does a token its owner revoked.
+    pub fn forget_user(&self, token: &str) {
+        lock(&self.state).users.retain(|user| user.token != token);
+    }
+
+    /// Makes board `number` of `owner` with `fields`, each a name and the options it offers (none
+    /// for a field that takes any text); the first named `Status` holds its columns.
+    pub fn board(&self, owner: &str, number: u64, fields: &[(&str, &[&str])]) {
+        lock(&self.state)
+            .boards
+            .push(FakeBoard::new(owner, number, fields));
+    }
+
+    /// Every row of every board, in the order the issues were added.
+    pub fn board_rows(&self) -> Vec<GitHubBoardRow> {
+        lock(&self.state).rows.clone()
+    }
+
+    /// The next `POST` to `path` (the path alone, no query) is answered with `status` and
+    /// changes nothing; each call queues one more such answer.
+    pub fn fail_next_post(&self, path: &str, status: u16) {
+        lock(&self.state).failures.push(Failure {
+            method: "POST".to_owned(),
+            path: path.to_owned(),
+            status,
         });
     }
 
@@ -239,6 +290,7 @@ fn open(
         created_at: state.now.clone(),
         updated_at: state.now.clone(),
         pull_request,
+        closed_by: None,
     });
     number
 }
@@ -258,19 +310,33 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
         .unwrap_or((request.path.as_str(), ""));
     let query = parse_query(query);
     if request.method == "POST" && path == "/graphql" {
-        if signed_in(state, request).is_none() {
+        let Some(user) = signed_in(state, request) else {
             return refused_token();
-        }
-        return state.graphql.pop_front().unwrap_or_else(|| {
-            HttpAnswer::new(
-                200,
-                r#"{"data":null,"errors":[{"message":"nothing queued"}]}"#,
-            )
-        });
+        };
+        let answer = match state.graphql.pop_front() {
+            Some(queued) => queued,
+            None => board::answer(state, &user, &parse_body(request)).unwrap_or_else(|| {
+                HttpAnswer::new(
+                    200,
+                    r#"{"data":null,"errors":[{"message":"nothing queued"}]}"#,
+                )
+            }),
+        };
+        return answer
+            .with_header("x-ratelimit-remaining", REMAINING)
+            .with_header("x-ratelimit-reset", RESET);
     }
     let Some(user) = signed_in(state, request) else {
         return refused_token();
     };
+    if let Some(at) = state
+        .failures
+        .iter()
+        .position(|failure| failure.method == request.method && failure.path == path)
+    {
+        let failure = state.failures.remove(at);
+        return HttpAnswer::new(failure.status, r#"{"message":"Server Error"}"#);
+    }
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     let mut answer = match (request.method.as_str(), segments.as_slice()) {
         ("GET", ["user"]) => {
@@ -311,6 +377,9 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
             let now = state.now.clone();
             let patched = find(&mut state.issues, &repo, number).map(|issue| {
                 if let Some(wanted) = body.get("state").and_then(Value::as_str) {
+                    if wanted == "closed" && issue.state != "closed" {
+                        issue.closed_by = Some(user.login.clone());
+                    }
                     issue.state = wanted.to_owned();
                 }
                 if let Some(reason) = body.get("state_reason").and_then(Value::as_str) {

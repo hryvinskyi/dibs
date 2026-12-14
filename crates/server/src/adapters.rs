@@ -1,6 +1,6 @@
 //! The production adapters of the ports that are not the store: the system clock, ids, secrets from
-//! the operating system's random source, SHA-256 hashes, and the broadcast that wakes the followers
-//! of a project's event log.
+//! the operating system's random source, SHA-256 hashes, the broadcast that wakes the followers
+//! of a project's event log, and the timer that spaces writes to the tracker.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,7 +10,9 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use tokio::sync::broadcast;
 
-use yw_app::ports::{Clock, EventNotifier, IdGen, TokenGenerator, TokenHasher};
+use async_trait::async_trait;
+
+use yw_app::ports::{Clock, EventNotifier, IdGen, Pacer, TokenGenerator, TokenHasher};
 use yw_app::token::{SecretToken, TokenHash};
 use yw_domain::ids::{EventId, ProjectId};
 use yw_domain::notify::ConfirmCode;
@@ -24,6 +26,19 @@ pub struct SystemClock;
 impl Clock for SystemClock {
     fn now(&self) -> OffsetDateTime {
         OffsetDateTime::now_utc()
+    }
+}
+
+/// Waits on the runtime's timer.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct TimerPacer;
+
+#[async_trait]
+impl Pacer for TimerPacer {
+    async fn wait(&self, wait: time::Duration) {
+        if let Ok(wait) = std::time::Duration::try_from(wait) {
+            tokio::time::sleep(wait).await;
+        }
     }
 }
 

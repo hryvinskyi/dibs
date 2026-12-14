@@ -9,7 +9,7 @@ use yw_domain::edit::EditCheckRefused;
 use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
-use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::ids::{ActionId, EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{CreateRefused, ExternalRef, ItemError, ItemStatus};
 use yw_domain::member::ExternalLogin;
@@ -19,7 +19,7 @@ use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::{AreaLookupError, SettingsError};
 use yw_domain::slot::{BeatRefused, SlotRefused};
-use yw_domain::tracker::BoardMismatch;
+use yw_domain::tracker::{ActionState, BoardMismatch};
 use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
 
@@ -63,6 +63,9 @@ pub enum Missing {
     /// No branch of that name.
     #[error("'{0}' is not a branch")]
     Branch(String),
+    /// No write to the tracker of that id in the project.
+    #[error("there is no tracker action {0}")]
+    Action(ActionId),
 }
 
 /// A record that would duplicate one that exists.
@@ -213,6 +216,36 @@ pub enum TrackerRefused {
         /// The reference.
         reference: ExternalRef,
     },
+    /// The project's tracker writes its items, so an import would write them twice.
+    #[error(
+        "this project's items are kept in step with its GitHub tracker, so the import changed nothing; create or edit items in yw instead"
+    )]
+    OwnsItems,
+    /// The project names no tracker, so there is nothing of one to show or change.
+    #[error("this project writes its items to no tracker, so there is nothing to show or change")]
+    Off,
+    /// The action is in a state it is not tried again from.
+    #[error(
+        "tracker action {action} is {}, so it is not tried again; only a blocked or failed action is",
+        state.key()
+    )]
+    NotRetryable {
+        /// The action.
+        action: ActionId,
+        /// Its state.
+        state: ActionState,
+    },
+    /// The action is in a state it is not cancelled from.
+    #[error(
+        "tracker action {action} is {}, so it is not cancelled; only an action that waits, is blocked or failed is",
+        state.key()
+    )]
+    NotCancellable {
+        /// The action.
+        action: ActionId,
+        /// Its state.
+        state: ActionState,
+    },
 }
 
 impl TrackerRefused {
@@ -229,6 +262,9 @@ impl TrackerRefused {
             Self::UnknownOption(_) => "unknown_board_option",
             Self::ReaderUnknown { .. } => "invalid_settings",
             Self::NoTracker | Self::ItemClosed | Self::Untracked { .. } => "not_publishable",
+            Self::OwnsItems => "tracker_owns_items",
+            Self::Off => "tracker_off",
+            Self::NotRetryable { .. } | Self::NotCancellable { .. } => "tracker_action_state",
         }
     }
 }

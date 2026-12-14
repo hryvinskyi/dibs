@@ -559,8 +559,8 @@ impl CreateItem {
         id: ItemId,
         named: NamedItem,
     ) -> Result<(NamedItem, Option<IssueState>), AppError> {
-        let reference = match self.publisher.call(held).await {
-            Ok(reference) => reference,
+        let opened = match self.publisher.call(held).await {
+            Ok(opened) => opened,
             Err(error) => {
                 let refusal = self
                     .publisher
@@ -575,7 +575,7 @@ impl CreateItem {
         };
         let mut work = Work::begin_for(&*self.store, actor).await?;
         self.publisher
-            .record_opened(&mut work, held, &reference)
+            .record_opened(&mut work, held, &opened)
             .await?;
         let record = work
             .item(actor.project, id)
@@ -584,7 +584,7 @@ impl CreateItem {
         let named = Names::load(&mut work).await?.item(record)?;
         work.commit(&*self.notifier).await?;
         self.publisher.mark_used(actor).await;
-        Ok((named, Some(IssueState::Opened(reference))))
+        Ok((named, Some(IssueState::Opened(opened.into_reference()))))
     }
 }
 

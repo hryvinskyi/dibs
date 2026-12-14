@@ -1195,6 +1195,22 @@ pub enum TrackerCommand {
     /// Your GitHub token, which yw acts on GitHub with in your name.
     #[command(subcommand)]
     Token(TrackerTokenCommand),
+    /// Show where the project's writes to GitHub stand: how many wait, run, are done or need a
+    /// person, the tokens GitHub asked yw to slow down for, when the last passes ended, and the
+    /// blocked and failed writes with their ids and reasons.
+    Status,
+    /// Queue a blocked or failed write again, with every attempt back (admins only). One blocked
+    /// because its author left the project is written with your token from then on.
+    Retry(TrackerActionArgs),
+    /// Drop a write that has not been made, so it never is (admins only).
+    Cancel(TrackerActionArgs),
+}
+
+/// `yw tracker retry` and `yw tracker cancel`.
+#[derive(Debug, Args)]
+pub struct TrackerActionArgs {
+    /// The write's id, as `yw tracker status` lists it.
+    pub id: u64,
 }
 
 /// `yw tracker token`.

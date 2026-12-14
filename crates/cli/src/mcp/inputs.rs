@@ -32,7 +32,7 @@ mod tracker;
 mod work_items;
 
 pub use notify::{NotifyInput, NotifyRequest};
-pub use tracker::{TrackerTokenInput, TrackerTokenRequest};
+pub use tracker::{TrackerInput, TrackerRequest, TrackerTokenInput, TrackerTokenRequest};
 pub use work_items::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
     NoteInput, PageInput, Place, StageInput, Wait,

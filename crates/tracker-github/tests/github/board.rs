@@ -413,3 +413,17 @@ async fn no_status_change_or_one_by_a_deleted_account_names_nobody() {
         assert_eq!(actor, None);
     }
 }
+
+#[tokio::test]
+async fn a_written_row_answers_what_github_said_is_left_of_the_tokens_graph_points() {
+    let github = GitHub::new();
+    github.fake.then_graphql(catalog(true));
+    queue_write(&github);
+    let written = github
+        .tracker
+        .set_fields(&token(ALICE), &board(), &at(7), &row("Todo", &[]))
+        .await
+        .unwrap();
+    assert_eq!(written.allowance.graphql_remaining, Some(4999));
+    assert_eq!(written.allowance.rest_remaining, None);
+}

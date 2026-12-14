@@ -21,7 +21,7 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
-use crate::error::{AppError, Missing};
+use crate::error::{AppError, Missing, TrackerRefused};
 use crate::named::ItemName;
 use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
 use crate::records::{ItemFilter, ItemRecord};
@@ -76,7 +76,9 @@ pub struct UpsertReport {
 /// is left as it is. So is one on an item the batch carries only as a closed blocker while it
 /// belongs to another source or to none, or reports closed without naming a source: that report
 /// only marks the item closed. A batch equal to what is stored, with no claim on an item it finds
-/// closed, writes nothing and appends nothing. Only an admin and the importer may send one.
+/// closed, writes nothing and appends nothing. Only an admin and the importer may send one, and
+/// a project whose tracker writes its items takes none: what the tracker holds reaches yw
+/// through yw's own reading of it, never through a batch.
 pub struct UpsertItems {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -99,9 +101,10 @@ impl UpsertItems {
         }
     }
 
-    /// Applies the batch.
+    /// Applies the batch, unless the project's tracker writes its items: then nothing changes.
     ///
     /// # Errors
+    /// [`TrackerRefused::OwnsItems`] when the project names a tracker;
     /// [`AppError::Forbidden`] for a member who is neither an admin nor the importer;
     /// [`AppError::Store`] when the store fails.
     pub async fn execute(
@@ -114,6 +117,9 @@ impl UpsertItems {
         let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
+        if settings.tracker().is_some() {
+            return Err(TrackerRefused::OwnsItems.into());
+        }
         let records = work.items(project, &ItemFilter::default()).await?;
         let graph = work.dependencies(project).await?;
         let known: Vec<_> = records.iter().map(ItemRecord::known).collect();

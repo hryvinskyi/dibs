@@ -87,6 +87,21 @@ impl Work {
         Self::begin_present(store, project, None).await
     }
 
+    /// Opens a transaction the service starts to finish a write `author` asked for earlier, or
+    /// that nobody's change asked for: the changes it records are theirs, so the writes to the
+    /// tracker those ask for are made under their token. Whether they are still in the project
+    /// is not checked here; their writes end when they leave.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn begin_finishing(
+        store: &dyn Store,
+        project: ProjectId,
+        author: Option<MemberId>,
+    ) -> Result<Self, AppError> {
+        Ok(Self::over(store.begin().await?, project, author))
+    }
+
     async fn begin_present(
         store: &dyn Store,
         project: ProjectId,

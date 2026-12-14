@@ -17,19 +17,19 @@ use yw_domain::tracker::{CommentMarker, IssueNumber, STATUS_FIELD, TrackerRepo};
 use super::tracker_writes::{IssueAt, TrackerError};
 use crate::tracker_token::TrackerToken;
 
-/// What the tracker said was left of a token's allowance when it answered a read, for the
-/// interface the read spent.
+/// What the tracker said was left of a token's allowance when it answered a call, for the
+/// interface the call spent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Allowance {
-    /// The requests its main interface said were left, when the read spent that one.
+    /// The requests its main interface said were left, when the call spent that one.
     pub rest_remaining: Option<u32>,
-    /// The points its query interface said were left, when the read spent that one.
+    /// The points its query interface said were left, when the call spent that one.
     pub graphql_remaining: Option<u32>,
     /// When it said that allowance starts again.
     pub reset_at: Option<OffsetDateTime>,
 }
 
-/// The answer to a read, and what was left of the allowance once it was given.
+/// The answer to a call, and what was left of the allowance once it was given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Read<T> {
     /// The answer.

@@ -168,3 +168,216 @@ fn a_write_whose_token_the_tracker_refused_waits_for_its_authors_token_spending_
         })
     );
 }
+
+#[test]
+fn a_queued_or_unknown_action_starts_running_and_says_where_it_started_from() {
+    for state in ActionState::ALL {
+        let mut started = action(state);
+        let outcome = started.start(at(1));
+        if matches!(state, ActionState::Queued | ActionState::Unknown) {
+            assert_eq!(outcome, Ok(state), "{state:?}");
+            assert_eq!(started.state, ActionState::Running);
+            assert_eq!(started.attempts, 2, "starting spends no attempt");
+            assert_eq!(started.version, 4);
+        } else {
+            assert_eq!(
+                outcome,
+                Err(ActionTransitionError {
+                    from: state,
+                    to: ActionState::Running
+                }),
+                "{state:?}"
+            );
+            assert_eq!(started, action(state), "{state:?} is left as it was");
+        }
+    }
+}
+
+#[test]
+fn a_running_write_that_landed_ends_done_and_one_whose_answer_never_came_is_unknown() {
+    let mut done = action(ActionState::Running);
+    done.succeed(at(1), "done").unwrap();
+    assert_eq!(done.state, ActionState::Done);
+    assert_eq!(done.result.as_deref(), Some("done"));
+
+    let mut lost = action(ActionState::Running);
+    lost.lose(at(1)).unwrap();
+    assert_eq!(lost.state, ActionState::Unknown);
+}
+
+#[test]
+fn a_missed_write_spends_an_attempt_and_waits_longer_each_time_until_its_attempts_run_out() {
+    struct Row {
+        from: ActionState,
+        attempts: u32,
+        may_have_landed: bool,
+        state: ActionState,
+        not_before: Option<time::OffsetDateTime>,
+    }
+    let rows = [
+        // the first miss of a write that surely did not land waits 30 s in the queue
+        Row {
+            from: ActionState::Queued,
+            attempts: 0,
+            may_have_landed: false,
+            state: ActionState::Queued,
+            not_before: Some(at(10) + time::Duration::seconds(30)),
+        },
+        // a write with no answer may have landed: it is found out before it is written again
+        Row {
+            from: ActionState::Queued,
+            attempts: 0,
+            may_have_landed: true,
+            state: ActionState::Unknown,
+            not_before: Some(at(10) + time::Duration::seconds(30)),
+        },
+        // a write nobody knew the outcome of stays unknown after a miss
+        Row {
+            from: ActionState::Unknown,
+            attempts: 0,
+            may_have_landed: false,
+            state: ActionState::Unknown,
+            not_before: Some(at(10) + time::Duration::seconds(30)),
+        },
+        // the fifth miss gives up
+        Row {
+            from: ActionState::Queued,
+            attempts: 4,
+            may_have_landed: false,
+            state: ActionState::Failed,
+            not_before: None,
+        },
+    ];
+    for row in rows {
+        let mut missed = Action {
+            attempts: row.attempts,
+            ..action(ActionState::Running)
+        };
+        missed
+            .miss(at(10), "GitHub answered 502", row.from, row.may_have_landed)
+            .unwrap();
+        assert_eq!(missed.state, row.state, "{:?}", row.from);
+        assert_eq!(missed.attempts, row.attempts + 1);
+        assert_eq!(missed.not_before, row.not_before, "{:?}", row.from);
+        assert_eq!(missed.last_error.as_deref(), Some("GitHub answered 502"));
+    }
+    assert_eq!(
+        action(ActionState::Queued).miss(at(10), "x", ActionState::Queued, false),
+        Err(ActionTransitionError {
+            from: ActionState::Queued,
+            to: ActionState::Queued
+        })
+    );
+}
+
+#[test]
+fn a_write_put_off_by_a_limit_spends_no_attempt_and_returns_to_where_it_started() {
+    for from in [ActionState::Queued, ActionState::Unknown] {
+        let mut deferred = action(ActionState::Running);
+        deferred.defer(at(1), at(3), from).unwrap();
+        assert_eq!(deferred.state, from);
+        assert_eq!(deferred.attempts, 2);
+        assert_eq!(deferred.not_before, Some(at(3)));
+    }
+}
+
+#[test]
+fn a_running_write_with_nothing_left_to_write_is_withdrawn_with_its_reason() {
+    let mut withdrawn = action(ActionState::Running);
+    withdrawn.withdraw(at(1), "the claim was refused").unwrap();
+    assert_eq!(withdrawn.state, ActionState::Cancelled);
+    assert_eq!(withdrawn.result.as_deref(), Some("the claim was refused"));
+    assert!(action(ActionState::Queued).withdraw(at(1), "x").is_err());
+}
+
+#[test]
+fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_under_the_admins_token()
+{
+    let mut removed = Action {
+        last_error: Some(MEMBER_REMOVED.to_owned()),
+        not_before: Some(at(2)),
+        ..action(ActionState::Blocked)
+    };
+    assert_eq!(removed.retry(at(5), crate::testing::BOB), Ok(true));
+    assert_eq!(removed.state, ActionState::Queued);
+    assert_eq!(removed.author, Some(crate::testing::BOB));
+    assert_eq!(removed.attempts, 0);
+    assert_eq!(removed.not_before, None);
+    assert_eq!(removed.last_error, None);
+
+    let mut failed = Action {
+        last_error: Some("GitHub answered 502".to_owned()),
+        ..action(ActionState::Failed)
+    };
+    assert_eq!(failed.retry(at(5), crate::testing::BOB), Ok(false));
+    assert_eq!(failed.state, ActionState::Queued);
+    assert_eq!(failed.author, Some(ALICE), "its author's token writes it");
+    assert_eq!(failed.attempts, 0);
+
+    for state in [
+        ActionState::Queued,
+        ActionState::Done,
+        ActionState::Cancelled,
+    ] {
+        assert!(
+            action(state).retry(at(5), crate::testing::BOB).is_err(),
+            "{state:?}"
+        );
+    }
+}
+
+#[test]
+fn an_admin_cancels_a_blocked_or_failed_action() {
+    for state in [ActionState::Blocked, ActionState::Failed] {
+        let mut cancelled = action(state);
+        cancelled.cancel(at(3), "cancelled by an admin").unwrap();
+        assert_eq!(cancelled.state, ActionState::Cancelled, "{state:?}");
+    }
+    assert!(action(ActionState::Done).cancel(at(3), "x").is_err());
+    assert!(action(ActionState::Unknown).cancel(at(3), "x").is_err());
+}
+
+#[test]
+fn a_write_may_have_landed_when_it_was_unknown_tried_before_or_sent_while_someone_waited() {
+    let fresh = Action {
+        attempts: 0,
+        ..action(ActionState::Queued)
+    };
+    let rows = [
+        // queued and never sent: nothing to look for
+        (fresh.clone(), ActionState::Queued, false),
+        // nobody knows whether it landed
+        (fresh.clone(), ActionState::Unknown, true),
+        // an earlier attempt may have landed before its answer was lost
+        (action(ActionState::Queued), ActionState::Queued, true),
+        // a member's request sent it once, under this login
+        (
+            Action {
+                login: Some(crate::member::ExternalLogin::parse("alice-gh").unwrap()),
+                ..fresh
+            },
+            ActionState::Queued,
+            true,
+        ),
+    ];
+    for (action, from, landed) in rows {
+        assert_eq!(
+            action.may_have_landed(from),
+            landed,
+            "{action:?} from {from:?}"
+        );
+    }
+}
+
+#[test]
+fn an_opening_whose_asking_request_was_refused_is_unknown_and_says_so() {
+    let mut lost = action(ActionState::Held);
+    lost.lose_unasked(at(1)).unwrap();
+    assert_eq!(lost.state, ActionState::Unknown);
+    assert!(lost.was_unasked());
+    let mut plain = action(ActionState::Held);
+    plain.lose(at(1)).unwrap();
+    assert!(!plain.was_unasked());
+    let mut queued = action(ActionState::Queued);
+    assert!(queued.lose_unasked(at(1)).is_err());
+}

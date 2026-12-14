@@ -7,6 +7,7 @@ use thiserror::Error;
 use time::OffsetDateTime;
 
 use super::kinds::{CloseRules, CommentRules, CreateIssueRules, KindRules, SetFieldsRules};
+use super::pacing::{MOST_ATTEMPTS, retry_wait};
 use super::values::{CloseReason, CommentBody, CommentMarker, IssueBody, TrackerRepo};
 use crate::ids::{ActionId, ItemId, MemberId};
 use crate::item::Title;
@@ -14,6 +15,9 @@ use crate::member::ExternalLogin;
 
 /// What blocks a member's unfinished actions once the member is removed from the project.
 pub const MEMBER_REMOVED: &str = "member_removed";
+
+/// Why a write is unknown that a refused request sent.
+const UNASKED: &str = "asking_request_refused";
 
 /// Where an action stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -230,29 +234,170 @@ pub struct Action {
 }
 
 impl Action {
-    /// A held write landed, leaving `result` behind.
+    /// A held or running write landed, leaving `result` behind.
     ///
     /// # Errors
-    /// [`ActionTransitionError`] unless it is held.
+    /// [`ActionTransitionError`] unless it is held or running.
     pub fn succeed(
         &mut self,
         at: OffsetDateTime,
         result: &str,
     ) -> Result<(), ActionTransitionError> {
-        self.only_from(&[ActionState::Held], ActionState::Done)?;
+        self.only_from(
+            &[ActionState::Held, ActionState::Running],
+            ActionState::Done,
+        )?;
         self.result = Some(result.to_owned());
         self.moved(at, ActionState::Done);
         Ok(())
     }
 
-    /// A held write was sent and its answer never came, so nobody knows whether it landed.
+    /// A held or running write was sent and its answer never came, or whoever made it stopped
+    /// before it said, so nobody knows whether it landed.
+    ///
+    /// # Errors
+    /// [`ActionTransitionError`] unless it is held or running.
+    pub fn lose(&mut self, at: OffsetDateTime) -> Result<(), ActionTransitionError> {
+        self.only_from(
+            &[ActionState::Held, ActionState::Running],
+            ActionState::Unknown,
+        )?;
+        self.moved(at, ActionState::Unknown);
+        Ok(())
+    }
+
+    /// A held write was sent for a request that was then refused, and its answer never came:
+    /// nobody knows whether it landed, and since the change that asked for it did not happen, it
+    /// is kept only when it did.
     ///
     /// # Errors
     /// [`ActionTransitionError`] unless it is held.
-    pub fn lose(&mut self, at: OffsetDateTime) -> Result<(), ActionTransitionError> {
+    pub fn lose_unasked(&mut self, at: OffsetDateTime) -> Result<(), ActionTransitionError> {
         self.only_from(&[ActionState::Held], ActionState::Unknown)?;
+        self.last_error = Some(UNASKED.to_owned());
         self.moved(at, ActionState::Unknown);
         Ok(())
+    }
+
+    /// Whether it was lost for a request that was refused, as [`Action::lose_unasked`] says.
+    pub fn was_unasked(&self) -> bool {
+        self.last_error.as_deref() == Some(UNASKED)
+    }
+
+    /// The worker takes it to make its write, and answers the state it left: a write that was
+    /// unknown is found out before it is made again.
+    ///
+    /// # Errors
+    /// [`ActionTransitionError`] unless it is queued or unknown.
+    pub fn start(&mut self, at: OffsetDateTime) -> Result<ActionState, ActionTransitionError> {
+        let from = self.state;
+        self.only_from(
+            &[ActionState::Queued, ActionState::Unknown],
+            ActionState::Running,
+        )?;
+        self.moved(at, ActionState::Running);
+        Ok(from)
+    }
+
+    /// Whether its write may already have landed, `from` being the state it was started from: it
+    /// was unknown, tried before, or sent once for a member's request, under the login it keeps.
+    /// Such a write is looked for before it is made again.
+    pub const fn may_have_landed(&self, from: ActionState) -> bool {
+        matches!(from, ActionState::Unknown) || self.attempts > 0 || self.login.is_some()
+    }
+
+    /// The running write missed, for `reason`: it spends an attempt and waits longer after each
+    /// one, and gives up once its attempts run out. One that may have landed (its answer never
+    /// came, or it started out unknown) is found out before it is written again.
+    ///
+    /// # Errors
+    /// [`ActionTransitionError`] unless it is running.
+    pub fn miss(
+        &mut self,
+        at: OffsetDateTime,
+        reason: &str,
+        from: ActionState,
+        may_have_landed: bool,
+    ) -> Result<(), ActionTransitionError> {
+        let attempts = self.attempts + 1;
+        let to = if attempts >= MOST_ATTEMPTS {
+            ActionState::Failed
+        } else if may_have_landed || from == ActionState::Unknown {
+            ActionState::Unknown
+        } else {
+            ActionState::Queued
+        };
+        self.only_from(&[ActionState::Running], to)?;
+        self.attempts = attempts;
+        self.last_error = Some(reason.to_owned());
+        self.not_before = (to != ActionState::Failed).then(|| at + retry_wait(attempts));
+        self.moved(at, to);
+        Ok(())
+    }
+
+    /// The running write is put off until `until` (a limit the tracker set), spending no
+    /// attempt, and goes back to `from`, the state it was started from.
+    ///
+    /// # Errors
+    /// [`ActionTransitionError`] unless it is running and `from` is queued or unknown.
+    pub fn defer(
+        &mut self,
+        at: OffsetDateTime,
+        until: OffsetDateTime,
+        from: ActionState,
+    ) -> Result<(), ActionTransitionError> {
+        self.only_from(&[ActionState::Running], from)?;
+        if !matches!(from, ActionState::Queued | ActionState::Unknown) {
+            return Err(ActionTransitionError {
+                from: self.state,
+                to: from,
+            });
+        }
+        self.not_before = Some(until);
+        self.moved(at, from);
+        Ok(())
+    }
+
+    /// The running write found nothing left to write, for `reason`, and is withdrawn.
+    ///
+    /// # Errors
+    /// [`ActionTransitionError`] unless it is running.
+    pub fn withdraw(
+        &mut self,
+        at: OffsetDateTime,
+        reason: &str,
+    ) -> Result<(), ActionTransitionError> {
+        self.only_from(&[ActionState::Running], ActionState::Cancelled)?;
+        self.result = Some(reason.to_owned());
+        self.moved(at, ActionState::Cancelled);
+        Ok(())
+    }
+
+    /// An admin, `by`, tries a blocked or failed action again, with every attempt back. One
+    /// blocked because its author left the project is written with the admin's token from now
+    /// on; answers whether it is.
+    ///
+    /// # Errors
+    /// [`ActionTransitionError`] unless it is blocked or failed.
+    pub fn retry(
+        &mut self,
+        at: OffsetDateTime,
+        by: MemberId,
+    ) -> Result<bool, ActionTransitionError> {
+        self.only_from(
+            &[ActionState::Blocked, ActionState::Failed],
+            ActionState::Queued,
+        )?;
+        let taken_over = self.state == ActionState::Blocked
+            && self.last_error.as_deref() == Some(MEMBER_REMOVED);
+        if taken_over {
+            self.author = Some(by);
+        }
+        self.attempts = 0;
+        self.not_before = None;
+        self.last_error = None;
+        self.moved(at, ActionState::Queued);
+        Ok(taken_over)
     }
 
     /// It is never to be made, for `reason`. Blocking spends no attempt.
@@ -271,8 +416,8 @@ impl Action {
         Ok(())
     }
 
-    /// The tracker refused its author's token, so it waits until they store another. Waiting
-    /// spends no attempt.
+    /// The tracker refused its author's token, or its author has none yw can use, so it waits
+    /// until they store another. Waiting spends no attempt.
     ///
     /// # Errors
     /// [`ActionTransitionError`] unless it is held or running.
@@ -295,17 +440,23 @@ impl Action {
         Ok(())
     }
 
-    /// A later action took its place before it started, for `reason`.
+    /// It is never to be made, for `reason`: a later action took its place before it started,
+    /// or an admin dropped it while it waited, or once it was blocked or failed.
     ///
     /// # Errors
-    /// [`ActionTransitionError`] unless it is queued or waits for a token.
+    /// [`ActionTransitionError`] unless it is queued, waits for a token, is blocked or failed.
     pub fn cancel(
         &mut self,
         at: OffsetDateTime,
         reason: &str,
     ) -> Result<(), ActionTransitionError> {
         self.only_from(
-            &[ActionState::Queued, ActionState::WaitingForToken],
+            &[
+                ActionState::Queued,
+                ActionState::WaitingForToken,
+                ActionState::Blocked,
+                ActionState::Failed,
+            ],
             ActionState::Cancelled,
         )?;
         self.result = Some(reason.to_owned());

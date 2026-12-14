@@ -12,7 +12,8 @@
 //! migration refuses that file meanwhile.
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
 //! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep
-//! stops, finishing a sweep it is running, the search indexer stops, finishing a pass it is
+//! stops, finishing a sweep it is running, the tracker worker stops, finishing a pass it is
+//! running, the search indexer stops, finishing a pass it is
 //! running, the notifier stops, finishing a pass it is running and
 //! recording what it sent, the retention stops, finishing a pass it is running, and the snapshot
 //! schedule stops, finishing a snapshot it is writing; the write-ahead log is checkpointed into
@@ -34,7 +35,9 @@ use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_store_sqlite::SqliteStore;
 use yw_tracker_github::{GitHubError, GitHubSettings, GitHubTracker};
 
-use crate::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds};
+use crate::adapters::{
+    BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds, TimerPacer,
+};
 use crate::client_ip::ClientIpPolicy;
 use crate::config::Config;
 use crate::hold::{DatabaseHold, HoldError};
@@ -48,6 +51,7 @@ use crate::snapshot::{Snapshots, run_schedule};
 use crate::stream::{EventStreams, Shutdown, StreamOptions};
 use crate::sweep::{SWEEP_EVERY, run_sweeper};
 use crate::token_key::{TokenKeyError, load, tracker_tokens};
+use crate::tracker_worker::{WRITE_EVERY, run_tracker_worker};
 
 /// How many wake-ups a slow follower of the event log may fall behind before it misses some.
 const WAKEUP_BACKLOG: usize = 1024;
@@ -132,6 +136,7 @@ pub fn use_cases_with_schemes(
             .clone()
             .map(|github| -> Arc<dyn yw_app::ports::Tracker> { github }),
         board_catalog: github.map(|github| -> Arc<dyn yw_app::ports::BoardCatalog> { github }),
+        pacer: Arc::new(TimerPacer),
     };
     UseCases::new(&deps)
 }
@@ -204,6 +209,11 @@ pub async fn serve(
     let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
     let stopping = Shutdown::new();
     let sweeper = tokio::spawn(run_sweeper(app.clone(), SWEEP_EVERY, stopping.signal()));
+    let writer = tokio::spawn(run_tracker_worker(
+        app.clone(),
+        WRITE_EVERY,
+        stopping.signal(),
+    ));
     let indexer = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), meaning)),
         INDEX_EVERY,
@@ -268,6 +278,9 @@ pub async fn serve(
     stopping.stop();
     if let Err(error) = sweeper.await {
         tracing::error!(error = %error, "the sweep ended abnormally");
+    }
+    if let Err(error) = writer.await {
+        tracing::error!(error = %error, "the tracker worker ended abnormally");
     }
     if let Err(error) = indexer.await {
         tracing::error!(error = %error, "the search indexer ended abnormally");

@@ -30,8 +30,8 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 use crate::dependencies::Dependencies;
 use crate::ports::{
     ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, IdGen, ItemScope,
-    ItemSimilarity, LinkInbox, LinkUpdate, ModelId, Outgoing, SendFailure, SimilarItem, SimilarTo,
-    SimilarityError, TextRole, TokenGenerator, TokenHasher, TokenVerifier, TrackerOff,
+    ItemSimilarity, LinkInbox, LinkUpdate, ModelId, Outgoing, Pacer, SendFailure, SimilarItem,
+    SimilarTo, SimilarityError, TextRole, TokenGenerator, TokenHasher, TokenVerifier, TrackerOff,
     TrackerTokens, Vector, Verified, VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
@@ -66,6 +66,42 @@ impl FixedClock {
 impl Clock for FixedClock {
     fn now(&self) -> OffsetDateTime {
         *self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A pacer that waits by moving `clock` forward, at once, and keeps every wait it was asked for.
+#[derive(Debug)]
+pub struct FakePacer {
+    clock: Arc<FixedClock>,
+    waits: Mutex<Vec<Duration>>,
+}
+
+impl FakePacer {
+    /// A pacer moving `clock`.
+    pub fn new(clock: Arc<FixedClock>) -> Self {
+        Self {
+            clock,
+            waits: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Every wait asked for, in order.
+    pub fn waits(&self) -> Vec<Duration> {
+        self.waits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait]
+impl Pacer for FakePacer {
+    async fn wait(&self, wait: Duration) {
+        self.waits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(wait);
+        self.clock.advance(wait);
     }
 }
 
@@ -426,14 +462,18 @@ pub struct Fakes {
     pub tracker: Arc<FakeTracker>,
     /// The tracker's boards.
     pub boards: Arc<FakeBoardCatalog>,
+    /// The waits between writes under one token, which move the clock.
+    pub pacer: Arc<FakePacer>,
 }
 
 impl Fakes {
     /// Fresh fakes with the clock at `at`.
     pub fn new(at: OffsetDateTime) -> Self {
+        let clock = Arc::new(FixedClock::new(at));
         Self {
             store: Arc::new(MemoryStore::default()),
-            clock: Arc::new(FixedClock::new(at)),
+            pacer: Arc::new(FakePacer::new(clock.clone())),
+            clock,
             ids: Arc::new(SequentialIds::default()),
             tokens: Arc::new(CountingTokens::default()),
             hasher: Arc::new(ReversingHasher),
@@ -463,6 +503,7 @@ impl Fakes {
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
             tracker: Some(self.tracker.clone()),
             board_catalog: Some(self.boards.clone()),
+            pacer: self.pacer.clone(),
         }
     }
 }

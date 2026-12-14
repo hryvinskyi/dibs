@@ -81,7 +81,9 @@ mod take_over;
 mod tick_claims;
 mod tick_grants;
 mod tick_overlaps;
+mod tracker_actions;
 mod tracker_tokens;
+mod tracker_worker;
 mod unacked;
 mod upsert_items;
 mod wide_asks;
@@ -194,10 +196,15 @@ pub use take_over::{TakeOver, TakeOverInput, TakenOverClaim};
 pub use tick_claims::{ClaimSweep, TickClaims};
 pub use tick_grants::{GrantSweep, TickGrants};
 pub use tick_overlaps::{OverlapSweep, TickOverlaps};
+pub use tracker_actions::{
+    ActionLine, CancelTrackerAction, PassEnded, RetryTrackerAction, TrackerStatus,
+    TrackerStatusReport,
+};
 pub use tracker_tokens::{
     ClearTrackerToken, ListTrackerTokens, ReadTrackerToken, SetTrackerToken, StoredCredentials,
     TokenLine, TokenState, TokenStatus,
 };
+pub use tracker_worker::{TrackerWorker, WorkerReport};
 pub use unacked::{Unacked, UnackedMessage};
 pub use upsert_items::{UpsertItems, UpsertReport};
 pub use wide_asks::Announced;
@@ -402,6 +409,14 @@ pub struct UseCases {
     pub tick_handovers: TickHandovers,
     /// See [`TickClaims`].
     pub tick_claims: TickClaims,
+    /// See [`TrackerWorker`].
+    pub tracker_worker: TrackerWorker,
+    /// See [`TrackerStatus`].
+    pub tracker_status: TrackerStatus,
+    /// See [`RetryTrackerAction`].
+    pub retry_tracker_action: RetryTrackerAction,
+    /// See [`CancelTrackerAction`].
+    pub cancel_tracker_action: CancelTrackerAction,
     /// See [`TickGrants`].
     pub tick_grants: TickGrants,
     /// See [`TickOverlaps`].
@@ -515,6 +530,10 @@ impl UseCases {
             tick_worktrees: TickWorktrees::new(deps),
             tick_handovers: TickHandovers::new(deps),
             tick_claims: TickClaims::new(deps),
+            tracker_worker: TrackerWorker::new(deps),
+            tracker_status: TrackerStatus::new(deps),
+            retry_tracker_action: RetryTrackerAction::new(deps),
+            cancel_tracker_action: CancelTrackerAction::new(deps),
             tick_grants: TickGrants::new(deps),
             tick_overlaps: TickOverlaps::new(deps),
             manage_channels: ManageChannels::new(deps),

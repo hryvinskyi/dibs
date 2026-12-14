@@ -27,7 +27,7 @@ use yw_domain::project::ProjectSlug;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::settings::SettingsDocument;
 use yw_search::StoredSimilarity;
-use yw_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds};
+use yw_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds, TimerPacer};
 use yw_server::notify::notify_parts;
 use yw_server::retention::run_retention;
 use yw_server::stream::Shutdown;
@@ -68,6 +68,7 @@ impl Served {
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
             tracker: None,
             board_catalog: None,
+            pacer: Arc::new(TimerPacer),
         };
         let created = InitProject::new(&deps)
             .execute(InitProjectInput {

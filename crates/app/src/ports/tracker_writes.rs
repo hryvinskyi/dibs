@@ -12,6 +12,7 @@ use yw_domain::settings::Board;
 use yw_domain::tracker::{CloseReason, CommentMarker, IssueNumber, RowProjection, TrackerRepo};
 
 use super::tracker::RefusedReason;
+use super::tracker_reads::Read;
 use crate::tracker_token::TrackerToken;
 
 /// An issue to open, its marker already in its body.
@@ -70,7 +71,8 @@ pub enum TrackerError {
     TimedOut,
 }
 
-/// The outside tracker, written to with a member's token.
+/// The outside tracker, written to with a member's token. Each write answers what the tracker
+/// said was left of the token's allowance, so the caller can pace the writes that follow.
 #[async_trait]
 pub trait Tracker: Send + Sync {
     /// Opens `issue`, giving up waiting for the answer after `deadline`.
@@ -83,7 +85,7 @@ pub trait Tracker: Send + Sync {
         token: &TrackerToken,
         issue: &NewIssue,
         deadline: Duration,
-    ) -> Result<IssueNumber, TrackerError>;
+    ) -> Result<Read<IssueNumber>, TrackerError>;
 
     /// The issue of `repo` whose body holds `marker`, opened by `creator` at `since` or later.
     ///
@@ -108,7 +110,7 @@ pub trait Tracker: Send + Sync {
         board: &Board,
         issue: &IssueAt,
         row: &RowProjection,
-    ) -> Result<(), TrackerError>;
+    ) -> Result<Read<()>, TrackerError>;
 
     /// Posts `body` on `issue`, ending with `marker`.
     ///
@@ -120,7 +122,7 @@ pub trait Tracker: Send + Sync {
         issue: &IssueAt,
         body: &str,
         marker: &CommentMarker,
-    ) -> Result<(), TrackerError>;
+    ) -> Result<Read<()>, TrackerError>;
 
     /// Whether a comment on `issue` ends with `marker`.
     ///
@@ -142,7 +144,15 @@ pub trait Tracker: Send + Sync {
         token: &TrackerToken,
         issue: &IssueAt,
         reason: CloseReason,
-    ) -> Result<(), TrackerError>;
+    ) -> Result<Read<()>, TrackerError>;
+}
+
+/// Waits between two writes under one token, so the tracker is not sent them faster than it
+/// takes them.
+#[async_trait]
+pub trait Pacer: Send + Sync {
+    /// Returns once `wait` has passed.
+    async fn wait(&self, wait: Duration);
 }
 
 /// A field of a board and the options it offers, as the tracker names them.

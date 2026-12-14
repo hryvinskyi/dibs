@@ -23,7 +23,7 @@ use yw_client::api::{
     SetChannel, SetChannelAnswer, SlotAnswer, SlotReleased, Slots, TakeSlotRequest, Took,
     WorktreeRelease, WorktreeReleased,
 };
-use yw_client::api::{TrackerTokenCleared, TrackerTokenStatus};
+use yw_client::api::{TrackerAction, TrackerStatus, TrackerTokenCleared, TrackerTokenStatus};
 use yw_client::locations::Locations;
 use yw_client::state::WorktreeHoldRecord;
 use yw_domain::escalation::EscalationSubject;
@@ -55,7 +55,7 @@ use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
     NoteInput, PageInput, Place, StageInput, Wait,
 };
-use crate::mcp::inputs::{TrackerTokenInput, TrackerTokenRequest};
+use crate::mcp::inputs::{TrackerInput, TrackerRequest, TrackerTokenInput, TrackerTokenRequest};
 
 /// The kind of agent the sessions of a tool server that pushes nothing report.
 const AGENT: &str = "mcp";
@@ -88,6 +88,16 @@ pub enum TrackerTokenAnswer {
     Status(TrackerTokenStatus),
     /// Whether there was a token to delete.
     Cleared(TrackerTokenCleared),
+}
+
+/// What `yw_tracker` answered: the answer of the call its action made.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum TrackerAnswer {
+    /// Where the writes stand.
+    Status(TrackerStatus),
+    /// The write retried or cancelled, as it stands now.
+    Action(TrackerAction),
 }
 
 /// A worktree taken for an agent of the tool server's session: the worktree made ready, and what
@@ -735,6 +745,28 @@ impl Link {
                 .call(client.clear_tracker_token())
                 .await
                 .map(TrackerTokenAnswer::Cleared),
+        }
+    }
+
+    /// Where the project's writes to GitHub stand, or an admin's retry or cancel of one.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, or of the call.
+    pub async fn tracker(&self, input: TrackerInput) -> Result<TrackerAnswer, Failure> {
+        let client = &self.connection.client;
+        match input.request()? {
+            TrackerRequest::Status => self
+                .call(client.tracker_status())
+                .await
+                .map(|answer| TrackerAnswer::Status(answer.tracker)),
+            TrackerRequest::Retry(id) => self
+                .call(client.retry_tracker_action(id))
+                .await
+                .map(|answer| TrackerAnswer::Action(answer.action)),
+            TrackerRequest::Cancel(id) => self
+                .call(client.cancel_tracker_action(id))
+                .await
+                .map(|answer| TrackerAnswer::Action(answer.action)),
         }
     }
 

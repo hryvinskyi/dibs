@@ -9,7 +9,7 @@ use reqwest::Method;
 use serde_json::json;
 use time::{Duration, OffsetDateTime};
 
-use yw_app::ports::{IssueAt, NewIssue, Tracker, TrackerError};
+use yw_app::ports::{IssueAt, NewIssue, Read, Tracker, TrackerError};
 use yw_app::tracker_token::TrackerToken;
 use yw_domain::member::ExternalLogin;
 use yw_domain::settings::Board;
@@ -43,18 +43,22 @@ impl GitHubTracker {
         issue: &IssueAt,
         body: &str,
         marker: &CommentMarker,
-    ) -> Result<(), TrackerError> {
+    ) -> Result<Read<()>, TrackerError> {
         let url = self
             .transport
             .url(&format!("{}/comments", issue_path(issue)), &[]);
         let text = format!("{body}\n\n{}", marker.as_str());
-        self.transport
+        let answer = self
+            .transport
             .rest(
                 token,
                 Call::write(Method::POST, url, json!({ "body": text })),
             )
-            .await
-            .map(|_| ())
+            .await?;
+        Ok(Read {
+            value: (),
+            allowance: answer.allowance,
+        })
     }
 
     /// Whether a comment on issue or pull request `issue` carries `marker`.
@@ -92,7 +96,7 @@ impl Tracker for GitHubTracker {
         token: &TrackerToken,
         issue: &NewIssue,
         deadline: Duration,
-    ) -> Result<IssueNumber, TrackerError> {
+    ) -> Result<Read<IssueNumber>, TrackerError> {
         let url = self
             .transport
             .url(&format!("/repos/{}/issues", issue.repo), &[]);
@@ -104,7 +108,12 @@ impl Tracker for GitHubTracker {
         call.deadline = Some(std::time::Duration::try_from(deadline).unwrap_or_default());
         let answer = self.transport.rest(token, call).await?;
         let created: WireNumber = decode(&answer.body, "an issue just opened")?;
-        IssueNumber::new(created.number).map_err(|_| unexpected("an issue's number"))
+        let number =
+            IssueNumber::new(created.number).map_err(|_| unexpected("an issue's number"))?;
+        Ok(Read {
+            value: number,
+            allowance: answer.allowance,
+        })
     }
 
     async fn find_marked_issue(
@@ -155,7 +164,7 @@ impl Tracker for GitHubTracker {
         board: &Board,
         issue: &IssueAt,
         row: &RowProjection,
-    ) -> Result<(), TrackerError> {
+    ) -> Result<Read<()>, TrackerError> {
         self.write_row(token, board, issue, row).await
     }
 
@@ -165,7 +174,7 @@ impl Tracker for GitHubTracker {
         issue: &IssueAt,
         body: &str,
         marker: &CommentMarker,
-    ) -> Result<(), TrackerError> {
+    ) -> Result<Read<()>, TrackerError> {
         self.post_comment(token, issue, body, marker).await
     }
 
@@ -183,7 +192,7 @@ impl Tracker for GitHubTracker {
         token: &TrackerToken,
         issue: &IssueAt,
         reason: CloseReason,
-    ) -> Result<(), TrackerError> {
+    ) -> Result<Read<()>, TrackerError> {
         let url = self.transport.url(&issue_path(issue), &[]);
         let answer = self.transport.rest(token, Call::read(url.clone())).await?;
         let now: WireState = decode(&answer.body, "an issue")?;
@@ -196,7 +205,10 @@ impl Tracker for GitHubTracker {
             });
         }
         if now.state == "closed" {
-            return Ok(());
+            return Ok(Read {
+                value: (),
+                allowance: answer.allowance,
+            });
         }
         let answer = self
             .transport
@@ -211,7 +223,10 @@ impl Tracker for GitHubTracker {
             .await?;
         let after: WireState = decode(&answer.body, "an issue just closed")?;
         if after.state == "closed" {
-            Ok(())
+            Ok(Read {
+                value: (),
+                allowance: answer.allowance,
+            })
         } else {
             Err(TrackerError::Transient {
                 reason: "GitHub answered the close with an issue still open".to_owned(),

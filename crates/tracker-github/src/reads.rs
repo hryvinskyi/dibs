@@ -351,7 +351,9 @@ impl TrackerForge for GitHubTracker {
         body: &str,
         marker: &CommentMarker,
     ) -> Result<(), TrackerError> {
-        self.post_comment(token, pull, body, marker).await
+        self.post_comment(token, pull, body, marker)
+            .await
+            .map(|_| ())
     }
 
     async fn find_marked_pull_request_comment(

@@ -1,6 +1,7 @@
 //! The tracker's rows of the in-memory store: the actions, numbered in the order filed, each
 //! changed only from the version it was read at; each token's allowance and the writes made under
-//! it; the row last written for each item; and the cursors of the tracker's readings.
+//! it; the row last written for each item; the cursors of the tracker's readings; and the hold
+//! and last end of each scheduled pass.
 
 use std::collections::BTreeMap;
 
@@ -8,10 +9,10 @@ use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
-use yw_domain::tracker::{Action, NewAction, TokenAllowance, WrittenRow};
+use yw_domain::tracker::{Action, ActionState, NewAction, TokenAllowance, TrackerPass, WrittenRow};
 
 use super::MemoryTx;
-use crate::ports::{StoreResult, TrackerActionRows, TrackerStateRows};
+use crate::ports::{PassRecord, StoreResult, TrackerActionRows, TrackerStateRows};
 
 /// Every project's tracker rows.
 #[derive(Debug, Clone, Default)]
@@ -22,6 +23,7 @@ pub(super) struct OutboxState {
     writes: Vec<(ProjectId, MemberId, OffsetDateTime)>,
     rows: BTreeMap<(ProjectId, ItemId), WrittenRow>,
     cursors: BTreeMap<(ProjectId, String), (String, OffsetDateTime)>,
+    passes: Vec<(ProjectId, TrackerPass, PassRecord)>,
 }
 
 impl OutboxState {
@@ -126,6 +128,44 @@ impl TrackerActionRows for MemoryTx {
             .collect())
     }
 
+    async fn unfinished_tracker_actions(&mut self, project: ProjectId) -> StoreResult<Vec<Action>> {
+        Ok(self
+            .work
+            .outbox
+            .of(project)
+            .filter(|action| !action.state.is_finished())
+            .cloned()
+            .collect())
+    }
+
+    async fn tracker_actions_in(
+        &mut self,
+        project: ProjectId,
+        states: &[ActionState],
+    ) -> StoreResult<Vec<Action>> {
+        Ok(self
+            .work
+            .outbox
+            .of(project)
+            .filter(|action| states.contains(&action.state))
+            .cloned()
+            .collect())
+    }
+
+    async fn tracker_action_counts(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<(ActionState, u64)>> {
+        let mut counts: BTreeMap<&'static str, (ActionState, u64)> = BTreeMap::new();
+        for action in self.work.outbox.of(project) {
+            counts
+                .entry(action.state.key())
+                .or_insert((action.state, 0))
+                .1 += 1;
+        }
+        Ok(counts.into_values().collect())
+    }
+
     async fn update_tracker_action(
         &mut self,
         project: ProjectId,
@@ -151,6 +191,17 @@ impl TrackerStateRows for MemoryTx {
         member: MemberId,
     ) -> StoreResult<Option<TokenAllowance>> {
         Ok(self.work.outbox.allowances.get(&(project, member)).cloned())
+    }
+
+    async fn tracker_allowances(&mut self, project: ProjectId) -> StoreResult<Vec<TokenAllowance>> {
+        Ok(self
+            .work
+            .outbox
+            .allowances
+            .iter()
+            .filter(|((p, _), _)| *p == project)
+            .map(|(_, allowance)| allowance.clone())
+            .collect())
     }
 
     async fn put_tracker_allowance(
@@ -239,5 +290,70 @@ impl TrackerStateRows for MemoryTx {
             .cursors
             .insert((project, source.to_owned()), (cursor.to_owned(), at));
         Ok(())
+    }
+
+    async fn take_tracker_lease(
+        &mut self,
+        project: ProjectId,
+        pass: TrackerPass,
+        now: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> StoreResult<bool> {
+        let passes = &mut self.work.outbox.passes;
+        match passes
+            .iter_mut()
+            .find(|(p, kind, _)| *p == project && *kind == pass)
+        {
+            Some((_, _, record)) => {
+                if record.leased_until.is_some_and(|held| now < held) {
+                    return Ok(false);
+                }
+                record.leased_until = Some(until);
+            }
+            None => passes.push((
+                project,
+                pass,
+                PassRecord {
+                    leased_until: Some(until),
+                    last_ended_at: None,
+                },
+            )),
+        }
+        Ok(true)
+    }
+
+    async fn end_tracker_pass(
+        &mut self,
+        project: ProjectId,
+        pass: TrackerPass,
+        at: OffsetDateTime,
+    ) -> StoreResult<()> {
+        let ended = PassRecord {
+            leased_until: None,
+            last_ended_at: Some(at),
+        };
+        let passes = &mut self.work.outbox.passes;
+        match passes
+            .iter_mut()
+            .find(|(p, kind, _)| *p == project && *kind == pass)
+        {
+            Some((_, _, record)) => *record = ended,
+            None => passes.push((project, pass, ended)),
+        }
+        Ok(())
+    }
+
+    async fn tracker_pass(
+        &mut self,
+        project: ProjectId,
+        pass: TrackerPass,
+    ) -> StoreResult<Option<PassRecord>> {
+        Ok(self
+            .work
+            .outbox
+            .passes
+            .iter()
+            .find(|(p, kind, _)| *p == project && *kind == pass)
+            .map(|(_, _, record)| *record))
     }
 }

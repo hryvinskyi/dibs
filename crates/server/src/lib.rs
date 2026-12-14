@@ -28,6 +28,7 @@ pub mod snapshot;
 pub mod stream;
 pub mod sweep;
 pub mod token_key;
+pub mod tracker_worker;
 pub mod ui;
 pub mod versions;
 pub mod views;

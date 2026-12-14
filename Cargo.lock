@@ -4928,6 +4928,7 @@ name = "yw-server"
 version = "0.2.0"
 dependencies = [
  "askama",
+ "async-trait",
  "axum",
  "clap",
  "futures-util",

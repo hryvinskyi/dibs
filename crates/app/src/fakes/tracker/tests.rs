@@ -45,7 +45,7 @@ async fn an_issue_made_before_the_answer_was_lost_is_found_by_its_marker_and_its
         )
         .await
         .unwrap();
-    assert_eq!(made, IssueNumber::new(2).unwrap());
+    assert_eq!(made.value, IssueNumber::new(2).unwrap());
 
     let repo = TrackerRepo::parse("acme/widgets").unwrap();
     let alice = ExternalLogin::parse("alice-gh").unwrap();

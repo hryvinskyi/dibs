@@ -62,7 +62,8 @@ async fn an_opened_issue_answers_its_number() {
     let opened = github
         .tracker
         .create_issue(&token(ALICE), &new_issue(3), time::Duration::seconds(3))
-        .await;
+        .await
+        .map(|opened| opened.value);
     assert_eq!(opened, Ok(IssueNumber::new(2).unwrap()));
 }
 
@@ -202,7 +203,8 @@ async fn a_closed_issue_is_left_alone() {
     let closed = github
         .tracker
         .close(&token(ALICE), &at(1), CloseReason::NotPlanned)
-        .await;
+        .await
+        .map(|closed| closed.value);
     assert_eq!(closed, Ok(()));
     assert!(github.sent("PATCH", "/").is_empty());
     assert_eq!(
@@ -243,4 +245,22 @@ async fn a_number_that_names_a_pull_request_is_not_closed() {
         "{refused:?}"
     );
     assert!(github.sent("PATCH", "/").is_empty());
+}
+
+#[tokio::test]
+async fn a_posted_comment_answers_what_github_said_is_left_of_the_tokens_allowance() {
+    let github = GitHub::new();
+    github.fake.open_issue(REPO, "alice", "Fix it", "");
+    let posted = github
+        .tracker
+        .comment(
+            &token(ALICE),
+            &at(1),
+            "Fixed.",
+            &CommentMarker::close(ItemId(12)),
+        )
+        .await
+        .unwrap();
+    assert_eq!(posted.allowance.rest_remaining, Some(4999));
+    assert_eq!(posted.allowance.graphql_remaining, None);
 }

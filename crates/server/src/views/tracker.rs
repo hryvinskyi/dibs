@@ -1,14 +1,19 @@
 //! A member's token for the outside tracker as the routes answer it: where it stands, whom it signs
-//! in as and its scopes, never the token; and an item's issue there.
+//! in as and its scopes, never the token; an item's issue there; and where the project's writes
+//! to the tracker stand.
+
+use std::collections::BTreeMap;
 
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use yw_app::use_cases::{IssueState, TokenLine, TokenState, TokenStatus};
+use yw_app::use_cases::{
+    ActionLine, IssueState, TokenLine, TokenState, TokenStatus, TrackerStatusReport,
+};
 use yw_domain::handle::Handle;
 use yw_domain::item::ExternalRef;
 use yw_domain::member::ExternalLogin;
-use yw_domain::tracker::issue_number;
+use yw_domain::tracker::{ActionState, issue_number};
 
 /// An item's issue in the tracker: `{ "ref": "gh:acme/widgets#12", "number": 12 }`, or
 /// `"pending"` while its opening is under way.
@@ -111,6 +116,132 @@ impl TokenLineView {
             login: line.login,
             state: line.state.key(),
             usable: line.state == TokenState::Usable,
+        }
+    }
+}
+
+/// A write to the tracker: its id, its kind and state, its item, its author, the attempts it
+/// spent, and why it stopped when it did.
+#[derive(Debug, Serialize)]
+pub struct ActionView {
+    /// Its id.
+    pub id: u64,
+    /// `create_issue`, `set_fields`, `comment` or `close`.
+    pub kind: &'static str,
+    /// Its state, as `GET /v1/tracker/status` counts it.
+    pub state: &'static str,
+    /// Its item.
+    pub item: ActionItemView,
+    /// The handle of the member whose token writes it; null when the reader's does.
+    pub author: Option<Handle>,
+    /// The attempts it spent.
+    pub attempts: u32,
+    /// Why it stopped: the tracker's refusal or its last failure; null when nothing stopped it.
+    pub reason: Option<String>,
+    /// When it last changed.
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    pub updated_at: OffsetDateTime,
+}
+
+/// The item of a write.
+#[derive(Debug, Serialize)]
+pub struct ActionItemView {
+    /// Its id.
+    pub id: u64,
+    /// Its reference; null when it has none.
+    #[serde(rename = "ref")]
+    pub reference: Option<ExternalRef>,
+}
+
+impl ActionView {
+    /// The view of a line.
+    pub fn of(line: ActionLine) -> Self {
+        let ActionLine {
+            action,
+            author,
+            item_ref: reference,
+        } = line;
+        Self {
+            id: action.id.get(),
+            kind: action.payload.kind().key(),
+            state: action.state.key(),
+            item: ActionItemView {
+                id: action.item.get(),
+                reference,
+            },
+            author,
+            attempts: action.attempts,
+            reason: action.last_error,
+            updated_at: action.updated_at,
+        }
+    }
+}
+
+/// A token the tracker asked yw to slow down for.
+#[derive(Debug, Serialize)]
+pub struct PausedView {
+    /// The member whose token it is.
+    pub member: Handle,
+    /// When yw writes under it again.
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    pub until: OffsetDateTime,
+}
+
+/// When a scheduled pass last ended.
+#[derive(Debug, Serialize)]
+pub struct PassView {
+    /// When it last ended; null before it first did.
+    #[serde(serialize_with = "time::serde::rfc3339::option::serialize")]
+    pub last_ended_at: Option<OffsetDateTime>,
+}
+
+/// Where a project's writes to the tracker stand.
+#[derive(Debug, Serialize)]
+pub struct TrackerStatusView {
+    /// How many actions are in each state, every state named, zero included.
+    pub actions: BTreeMap<&'static str, u64>,
+    /// The tokens paused now.
+    pub paused: Vec<PausedView>,
+    /// The worker's and the ingest's last pass, by name.
+    pub passes: BTreeMap<&'static str, PassView>,
+    /// The blocked and failed actions, in the order filed.
+    pub needs_attention: Vec<ActionView>,
+}
+
+impl TrackerStatusView {
+    /// The view of a report.
+    pub fn of(report: TrackerStatusReport) -> Self {
+        let mut actions: BTreeMap<&'static str, u64> = ActionState::ALL
+            .iter()
+            .map(|state| (state.key(), 0))
+            .collect();
+        for (state, count) in report.counts {
+            actions.insert(state.key(), count);
+        }
+        Self {
+            actions,
+            paused: report
+                .paused
+                .into_iter()
+                .map(|(member, until)| PausedView { member, until })
+                .collect(),
+            passes: report
+                .passes
+                .into_iter()
+                .map(|ended| {
+                    (
+                        ended.pass.key(),
+                        PassView {
+                            last_ended_at: ended.at,
+                        },
+                    )
+                })
+                .collect(),
+            needs_attention: report
+                .needs_attention
+                .into_iter()
+                .map(ActionView::of)
+                .collect(),
         }
     }
 }

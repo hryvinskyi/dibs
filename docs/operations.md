@@ -248,6 +248,43 @@ A token sealed under another key, after the key file changed or was lost, cannot
 that member's name, tells them once to set their token again, and `yw tracker token status` says `set_again`; nothing
 else fails. A database restored with its own key file reads its tokens as before.
 
+## Writing to GitHub
+
+A project whose settings hold a `tracker` table writes its items to GitHub; the routes and states are in the API
+reference (*Publishing to the tracker*). Only an issue a member's own request opens is written while they wait. Every
+other write — the issues still to open, board rows, comments, the close of a done item — is queued in the project's
+database with the change that calls for it, and the server's tracker worker makes it, every 30 seconds, for each
+project that has a `tracker` table. A project without one is passed over.
+
+The worker keeps to GitHub's limits on its own, token by token:
+
+- At most 40 writes a pass for each project, the members' tokens taken in turn, so one member's queue does not hold
+  the others back.
+- At least 1.5 seconds between two writes under one token, and at most 400 writes an hour under it.
+- A token GitHub reports fewer than 500 GraphQL points left for writes no more until a later pass.
+- When GitHub says a token's allowance is spent, or a secondary limit is hit, the token rests until GitHub says it
+  renews, at least 2 minutes for a secondary limit. The write spends no attempt.
+- A write that fails for now (`5xx`, no answer) is tried again after 30 seconds, then 1, 2 and 4 minutes; after the
+  fifth attempt it is `failed`. One GitHub refuses is `blocked` at once.
+
+A pass holds its project for 15 minutes at most, recorded in the database, so a second server on the same file never
+passes over it at once; a hold that lapses (the server stopped mid-pass) is taken by the next pass. A write the server
+was making when it stopped is looked for on GitHub, by the marker yw puts in each issue and comment, before it is made
+again, so a restart opens no second issue and posts no second comment.
+
+`yw tracker status` (any member) shows how many writes are in each state, the tokens resting and until when, when the
+last passes ended, and each blocked or failed write with its id and reason; `--json` gives the same as
+`GET /v1/tracker/status`. An admin answers such a write:
+
+```sh
+yw tracker retry 17    # queue it again, every attempt back
+yw tracker cancel 17   # drop it; it is never made
+```
+
+A write blocked because its member left the project is made under the admin's own token once retried. A write
+`waiting_for_token` needs no admin: it is made at the first pass after its member stores a token GitHub takes
+(`yw tracker token set`). Agents see the same through the `yw_tracker` tool.
+
 ## Client versions
 
 Every `yw` client names its version in its `User-Agent` (`yw/0.4.2`). Two settings decide what the server does with

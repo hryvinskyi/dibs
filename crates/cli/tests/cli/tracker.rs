@@ -185,3 +185,78 @@ fn a_member_publishes_an_item_from_the_command_line_and_through_the_agents_tool(
     assert!(!unpublished.is_error, "{}", unpublished.text);
     assert_eq!(ids(&unpublished.structured), [waiting]);
 }
+
+#[test]
+fn a_member_sees_where_the_trackers_writes_stand_and_an_admin_retries_or_cancels_one_by_its_id() {
+    let setup = Setup::with_tracker();
+    let api = setup.checkout("api", Some("api"), API_REMOTE);
+    let off = setup
+        .yw(&setup.bob, &api)
+        .args(["tracker", "status"])
+        .output()
+        .unwrap();
+    assert_ne!(status(&off), 0);
+    assert!(
+        text(&off.stderr).contains("no tracker"),
+        "{}",
+        text(&off.stderr)
+    );
+    setup
+        .server
+        .accept_tracker_token(ALICE_TOKEN, "alice-gh", Some(&["repo", "project"]))
+        .unwrap();
+    setup.server.tracker_signs_in(ALICE_TOKEN, "alice-gh");
+    let set = setup
+        .yw(&setup.alice, &api)
+        .args(["tracker", "token", "set"])
+        .write_stdin(ALICE_TOKEN)
+        .output()
+        .unwrap();
+    assert_eq!(status(&set), 0, "{}", text(&set.stderr));
+    let mut settings = yw_test_server::two_repositories();
+    settings["tracker"] = serde_json::json!({
+        "kind": "github",
+        "board": {"owner": "acme", "number": 1, "owner_type": "organization"},
+        "repos": ["acme/api"],
+        "default_repo": "acme/api",
+        "reader": "alice",
+    });
+    setup.server.settings(&setup.alice, settings).unwrap();
+    let alice = |args: &[&str]| setup.yw(&setup.alice, &api).args(args).output().unwrap();
+    let created = alice(&["new", "Typo in the footer", "--json"]);
+    let item = json(&created)["item"]["id"].as_u64().unwrap().to_string();
+    assert_eq!(status(&alice(&["publish", &item])), 0);
+
+    let shown = alice(&["--json", "tracker", "status"]);
+    assert_eq!(status(&shown), 0, "{}", text(&shown.stderr));
+    assert_eq!(
+        json(&shown)["actions"]["queued"],
+        1,
+        "{}",
+        text(&shown.stdout)
+    );
+    let as_text = alice(&["tracker", "status"]);
+    assert!(
+        text(&as_text.stdout).contains("queued: 1"),
+        "{}",
+        text(&as_text.stdout)
+    );
+    for verb in ["retry", "cancel"] {
+        let missing = alice(&["tracker", verb, "999"]);
+        assert_ne!(status(&missing), 0);
+        assert!(
+            text(&missing.stderr).contains("999"),
+            "{verb}: {}",
+            text(&missing.stderr)
+        );
+    }
+
+    let mut mcp = Mcp::start(&setup, "bob", &api);
+    let tool = mcp.tool("yw_tracker", serde_json::json!({"action": "status"}));
+    assert!(!tool.is_error, "{}", tool.text);
+    assert_eq!(
+        tool.structured["actions"]["queued"], 1,
+        "{}",
+        tool.structured
+    );
+}

@@ -126,6 +126,55 @@ impl TrackerActionRows for SqliteTx {
         self.all(statement).await?.iter().map(action).collect()
     }
 
+    async fn unfinished_tracker_actions(&mut self, project: ProjectId) -> StoreResult<Vec<Action>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            action_columns!(),
+            " FROM tracker_actions WHERE project_id = ?1 \
+             AND state NOT IN ('done', 'failed', 'blocked', 'cancelled') ORDER BY id"
+        ))
+        .bind(int(project.get())?);
+        self.all(statement).await?.iter().map(action).collect()
+    }
+
+    async fn tracker_actions_in(
+        &mut self,
+        project: ProjectId,
+        states: &[ActionState],
+    ) -> StoreResult<Vec<Action>> {
+        let keys: Vec<&str> = states.iter().map(|state| state.key()).collect();
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            action_columns!(),
+            " FROM tracker_actions WHERE project_id = ?1 \
+             AND state IN (SELECT value FROM json_each(?2)) ORDER BY id"
+        ))
+        .bind(int(project.get())?)
+        .bind(json(&keys)?);
+        self.all(statement).await?.iter().map(action).collect()
+    }
+
+    async fn tracker_action_counts(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<(ActionState, u64)>> {
+        let statement = sqlx::query(
+            "SELECT state, count(*) AS actions FROM tracker_actions WHERE project_id = ?1 \
+             GROUP BY state ORDER BY state",
+        )
+        .bind(int(project.get())?);
+        self.all(statement)
+            .await?
+            .iter()
+            .map(|row| {
+                let f = Fields::of(row, "tracker_actions");
+                let state = f.text("state")?;
+                let parsed = ActionState::parse(&state).ok_or_else(|| f.bad("state", state))?;
+                Ok((parsed, f.number("actions")?))
+            })
+            .collect()
+    }
+
     async fn update_tracker_action(
         &mut self,
         project: ProjectId,

@@ -18,7 +18,8 @@ use yw_domain::settings::Board;
 use yw_domain::tracker::{CloseReason, CommentMarker, IssueNumber, RowProjection, TrackerRepo};
 
 use crate::ports::{
-    BoardCatalog, BoardShape, IssueAt, NewIssue, RefusedReason, Tracker, TrackerError,
+    Allowance, BoardCatalog, BoardShape, IssueAt, NewIssue, Read, RefusedReason, Tracker,
+    TrackerError,
 };
 use crate::tracker_token::TrackerToken;
 
@@ -222,6 +223,18 @@ impl FakeTracker {
     }
 }
 
+/// A write's answer, saying nothing of the allowance.
+const fn written<T>(value: T) -> Read<T> {
+    Read {
+        value,
+        allowance: Allowance {
+            rest_remaining: None,
+            graphql_remaining: None,
+            reset_at: None,
+        },
+    }
+}
+
 fn number(n: usize) -> Result<IssueNumber, TrackerError> {
     u64::try_from(n)
         .ok()
@@ -238,7 +251,7 @@ impl Tracker for FakeTracker {
         token: &TrackerToken,
         issue: &NewIssue,
         deadline: Duration,
-    ) -> Result<IssueNumber, TrackerError> {
+    ) -> Result<Read<IssueNumber>, TrackerError> {
         let gate = self.lock().gate.take();
         if let Some(gate) = gate {
             gate.arrived.add_permits(1);
@@ -270,7 +283,7 @@ impl Tracker for FakeTracker {
         if answer == Some(Scripted::TimeOutAfterCreating) {
             return Err(TrackerError::TimedOut);
         }
-        Ok(at.number)
+        Ok(written(at.number))
     }
 
     async fn find_marked_issue(
@@ -304,7 +317,7 @@ impl Tracker for FakeTracker {
         _board: &Board,
         issue: &IssueAt,
         row: &RowProjection,
-    ) -> Result<(), TrackerError> {
+    ) -> Result<Read<()>, TrackerError> {
         let call = TrackerCall::SetFields {
             token: token.expose().to_owned(),
             issue: issue.clone(),
@@ -312,7 +325,7 @@ impl Tracker for FakeTracker {
         };
         let (mut state, _, _) = self.begin(token, call)?;
         Self::issue_mut(&mut state, issue)?.row = Some(row.clone());
-        Ok(())
+        Ok(written(()))
     }
 
     async fn comment(
@@ -321,7 +334,7 @@ impl Tracker for FakeTracker {
         issue: &IssueAt,
         body: &str,
         marker: &CommentMarker,
-    ) -> Result<(), TrackerError> {
+    ) -> Result<Read<()>, TrackerError> {
         let call = TrackerCall::Comment {
             token: token.expose().to_owned(),
             issue: issue.clone(),
@@ -332,7 +345,7 @@ impl Tracker for FakeTracker {
         Self::issue_mut(&mut state, issue)?
             .comments
             .push(format!("{body}\n\n{}", marker.as_str()));
-        Ok(())
+        Ok(written(()))
     }
 
     async fn find_marked_comment(
@@ -358,7 +371,7 @@ impl Tracker for FakeTracker {
         token: &TrackerToken,
         issue: &IssueAt,
         reason: CloseReason,
-    ) -> Result<(), TrackerError> {
+    ) -> Result<Read<()>, TrackerError> {
         let call = TrackerCall::Close {
             token: token.expose().to_owned(),
             issue: issue.clone(),
@@ -367,7 +380,7 @@ impl Tracker for FakeTracker {
         let (mut state, _, _) = self.begin(token, call)?;
         let closed = Self::issue_mut(&mut state, issue)?;
         closed.closed = closed.closed.or(Some(reason));
-        Ok(())
+        Ok(written(()))
     }
 }
 

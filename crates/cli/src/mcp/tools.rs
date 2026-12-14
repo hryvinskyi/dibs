@@ -26,7 +26,7 @@ use crate::mcp::inputs::{
     AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, FeedbackInput, GrantInput,
     InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput, NotifyInput, ReadInput, ReviewInput,
     RevokeGrantInput, SearchInput, SendInput, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput,
-    TrackerTokenInput, WorktreeReleaseInput, WorktreeTakeInput,
+    TrackerInput, TrackerTokenInput, WorktreeReleaseInput, WorktreeTakeInput,
 };
 use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
@@ -440,6 +440,14 @@ impl Tools {
     }
 
     #[tool(
+        description = "See where the project's writes to GitHub stand, or, as an admin, act on one. action status returns actions (how many writes are in each state: queued, held, running, waiting_for_token, unknown, done, blocked, failed, cancelled), paused (the members whose token GitHub asked yw to slow down for, and until when), passes (when the worker and the ingest last ended a pass) and needs_attention (each blocked or failed write with its id, kind, item, author, attempts and reason). action retry with id queues a blocked or failed write again with every attempt back; one blocked because its author left the project is then written with your token. action cancel with id drops a write that has not been made. Retry and cancel are for admins; a write waiting_for_token waits for its author to run yw tracker token set, not for a retry."
+    )]
+    async fn yw_tracker(&self, Parameters(input): Parameters<TrackerInput>) -> CallToolResult {
+        self.perform(|link| async move { link.tracker(input).await })
+            .await
+    }
+
+    #[tool(
         description = "Tell the project's admins what you think of yw, in two cases. kind false_refusal: a refusal of yw was wrong (the area was free, the claim was there); give refusal, the id its reason ends with (r-7f3a), and the reason. kind conflict: you resolved a conflict by hand while rebasing; give path, the file, and the reason. Only the area of the file is kept, never its path. The reason, one line of at most 280 characters, is kept as written for 90 days and read by your member and the project's admins: never quote a path, a command line or a secret in it. It is not a message to anyone and changes nothing: when you need an answer, use yw_send or yw_escalate."
     )]
     async fn yw_feedback(&self, Parameters(input): Parameters<FeedbackInput>) -> CallToolResult {
@@ -818,6 +826,7 @@ mod tests {
                 "yw_status",
                 "yw_takeover",
                 "yw_thread",
+                "yw_tracker",
                 "yw_tracker_token",
                 "yw_worktree_release",
                 "yw_worktree_take",

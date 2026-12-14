@@ -56,7 +56,10 @@ use crate::api::{
     MemberRemoved, ReleaseSlotRequest, SlotAnswer, SlotForced, SlotReleased, SlotTakenOver, Slots,
     TakeOverSlotRequest, TakeSlotRequest, ThreadDeleted, Took,
 };
-use crate::api::{TrackerSecret, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokens};
+use crate::api::{
+    TrackerActionAnswer, TrackerSecret, TrackerStatusAnswer, TrackerTokenAnswer,
+    TrackerTokenCleared, TrackerTokens,
+};
 use crate::error::{ClientError, Response, decode};
 use crate::server_url::ServerUrl;
 use crate::sse::{Frame, FrameReader};
@@ -1084,6 +1087,41 @@ impl Client {
     pub async fn tracker_tokens(&self) -> Result<TrackerTokens, ClientError> {
         let request = self.request(Method::GET, "/v1/tracker/tokens");
         self.newer_route(self.send_repeatable(request).await)
+    }
+
+    /// `GET /v1/tracker/status`: where the project's writes to the tracker stand.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that writes to no tracker; [`ClientError`].
+    pub async fn tracker_status(&self) -> Result<TrackerStatusAnswer, ClientError> {
+        let request = self.request(Method::GET, "/v1/tracker/status");
+        self.newer_route(self.send_repeatable(request).await)
+    }
+
+    /// `POST /v1/admin/tracker/actions/{id}/retry`: queues a blocked or failed write again, for
+    /// an admin.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that writes to no tracker; [`ClientError`].
+    pub async fn retry_tracker_action(&self, id: u64) -> Result<TrackerActionAnswer, ClientError> {
+        let request = self.request(
+            Method::POST,
+            &format!("/v1/admin/tracker/actions/{id}/retry"),
+        );
+        self.newer_route(self.send(request).await)
+    }
+
+    /// `POST /v1/admin/tracker/actions/{id}/cancel`: drops a write that has not been made, for
+    /// an admin.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that writes to no tracker; [`ClientError`].
+    pub async fn cancel_tracker_action(&self, id: u64) -> Result<TrackerActionAnswer, ClientError> {
+        let request = self.request(
+            Method::POST,
+            &format!("/v1/admin/tracker/actions/{id}/cancel"),
+        );
+        self.newer_route(self.send(request).await)
     }
 
     /// `DELETE /v1/admin/tokens/{prefix}`: revokes one token by its prefix.

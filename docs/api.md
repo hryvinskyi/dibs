@@ -107,7 +107,7 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `tracker_off`, `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere) |
+| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `tracker_off`, `tracker_owns_items`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
@@ -135,6 +135,7 @@ cause of an internal failure and answers `internal`.
 | `GET /v1/tracker/token` | people | Whose your stored GitHub token is, its scopes, and whether yw can use it. |
 | `DELETE /v1/tracker/token` | people | Delete your GitHub token. |
 | `GET /v1/tracker/tokens` | admin | Where every person's GitHub token stands. |
+| `GET /v1/tracker/status` | any | Where the project's writes to GitHub stand, and the ones that need a person. |
 | `POST /v1/sessions` | people | Register a session, or update the one of the same label. |
 | `POST /v1/heartbeat` | people | A session's sign of life, the checkout it works in and its branch, the edits its machine let through unchecked, and what it counted. |
 | `POST /v1/sessions/{id}/end` | people | A session of yours ended: the worktree holds it and its agents have end. |
@@ -211,6 +212,8 @@ cause of an internal failure and answers `internal`.
 | `DELETE /v1/admin/tokens/{prefix}` | admin | Revoke one token. |
 | `PUT /v1/admin/settings` | admin | Replace the project's settings. |
 | `POST /v1/admin/items/{id}/force-release` | admin | End any member's claim. |
+| `POST /v1/admin/tracker/actions/{id}/retry` | admin | Queue a blocked or failed write to GitHub again. |
+| `POST /v1/admin/tracker/actions/{id}/cancel` | admin | Drop a write to GitHub that has not been made. |
 | `POST /v1/admin/slots/{name}/force-release` | admin | End any member's hold on a slot. |
 | `POST /v1/admin/worktrees/force-release` | admin | End a member's hold on a worktree. |
 
@@ -826,7 +829,49 @@ it. When GitHub may have opened the issue all the same (its answer did not come 
 unfinished, so claiming again opens no second issue: the claim is made with `"issue": "pending"`. A claim refused after its issue was
 opened (another member claimed the item meanwhile) keeps the issue: the refusal carries `details.issue`. A creation
 whose issue could not be opened keeps the item and answers `"issue": "pending"`; yw opens the issue later. An admin's
-scripted creation (`check_similar: false`) and an importer's batch never wait for GitHub: their issues are queued.
+scripted creation (`check_similar: false`) never waits for GitHub: its issue is queued.
+
+While a project writes to GitHub, its items are made in yw, and an importer's batch (`PUT /v1/items`) is refused with
+`409 tracker_owns_items`, changing nothing.
+
+#### The writes that follow
+
+Every other write to GitHub is queued with the change that calls for it and made by the server's tracker worker, which
+passes over each such project every 30 seconds: the issues still to open, the board row of each published item, moved
+to the column the settings give the item's stage, each note given `publish: true`, as a comment, and, when an item is
+done, its evidence as a comment and then the issue closed. A write is made under the token of the
+member whose change queued it; a row moved by yw itself (a stale claim released) is written under the token of the
+project's `reader`. The writes of one item are made in the order they were queued; one waiting holds back no other
+item's writes, and no write of the same item that another member's token makes.
+
+A write whose member has no usable token waits (`waiting_for_token`) until they store one, spending no attempt; when
+GitHub starts refusing a member's token, their writes wait the same way and yw tells them once to set it again. One
+GitHub refuses (an issue that is gone, a field the board no longer has) is `blocked`, with
+GitHub's reason; one that fails for now (GitHub answers `5xx`, or no answer comes) is tried again, after 30 seconds,
+then 1, 2 and 4 minutes, and is `failed` after its fifth attempt. When GitHub says a token's allowance is spent, the
+token rests until GitHub says it renews, at least 2 minutes after a secondary limit, and the write spends no attempt.
+A write whose answer never came is looked for on GitHub before it is made again, so a pass after a crash opens no
+second issue and posts no second comment.
+
+`GET /v1/tracker/status` (any member) answers where the project's writes stand:
+
+```json
+{ "tracker": {
+  "actions": { "queued": 2, "held": 0, "running": 0, "waiting_for_token": 1, "unknown": 0,
+               "done": 40, "blocked": 1, "failed": 0, "cancelled": 0 },
+  "paused": [ { "member": "bob", "until": "2026-03-02T10:15:00Z" } ],
+  "passes": { "worker": { "last_ended_at": "2026-03-02T10:14:30Z" }, "ingest": { "last_ended_at": null } },
+  "needs_attention": [
+    { "id": 17, "kind": "set_fields", "state": "blocked", "item": { "id": 12, "ref": "gh:acme/widgets#3" },
+      "author": "bob", "attempts": 1, "reason": "…", "updated_at": "…" }
+  ] } }
+```
+
+`actions` counts every state, zero included; `paused` lists the tokens resting while GitHub's allowance for them
+renews; `passes` says when the worker and the ingest last finished a pass over the project; `needs_attention` lists the
+`blocked` and `failed` writes, in the order queued. `tracker_off` (`409`) refuses it in a project that writes to no
+tracker. An admin acts on such a write with `POST /v1/admin/tracker/actions/{id}/retry` or `…/cancel` (see
+[Admin routes](#admin-routes)).
 
 ### Ready work and dependencies
 
@@ -2171,6 +2216,14 @@ text.
 `DELETE /v1/admin/tokens/{prefix}` revokes the project's token whose prefix is the 8 characters after `yw_`, or
 after `dibs_` for a token issued before 0.2.0 (given with its marker or without it), and answers
 `{ "token": { "prefix", "member", "created_at", "revoked_at" } }`; revoking a revoked token changes nothing.
+
+`POST /v1/admin/tracker/actions/{id}/retry`, with no body, queues a `blocked` or `failed` write to GitHub again, every
+attempt back, and answers `{ "action": action }`, the write as `GET /v1/tracker/status` lists it, now `queued`. A write
+blocked because its member left the project is made under the admin's own token from then on.
+`POST /v1/admin/tracker/actions/{id}/cancel` drops a write that is `queued`, `waiting_for_token`, `blocked` or
+`failed`, so it is never made, and answers it the same way, now `cancelled`. Refusals: `not_found` for an id the project
+has no write of; `tracker_action_state` (`409`, details: `action`, `state`) for a write in another state;
+`tracker_off` (`409`) in a project that writes to no tracker.
 
 `POST /v1/admin/items/{id}/force-release` ends any member's claim on the item and answers
 `{ "claim": claim, "item": item ref }` (`no_claim`, `409`, when nobody holds it). The item is open again, and its holder

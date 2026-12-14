@@ -168,6 +168,7 @@ pub fn router(
                 ),
         )
         .route("/v1/tracker/tokens", get(routes::tracker::list))
+        .route("/v1/tracker/status", get(routes::tracker::tracker_status))
         .route("/v1/members", get(routes::members::list))
         .route("/v1/sessions", post(routes::sessions::register))
         .route("/v1/sessions/{id}/end", post(routes::sessions::end))
@@ -283,6 +284,14 @@ pub fn router(
             delete(routes::admin::revoke_token),
         )
         .route("/v1/admin/settings", put(routes::admin::apply_settings))
+        .route(
+            "/v1/admin/tracker/actions/{id}/retry",
+            post(routes::tracker::retry),
+        )
+        .route(
+            "/v1/admin/tracker/actions/{id}/cancel",
+            post(routes::tracker::cancel),
+        )
         .route(
             "/v1/admin/items/{id}/force-release",
             post(routes::admin::force_release),

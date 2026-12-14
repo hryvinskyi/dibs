@@ -576,7 +576,7 @@ impl GitHubTracker {
         board: &Board,
         issue: &IssueAt,
         row: &RowProjection,
-    ) -> Result<(), TrackerError> {
+    ) -> Result<Read<()>, TrackerError> {
         let mut catalog = self.catalog(token, board, false).await?;
         let values = match catalog.values_of(row) {
             Ok(values) => values,
@@ -602,7 +602,7 @@ impl GitHubTracker {
                 ),
             })?
             .id;
-        let (data, _) = self
+        let (data, allowance) = self
             .transport
             .graph(
                 token,
@@ -618,13 +618,20 @@ impl GitHubTracker {
             .ok_or_else(|| unexpected("a board's row"))?
             .id;
         if values.is_empty() {
-            return Ok(());
+            return Ok(Read {
+                value: (),
+                allowance,
+            });
         }
         let (query, variables) = set_mutation(&catalog.project, &item, &values);
-        self.transport
+        let (_, allowance) = self
+            .transport
             .graph(token, &query, variables, Effect::Write)
-            .await
-            .map(|_| ())
+            .await?;
+        Ok(Read {
+            value: (),
+            allowance,
+        })
     }
 
     /// Every row of `board` that holds an issue, with its values.

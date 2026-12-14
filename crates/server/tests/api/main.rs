@@ -62,6 +62,8 @@ mod tracker_publish;
 #[cfg(test)]
 mod tracker_tokens;
 #[cfg(test)]
+mod tracker_worker;
+#[cfg(test)]
 mod transport;
 #[cfg(test)]
 mod ui;

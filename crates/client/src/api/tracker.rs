@@ -1,6 +1,8 @@
 //! The member's token for the outside tracker, as sent and as its status is read. The token itself
-//! is sent once, as plain text, and never read back.
+//! is sent once, as plain text, and never read back. And where the project's writes to the tracker
+//! stand, with an admin's say over one of them.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -88,6 +90,83 @@ pub struct TrackerTokenLine {
 pub struct TrackerTokens {
     /// One line for each.
     pub members: Vec<TrackerTokenLine>,
+}
+
+/// The answer of `GET /v1/tracker/status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerStatusAnswer {
+    /// Where the writes stand.
+    pub tracker: TrackerStatus,
+}
+
+/// Where the project's writes to the tracker stand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerStatus {
+    /// How many writes are in each state, by state.
+    pub actions: BTreeMap<String, u64>,
+    /// The tokens GitHub asked yw to slow down for.
+    pub paused: Vec<PausedToken>,
+    /// The worker's and the ingest's last pass, by name.
+    pub passes: BTreeMap<String, TrackerPass>,
+    /// The blocked and failed writes, in the order filed.
+    pub needs_attention: Vec<TrackerAction>,
+}
+
+/// A token GitHub asked yw to slow down for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PausedToken {
+    /// The member whose token it is.
+    pub member: Handle,
+    /// When yw writes under it again.
+    #[serde(with = "time::serde::rfc3339")]
+    pub until: OffsetDateTime,
+}
+
+/// When a scheduled pass last ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerPass {
+    /// When it last ended; `None` before it first did.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub last_ended_at: Option<OffsetDateTime>,
+}
+
+/// One write to the tracker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerAction {
+    /// Its id.
+    pub id: u64,
+    /// `create_issue`, `set_fields`, `comment` or `close`.
+    pub kind: String,
+    /// Its state.
+    pub state: String,
+    /// Its item.
+    pub item: TrackerActionItem,
+    /// The member whose token writes it; `None` when the reader's does.
+    pub author: Option<Handle>,
+    /// The attempts it spent.
+    pub attempts: u32,
+    /// Why it stopped, when something stopped it.
+    pub reason: Option<String>,
+    /// When it last changed.
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+}
+
+/// The item of a write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerActionItem {
+    /// Its id.
+    pub id: u64,
+    /// Its reference, when it has one.
+    #[serde(rename = "ref")]
+    pub reference: Option<String>,
+}
+
+/// The answer of `POST /v1/admin/tracker/actions/{id}/retry` and `…/cancel`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerActionAnswer {
+    /// The write, as it stands now.
+    pub action: TrackerAction,
 }
 
 #[cfg(test)]

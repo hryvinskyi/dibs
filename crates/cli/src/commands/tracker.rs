@@ -1,13 +1,18 @@
 //! `yw tracker token`: the member's own GitHub token, which yw acts on GitHub with in their name.
 //! The token is read from standard input — at a terminal without showing it — or taken from
 //! `gh auth token`; it is never an argument, and never printed.
+//!
+//! `yw tracker status`, `retry` and `cancel`: where the project's writes to GitHub stand, and an
+//! admin's say over one of them.
 
 use std::io;
 use std::process::{Command, Stdio};
 
 use zeroize::Zeroizing;
 
-use yw_client::api::{TrackerSecret, TrackerTokenLine, TrackerTokenStatus};
+use yw_client::api::{
+    TrackerAction, TrackerSecret, TrackerStatus, TrackerTokenLine, TrackerTokenStatus,
+};
 
 use super::secret_input::{Prompts, StandardInput, read_secret};
 use crate::cli::{TrackerCommand, TrackerTokenCommand};
@@ -75,6 +80,9 @@ pub async fn run(command: TrackerCommand, ctx: &Context) -> Result<(), Failure> 
         TrackerCommand::Token(TrackerTokenCommand::Clear) => clear(ctx).await,
         TrackerCommand::Token(TrackerTokenCommand::Status(args)) if args.all => list(ctx).await,
         TrackerCommand::Token(TrackerTokenCommand::Status(_)) => status(ctx).await,
+        TrackerCommand::Status => writes(ctx).await,
+        TrackerCommand::Retry(args) => retry(args.id, ctx).await,
+        TrackerCommand::Cancel(args) => cancel(args.id, ctx).await,
     }
 }
 
@@ -192,6 +200,99 @@ async fn list(ctx: &Context) -> Result<(), Failure> {
             .join("\n")
     });
     Ok(())
+}
+
+/// Shows where the project's writes to GitHub stand.
+async fn writes(ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let answer = connection
+        .client
+        .tracker_status()
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer
+        .show(&answer.tracker, || writes_text(&answer.tracker));
+    Ok(())
+}
+
+/// Queues a write again.
+async fn retry(id: u64, ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let answer = connection
+        .client
+        .retry_tracker_action(id)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer.show(&answer.action, || {
+        format!("Queued again: {}", action_line(&answer.action))
+    });
+    Ok(())
+}
+
+/// Drops a write.
+async fn cancel(id: u64, ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let answer = connection
+        .client
+        .cancel_tracker_action(id)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer.show(&answer.action, || {
+        format!("Cancelled: {}", action_line(&answer.action))
+    });
+    Ok(())
+}
+
+/// Where the writes stand, as lines: a count for each state that has any, the paused tokens, the
+/// last passes, then each write that needs a person.
+pub fn writes_text(status: &TrackerStatus) -> String {
+    let counts: Vec<String> = status
+        .actions
+        .iter()
+        .filter(|(_, count)| **count > 0)
+        .map(|(state, count)| format!("  {state}: {count}"))
+        .collect();
+    let mut lines = Vec::new();
+    if counts.is_empty() {
+        lines.push("No writes to GitHub yet.".to_owned());
+    } else {
+        lines.push("Writes to GitHub, by state:".to_owned());
+        lines.extend(counts);
+    }
+    for paused in &status.paused {
+        lines.push(format!(
+            "{}'s token is paused by GitHub until {}.",
+            paused.member, paused.until
+        ));
+    }
+    for (pass, ended) in &status.passes {
+        lines.push(match ended.last_ended_at {
+            Some(at) => format!("The {pass} pass last ended at {at}."),
+            None => format!("The {pass} pass has not run yet."),
+        });
+    }
+    if !status.needs_attention.is_empty() {
+        lines.push("Needs a person (yw tracker retry <id> or yw tracker cancel <id>):".to_owned());
+        lines.extend(status.needs_attention.iter().map(action_line));
+    }
+    lines.join("\n")
+}
+
+/// One write as a line: `#7 comment on item 12 (gh:acme/api#3), failed after 5 attempts: …`.
+fn action_line(action: &TrackerAction) -> String {
+    let item = match &action.item.reference {
+        Some(reference) => format!("item {} ({reference})", action.item.id),
+        None => format!("item {}", action.item.id),
+    };
+    let reason = action
+        .reason
+        .as_deref()
+        .map(|reason| format!(": {reason}"))
+        .unwrap_or_default();
+    format!(
+        "#{} {} on {item}, {} after {} attempts{reason}",
+        action.id, action.kind, action.state, action.attempts
+    )
 }
 
 /// One member's token as a line: `bob: bob-gh (usable)`.

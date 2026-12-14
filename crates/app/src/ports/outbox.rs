@@ -1,14 +1,24 @@
 //! The rows the store keeps of yw's writes to the outside tracker: the actions waiting to be made
 //! or made, what is left of each token's allowance and the writes made under it, the row last
-//! written for each item, and where each reading of the tracker left off.
+//! written for each item, where each reading of the tracker left off, and the hold and last end
+//! of each pass that runs on a schedule.
 
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
-use yw_domain::tracker::{Action, NewAction, TokenAllowance, WrittenRow};
+use yw_domain::tracker::{Action, ActionState, NewAction, TokenAllowance, TrackerPass, WrittenRow};
 
 use super::store::StoreResult;
+
+/// Where a pass over a project stands: who holds the project, and when it last ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PassRecord {
+    /// Until when a running pass holds the project; `None` while none runs.
+    pub leased_until: Option<OffsetDateTime>,
+    /// When the pass last ended; `None` before it first ended.
+    pub last_ended_at: Option<OffsetDateTime>,
+}
 
 /// The tracker actions. An action is filed in the transaction of the change that asked for it,
 /// so it exists exactly when that change committed; ids grow in the order actions are filed.
@@ -41,6 +51,19 @@ pub trait TrackerActionRows: Send {
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<Vec<Action>>;
+    /// Every unfinished action of the project, in the order filed.
+    async fn unfinished_tracker_actions(&mut self, project: ProjectId) -> StoreResult<Vec<Action>>;
+    /// The project's actions in one of `states`, in the order filed.
+    async fn tracker_actions_in(
+        &mut self,
+        project: ProjectId,
+        states: &[ActionState],
+    ) -> StoreResult<Vec<Action>>;
+    /// How many of the project's actions are in each state; a state no action is in is left out.
+    async fn tracker_action_counts(
+        &mut self,
+        project: ProjectId,
+    ) -> StoreResult<Vec<(ActionState, u64)>>;
     /// Stores `action` as it is now, when the stored one is still at version `read_at`; `false`,
     /// storing nothing, when it is not, or when the project has no action of its id.
     async fn update_tracker_action(
@@ -60,6 +83,8 @@ pub trait TrackerStateRows: Send {
         project: ProjectId,
         member: MemberId,
     ) -> StoreResult<Option<TokenAllowance>>;
+    /// Every allowance stored for the project's members, in the order of their ids.
+    async fn tracker_allowances(&mut self, project: ProjectId) -> StoreResult<Vec<TokenAllowance>>;
     /// Stores the member's allowance in place of the one stored.
     async fn put_tracker_allowance(
         &mut self,
@@ -104,4 +129,27 @@ pub trait TrackerStateRows: Send {
         cursor: &str,
         at: OffsetDateTime,
     ) -> StoreResult<()>;
+    /// Holds the project for `pass` until `until`, when no other run of it holds the project at
+    /// `now`: none ever did, its last one ended, or its hold ran out at `now` or before. Answers
+    /// whether the hold was taken.
+    async fn take_tracker_lease(
+        &mut self,
+        project: ProjectId,
+        pass: TrackerPass,
+        now: OffsetDateTime,
+        until: OffsetDateTime,
+    ) -> StoreResult<bool>;
+    /// Ends the run of `pass` over the project at `at`: its hold is let go.
+    async fn end_tracker_pass(
+        &mut self,
+        project: ProjectId,
+        pass: TrackerPass,
+        at: OffsetDateTime,
+    ) -> StoreResult<()>;
+    /// Where `pass` over the project stands; `None` before it first ran.
+    async fn tracker_pass(
+        &mut self,
+        project: ProjectId,
+        pass: TrackerPass,
+    ) -> StoreResult<Option<PassRecord>>;
 }

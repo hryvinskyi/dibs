@@ -268,6 +268,22 @@ mod binary {
         answer
     }
 
+    /// Sends `GET path` as `bearer`, and answers the whole response.
+    fn get_as(address: SocketAddr, path: &str, bearer: &str) -> String {
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {bearer}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
     #[test]
     fn a_stored_token_is_checked_with_the_github_its_variable_names() {
         let github = yw_fake_endpoints::FakeGitHub::start().unwrap();
@@ -328,5 +344,8 @@ mod binary {
             asked[0].header("authorization"),
             Some(format!("Bearer {token}").as_str())
         );
+        let status = get_as(address, "/v1/tracker/status", &member);
+        assert!(status.starts_with("HTTP/1.1 409"), "{status}");
+        assert!(status.contains(r#""code":"tracker_off""#), "{status}");
     }
 }

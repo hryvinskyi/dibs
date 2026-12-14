@@ -6,6 +6,8 @@ mod action;
 mod allowance;
 mod board;
 mod kinds;
+mod pacing;
+mod passes;
 mod projection;
 mod publish;
 mod values;
@@ -22,6 +24,11 @@ pub use board::{
 pub use kinds::{
     Arrival, CloseRules, CommentRules, CreateIssueRules, KindRules, Needs, SetFieldsRules, blockers,
 };
+pub use pacing::{
+    LOWEST_GRAPH_POINTS, MOST_ACTIONS_A_PASS, MOST_ATTEMPTS, MOST_WRITES_AN_HOUR, PASS_HOLD,
+    WRITE_SPACING, Waiting, pause_wait, retry_wait, take_turns,
+};
+pub use passes::TrackerPass;
 pub use projection::{Effect, RowProjection, WrittenRow, effects};
 pub use publish::{Publication, PublishCase, PublishDecision, decide_publish};
 pub(crate) use values::is_github_account;
@@ -38,6 +45,8 @@ mod allowance_tests;
 mod board_tests;
 #[cfg(test)]
 mod kinds_tests;
+#[cfg(test)]
+mod pacing_tests;
 #[cfg(test)]
 mod projection_tests;
 #[cfg(test)]

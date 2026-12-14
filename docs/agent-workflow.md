@@ -72,7 +72,10 @@ a list is cut short, its `…_left_out` count says so; `yw history <item>` shows
   `tracker_token_missing`; store one with `yw tracker token set` and claim again. While GitHub cannot be reached the
   claim is refused with `tracker_unavailable`, and nothing is claimed: try again later. To publish an item without
   claiming it, so others see it on the board, run `yw_publish` (or `yw publish <item>`): it answers the issue, or
-  `pending` while another request opens it.
+  `pending` while another request opens it. The rest of what your work writes to GitHub (the board row, published
+  notes, the evidence and close of a done item) is made shortly after, in the background; `yw_tracker` with action
+  `status` (or `yw tracker status`) says where those writes stand. A write `waiting_for_token` waits for your person
+  to run `yw tracker token set`; tell them, and never ask for the token.
 - Name the branch your work will be on when you claim: `yw_claim` with `branch`, or
   `yw claim <item> --branch <branch>`. Write it as `<repo>:<branch>` for another repository than your checkout's
   (`web:bob/42-refund-rounding`, the repository by its id or its remote's path); repeat `--branch` for each repository

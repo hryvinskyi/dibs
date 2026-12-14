@@ -25,7 +25,8 @@ use yw_domain::item::{ExternalRef, ItemState};
 use yw_domain::member::ExternalLogin;
 use yw_domain::settings::ProjectSettings;
 use yw_domain::tracker::{
-    ActionPayload, CreateIssue, NewAction, PublishCase, PublishDecision, decide_publish,
+    ActionPayload, CreateIssue, NewAction, PublishCase, PublishDecision, TokenAllowance,
+    decide_publish,
 };
 
 use crate::actor::Actor;
@@ -33,7 +34,7 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, TrackerRefused};
 use crate::outbox::{self, Enqueued};
 use crate::ports::{
-    Clock, CredentialsError, EventNotifier, NewIssue, Store, StoreError, Tracker,
+    Allowance, Clock, CredentialsError, EventNotifier, NewIssue, Store, StoreError, Tracker,
     TrackerCredentials, TrackerError,
 };
 use crate::tracker_token::TrackerToken;
@@ -81,13 +82,34 @@ pub(crate) struct Held {
     action: ActionId,
 }
 
-/// What a held opening whose token the tracker refused becomes.
+/// What a held opening that failed becomes, as the change that asked for it happened or not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum OnTokenRefused {
-    /// It is never made: the change that asked for it did not happen.
+    /// The change that asked for it did not happen: refused for its token, it is never made;
+    /// lost, it is kept only if it landed.
     Block,
-    /// It waits for the member's next token: the change that asked for it happened.
+    /// The change that asked for it happened: refused for its token, it waits for the member's
+    /// next token; lost, the worker makes it when it did not land.
     Wait,
+}
+
+/// An issue the tracker opened for a held opening, and what it said was left of the token's
+/// allowance.
+pub(crate) struct Opened {
+    reference: ExternalRef,
+    allowance: Allowance,
+}
+
+impl Opened {
+    /// The issue.
+    pub(crate) const fn reference(&self) -> &ExternalRef {
+        &self.reference
+    }
+
+    /// The issue, taken.
+    pub(crate) fn into_reference(self) -> ExternalRef {
+        self.reference
+    }
 }
 
 /// Where publishing an item's issue stands for an answer.
@@ -283,7 +305,7 @@ impl Publisher {
     ///
     /// # Errors
     /// The tracker's failure.
-    pub(crate) async fn call(&self, held: &Held) -> Result<ExternalRef, TrackerError> {
+    pub(crate) async fn call(&self, held: &Held) -> Result<Opened, TrackerError> {
         let Some(tracker) = &self.tracker else {
             return Err(TrackerError::Transient {
                 reason: "no connection to the tracker".to_owned(),
@@ -294,14 +316,18 @@ impl Publisher {
             title: held.due.issue.title.clone(),
             body: held.due.issue.body.marked(held.due.item),
         };
-        let number = tracker
+        let opened = tracker
             .create_issue(&held.token, &issue, CALL_DEADLINE)
             .await?;
-        Ok(held.due.issue.repo.issue(number))
+        Ok(Opened {
+            reference: held.due.issue.repo.issue(opened.value),
+            allowance: opened.allowance,
+        })
     }
 
-    /// Records in `work` that the held issue is `reference`: the item's reference, its
-    /// publication and the opening done.
+    /// Records in `work` that the held issue is `opened`: the item's reference, its publication
+    /// and the opening done, and the write and what the tracker said is left of the member's
+    /// allowance, so the worker paces the writes that follow under the token.
     ///
     /// # Errors
     /// [`AppError::Store`] when the store fails or another item holds the reference.
@@ -309,10 +335,23 @@ impl Publisher {
         &self,
         work: &mut Work,
         held: &Held,
-        reference: &ExternalRef,
+        opened: &Opened,
     ) -> Result<(), AppError> {
         let project = work.project_id();
         let now = self.clock.now();
+        let reference = &opened.reference;
+        let member = held.due.member;
+        work.record_tracker_write(project, member, now).await?;
+        let known = work
+            .tracker_allowance(project, member)
+            .await?
+            .unwrap_or_else(|| TokenAllowance::fresh(member));
+        let answered = known.answered(
+            opened.allowance.rest_remaining,
+            opened.allowance.graphql_remaining,
+            opened.allowance.reset_at,
+        );
+        work.put_tracker_allowance(project, &answered).await?;
         work.set_item_ref(project, held.due.item, reference).await?;
         work.record(
             now,
@@ -366,7 +405,10 @@ impl Publisher {
             },
             TrackerError::RateLimited { .. }
             | TrackerError::Transient { .. }
-            | TrackerError::TimedOut => action.lose(now),
+            | TrackerError::TimedOut => match on_token_refused {
+                OnTokenRefused::Block => action.lose_unasked(now),
+                OnTokenRefused::Wait => action.lose(now),
+            },
         })
         .await?;
         work.commit_quietly().await?;
@@ -401,8 +443,8 @@ impl Publisher {
         let Some(held) = self.hold(actor, due, token).await? else {
             return Ok(None);
         };
-        let reference = match self.call(&held).await {
-            Ok(reference) => reference,
+        let opened = match self.call(&held).await {
+            Ok(opened) => opened,
             Err(error) => {
                 return Err(self
                     .record_failed(actor, &held, &error, OnTokenRefused::Block)
@@ -410,10 +452,10 @@ impl Publisher {
             }
         };
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        self.record_opened(&mut work, &held, &reference).await?;
+        self.record_opened(&mut work, &held, &opened).await?;
         work.commit(notifier).await?;
         self.mark_used(actor).await;
-        Ok(Some(reference))
+        Ok(Some(opened.into_reference()))
     }
 }
 

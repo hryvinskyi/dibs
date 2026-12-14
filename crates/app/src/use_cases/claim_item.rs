@@ -11,7 +11,6 @@ use yw_domain::handle::Handle;
 use yw_domain::handover::ClaimKind;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, MessageId, SessionId};
-use yw_domain::item::ExternalRef;
 use yw_domain::item::{ClaimOpening, ItemStatus};
 use yw_domain::radar::{BranchName, BranchSource};
 use yw_domain::ref_scheme::RefSchemeRegistry;
@@ -25,7 +24,7 @@ use crate::error::AppError;
 use crate::item_facts::ReportedPr;
 use crate::named::{ItemName, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, ItemScope, ItemSimilarity, SimilarTo, Store};
-use crate::publishing::{Held, IssueState, OnTokenRefused, Plan, Publisher};
+use crate::publishing::{Held, IssueState, OnTokenRefused, Opened, Plan, Publisher};
 use crate::records::ItemRecord;
 use crate::use_cases::common::{existing_item, own_session, resolve_areas};
 use crate::use_cases::grant_endings::end_orphaned_grants;
@@ -148,7 +147,7 @@ enum Published {
     /// Its opening is under way elsewhere.
     Pending,
     /// The tracker opened this issue for the held opening.
-    Opened(Held, ExternalRef),
+    Opened(Box<(Held, Opened)>),
 }
 
 /// Claims a work item for the caller, or renews the caller's own claim on it.
@@ -273,16 +272,17 @@ impl ClaimItem {
         let issue = match &published {
             Published::Nothing => None,
             Published::Pending => Some(IssueState::Pending),
-            Published::Opened(held, reference) => {
+            Published::Opened(both) => {
+                let (held, opened) = &**both;
                 self.publisher
-                    .record_opened(&mut work, held, reference)
+                    .record_opened(&mut work, held, opened)
                     .await?;
-                Some(IssueState::Opened(reference.clone()))
+                Some(IssueState::Opened(opened.reference().clone()))
             }
         };
         let made = self.claim_in(&mut work, actor, &input).await;
         let opened = match published {
-            Published::Opened(_, reference) => Some(reference),
+            Published::Opened(both) => Some(both.1.into_reference()),
             Published::Nothing | Published::Pending => None,
         };
         let made = match (made, opened) {
@@ -346,7 +346,7 @@ impl ClaimItem {
             return Ok(Published::Pending);
         };
         match self.publisher.call(&held).await {
-            Ok(reference) => Ok(Published::Opened(held, reference)),
+            Ok(opened) => Ok(Published::Opened(Box::new((held, opened)))),
             Err(error) => Err(self
                 .publisher
                 .record_failed(actor, &held, &error, OnTokenRefused::Block)

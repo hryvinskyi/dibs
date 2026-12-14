@@ -1,8 +1,9 @@
 //! What is left of a token's allowance with the tracker, and the pause yw keeps after the tracker
 //! asked it to slow down.
 
-use time::OffsetDateTime;
+use time::{Duration, OffsetDateTime};
 
+use super::pacing::{LOWEST_GRAPH_POINTS, pause_wait};
 use crate::ids::MemberId;
 
 /// A member's token as the tracker last answered it: whether yw pauses before calling under it
@@ -39,5 +40,47 @@ impl TokenAllowance {
     /// The instant the token's pause ends, while it is paused at `now`.
     pub fn paused_at(&self, now: OffsetDateTime) -> Option<OffsetDateTime> {
         self.paused_until.filter(|until| now < *until)
+    }
+
+    /// The token after the tracker said, at `at`, that it hit a limit, naming `retry_after` if
+    /// it named a wait, `secondary` for a burst limit: paused for the wait [`pause_wait`] gives,
+    /// one more pause in a row.
+    pub fn paused(
+        &self,
+        at: OffsetDateTime,
+        retry_after: Option<Duration>,
+        secondary: bool,
+    ) -> Self {
+        Self {
+            paused_until: Some(at + pause_wait(retry_after, secondary, self.pause_repeats)),
+            pause_repeats: self.pause_repeats.saturating_add(1),
+            ..self.clone()
+        }
+    }
+
+    /// The token after a call under it was answered, saying what is left of each allowance it
+    /// spoke of: no longer paused, its run of pauses over.
+    pub fn answered(
+        &self,
+        rest_remaining: Option<u32>,
+        graphql_remaining: Option<u32>,
+        reset_at: Option<OffsetDateTime>,
+    ) -> Self {
+        Self {
+            member: self.member,
+            paused_until: None,
+            pause_repeats: 0,
+            rest_remaining: rest_remaining.or(self.rest_remaining),
+            graphql_remaining: graphql_remaining.or(self.graphql_remaining),
+            reset_at: reset_at.or(self.reset_at),
+        }
+    }
+
+    /// Whether the token has too few query points left at `now` for its writes to go on: fewer
+    /// than [`LOWEST_GRAPH_POINTS`], and the allowance not started again since.
+    pub fn graphql_low(&self, now: OffsetDateTime) -> bool {
+        self.graphql_remaining
+            .is_some_and(|left| left < LOWEST_GRAPH_POINTS)
+            && self.reset_at.is_none_or(|reset| now < reset)
     }
 }

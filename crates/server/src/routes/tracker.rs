@@ -2,10 +2,13 @@
 //! GitHub token, which yw acts on GitHub with in their name, and, for an admin, where every
 //! member's stands. The token travels only in the body of `PUT`, as plain text, and is never in an
 //! answer or the log.
+//!
+//! `GET /v1/tracker/status`: where the project's writes to GitHub stand; and
+//! `POST /v1/admin/tracker/actions/{id}/retry` and `…/cancel`: an admin's say over one of them.
 
 use axum::body::Bytes;
-use axum::extract::State;
-use axum::extract::rejection::BytesRejection;
+use axum::extract::rejection::{BytesRejection, PathRejection};
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Serialize;
@@ -14,9 +17,10 @@ use yw_app::tracker_token::TrackerToken;
 
 use crate::auth::Authed;
 use crate::error::ApiError;
+use crate::fields::action_in_path;
 use crate::http::AppState;
 use crate::views::reply;
-use crate::views::tracker::{TokenLineView, TokenStatusView};
+use crate::views::tracker::{ActionView, TokenLineView, TokenStatusView, TrackerStatusView};
 
 /// The most a body of `PUT /v1/tracker/token` holds, in bytes.
 pub const TOKEN_BODY_LIMIT: usize = 1024;
@@ -130,6 +134,90 @@ pub async fn list(
         StatusCode::OK,
         &ListAnswer {
             members: lines.into_iter().map(TokenLineView::of).collect(),
+        },
+    ))
+}
+
+#[derive(Serialize)]
+struct TrackerAnswer {
+    tracker: TrackerStatusView,
+}
+
+/// Where the project's writes to GitHub stand: how many are in each state, the tokens GitHub
+/// asked yw to slow down for and until when, when the worker and the ingest last ended a pass,
+/// and the blocked and failed writes with their reasons and items.
+///
+/// # Errors
+/// `tracker_off` (`409`) when the project names no tracker.
+pub async fn tracker_status(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+) -> Result<Response, ApiError> {
+    let report = state.app.tracker_status.execute(&actor).await?;
+    Ok(reply(
+        StatusCode::OK,
+        &TrackerAnswer {
+            tracker: TrackerStatusView::of(report),
+        },
+    ))
+}
+
+#[derive(Serialize)]
+struct ActionAnswer {
+    action: ActionView,
+}
+
+/// Queues a blocked or failed write again, every attempt back; one blocked because its author
+/// left the project is written with the caller's token from then on. Answers the write.
+///
+/// # Errors
+/// `forbidden` unless the caller is an admin; `tracker_off` (`409`) when the project names no
+/// tracker; `not_found` for an id the project has no write of; `tracker_action_state` (`409`,
+/// details: `action`, `state`) unless it is blocked or failed.
+pub async fn retry(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_admin()?;
+    let Path(id) = path?;
+    let action = action_in_path(&id)?;
+    let retried = state
+        .app
+        .retry_tracker_action
+        .execute(&actor, action)
+        .await?;
+    Ok(reply(
+        StatusCode::OK,
+        &ActionAnswer {
+            action: ActionView::of(retried),
+        },
+    ))
+}
+
+/// Drops a write that waits, is blocked or failed, so it is never made. Answers the write.
+///
+/// # Errors
+/// `forbidden` unless the caller is an admin; `tracker_off` (`409`) when the project names no
+/// tracker; `not_found` for an id the project has no write of; `tracker_action_state` (`409`,
+/// details: `action`, `state`) for a write running, done or cancelled.
+pub async fn cancel(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_admin()?;
+    let Path(id) = path?;
+    let action = action_in_path(&id)?;
+    let cancelled = state
+        .app
+        .cancel_tracker_action
+        .execute(&actor, action)
+        .await?;
+    Ok(reply(
+        StatusCode::OK,
+        &ActionAnswer {
+            action: ActionView::of(cancelled),
         },
     ))
 }

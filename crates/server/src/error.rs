@@ -478,8 +478,10 @@ const fn tracker_token_status(refused: &TrackerTokenRefused) -> StatusCode {
     }
 }
 
-/// The HTTP status of a refused publication or tracker table: a missing token, a closed issue or
-/// an item yw does not publish conflict with the request; a name the board does not offer, and a
+/// The HTTP status of a refused publication, tracker table or tracker action: a missing token, a
+/// closed issue, an item yw does not publish, an import into a project its tracker writes, a
+/// project with no tracker, and an action in a state the request does not move it from conflict
+/// with the request; a name the board does not offer, and a
 /// reader who is no member, cannot be processed; a tracker that is paused, unreachable or not
 /// connected makes the service unavailable.
 const fn tracker_status(refused: &TrackerRefused) -> StatusCode {
@@ -489,7 +491,11 @@ const fn tracker_status(refused: &TrackerRefused) -> StatusCode {
         | TrackerRefused::ReaderWithoutToken { .. }
         | TrackerRefused::NoTracker
         | TrackerRefused::ItemClosed
-        | TrackerRefused::Untracked { .. } => StatusCode::CONFLICT,
+        | TrackerRefused::Untracked { .. }
+        | TrackerRefused::OwnsItems
+        | TrackerRefused::Off
+        | TrackerRefused::NotRetryable { .. }
+        | TrackerRefused::NotCancellable { .. } => StatusCode::CONFLICT,
         TrackerRefused::UnknownOption(_) | TrackerRefused::ReaderUnknown { .. } => {
             StatusCode::UNPROCESSABLE_ENTITY
         }
@@ -529,7 +535,14 @@ fn tracker_details(refused: &TrackerRefused, details: &mut Details) {
             details.put("options", offered);
         }
         TrackerRefused::Untracked { reference } => details.put("ref", reference),
-        TrackerRefused::CallFailed
+        TrackerRefused::NotRetryable { action, state }
+        | TrackerRefused::NotCancellable { action, state } => {
+            details.put("action", action.get());
+            details.put("state", state.key());
+        }
+        TrackerRefused::OwnsItems
+        | TrackerRefused::Off
+        | TrackerRefused::CallFailed
         | TrackerRefused::NoConnection
         | TrackerRefused::BoardUnreachable
         | TrackerRefused::NoTracker
