@@ -44,10 +44,11 @@ pub(crate) struct WireComment {
     pub issue_url: String,
 }
 
-/// A comment, as a listing of one issue's comments shows it.
+/// A comment, as a listing of one issue's comments shows it: its text and who wrote it.
 #[derive(Debug, Deserialize)]
 pub(crate) struct WireBody {
     pub body: Option<String>,
+    pub user: Option<WireUser>,
 }
 
 /// The number of an issue just opened.

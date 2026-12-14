@@ -152,8 +152,8 @@ impl Work {
 
     /// Appends an event to the project's log inside the transaction, with what follows from it in
     /// the same transaction: the item the event is about moves to the stage the event takes it to,
-    /// and the holds a completion or a merge it records meets are lifted. Every use case records
-    /// through here, so no change of an item leaves its stage or its holds behind.
+    /// and the holds a completion, a merge or a member's drop it records meets are lifted. Every
+    /// use case records through here, so no change of an item leaves its stage or its holds behind.
     pub(crate) async fn record(
         &mut self,
         at: OffsetDateTime,
@@ -288,12 +288,15 @@ impl DerefMut for Work {
 }
 
 /// What an event records that may lift holds: an item's completion, however its claim was
-/// completed, or the merge of one of its pull requests.
+/// completed, the merge of one of its pull requests, or a member's drop of it. A drop into an older
+/// item lifts nothing: the work goes on in that item, which takes over what waited for this one.
 enum Met {
     /// The item was completed.
     Completed(ItemId),
     /// A pull request of the item was merged.
     Merged(ItemId, PrRef),
+    /// A member dropped the item.
+    Dropped(ItemId),
 }
 
 impl Met {
@@ -302,16 +305,19 @@ impl Met {
         if let Some((item, _)) = kind.completion() {
             return Some(Self::Completed(item));
         }
-        if let EventKind::PrMerged(merged) = kind {
-            return Some(Self::Merged(merged.item, merged.pr.clone()));
+        match kind {
+            EventKind::PrMerged(merged) => Some(Self::Merged(merged.item, merged.pr.clone())),
+            EventKind::ItemDropped(dropped) if dropped.into.is_none() => {
+                Some(Self::Dropped(dropped.item))
+            }
+            _ => None,
         }
-        None
     }
 
     /// The item it is about.
     fn item(&self) -> ItemId {
         match self {
-            Self::Completed(item) | Self::Merged(item, _) => *item,
+            Self::Completed(item) | Self::Merged(item, _) | Self::Dropped(item) => *item,
         }
     }
 
@@ -323,6 +329,7 @@ impl Met {
                 item: *item,
                 pr: pr.clone(),
             },
+            Self::Dropped(item) => Fact::ItemDropped { item: *item },
         }
     }
 }

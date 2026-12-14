@@ -209,6 +209,10 @@ pub struct Item {
     pub source: Option<SourceId>,
     /// Who created it.
     pub created_by: Handle,
+    /// The tracker login its issue was opened under, when it was made from an issue someone who
+    /// is no member opened; its creator is then the project's tracker reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker_author: Option<String>,
     /// When.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,

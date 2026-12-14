@@ -76,14 +76,15 @@ pub fn decide_publish(case: &PublishCase<'_>, tracker: &TrackerSettings) -> Publ
         || at_a_claimed_stage
         || severe;
     if now {
-        PublishDecision::Now(repository_for(case.repository, tracker).clone())
+        PublishDecision::Now(issue_repository(case.repository, tracker).clone())
     } else {
         PublishDecision::Later
     }
 }
 
-/// The repository an item's issue is opened in.
-fn repository_for<'a>(
+/// The repository the issue of an item of `repository` is opened in: its own when the project
+/// tracks it, the default one otherwise.
+pub fn issue_repository<'a>(
     repository: &ItemRepository,
     tracker: &'a TrackerSettings,
 ) -> &'a TrackerRepo {

@@ -376,8 +376,9 @@ impl EventKind {
 
     /// Whether the event is kept for good rather than pruned with the rest of the log: an item's
     /// history is — its creation and field changes, its order, holds, notes, links, drop, stage
-    /// moves, evidence, publication and dependencies, and the lifecycle of the claims on it.
-    /// Heartbeat-like kinds (a renewal, slots, footprints, reports) are not.
+    /// moves, evidence, publication and dependencies, the lifecycle of the claims on it, and every
+    /// event its pull requests are read from, so that a pull request reads the same after the
+    /// retention as before. Heartbeat-like kinds (a renewal, slots, footprints, reports) are not.
     pub const fn kept(&self) -> bool {
         match self {
             Self::ItemCreated(_)
@@ -401,6 +402,9 @@ impl EventKind {
             | Self::CompletedByClose(_)
             | Self::ReviewStarted(_)
             | Self::ReviewEnded(_)
+            | Self::PrMerged(_)
+            | Self::PrClosed(_)
+            | Self::PrDropped(_)
             | Self::ItemReopened(_)
             | Self::TakenOver(_)
             | Self::ForceReleased(_)
@@ -433,9 +437,6 @@ impl EventKind {
             | Self::MemberRemoved(_)
             | Self::Pruned(_)
             | Self::ThreadDeleted(_)
-            | Self::PrMerged(_)
-            | Self::PrClosed(_)
-            | Self::PrDropped(_)
             | Self::BranchRecorded(_)
             | Self::FootprintChanged(_)
             | Self::OverlapFound(_)

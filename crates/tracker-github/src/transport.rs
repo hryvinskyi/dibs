@@ -17,6 +17,7 @@ use time::{Duration, OffsetDateTime};
 
 use yw_app::ports::{Allowance, Clock, Etag, TrackerError};
 use yw_app::tracker_token::TrackerToken;
+use yw_domain::tracker::AllowanceLeft;
 
 use crate::classify::{GraphError, Refusal, classify};
 use crate::{GitHubError, GitHubSettings};
@@ -391,16 +392,18 @@ impl Transport {
         let reset_at = header_text(headers, "x-ratelimit-reset")
             .and_then(|text| text.parse::<i64>().ok())
             .and_then(|seconds| OffsetDateTime::from_unix_timestamp(seconds).ok());
+        let left = AllowanceLeft {
+            remaining,
+            reset_at,
+        };
         match interface {
             Interface::Rest => Allowance {
-                rest_remaining: remaining,
-                graphql_remaining: None,
-                reset_at,
+                rest: left,
+                graphql: AllowanceLeft::UNSAID,
             },
             Interface::Graph => Allowance {
-                rest_remaining: None,
-                graphql_remaining: remaining,
-                reset_at,
+                rest: AllowanceLeft::UNSAID,
+                graphql: left,
             },
         }
     }

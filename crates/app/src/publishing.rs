@@ -3,12 +3,14 @@
 //! is asked:
 //!
 //! 1. the intent: in a short transaction, the opening is filed as held, under the member's
-//!    token's login, so a worker never makes it while the call runs;
+//!    token's login, so a worker never makes it while the call runs; an item whose issue was
+//!    opened since the opening was planned gets none;
 //! 2. the call, outside any transaction, with a deadline of three seconds;
 //! 3. the outcome, in a second transaction: the item's reference is stored and its publication
 //!    recorded, or the held opening is moved to where its failure leaves it — blocked when the
 //!    tracker refused it, unknown when no answer came, so the worker finds out whether it
-//!    landed.
+//!    landed. A limit the tracker set pauses the member's token until it ends, and a refusal of
+//!    the token marks that token, never one the member stored since.
 //!
 //! A member with no usable token, or whose token the tracker asked yw to slow down for, changes
 //! nothing: no intent is filed and the tracker is not asked.
@@ -25,8 +27,8 @@ use yw_domain::item::{ExternalRef, ItemState};
 use yw_domain::member::ExternalLogin;
 use yw_domain::settings::ProjectSettings;
 use yw_domain::tracker::{
-    ActionOn, ActionPayload, CreateIssue, NewAction, PublishCase, PublishDecision, TokenAllowance,
-    decide_publish,
+    ActionOn, ActionPayload, ActionState, CreateIssue, NewAction, Publication, PublishCase,
+    PublishDecision, TokenAllowance, decide_publish,
 };
 
 use crate::actor::Actor;
@@ -34,8 +36,8 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, TrackerRefused};
 use crate::outbox::{self, Enqueued};
 use crate::ports::{
-    Allowance, Clock, CredentialsError, EventNotifier, NewIssue, Store, StoreError, Tracker,
-    TrackerCredentials, TrackerError,
+    Allowance, Clock, CredentialsError, EventNotifier, NewIssue, Store, StoreError, TokenStamp,
+    Tracker, TrackerCredentials, TrackerError, UsableToken,
 };
 use crate::tracker_token::TrackerToken;
 use crate::work::Work;
@@ -75,11 +77,35 @@ impl Due {
     }
 }
 
-/// An opening filed as held, with the token its call runs under.
+/// An opening filed as held, with the token its call runs under and which stored token that is.
+#[derive(Debug)]
 pub(crate) struct Held {
     due: Due,
     token: TrackerToken,
+    stamp: TokenStamp,
     action: ActionId,
+}
+
+/// What filing an opening as held came to.
+#[derive(Debug)]
+pub(crate) enum Hold {
+    /// It is filed as held, for the call that follows.
+    Held(Held),
+    /// An unfinished opening was filed since it was planned; the issue follows from that one.
+    Pending,
+    /// The item's issue was opened since it was planned, as this one; nothing is filed.
+    Published(ExternalRef),
+}
+
+/// What opening an issue while the member waited came to.
+#[derive(Debug)]
+pub(crate) enum OpenedNow {
+    /// The tracker opened this issue.
+    Opened(ExternalRef),
+    /// An unfinished opening was filed elsewhere; the issue follows from that one.
+    Pending,
+    /// The item's issue was opened elsewhere since it was planned, as this one.
+    Existing(ExternalRef),
 }
 
 /// What a held opening that failed becomes, as the change that asked for it happened or not.
@@ -101,11 +127,6 @@ pub(crate) struct Opened {
 }
 
 impl Opened {
-    /// The issue.
-    pub(crate) const fn reference(&self) -> &ExternalRef {
-        &self.reference
-    }
-
     /// The issue, taken.
     pub(crate) fn into_reference(self) -> ExternalRef {
         self.reference
@@ -206,22 +227,22 @@ impl Publisher {
         }))
     }
 
-    /// The usable token of the member `handle` names, the caller.
+    /// The usable token of the member `handle` names, the caller, with which stored token it is.
     ///
     /// # Errors
     /// [`TrackerRefused::NoConnection`] when this server cannot write to the tracker;
     /// [`TrackerRefused::NoToken`] when the member has no usable token; [`AppError::Store`] when
     /// the store fails.
-    pub(crate) async fn token(
+    pub(crate) async fn usable_token(
         &self,
         actor: &Actor,
         handle: &Handle,
-    ) -> Result<TrackerToken, AppError> {
+    ) -> Result<UsableToken, AppError> {
         if self.tracker.is_none() {
             return Err(TrackerRefused::NoConnection.into());
         }
         self.credentials
-            .token_for(actor.project, actor.member)
+            .usable_token(actor.project, actor.member)
             .await
             .map_err(from_credentials)?
             .ok_or_else(|| {
@@ -243,22 +264,25 @@ impl Publisher {
             .map_err(from_credentials)
     }
 
-    /// Files `due`'s opening as held in `work`, under the token's login, unless the tracker asked
-    /// yw to slow down for the member's token; `None` when an unfinished opening was filed since
-    /// it was planned.
+    /// Files `due`'s opening as held in `work`, under the token's login. The item is read again
+    /// in `work` first: one whose issue was opened since it was planned gets no opening, so an
+    /// item gets one issue at most however many requests planned it.
     ///
     /// # Errors
     /// [`TrackerRefused::Paused`] while the member's token is paused; [`AppError::Store`] when
     /// the store fails.
-    pub(crate) async fn hold_in(
+    pub(crate) async fn file_in(
         &self,
         work: &mut Work,
         due: Due,
-        token: TrackerToken,
+        token: UsableToken,
         login: Option<ExternalLogin>,
-    ) -> Result<Option<Held>, AppError> {
+    ) -> Result<Hold, AppError> {
         let project = work.project_id();
         let now = self.clock.now();
+        if let Some(reference) = self.published(work, due.item).await? {
+            return Ok(Hold::Published(reference));
+        }
         let paused = work
             .tracker_allowance(project, due.member)
             .await?
@@ -276,13 +300,38 @@ impl Publisher {
             at: now,
         };
         match outbox::enqueue(&mut **work, project, &action).await? {
-            Enqueued::Inserted(action) => Ok(Some(Held { due, token, action })),
-            Enqueued::Merged(_) => Ok(None),
+            Enqueued::Inserted(action) => Ok(Hold::Held(Held {
+                due,
+                token: token.token,
+                stamp: token.stamp,
+                action,
+            })),
+            Enqueued::Merged(_) => Ok(Hold::Pending),
         }
     }
 
-    /// Files `due`'s opening as held in a transaction of its own; `None` when an unfinished
-    /// opening was filed since it was planned.
+    /// The issue `item` is published as, read in `work`; `None` while it has none.
+    async fn published(
+        &self,
+        work: &mut Work,
+        item: ItemId,
+    ) -> Result<Option<ExternalRef>, AppError> {
+        let project = work.project_id();
+        let settings = work.project_settings(&self.hot_rules).await?;
+        let Some(tracker) = settings.tracker() else {
+            return Ok(None);
+        };
+        let Some(state) = work.item_state(project, item).await? else {
+            return Ok(None);
+        };
+        Ok(match tracker.publication(state.external_ref.as_ref()) {
+            Publication::Published(reference) => Some(reference),
+            Publication::Unpublished | Publication::Untracked(_) => None,
+        })
+    }
+
+    /// Files `due`'s opening as held in a transaction of its own, as [`file_in`](Self::file_in)
+    /// does.
     ///
     /// # Errors
     /// [`TrackerRefused::Paused`] while the member's token is paused; [`AppError::Store`] when
@@ -291,15 +340,15 @@ impl Publisher {
         &self,
         actor: &Actor,
         due: Due,
-        token: TrackerToken,
-    ) -> Result<Option<Held>, AppError> {
+        token: UsableToken,
+    ) -> Result<Hold, AppError> {
         let login = self.login(actor).await?;
         let mut work = Work::begin_for(&*self.store, actor).await?;
-        let held = self.hold_in(&mut work, due, token, login).await?;
-        if held.is_some() {
+        let hold = self.file_in(&mut work, due, token, login).await?;
+        if matches!(hold, Hold::Held(_)) {
             work.commit_quietly().await?;
         }
-        Ok(held)
+        Ok(hold)
     }
 
     /// Asks the tracker to open the held issue, outside any transaction.
@@ -347,11 +396,7 @@ impl Publisher {
             .tracker_allowance(project, member)
             .await?
             .unwrap_or_else(|| TokenAllowance::fresh(member));
-        let answered = known.answered(
-            opened.allowance.rest_remaining,
-            opened.allowance.graphql_remaining,
-            opened.allowance.reset_at,
-        );
+        let answered = known.answered(opened.allowance.rest, opened.allowance.graphql);
         work.put_tracker_allowance(project, &answered).await?;
         work.set_item_ref(project, held.due.item, reference).await?;
         work.record(
@@ -382,8 +427,9 @@ impl Publisher {
     }
 
     /// Moves the held opening to where `error` leaves it, in a transaction of its own, and
-    /// answers the refusal the member is shown. A token the tracker refused is marked not usable
-    /// and its member told.
+    /// answers the refusal the member is shown. A limit the tracker set pauses the member's token
+    /// in the same transaction, and the refusal names when it ends. The token the tracker refused
+    /// is marked not usable, when it is still the one stored, and its member told.
     ///
     /// # Errors
     /// [`AppError::Store`] when the store fails.
@@ -396,13 +442,14 @@ impl Publisher {
     ) -> Result<AppError, AppError> {
         tracing::warn!(item = %held.due.item, error = ?error, "the tracker did not open an item's issue");
         let now = self.clock.now();
+        let member = held.due.member;
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let project = work.project_id();
         outbox::move_action(&mut *work, project, held.action, |action| match error {
             TrackerError::Refused { reason } => action.block(now, reason),
             TrackerError::TokenRefused(reason) => match on_token_refused {
                 OnTokenRefused::Block => action.block(now, reason.key()),
-                OnTokenRefused::Wait => action.wait_for_token(now),
+                OnTokenRefused::Wait => action.wait_for_token(now, ActionState::Held),
             },
             TrackerError::RateLimited { .. }
             | TrackerError::Transient { .. }
@@ -412,24 +459,43 @@ impl Publisher {
             },
         })
         .await?;
-        work.commit_quietly().await?;
-        let refusal = if let TrackerError::TokenRefused(reason) = error {
-            self.credentials
-                .mark_refused(project, held.due.member, now, *reason)
-                .await
-                .map_err(from_credentials)?;
-            TrackerRefused::TokenRefusedNow {
-                member: held.due.handle.clone(),
+        let paused_until = match error {
+            TrackerError::RateLimited {
+                retry_after,
+                secondary,
+            } => {
+                let paused = work
+                    .tracker_allowance(project, member)
+                    .await?
+                    .unwrap_or_else(|| TokenAllowance::fresh(member))
+                    .paused(now, *retry_after, *secondary);
+                work.put_tracker_allowance(project, &paused).await?;
+                Some(paused.paused_until.unwrap_or(now))
             }
-        } else {
-            TrackerRefused::CallFailed
+            _ => None,
+        };
+        work.commit_quietly().await?;
+        let refusal = match error {
+            TrackerError::TokenRefused(reason) => {
+                self.credentials
+                    .mark_token_refused(project, member, &held.stamp, now, *reason)
+                    .await
+                    .map_err(from_credentials)?;
+                TrackerRefused::TokenRefusedNow {
+                    member: held.due.handle.clone(),
+                }
+            }
+            _ => match paused_until {
+                Some(until) => TrackerRefused::Paused { until },
+                None => TrackerRefused::CallFailed,
+            },
         };
         Ok(refusal.into())
     }
 
     /// Opens the issue `due` names while the member waits, in its own transactions, and answers
-    /// its reference; `None` when an unfinished opening was filed since it was planned. When the
-    /// call fails the held opening is left where the failure puts it, the refusal answered.
+    /// what came of it. When the call fails the held opening is left where the failure puts it,
+    /// the refusal answered.
     ///
     /// # Errors
     /// [`TrackerRefused`] when the member has no usable token, their token is paused, or the call
@@ -439,10 +505,12 @@ impl Publisher {
         actor: &Actor,
         due: Due,
         notifier: &dyn EventNotifier,
-    ) -> Result<Option<ExternalRef>, AppError> {
-        let token = self.token(actor, &due.handle).await?;
-        let Some(held) = self.hold(actor, due, token).await? else {
-            return Ok(None);
+    ) -> Result<OpenedNow, AppError> {
+        let token = self.usable_token(actor, &due.handle).await?;
+        let held = match self.hold(actor, due, token).await? {
+            Hold::Held(held) => held,
+            Hold::Pending => return Ok(OpenedNow::Pending),
+            Hold::Published(reference) => return Ok(OpenedNow::Existing(reference)),
         };
         let opened = match self.call(&held).await {
             Ok(opened) => opened,
@@ -456,7 +524,7 @@ impl Publisher {
         self.record_opened(&mut work, &held, &opened).await?;
         work.commit(notifier).await?;
         self.mark_used(actor).await;
-        Ok(Some(opened.into_reference()))
+        Ok(OpenedNow::Opened(opened.into_reference()))
     }
 }
 
@@ -467,3 +535,6 @@ pub(crate) fn from_credentials(error: CredentialsError) -> AppError {
         CredentialsError::Telling(error) => AppError::Store(StoreError::Backend(error)),
     }
 }
+
+#[cfg(test)]
+mod tests;

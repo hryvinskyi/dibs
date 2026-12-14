@@ -139,7 +139,9 @@ impl KindRules for SetFieldsRules {
     }
 }
 
-/// Posting a comment: every comment is posted, in the order filed, once the issue is open.
+/// Posting a comment: every comment is posted once the issue is open. One comment never waits for
+/// another, so a comment filed later can be posted first while an earlier one waits, for its
+/// author's token or for a retry.
 #[derive(Debug, Clone, Copy)]
 pub struct CommentRules;
 

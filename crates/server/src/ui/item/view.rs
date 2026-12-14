@@ -42,6 +42,8 @@ pub(super) struct ItemPageView {
     pub areas: Vec<AreaView>,
     /// Who created it.
     pub created_by: PersonView,
+    /// The tracker login its issue was opened under, when someone who is no member opened it.
+    pub tracker_author: Option<String>,
     /// When.
     pub created: Moment,
     /// What it is about; none when nobody wrote it.
@@ -236,6 +238,7 @@ impl ItemPageView {
             ],
             areas: state.areas_hint.iter().map(AreaView::of).collect(),
             created_by: PersonView::of(&context.created_by),
+            tracker_author: state.tracker_author.as_ref().map(ToString::to_string),
             created: moment(state.created_at, now),
             summary: (!summary.is_empty()).then(|| LinkedText::of(summary, None, links)),
             holds: state

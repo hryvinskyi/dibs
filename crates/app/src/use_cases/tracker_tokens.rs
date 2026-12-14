@@ -19,7 +19,8 @@ use crate::error::{AppError, TrackerTokenRefused};
 use crate::outbox;
 use crate::ports::{
     Clock, CredentialsError, EventNotifier, IdGen, KeyId, RefusedReason, Store, StoreError,
-    StoredTrackerToken, TokenOwner, TokenRefusal, TrackerCredentials, TrackerTokens, VerifyError,
+    StoredTrackerToken, TokenOwner, TokenRefusal, TokenStamp, TrackerCredentials, TrackerTokens,
+    UsableToken, VerifyError,
 };
 use crate::tracker_token::{TrackerToken, missing_scopes};
 use crate::use_cases::writing::{Posted, SystemPost, system_body};
@@ -193,7 +194,7 @@ impl SetTrackerToken {
                 && member
                     .external_login
                     .as_ref()
-                    .is_some_and(|known| same_login(known, &login))
+                    .is_some_and(|known| known.is_same_as(&login))
         });
         let stored_by_another = work
             .tracker_token_holder(actor.project, &login)
@@ -207,7 +208,7 @@ impl SetTrackerToken {
             .find(|member| member.id == actor.member)
             .and_then(|member| member.external_login.clone());
         match recorded {
-            Some(recorded) if !same_login(&recorded, &login) => {
+            Some(recorded) if !recorded.is_same_as(&login) => {
                 return Err(TrackerTokenRefused::LoginMismatch { login, recorded }.into());
             }
             Some(_) => {}
@@ -235,12 +236,6 @@ impl SetTrackerToken {
         work.commit_quietly().await?;
         Ok(TokenStatus::of(Some(stored), tools.sealer.key()))
     }
-}
-
-/// Whether two GitHub logins are the same: GitHub tells logins apart by their letters, never by
-/// their case.
-fn same_login(one: &ExternalLogin, other: &ExternalLogin) -> bool {
-    one.as_str().eq_ignore_ascii_case(other.as_str())
 }
 
 /// Deletes the token a member stores.
@@ -353,7 +348,8 @@ impl ListTrackerTokens {
 
 /// The members' tokens as the store keeps them, opened with the server's key. A token found not
 /// to open is marked so; a token marked not usable, for any reason, is told to its member once,
-/// in a message from yw, and is not used again until they store a new one.
+/// in a message from yw, and is not used again until they store a new one. A refusal marks only
+/// the stored token it names, never one stored in its place since.
 pub struct StoredCredentials {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -387,11 +383,12 @@ impl StoredCredentials {
         &self,
         project: ProjectId,
         member: MemberId,
+        used: &TokenStamp,
         refusal: TokenRefusal,
     ) -> Result<(), AppError> {
         let mut work = Work::begin_unattended(&*self.store, project).await?;
         let newly = work
-            .mark_tracker_token_refused(project, member, &refusal)
+            .mark_tracker_token_refused(project, member, used, &refusal)
             .await?;
         if newly {
             SystemPost {
@@ -443,11 +440,11 @@ fn credentials_error(error: AppError) -> CredentialsError {
 
 #[async_trait]
 impl TrackerCredentials for StoredCredentials {
-    async fn token_for(
+    async fn usable_token(
         &self,
         project: ProjectId,
         member: MemberId,
-    ) -> Result<Option<TrackerToken>, CredentialsError> {
+    ) -> Result<Option<UsableToken>, CredentialsError> {
         let Ok(tools) = self.tracker.tools() else {
             return Ok(None);
         };
@@ -458,19 +455,21 @@ impl TrackerCredentials for StoredCredentials {
             return Ok(None);
         }
         let owner = TokenOwner { project, member };
+        let stamp = TokenStamp::of(&stored.sealed);
         let opened = (stored.sealed.key == tools.sealer.key())
             .then(|| tools.sealer.open(&stored.sealed, owner))
             .flatten();
-        if opened.is_none() {
+        let Some(token) = opened else {
             let refusal = TokenRefusal {
                 at: self.clock.now(),
                 reason: RefusedReason::Unreadable,
             };
-            self.refuse(project, member, refusal)
+            self.refuse(project, member, &stamp, refusal)
                 .await
                 .map_err(credentials_error)?;
-        }
-        Ok(opened)
+            return Ok(None);
+        };
+        Ok(Some(UsableToken { token, stamp }))
     }
 
     async fn login_of(
@@ -484,14 +483,15 @@ impl TrackerCredentials for StoredCredentials {
             .map(|stored| stored.login))
     }
 
-    async fn mark_refused(
+    async fn mark_token_refused(
         &self,
         project: ProjectId,
         member: MemberId,
+        used: &TokenStamp,
         at: OffsetDateTime,
         reason: RefusedReason,
     ) -> Result<(), CredentialsError> {
-        self.refuse(project, member, TokenRefusal { at, reason })
+        self.refuse(project, member, used, TokenRefusal { at, reason })
             .await
             .map_err(credentials_error)
     }

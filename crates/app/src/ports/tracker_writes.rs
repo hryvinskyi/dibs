@@ -1,6 +1,7 @@
 //! What writing to the outside tracker needs from it: opening an issue and finding one an earlier
 //! attempt opened, writing an item's board row, posting a comment and finding one an earlier
-//! attempt posted, closing an issue; and reading the shape of a board.
+//! attempt posted, closing an issue; and reading the shape of a board and whether a token can
+//! read a repository.
 
 use async_trait::async_trait;
 use thiserror::Error;
@@ -124,7 +125,8 @@ pub trait Tracker: Send + Sync {
         marker: &CommentMarker,
     ) -> Result<Read<()>, TrackerError>;
 
-    /// Whether a comment on `issue` ends with `marker`.
+    /// Whether a comment on `issue` written by `author` ends with `marker`; a comment by any
+    /// other login does not count, whatever it says.
     ///
     /// # Errors
     /// [`TrackerError`] when the tracker cannot be asked.
@@ -133,6 +135,7 @@ pub trait Tracker: Send + Sync {
         token: &TrackerToken,
         issue: &IssueAt,
         marker: &CommentMarker,
+        author: &ExternalLogin,
     ) -> Result<bool, TrackerError>;
 
     /// Closes `issue` as having ended for `reason`; closing a closed issue changes nothing.
@@ -171,7 +174,8 @@ pub struct BoardShape {
     pub fields: Vec<BoardField>,
 }
 
-/// The boards of the outside tracker, read with a member's token.
+/// What tracker settings are checked against: the boards and repositories of the outside
+/// tracker, as a member's token sees them.
 #[async_trait]
 pub trait BoardCatalog: Send + Sync {
     /// The shape of `board`.
@@ -179,4 +183,15 @@ pub trait BoardCatalog: Send + Sync {
     /// # Errors
     /// [`TrackerError`] when the tracker cannot be asked, or the token may not read the board.
     async fn board(&self, token: &TrackerToken, board: &Board) -> Result<BoardShape, TrackerError>;
+
+    /// Whether `token` can read `repo`; `false` when the tracker answers that the token sees no
+    /// such repository.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked or refuses the token.
+    async fn can_read(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+    ) -> Result<bool, TrackerError>;
 }

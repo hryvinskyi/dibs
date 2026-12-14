@@ -20,10 +20,11 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::named::{NamedItem, Names};
 use crate::outbox;
-use crate::ports::{Clock, EventNotifier, IdGen, ItemScope, ItemSimilarity, SimilarTo, Store};
-use crate::publishing::{Held, IssueState, OnTokenRefused, Plan, Publisher};
+use crate::ports::{
+    Clock, EventNotifier, IdGen, ItemScope, ItemSimilarity, SimilarTo, Store, UsableToken,
+};
+use crate::publishing::{Held, Hold, IssueState, OnTokenRefused, Plan, Publisher};
 use crate::records::{ItemRecord, SourceKey};
-use crate::tracker_token::TrackerToken;
 use crate::use_cases::link_items::record_link;
 use crate::use_cases::open_queue::OpenQueue;
 use crate::work::Work;
@@ -142,7 +143,7 @@ pub struct CreatedItem {
 /// A member's token, read before the creation's transaction opens, for an item whose issue is
 /// opened while they wait.
 struct Ready {
-    token: TrackerToken,
+    token: UsableToken,
     login: Option<ExternalLogin>,
 }
 
@@ -392,7 +393,7 @@ impl CreateItem {
         }
         let handle = Names::load(&mut read).await?.handle(actor.member)?;
         drop(read);
-        let token = self.publisher.token(actor, &handle).await?;
+        let token = self.publisher.usable_token(actor, &handle).await?;
         let login = self.publisher.login(actor).await?;
         Ok(Some(Ready { token, login }))
     }
@@ -511,11 +512,12 @@ impl CreateItem {
             (Plan::Due(due), Some(ready)) => {
                 match self
                     .publisher
-                    .hold_in(&mut work, due, ready.token, ready.login)
+                    .file_in(&mut work, due, ready.token, ready.login)
                     .await?
                 {
-                    Some(held) => Opening::Held(held),
-                    None => Opening::Filed,
+                    Hold::Held(held) => Opening::Held(held),
+                    Hold::Pending => Opening::Filed,
+                    Hold::Published(_) => Opening::Nothing,
                 }
             }
             (Plan::Due(due), None) => {

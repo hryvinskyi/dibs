@@ -1,12 +1,17 @@
 //! Deployments and what they carry. The merge commit of each pull request yw heard was merged is
-//! read once and kept. Each repository's deployments are read since the last pass, and their
-//! statuses until one says how they ended; a deployment that succeeded is the newest of its
-//! environment until another succeeds there. For the newest of each environment, the commits
+//! read and kept; one the tracker says was not merged is kept as having none, for good. One the
+//! tracker refuses to show, does not answer or answers in a shape yw cannot read is kept with its
+//! merge commit unread, and the reading goes on with the next merge: each later pass reads a
+//! bounded number of those again, the one left unread longest ago first, until the tracker
+//! answers. Only a refused token or a limit on it stops the reading. Each repository's
+//! deployments are read since the last pass, and their statuses until one says how they ended;
+//! a deployment that succeeded is the newest of its environment until another succeeds there. For the newest of each environment, the commits
 //! holds wait for and the merge commits not yet seen there are asked about once each, before any
-//! transaction opens; then, in one transaction per deployment, the deployment, the answers and
-//! the commits it carried are kept, and the holds it meets are lifted: a commit waited for that
-//! it contains, or another item's work deployed there once every merged pull request of that
-//! item reached it.
+//! transaction opens; then, in one transaction per deployment, the deployment, the answers and the
+//! commits it carried are kept, and the holds it meets are lifted: a commit waited for that it
+//! contains, or another item's work deployed there once every merged pull request of that item
+//! reached it, none of them with its merge commit unread. Deployments are read only in a pass
+//! whose reading of the merges ran to its end.
 
 use std::collections::BTreeSet;
 
@@ -24,10 +29,10 @@ use super::Ingest;
 use super::cursor::{self, Cursor};
 use crate::error::AppError;
 use crate::ports::{
-    Conditional, DeploymentProgress, DeploymentState, IssueAt, MergedPull, SeenDeployment,
+    Conditional, DeploymentProgress, DeploymentState, Etag, IssueAt, MergedPull, SeenDeployment,
 };
 use crate::use_cases::apply_fact::{DeploymentFact, lift_by_deployment};
-use crate::use_cases::reader_pass::{PassRun, PassStep, StepResult};
+use crate::use_cases::reader_pass::{PassRun, PassStep, StepFault, StepResult, stops_the_pass};
 use crate::work::Work;
 
 /// The name the last merge event read is kept under.
@@ -35,6 +40,9 @@ const PULLS_CURSOR: &str = "pulls";
 
 /// How many merge events one pass reads at most.
 const MERGES_A_PASS: usize = 200;
+
+/// How many pull requests whose merge commit is unread one pass reads again at most.
+const UNREAD_A_PASS: usize = 20;
 
 /// How long a deployment's statuses are read for before yw stops waiting for it to end.
 const PENDING_FOR: Duration = Duration::days(1);
@@ -48,6 +56,76 @@ impl<'a> PullsStep<'a> {
     pub(super) const fn new(ingest: &'a Ingest) -> Self {
         Self { ingest }
     }
+
+    /// Reads the merge commit of pull request `number` of `repo`, the work of `item`, sending
+    /// `kept_etag`: the pull as it is to be kept, with its commit, as not merged, or, when the
+    /// tracker refuses to show it, does not answer or answers in a shape yw cannot read, with its
+    /// merge commit unread.
+    ///
+    /// # Errors
+    /// [`StepFault`] when the tracker's answer stops the whole pass.
+    async fn read(
+        &self,
+        run: &mut PassRun<'_>,
+        repo: TrackerRepo,
+        number: IssueNumber,
+        item: ItemId,
+        kept_etag: Option<Etag>,
+    ) -> Result<MergedPull, StepFault> {
+        let ingest = self.ingest;
+        let pull = IssueAt {
+            repo: repo.clone(),
+            number,
+        };
+        let (merge_commit, etag, unread_at) = match ingest
+            .reads
+            .merge_commit(run.token, &pull, kept_etag.as_ref())
+            .await
+        {
+            Ok(read) => {
+                run.spent(read.allowance);
+                match read.value {
+                    Conditional::Changed { value, etag } => (value, etag, None),
+                    Conditional::Unchanged => (None, kept_etag, None),
+                }
+            }
+            Err(error) if stops_the_pass(&error) => return Err(error.into()),
+            Err(error) => {
+                tracing::warn!(
+                    pull = %pull.repo.issue(number),
+                    error = %error,
+                    "the tracker did not show a merged pull request"
+                );
+                (None, kept_etag, Some(ingest.clock.now()))
+            }
+        };
+        Ok(MergedPull {
+            repo,
+            number,
+            item,
+            merge_commit,
+            etag,
+            unread_at,
+        })
+    }
+
+    /// Reads again the merge commits the tracker refused to show before this pass.
+    async fn read_unread(&self, run: &mut PassRun<'_>) -> StepResult {
+        let unread = {
+            let mut look = self.ingest.store.read().await?;
+            look.unread_tracker_pulls(run.project, UNREAD_A_PASS)
+                .await?
+        };
+        for pull in unread {
+            let read = self
+                .read(run, pull.repo, pull.number, pull.item, pull.etag)
+                .await?;
+            let mut work = Work::begin_unattended(&*self.ingest.store, run.project).await?;
+            work.put_tracker_pull(run.project, &read).await?;
+            work.commit_quietly().await?;
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -57,6 +135,7 @@ impl PassStep for PullsStep<'_> {
     }
 
     async fn run(&self, run: &mut PassRun<'_>) -> StepResult {
+        self.read_unread(run).await?;
         let ingest = self.ingest;
         let store = &*ingest.store;
         let after = {
@@ -103,37 +182,15 @@ impl PassStep for PullsStep<'_> {
             };
             if stored
                 .as_ref()
-                .is_some_and(|pull| pull.merge_commit.is_some())
+                .is_some_and(|pull| pull.merge_commit.is_some() || pull.unread_at.is_some())
             {
                 last = Some(event.id);
                 continue;
             }
-            let pull = IssueAt {
-                repo: repo.clone(),
-                number,
-            };
-            let etag = stored.as_ref().and_then(|pull| pull.etag.as_ref());
-            let read = ingest.reads.merge_commit(run.token, &pull, etag).await?;
-            run.spent(read.allowance);
-            let Conditional::Changed {
-                value: Some(commit),
-                etag,
-            } = read.value
-            else {
-                break;
-            };
+            let kept_etag = stored.and_then(|pull| pull.etag);
+            let read = self.read(run, repo, number, merged.item, kept_etag).await?;
             let mut work = Work::begin_unattended(store, run.project).await?;
-            work.put_tracker_pull(
-                run.project,
-                &MergedPull {
-                    repo,
-                    number,
-                    item: merged.item,
-                    merge_commit: Some(commit),
-                    etag,
-                },
-            )
-            .await?;
+            work.put_tracker_pull(run.project, &read).await?;
             work.put_tracker_cursor(
                 run.project,
                 PULLS_CURSOR,
@@ -301,7 +358,7 @@ impl<'a> DeploymentsStep<'a> {
         &self,
         run: &mut PassRun<'_>,
         deployment: SeenDeployment,
-    ) -> Result<Carried, crate::use_cases::reader_pass::StepFault> {
+    ) -> Result<Carried, StepFault> {
         let ingest = self.ingest;
         let store = &*ingest.store;
         let repo = &self.tracked.repo;
@@ -432,7 +489,7 @@ impl<'a> DeploymentsStep<'a> {
 }
 
 /// Whether every merged pull request of `item` kept with its merge commit reached
-/// `environment`, there being at least one.
+/// `environment`, there being at least one and none whose merge commit is still unread.
 async fn item_reached(
     work: &mut Work,
     run: &PassRun<'_>,
@@ -442,6 +499,9 @@ async fn item_reached(
     let pulls = work.tracker_pulls_of(run.project, item).await?;
     let mut any = false;
     for pull in pulls {
+        if pull.unread_at.is_some() {
+            return Ok(false);
+        }
         let Some(commit) = &pull.merge_commit else {
             continue;
         };
@@ -461,6 +521,12 @@ async fn item_reached(
 impl PassStep for DeploymentsStep<'_> {
     fn name(&self) -> String {
         format!("deployments {}", self.tracked.repo)
+    }
+
+    /// The merged pull requests: an item whose merged pull request is not kept yet would be
+    /// judged from the rest of its work, so deployments are read only once the merges were.
+    fn relies_on(&self) -> Option<String> {
+        Some(PullsStep::new(self.ingest).name())
     }
 
     async fn run(&self, run: &mut PassRun<'_>) -> StepResult {

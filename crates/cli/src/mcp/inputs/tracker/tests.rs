@@ -22,7 +22,7 @@ fn a_token_is_read_or_cleared_and_never_given() {
     let set = request(json!({"action": "set"})).unwrap_err();
     assert!(set.contains("yw tracker token set"), "{set}");
     assert!(
-        request(json!({"action": "status", "token": "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn"}))
+        request(json!({"action": "status", "token": "ghp_madeUpBobToken000000000000000000002"}))
             .is_err(),
         "no field carries a token"
     );

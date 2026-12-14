@@ -327,7 +327,8 @@ impl DependencyView {
 ///
 /// # Errors
 /// `forbidden` for an integration, or for a `source_key` from a member who is not an admin;
-/// `invalid_request` naming a missing or invalid field; `dependency_cycle`; `not_found`.
+/// `invalid_request` naming a missing or invalid field; `dependency_cycle`; `hold_already_met`
+/// (`409`) for a hold until an item that already got as far as it asks; `not_found`.
 pub async fn hold(
     State(state): State<AppState>,
     Authed(actor): Authed,

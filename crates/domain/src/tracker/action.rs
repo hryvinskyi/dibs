@@ -21,6 +21,9 @@ pub const MEMBER_REMOVED: &str = "member_removed";
 /// Why a write is unknown that a refused request sent.
 const UNASKED: &str = "asking_request_refused";
 
+/// Why a write waits for a token that nobody knew had landed or not when it started to wait.
+const LANDED_UNKNOWN: &str = "may_have_landed";
+
 /// What an action writes on.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ActionOn {
@@ -449,26 +452,45 @@ impl Action {
     }
 
     /// The tracker refused its author's token, or its author has none yw can use, so it waits
-    /// until they store another. Waiting spends no attempt.
+    /// until they store another. `from` is the state a running write was started from, and a held
+    /// one's own: a write started while nobody knew whether it had landed keeps that fact while it
+    /// waits, so it is looked for before it is made again. Waiting spends no attempt.
     ///
     /// # Errors
     /// [`ActionTransitionError`] unless it is held or running.
-    pub fn wait_for_token(&mut self, at: OffsetDateTime) -> Result<(), ActionTransitionError> {
+    pub fn wait_for_token(
+        &mut self,
+        at: OffsetDateTime,
+        from: ActionState,
+    ) -> Result<(), ActionTransitionError> {
         self.only_from(
             &[ActionState::Held, ActionState::Running],
             ActionState::WaitingForToken,
         )?;
+        if from == ActionState::Unknown && !self.was_unasked() {
+            self.last_error = Some(LANDED_UNKNOWN.to_owned());
+        }
         self.moved(at, ActionState::WaitingForToken);
         Ok(())
     }
 
-    /// Its author stored a token, so it goes back in the queue.
+    /// Its author stored a token, so it goes back in the queue; one nobody knew had landed or not
+    /// when it started to wait is unknown again, and found out before it is made.
     ///
     /// # Errors
     /// [`ActionTransitionError`] unless it waits for a token.
     pub fn requeue(&mut self, at: OffsetDateTime) -> Result<(), ActionTransitionError> {
-        self.only_from(&[ActionState::WaitingForToken], ActionState::Queued)?;
-        self.moved(at, ActionState::Queued);
+        let landed_unknown = self.last_error.as_deref() == Some(LANDED_UNKNOWN);
+        let to = if landed_unknown || self.was_unasked() {
+            ActionState::Unknown
+        } else {
+            ActionState::Queued
+        };
+        self.only_from(&[ActionState::WaitingForToken], to)?;
+        if landed_unknown {
+            self.last_error = None;
+        }
+        self.moved(at, to);
         Ok(())
     }
 

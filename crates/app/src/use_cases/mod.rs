@@ -653,7 +653,7 @@ mod integration_refusals {
             app.set_tracker_token
                 .execute(
                     bot,
-                    TrackerToken::parse("ghp_ujzPdeIgxLdGncfBAepfJBdKhoOOLdKLzdoc").unwrap(),
+                    TrackerToken::parse("ghp_madeUpToken0000000000000000000000007").unwrap(),
                 )
                 .await
                 .map(|_| ()),

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::error::ItemError;
-use super::hold::{Fact, Hold, HoldKind, LiftReason};
+use super::hold::{Fact, Hold, HoldKind, LiftReason, UntilItem};
 use super::link::LinkKind;
 use super::rank::Rank;
 use super::stage::Stage;
@@ -22,6 +22,7 @@ use crate::event::{
 };
 use crate::ids::{HoldId, ItemId, MemberId, NoteId};
 use crate::member::ExternalLogin;
+use crate::review::PrRef;
 
 /// Everything an item holds, as it is stored. [`Item::restore`] checks it before any change is
 /// made to it.
@@ -49,6 +50,9 @@ pub struct ItemState {
     pub source: Option<SourceId>,
     /// Who created it.
     pub created_by: MemberId,
+    /// The login its issue was opened under on the tracker, when it was made from an issue that
+    /// someone who is no member opened: it is then created by the tracker's reader.
+    pub tracker_author: Option<ExternalLogin>,
     /// When it was created.
     pub created_at: OffsetDateTime,
     /// How severe the problem is.
@@ -424,6 +428,71 @@ impl Item {
                 })
             })
             .collect()
+    }
+
+    /// Hands the holds that wait for `dropped`, an item dropped into `into`, to `into`: each now
+    /// waits for `into` to reach the same point, as set again by `by`, and keeps its id, its text
+    /// and its place. One that would make the item wait for itself, that waits as another of its
+    /// holds already does, or that `into` already met — by `into_status` and the pull requests of
+    /// it reported merged, `into_merged`, as [`UntilItem::already_met`] judges — is lifted
+    /// instead, with the drop as its reason, since no fact still to come would lift it.
+    pub fn hand_holds_over(
+        &mut self,
+        dropped: ItemId,
+        into: ItemId,
+        into_status: ItemStatus,
+        into_merged: &[PrRef],
+        by: MemberId,
+    ) -> Vec<EventKind> {
+        let item = self.state.id;
+        let waits_for_dropped =
+            |kind: &HoldKind| matches!(kind, HoldKind::UntilItem(until) if until.item == dropped);
+        let mut waits: Vec<HoldKind> = self
+            .state
+            .holds
+            .iter()
+            .filter(|hold| !waits_for_dropped(&hold.kind))
+            .map(|hold| hold.kind.clone())
+            .collect();
+        let mut events = Vec::new();
+        let mut kept = Vec::with_capacity(self.state.holds.len());
+        for mut hold in std::mem::take(&mut self.state.holds) {
+            let HoldKind::UntilItem(until) = &hold.kind else {
+                kept.push(hold);
+                continue;
+            };
+            if until.item != dropped {
+                kept.push(hold);
+                continue;
+            }
+            let handed = UntilItem {
+                item: into,
+                reaches: until.reaches.clone(),
+            };
+            let met = handed.already_met(into_status, into_merged);
+            let handed = HoldKind::UntilItem(handed);
+            if item == into || met || waits.contains(&handed) {
+                events.push(EventKind::HoldLifted(HoldLifted {
+                    item,
+                    hold: hold.id,
+                    by: None,
+                    reason: LiftReason::ItemDropped { item: dropped },
+                }));
+                continue;
+            }
+            waits.push(handed.clone());
+            hold.kind = handed.clone();
+            events.push(EventKind::HoldSet(HoldSet {
+                item,
+                hold: hold.id,
+                kind: handed,
+                text: hold.text.clone(),
+                by,
+            }));
+            kept.push(hold);
+        }
+        self.state.holds = kept;
+        events
     }
 
     /// Writes a note on the item.

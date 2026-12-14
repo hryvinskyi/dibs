@@ -261,6 +261,7 @@ fn state(stage: Stage, status: ItemStatus) -> ItemState {
         closed: false,
         source: None,
         created_by: ALICE,
+        tracker_author: None,
         created_at: at(0),
         severity: Some(Severity::S2),
         module: Some(ModuleName::restore("billing").unwrap()),

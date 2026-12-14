@@ -25,6 +25,7 @@ use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Sub
 use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
 use yw_domain::ready::Candidate;
 use yw_domain::session::HostName;
+use yw_domain::settings::TrackerSettings;
 use yw_domain::wide::WideAsk;
 
 use crate::token::{TokenHash, TokenPrefix};
@@ -238,6 +239,9 @@ pub struct ItemRecord {
     pub source: Option<SourceId>,
     /// Who created it.
     pub created_by: MemberId,
+    /// The login its issue was opened under on the tracker, when it was made from an issue that
+    /// someone who is no member opened: it is then created by the tracker's reader.
+    pub tracker_author: Option<ExternalLogin>,
     /// When it was created.
     pub created_at: OffsetDateTime,
 }
@@ -271,6 +275,7 @@ impl ItemRecord {
             closed: false,
             source: None,
             created_by,
+            tracker_author: None,
             created_at,
         }
     }
@@ -280,12 +285,23 @@ impl ItemRecord {
         matches!(self.status, ItemStatus::Done | ItemStatus::Dropped)
     }
 
-    /// How a claim may be made on the item, given where it stands and what its tracker says.
+    /// How a claim may be made on the item, given where it stands and what its tracker says. A
+    /// tracker reports the item's state when an importer lists it, or when its reference names an
+    /// issue of a repository `tracker` reads, whoever opened that issue.
     ///
     /// # Errors
     /// [`ItemShut`] when the item is done or dropped and no tracker has it open.
-    pub const fn claim_opening(&self) -> Result<ClaimOpening, ItemShut> {
-        claim_opening(self.status, self.source.is_some(), self.closed)
+    pub fn claim_opening(
+        &self,
+        tracker: Option<&TrackerSettings>,
+    ) -> Result<ClaimOpening, ItemShut> {
+        let read = tracker.is_some_and(|tracker| {
+            tracker
+                .publication(self.external_ref.as_ref())
+                .issue()
+                .is_some()
+        });
+        claim_opening(self.status, self.source.is_some() || read, self.closed)
     }
 
     /// The facts an importer supplies about the item.
@@ -731,6 +747,58 @@ mod tests {
             last_seen: OffsetDateTime::UNIX_EPOCH,
             ended_at: None,
         }
+    }
+
+    fn done_item(reference: &str) -> ItemRecord {
+        let mut item = ItemRecord::new(
+            ItemId(4),
+            Some(ExternalRef::parse(reference).unwrap()),
+            Title::parse("Refund rounding").unwrap(),
+            ItemRepository::Unnamed,
+            MemberId(11),
+            OffsetDateTime::UNIX_EPOCH,
+        );
+        item.status = ItemStatus::Done;
+        item
+    }
+
+    #[test]
+    fn a_done_item_comes_back_only_when_a_repository_the_tracker_reads_holds_its_open_issue() {
+        let document: yw_domain::settings::SettingsDocument = serde_json::from_str(
+            r#"{
+                "repos": [{"id": "widgets", "remote": "https://github.com/acme/widgets"}],
+                "tracker": {"kind": "github",
+                            "board": {"owner": "acme", "number": 3, "owner_type": "organization"},
+                            "repos": ["acme/widgets"], "default_repo": "acme/widgets",
+                            "reader": "alice"}
+            }"#,
+        )
+        .unwrap();
+        let settings = yw_domain::settings::ProjectSettings::parse(
+            &document,
+            &yw_domain::hot_rule::HotRuleRegistry::standard(),
+        )
+        .unwrap();
+        let tracker = settings.tracker();
+        let shut = Err(ItemShut {
+            status: ItemStatus::Done,
+        });
+        let rows = [
+            ("gh:acme/widgets#7", tracker, Ok(ClaimOpening::Reopens)),
+            ("gh:acme/gadgets#7", tracker, shut),
+            ("gh:acme/widgets#7", None, shut),
+        ];
+        for (reference, tracker, expected) in rows {
+            assert_eq!(
+                done_item(reference).claim_opening(tracker),
+                expected,
+                "{reference}, tracker {}",
+                tracker.is_some()
+            );
+        }
+        let mut closed = done_item("gh:acme/widgets#7");
+        closed.closed = true;
+        assert_eq!(closed.claim_opening(tracker), shut);
     }
 
     #[test]

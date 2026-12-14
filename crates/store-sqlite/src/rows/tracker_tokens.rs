@@ -6,7 +6,7 @@ use sqlx::sqlite::SqliteRow;
 use time::OffsetDateTime;
 
 use yw_app::ports::{
-    KeyId, RefusedReason, SealedToken, StoreResult, StoredTrackerToken, TokenRefusal,
+    KeyId, RefusedReason, SealedToken, StoreResult, StoredTrackerToken, TokenRefusal, TokenStamp,
     TrackerTokenRows,
 };
 use yw_domain::ids::{MemberId, ProjectId};
@@ -166,16 +166,18 @@ impl TrackerTokenRows for SqliteTx {
         &mut self,
         project: ProjectId,
         member: MemberId,
+        used: &TokenStamp,
         refusal: &TokenRefusal,
     ) -> StoreResult<bool> {
         let statement = sqlx::query(
             "UPDATE tracker_tokens SET refused_at = ?3, refused_reason = ?4 \
-             WHERE project_id = ?1 AND member_id = ?2 AND refused_at IS NULL",
+             WHERE project_id = ?1 AND member_id = ?2 AND nonce = ?5 AND refused_at IS NULL",
         )
         .bind(int(project.get())?)
         .bind(int(member.get())?)
         .bind(nanos(refusal.at)?)
-        .bind(refusal.reason.key());
+        .bind(refusal.reason.key())
+        .bind(used.nonce().to_vec());
         Ok(self.run(statement).await? > 0)
     }
 

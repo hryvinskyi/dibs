@@ -9,8 +9,8 @@ use time::OffsetDateTime;
 use yw_app::ports::{PassRecord, StoreResult, TrackerStateRows};
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
 use yw_domain::tracker::{
-    BoardFieldName, ColumnName, PassStop, RowProjection, StopReason, TokenAllowance, TrackerPass,
-    WrittenRow,
+    AllowanceLeft, BoardFieldName, ColumnName, PassStop, RowProjection, StopReason, TokenAllowance,
+    TrackerPass, WrittenRow,
 };
 
 use crate::SqliteTx;
@@ -29,9 +29,14 @@ fn allowance(row: &SqliteRow) -> StoreResult<TokenAllowance> {
         member: MemberId(f.number("member_id")?),
         paused_until: f.opt_time("paused_until")?,
         pause_repeats: u32::try_from(repeats).map_err(|_| f.bad("pause_repeats", repeats))?,
-        rest_remaining: opt_small(&f, "rest_remaining")?,
-        graphql_remaining: opt_small(&f, "graphql_remaining")?,
-        reset_at: f.opt_time("reset_at")?,
+        rest: AllowanceLeft {
+            remaining: opt_small(&f, "rest_remaining")?,
+            reset_at: f.opt_time("rest_reset_at")?,
+        },
+        graphql: AllowanceLeft {
+            remaining: opt_small(&f, "graphql_remaining")?,
+            reset_at: f.opt_time("graphql_reset_at")?,
+        },
     })
 }
 
@@ -65,8 +70,8 @@ impl TrackerStateRows for SqliteTx {
         member: MemberId,
     ) -> StoreResult<Option<TokenAllowance>> {
         let statement = sqlx::query(
-            "SELECT member_id, paused_until, pause_repeats, rest_remaining, graphql_remaining, \
-             reset_at FROM tracker_token_state WHERE project_id = ?1 AND member_id = ?2",
+            "SELECT member_id, paused_until, pause_repeats, rest_remaining, rest_reset_at, \
+             graphql_remaining, graphql_reset_at FROM tracker_token_state WHERE project_id = ?1 AND member_id = ?2",
         )
         .bind(int(project.get())?)
         .bind(int(member.get())?);
@@ -79,8 +84,8 @@ impl TrackerStateRows for SqliteTx {
 
     async fn tracker_allowances(&mut self, project: ProjectId) -> StoreResult<Vec<TokenAllowance>> {
         let statement = sqlx::query(
-            "SELECT member_id, paused_until, pause_repeats, rest_remaining, graphql_remaining, \
-             reset_at FROM tracker_token_state WHERE project_id = ?1 ORDER BY member_id",
+            "SELECT member_id, paused_until, pause_repeats, rest_remaining, rest_reset_at, \
+             graphql_remaining, graphql_reset_at FROM tracker_token_state WHERE project_id = ?1 ORDER BY member_id",
         )
         .bind(int(project.get())?);
         self.all(statement).await?.iter().map(allowance).collect()
@@ -93,19 +98,22 @@ impl TrackerStateRows for SqliteTx {
     ) -> StoreResult<()> {
         let statement = sqlx::query(
             "INSERT INTO tracker_token_state (project_id, member_id, paused_until, pause_repeats, \
-             rest_remaining, graphql_remaining, reset_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+             rest_remaining, rest_reset_at, graphql_remaining, graphql_reset_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
              ON CONFLICT (project_id, member_id) DO UPDATE SET \
              paused_until = excluded.paused_until, pause_repeats = excluded.pause_repeats, \
-             rest_remaining = excluded.rest_remaining, \
-             graphql_remaining = excluded.graphql_remaining, reset_at = excluded.reset_at",
+             rest_remaining = excluded.rest_remaining, rest_reset_at = excluded.rest_reset_at, \
+             graphql_remaining = excluded.graphql_remaining, \
+             graphql_reset_at = excluded.graphql_reset_at",
         )
         .bind(int(project.get())?)
         .bind(int(allowance.member.get())?)
         .bind(opt_nanos(allowance.paused_until)?)
         .bind(i64::from(allowance.pause_repeats))
-        .bind(allowance.rest_remaining.map(i64::from))
-        .bind(allowance.graphql_remaining.map(i64::from))
-        .bind(opt_nanos(allowance.reset_at)?);
+        .bind(allowance.rest.remaining.map(i64::from))
+        .bind(opt_nanos(allowance.rest.reset_at)?)
+        .bind(allowance.graphql.remaining.map(i64::from))
+        .bind(opt_nanos(allowance.graphql.reset_at)?);
         self.run(statement).await?;
         Ok(())
     }

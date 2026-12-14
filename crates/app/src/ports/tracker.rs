@@ -92,6 +92,37 @@ pub struct SealedToken {
     pub ciphertext: Vec<u8>,
 }
 
+/// Which stored token a call ran under: the nonce it was sealed with, drawn fresh for every seal,
+/// so a token stored in its place is told apart from it. It holds nothing of the token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TokenStamp(Vec<u8>);
+
+impl TokenStamp {
+    /// The stamp of the token `sealed` holds.
+    pub fn of(sealed: &SealedToken) -> Self {
+        Self(sealed.nonce.clone())
+    }
+
+    /// The stamp of the token sealed with `nonce`.
+    pub const fn from_nonce(nonce: Vec<u8>) -> Self {
+        Self(nonce)
+    }
+
+    /// The nonce.
+    pub fn nonce(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// A member's usable token, with the stamp of the stored token it was opened from.
+#[derive(Debug, Clone)]
+pub struct UsableToken {
+    /// The token.
+    pub token: TrackerToken,
+    /// Which stored token it is.
+    pub stamp: TokenStamp,
+}
+
 /// Why a token could not be sealed.
 #[derive(Debug, Error)]
 #[error("the token could not be encrypted")]
@@ -249,12 +280,14 @@ pub trait TrackerTokenRows: Send {
         member: MemberId,
         at: OffsetDateTime,
     ) -> StoreResult<()>;
-    /// Marks the member's token not usable; `true` only when it was usable until now. A token
-    /// refused before keeps its first refusal.
+    /// Marks the member's token not usable, when it is still the one `used` stamps; `true` only
+    /// when it was usable until now. A token refused before keeps its first refusal, and one stored
+    /// in its place is left as it is.
     async fn mark_tracker_token_refused(
         &mut self,
         project: ProjectId,
         member: MemberId,
+        used: &TokenStamp,
         refusal: &TokenRefusal,
     ) -> StoreResult<bool>;
     /// Deletes the member's token; `true` when there was one.
@@ -279,17 +312,17 @@ pub enum CredentialsError {
 /// The tokens yw acts on the tracker with, in each member's name.
 #[async_trait]
 pub trait TrackerCredentials: Send + Sync {
-    /// The member's usable token: `None` when the server keeps no tokens, the member stores none,
-    /// or theirs was refused or does not open. A token found not to open is marked so, and its
-    /// member told, the first time.
+    /// The member's usable token, with the stamp of the stored token it is: `None` when the server
+    /// keeps no tokens, the member stores none, or theirs was refused or does not open. A token
+    /// found not to open is marked so, and its member told, the first time.
     ///
     /// # Errors
     /// [`CredentialsError`] when the store fails or the member cannot be told.
-    async fn token_for(
+    async fn usable_token(
         &self,
         project: ProjectId,
         member: MemberId,
-    ) -> Result<Option<TrackerToken>, CredentialsError>;
+    ) -> Result<Option<UsableToken>, CredentialsError>;
 
     /// The tracker's login the member's stored token signs in as, usable or not.
     ///
@@ -301,15 +334,17 @@ pub trait TrackerCredentials: Send + Sync {
         member: MemberId,
     ) -> Result<Option<ExternalLogin>, CredentialsError>;
 
-    /// Marks the member's token not usable, for `reason`; the first time, yw tells the member in
-    /// one message. Storing a new token clears it.
+    /// Marks the member's token not usable, for `reason`, when it is still the stored token `used`
+    /// stamps, the one the refused call ran under; a token the member stored since is left usable.
+    /// The first time, yw tells the member in one message. Storing a new token clears it.
     ///
     /// # Errors
     /// [`CredentialsError`] when the store fails or the member cannot be told.
-    async fn mark_refused(
+    async fn mark_token_refused(
         &self,
         project: ProjectId,
         member: MemberId,
+        used: &TokenStamp,
         at: OffsetDateTime,
         reason: RefusedReason,
     ) -> Result<(), CredentialsError>;

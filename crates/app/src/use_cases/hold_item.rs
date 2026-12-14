@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use yw_domain::ids::{HoldId, ItemId};
 use yw_domain::item::{
-    Hold, HoldKind, HoldText, NeedsPerson, Reaches, UntilCommit, WaitFor, wait_for,
+    Hold, HoldKind, HoldText, ItemError, NeedsPerson, Reaches, UntilCommit, WaitFor, wait_for,
 };
 
 use crate::actor::Actor;
@@ -64,8 +64,9 @@ pub enum HoldMade {
 
 /// Holds an item until another item's pull request is merged or its work deployed, a commit is
 /// deployed, or a person lifts the hold. Asked to wait until another item is done, it records a
-/// dependency instead. A hold sent with a key the project already stores answers that hold and
-/// changes nothing.
+/// dependency instead; asked to wait for an item that already got as far as the hold asks, it
+/// refuses, since no fact still to come would lift that hold. A hold sent with a key the project
+/// already stores answers that hold and changes nothing.
 pub struct HoldItem {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -89,7 +90,8 @@ impl HoldItem {
     /// # Errors
     /// [`AppError::Forbidden`] for an integration, or for a key given by a member who is not an
     /// admin; [`AppError::NotFound`] for an unknown item; [`AppError::Dependency`] for a
-    /// dependency that would close a cycle; [`AppError::Store`] when the store fails.
+    /// dependency that would close a cycle; [`AppError::Item`] for a hold on an item that already
+    /// got as far as it asks; [`AppError::Store`] when the store fails.
     pub async fn execute(&self, actor: &Actor, input: HoldItemInput) -> Result<HoldMade, AppError> {
         actor.require_person()?;
         if input.source_key.is_some() {
@@ -119,6 +121,17 @@ impl HoldItem {
                             record_dependency(&mut work, actor.member, held, awaited, now).await?;
                         work.commit(&*self.notifier).await?;
                         return Ok(HoldMade::Dependency(Box::new(change)));
+                    }
+                    WaitFor::Hold(HoldKind::UntilItem(until)) => {
+                        let merged = work.computed_links(project, awaited.id).await?.merged();
+                        if until.already_met(awaited.status, &merged) {
+                            return Err(ItemError::HoldAlreadyMet {
+                                item: until.item,
+                                reaches: until.reaches,
+                            }
+                            .into());
+                        }
+                        HoldKind::UntilItem(until)
                     }
                     WaitFor::Hold(kind) => kind,
                 }

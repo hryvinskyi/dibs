@@ -1,7 +1,7 @@
 //! The commit status the server decides, written on the head of each open pull request of one
 //! repository that a member opened, and the statuses it no longer stands behind taken back.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -17,6 +17,7 @@ use super::Forge;
 use super::record::answered;
 use crate::error::AppError;
 use crate::ports::{SeenPull, TrackerError, WrittenStatus};
+use crate::use_cases::reader_pass::logins::Logins;
 use crate::use_cases::reader_pass::{PassRun, PassStep, StepFault, StepResult};
 use crate::use_cases::review::ReadPrStatus;
 use crate::use_cases::slots::Scene;
@@ -71,13 +72,7 @@ impl<'a> StatusesStep<'a> {
         let forge = self.forge;
         let now = forge.clock.now();
         let mut work = Work::begin_unattended(&*forge.store, run.project).await?;
-        let logins: BTreeSet<_> = work
-            .members(run.project)
-            .await?
-            .into_iter()
-            .filter(|member| member.is_present())
-            .filter_map(|member| member.external_login)
-            .collect();
+        let logins = Logins::of(&work.members(run.project).await?);
         let pulls = work
             .open_forge_pulls(run.project, &self.tracked.repo)
             .await?;
@@ -90,7 +85,7 @@ impl<'a> StatusesStep<'a> {
                 .pull
                 .author
                 .as_ref()
-                .is_some_and(|author| logins.contains(author));
+                .is_some_and(|author| logins.member(author).is_some());
             let status = if by_member {
                 let base = &seen.pull.base_ref;
                 if let Some(answer) = answers.get(base) {

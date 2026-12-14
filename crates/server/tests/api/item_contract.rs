@@ -340,6 +340,33 @@ async fn a_hold_for_a_person_keeps_the_item_from_the_ready_list_until_a_member_l
 }
 
 #[tokio::test]
+async fn a_hold_until_an_item_that_already_got_there_conflicts() {
+    let team = Team::new().await;
+    let awaited = team.world.item(&team.alice, None, "Old idea").await;
+    let held = team.world.item(&team.alice, None, "Refund rounding").await;
+    let dropped = team
+        .world
+        .post(
+            &team.bob,
+            &format!("/v1/items/{awaited}/drop"),
+            json!({"reason": "nobody needs it"}),
+        )
+        .await;
+    assert_eq!(dropped.status, StatusCode::OK, "{}", dropped.body);
+
+    let refused = team
+        .world
+        .post(
+            &team.bob,
+            &format!("/v1/items/{held}/holds"),
+            json!({"until": {"kind": "until_item", "item": awaited, "reaches": "merged"},
+                   "text": "needs the old idea merged"}),
+        )
+        .await;
+    assert_error(&refused, StatusCode::CONFLICT, "hold_already_met");
+}
+
+#[tokio::test]
 async fn waiting_until_another_item_is_done_is_recorded_as_a_dependency_and_said_so() {
     let team = Team::new().await;
     let first = team.world.item(&team.alice, None, "Rate table").await;

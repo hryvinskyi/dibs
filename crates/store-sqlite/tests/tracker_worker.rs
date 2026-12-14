@@ -23,12 +23,14 @@ mod tracker_worker {
     use yw_domain::member::{DisplayName, Role};
     use yw_domain::project::ProjectSlug;
     use yw_domain::settings::SettingsDocument;
-    use yw_domain::tracker::{Action, ActionKind, ActionState, TokenAllowance, TrackerPass};
+    use yw_domain::tracker::{
+        Action, ActionKind, ActionState, AllowanceLeft, TokenAllowance, TrackerPass,
+    };
     use yw_store_sqlite::SqliteStore;
     use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
 
-    const ALICE_TOKEN: &str = "ghp_tpYlSXpfKtHFvUCsMehGAkWvjFAcQeWJKYuv";
-    const BOB_TOKEN: &str = "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn";
+    const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
+    const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
 
     /// A project of one tracked repository, `acme/widgets`, whose board maps every column, with
     /// alice its reader and issues opened only when a member asks.
@@ -274,8 +276,10 @@ mod tracker_worker {
         tx.put_tracker_allowance(
             world.project(),
             &TokenAllowance {
-                graphql_remaining: Some(499),
-                reset_at: Some(now + Duration::minutes(30)),
+                graphql: AllowanceLeft {
+                    remaining: Some(499),
+                    reset_at: Some(now + Duration::minutes(30)),
+                },
                 ..TokenAllowance::fresh(world.alice.member)
             },
         )
@@ -352,39 +356,61 @@ mod tracker_worker {
     }
 
     #[tokio::test]
-    async fn a_write_a_crash_left_running_is_looked_for_before_it_is_made_again() {
-        let world = World::new().await;
-        let item = world.published().await;
-        world.note(&world.bob, item, "Bob's.").await;
-        let mut tx = world.store.begin().await.unwrap();
-        let mut running = world.comment_actions(item).await.remove(0);
-        let version = running.version;
-        running.start(world.fakes.clock.now()).unwrap();
-        assert!(
-            tx.update_tracker_action(world.project(), &running, version)
-                .await
-                .unwrap()
-        );
-        tx.commit().await.unwrap();
+    async fn a_write_a_crash_left_running_is_looked_for_before_it_is_made_again_even_after_it_waited_for_a_token()
+     {
+        for waits in [false, true] {
+            let world = World::new().await;
+            let item = world.published().await;
+            world.note(&world.bob, item, "Bob's.").await;
+            let mut tx = world.store.begin().await.unwrap();
+            let mut running = world.comment_actions(item).await.remove(0);
+            let version = running.version;
+            running.start(world.fakes.clock.now()).unwrap();
+            assert!(
+                tx.update_tracker_action(world.project(), &running, version)
+                    .await
+                    .unwrap()
+            );
+            tx.commit().await.unwrap();
+            if waits {
+                world
+                    .app
+                    .clear_tracker_token
+                    .execute(&world.bob)
+                    .await
+                    .unwrap();
+                world.pass().await;
+                assert_eq!(
+                    world.comment_actions(item).await[0].state,
+                    ActionState::WaitingForToken
+                );
+                world
+                    .app
+                    .set_tracker_token
+                    .execute(&world.bob, TrackerToken::parse(BOB_TOKEN).unwrap())
+                    .await
+                    .unwrap();
+            }
 
-        world.pass().await;
+            world.pass().await;
 
-        let calls: Vec<&'static str> = world
-            .fakes
-            .tracker
-            .calls()
-            .into_iter()
-            .filter_map(|call| match call {
-                TrackerCall::FindMarkedComment { .. } => Some("find"),
-                TrackerCall::Comment { .. } => Some("post"),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(calls, ["find", "post"]);
-        assert_eq!(
-            world.comment_actions(item).await[0].state,
-            ActionState::Done
-        );
+            let calls: Vec<&'static str> = world
+                .fakes
+                .tracker
+                .calls()
+                .into_iter()
+                .filter_map(|call| match call {
+                    TrackerCall::FindMarkedComment { .. } => Some("find"),
+                    TrackerCall::Comment { .. } => Some("post"),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(calls, ["find", "post"], "waited for a token: {waits}");
+            assert_eq!(
+                world.comment_actions(item).await[0].state,
+                ActionState::Done
+            );
+        }
     }
 
     #[tokio::test]

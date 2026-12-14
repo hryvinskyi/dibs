@@ -2,8 +2,10 @@
 //! choosing, for the worker to post under their own token.
 //!
 //! The comment stands for no item: it names its repository, which must be one the tracker
-//! settings list, and its number. A key names one comment of the project: filing it again
-//! answers the comment filed first, so a filing whose answer was lost may be sent again. The
+//! settings list, and its number. A key names one comment of the project: the same member filing
+//! it again on the same issue or pull request is answered the comment filed first, whatever the
+//! text, so a filing whose answer was lost may be sent again; any other filing under a key taken
+//! is refused, never answered as if its comment were filed. The
 //! posted text ends with a marker naming the key, by which a retry finds a comment an earlier
 //! attempt posted, so the issue or pull request shows it once.
 
@@ -63,12 +65,14 @@ impl FileTrackerComment {
         }
     }
 
-    /// Files the comment, or answers the one filed under its key before.
+    /// Files the comment, or answers the one the same member filed under its key before on the
+    /// same issue or pull request.
     ///
     /// # Errors
     /// [`TrackerRefused::Off`] when the project names no tracker; [`TrackerRefused::UnknownRepo`]
-    /// for a repository the tracker settings do not list; [`AppError::Store`] when the store
-    /// fails.
+    /// for a repository the tracker settings do not list; [`TrackerRefused::KeyTaken`] when the
+    /// key names a comment of another member or on another issue or pull request;
+    /// [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -85,14 +89,17 @@ impl FileTrackerComment {
         {
             return Err(TrackerRefused::UnknownRepo { repo: input.repo }.into());
         }
+        let target = ActionOn::Target(ActionTarget {
+            repo: input.repo,
+            number: input.number,
+        });
         if let Some(filed) = work.tracker_action_by_key(project, &input.key).await? {
-            return self.answer(work, filed, false).await;
+            return self
+                .answer_same(work, actor, &target, &input.key, filed)
+                .await;
         }
         let action = NewAction {
-            on: ActionOn::Target(ActionTarget {
-                repo: input.repo,
-                number: input.number,
-            }),
+            on: target.clone(),
             key: Some(input.key.clone()),
             author: Some(actor.member),
             payload: ActionPayload::Comment(Comment {
@@ -107,7 +114,7 @@ impl FileTrackerComment {
             Ok(Enqueued::Inserted(id) | Enqueued::Merged(id)) => id,
             Err(AppError::Store(StoreError::Duplicate)) => {
                 drop(work);
-                return self.again(actor, &input.key).await;
+                return self.again(actor, &target, &input.key).await;
             }
             Err(error) => return Err(error),
         };
@@ -119,8 +126,14 @@ impl FileTrackerComment {
         self.answer(work, filed, true).await
     }
 
-    /// Answers the comment another filing under `key` made while this one filed.
-    async fn again(&self, actor: &Actor, key: &CommentKey) -> Result<FiledComment, AppError> {
+    /// Answers the comment another filing under `key` made while this one filed, when it is the
+    /// same filing.
+    async fn again(
+        &self,
+        actor: &Actor,
+        target: &ActionOn,
+        key: &CommentKey,
+    ) -> Result<FiledComment, AppError> {
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let filed = work
             .tracker_action_by_key(actor.project, key)
@@ -130,6 +143,22 @@ impl FileTrackerComment {
                     what: format!("the tracker action filed under {key} is gone"),
                 })
             })?;
+        self.answer_same(work, actor, target, key, filed).await
+    }
+
+    /// Answers `filed`, the comment filed under `key` before, when the caller filed it on
+    /// `target`; refuses any other filing under the key.
+    async fn answer_same(
+        &self,
+        work: Work,
+        actor: &Actor,
+        target: &ActionOn,
+        key: &CommentKey,
+        filed: yw_domain::tracker::Action,
+    ) -> Result<FiledComment, AppError> {
+        if filed.author != Some(actor.member) || filed.on != *target {
+            return Err(TrackerRefused::KeyTaken { key: key.clone() }.into());
+        }
         self.answer(work, filed, false).await
     }
 

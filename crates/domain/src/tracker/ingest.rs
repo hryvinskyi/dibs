@@ -7,6 +7,7 @@ use super::board::{OptionMatch, match_option};
 use super::values::{ITEM_MARKER_START as MARKER_START, KEYED_MARKER_START};
 use crate::ids::ItemId;
 use crate::item::{NoteText, Severity, Stage, Summary, Title};
+use crate::member::ExternalLogin;
 use crate::settings::Columns;
 use crate::tracker::IssueNumber;
 
@@ -58,9 +59,21 @@ fn cleaned(text: &str, kept: &[char]) -> String {
         .collect()
 }
 
-/// The item whose issue marker `body` carries: the one yw writes into the issues it opens,
-/// `<!-- yw item <id> -->`. A comment's marker, which names more than the item, names none.
-pub fn marked_item(body: &str) -> Option<ItemId> {
+/// The item an issue whose text is `body`, opened by `author`, is the issue of: the one whose
+/// marker the body carries, `<!-- yw item <id> -->` as yw writes it into the issues it opens, when
+/// one of `filers`, the logins yw opens issues under, opened it. GitHub tells logins apart by their
+/// letters, never by their case. An issue anyone else opened, or whose account is gone, is no
+/// item's issue whatever it carries; and a comment's marker, which names more than the item, names
+/// none.
+pub fn marked_item(
+    body: &str,
+    author: Option<&ExternalLogin>,
+    filers: &[ExternalLogin],
+) -> Option<ItemId> {
+    let author = author?;
+    if !filers.iter().any(|filer| filer.is_same_as(author)) {
+        return None;
+    }
     body.match_indices(MARKER_START).find_map(|(at, _)| {
         let rest = &body[at + MARKER_START.len()..];
         let (id, _) = rest.split_once(" -->")?;

@@ -356,8 +356,9 @@ pub trait ItemAggregateRows: Send {
         id: ItemId,
     ) -> StoreResult<Option<ItemState>>;
     /// Stores what `state` holds over the stored item of its id: its fields, status, rank and
-    /// stage, and its holds — a hold it no longer holds goes, a new one is added. Its reference,
-    /// repository, creation, tracker facts and evidence are left as they are.
+    /// stage, and its holds — a hold it no longer holds goes, a new one is added, and one whose kind
+    /// changed waits for what its kind now names. Its reference, repository, creation, tracker facts
+    /// and evidence are left as they are.
     async fn save_item_state(&mut self, project: ProjectId, state: &ItemState) -> StoreResult<()>;
     /// The stage of the item of this id.
     async fn item_stage(&mut self, project: ProjectId, id: ItemId) -> StoreResult<Option<Stage>>;

@@ -27,6 +27,7 @@ fn item() -> ItemView {
         closed: false,
         source: None,
         created_by: handle("alice"),
+        tracker_author: None,
         created_at: datetime!(2026-03-02 09:00:00 UTC),
     }
 }

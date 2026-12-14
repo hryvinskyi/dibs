@@ -1,6 +1,6 @@
 //! What the reading of the tracker found: deployments seen, answers of whether one commit
-//! contains another, merged pull requests with their merge commits, and the environments each
-//! commit reached.
+//! contains another, merged pull requests with their merge commits or when the tracker last
+//! refused to show them, and the environments each commit reached.
 
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
@@ -15,7 +15,7 @@ use yw_domain::item::Environment;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
 use crate::SqliteTx;
-use crate::codec::{Fields, int, nanos};
+use crate::codec::{Fields, int, nanos, opt_nanos};
 
 /// The columns a deployment is read from.
 macro_rules! deployment_columns {
@@ -27,7 +27,7 @@ macro_rules! deployment_columns {
 /// The columns a pull request is read from.
 macro_rules! pull_columns {
     () => {
-        "repo, number, item_id, merge_commit, etag"
+        "repo, number, item_id, merge_commit, etag, unread_at"
     };
 }
 
@@ -75,6 +75,7 @@ fn pull(row: &SqliteRow) -> StoreResult<MergedPull> {
         item: ItemId(f.number("item_id")?),
         merge_commit: f.opt_parse("merge_commit", CommitSha::parse)?,
         etag: f.opt_parse("etag", Etag::parse)?,
+        unread_at: f.opt_time("unread_at")?,
     })
 }
 
@@ -248,10 +249,11 @@ impl TrackerIngestRows for SqliteTx {
         merged: &MergedPull,
     ) -> StoreResult<()> {
         let statement = sqlx::query(
-            "INSERT INTO tracker_pulls (project_id, repo, number, item_id, merge_commit, etag) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (project_id, repo, number) DO UPDATE \
+            "INSERT INTO tracker_pulls (project_id, repo, number, item_id, merge_commit, etag, \
+             unread_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+             ON CONFLICT (project_id, repo, number) DO UPDATE \
              SET item_id = excluded.item_id, merge_commit = excluded.merge_commit, \
-             etag = excluded.etag",
+             etag = excluded.etag, unread_at = excluded.unread_at",
         )
         .bind(int(project.get())?)
         .bind(merged.repo.as_str().to_owned())
@@ -263,9 +265,27 @@ impl TrackerIngestRows for SqliteTx {
                 .as_ref()
                 .map(|sha| sha.as_str().to_owned()),
         )
-        .bind(merged.etag.as_ref().map(|etag| etag.as_str().to_owned()));
+        .bind(merged.etag.as_ref().map(|etag| etag.as_str().to_owned()))
+        .bind(opt_nanos(merged.unread_at)?);
         self.run(statement).await?;
         Ok(())
+    }
+
+    async fn unread_tracker_pulls(
+        &mut self,
+        project: ProjectId,
+        limit: usize,
+    ) -> StoreResult<Vec<MergedPull>> {
+        let sql = concat!(
+            "SELECT ",
+            pull_columns!(),
+            " FROM tracker_pulls WHERE project_id = ?1 AND unread_at IS NOT NULL \
+             ORDER BY unread_at, repo, number LIMIT ?2"
+        );
+        let statement = sqlx::query(sql)
+            .bind(int(project.get())?)
+            .bind(i64::try_from(limit).unwrap_or(i64::MAX));
+        self.all(statement).await?.iter().map(pull).collect()
     }
 
     async fn tracker_pulls_of(

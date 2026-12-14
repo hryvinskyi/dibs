@@ -8,7 +8,9 @@ use std::time::Duration;
 use yw_app::ports::{NewIssue, Tracker, TrackerError};
 use yw_domain::ids::ItemId;
 use yw_domain::item::Title;
-use yw_domain::tracker::{CloseReason, CommentMarker, IssueBody, IssueNumber, issue_marker};
+use yw_domain::tracker::{
+    AllowanceLeft, CloseReason, CommentMarker, IssueBody, IssueNumber, issue_marker,
+};
 
 use crate::support::{ALICE, BOB, GitHub, NOW, REPO, at, login, repo, token};
 
@@ -166,7 +168,7 @@ async fn a_comment_that_landed_without_an_answer_is_found_so_the_retry_posts_not
     let marker = CommentMarker::close(ItemId(12));
     let before = github
         .tracker
-        .find_marked_comment(&token(ALICE), &at(1), &marker)
+        .find_marked_comment(&token(ALICE), &at(1), &marker, &login("alice"))
         .await;
     assert_eq!(before, Ok(false));
     github.fake.stall_next_write(Duration::from_secs(2));
@@ -177,7 +179,7 @@ async fn a_comment_that_landed_without_an_answer_is_found_so_the_retry_posts_not
     assert_eq!(first, Err(TrackerError::TimedOut));
     let landed = github
         .tracker
-        .find_marked_comment(&token(ALICE), &at(1), &marker)
+        .find_marked_comment(&token(ALICE), &at(1), &marker, &login("alice"))
         .await
         .unwrap();
     if !landed {
@@ -193,6 +195,33 @@ async fn a_comment_that_landed_without_an_answer_is_found_so_the_retry_posts_not
         comments[0].body,
         "Fixed on staging.\n\n<!-- yw item 12 close -->"
     );
+}
+
+#[tokio::test]
+async fn a_marked_comment_counts_only_when_the_login_looked_for_wrote_it() {
+    let github = GitHub::new();
+    github.fake.open_issue(REPO, "alice", "Fix it", "");
+    let marker = CommentMarker::close(ItemId(12));
+    github.fake.comment_as(
+        REPO,
+        1,
+        "mallory",
+        &format!("Moved elsewhere.\n\n{}", marker.as_str()),
+    );
+    let as_alice = github
+        .tracker
+        .find_marked_comment(&token(ALICE), &at(1), &marker, &login("alice"))
+        .await;
+    let as_mallory = github
+        .tracker
+        .find_marked_comment(&token(ALICE), &at(1), &marker, &login("mallory"))
+        .await;
+    assert_eq!(
+        as_alice,
+        Ok(false),
+        "another login's comment is not alice's"
+    );
+    assert_eq!(as_mallory, Ok(true));
 }
 
 #[tokio::test]
@@ -261,6 +290,6 @@ async fn a_posted_comment_answers_what_github_said_is_left_of_the_tokens_allowan
         )
         .await
         .unwrap();
-    assert_eq!(posted.allowance.rest_remaining, Some(4999));
-    assert_eq!(posted.allowance.graphql_remaining, None);
+    assert_eq!(posted.allowance.rest.remaining, Some(4999));
+    assert_eq!(posted.allowance.graphql, AllowanceLeft::UNSAID);
 }

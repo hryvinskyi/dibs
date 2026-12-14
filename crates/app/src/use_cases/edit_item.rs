@@ -6,15 +6,17 @@ use yw_domain::event::EventKind;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{
-    ChangeReason, FieldChange, FieldEdit, ItemChanges, ItemState, Listed, NameList, Priority,
-    Severity, Summary, Title,
+    ChangeReason, FieldChange, FieldEdit, ItemChanges, ItemField, ItemState, Listed, NameList,
+    Priority, Severity, Summary, Title,
 };
 use yw_domain::settings::ItemLists;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
+use crate::outbox;
 use crate::ports::{Clock, EventNotifier, Store};
+use crate::publishing::{Plan, Publisher};
 use crate::work::Work;
 
 /// The fields a member asks to change, by the names a person gives the listed ones; a field left
@@ -97,11 +99,17 @@ pub struct EditedItem {
 /// it, and a change naming any other is refused whole before anything is written. Every field
 /// that changes is recorded in one change carrying the member, the reason and each value before
 /// and after; an edit that changes nothing records nothing.
+///
+/// In a project that writes to a tracker, an edit that changes an unpublished item's severity
+/// asks the project's rule for publishing again, as the item's creation did: when the rule
+/// publishes it now, its opening is filed for the worker in the edit's transaction, and the
+/// tracker is not asked while the member waits.
 pub struct EditItem {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
     notifier: Arc<dyn EventNotifier>,
     hot_rules: Arc<HotRuleRegistry>,
+    publisher: Publisher,
 }
 
 impl EditItem {
@@ -112,6 +120,7 @@ impl EditItem {
             clock: deps.clock.clone(),
             notifier: deps.notifier.clone(),
             hot_rules: deps.hot_rules.clone(),
+            publisher: Publisher::new(deps),
         }
     }
 
@@ -143,6 +152,26 @@ impl EditItem {
             })
             .unwrap_or_default();
         work.save_item(&item, now, events).await?;
+        if changes
+            .iter()
+            .any(|change| change.field == ItemField::Severity)
+        {
+            let plan = self
+                .publisher
+                .plan(&mut work, actor, &settings, item.state(), false, false)
+                .await?;
+            if let Plan::Due(due) = plan {
+                outbox::open_later(
+                    &mut *work,
+                    actor.project,
+                    id,
+                    due.into_issue(),
+                    Some(actor.member),
+                    now,
+                )
+                .await?;
+            }
+        }
         work.commit(&*self.notifier).await?;
         Ok(EditedItem {
             state: item.into_state(),

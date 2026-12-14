@@ -57,15 +57,17 @@ CREATE TABLE tracker_cursors (
 ) STRICT;
 
 -- What the tracker last said of each member's token: the pause yw keeps before calling under it
--- again, how many pauses came in a row, and the allowance it said was left.
+-- again, how many pauses came in a row, and what each interface said was left of its allowance
+-- and when that allowance starts again.
 CREATE TABLE tracker_token_state (
     project_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
     paused_until INTEGER,
     pause_repeats INTEGER NOT NULL CHECK (pause_repeats >= 0),
     rest_remaining INTEGER,
+    rest_reset_at INTEGER,
     graphql_remaining INTEGER,
-    reset_at INTEGER,
+    graphql_reset_at INTEGER,
     PRIMARY KEY (project_id, member_id),
     FOREIGN KEY (project_id, member_id) REFERENCES members (project_id, id)
         DEFERRABLE INITIALLY DEFERRED

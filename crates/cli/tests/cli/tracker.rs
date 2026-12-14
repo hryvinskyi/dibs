@@ -6,8 +6,8 @@
 use crate::mcp::Mcp;
 use crate::support::{API_REMOTE, Setup, json, status, text};
 
-const BOB_TOKEN: &str = "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn";
-const ALICE_TOKEN: &str = "ghp_tpYlSXpfKtHFvUCsMehGAkWvjFAcQeWJKYuv";
+const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
+const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
 
 #[test]
 fn a_member_stores_the_token_piped_in_sees_its_login_and_scopes_and_clears_it() {

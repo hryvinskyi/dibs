@@ -8,7 +8,7 @@ use yw_domain::member::ExternalLogin;
 
 use super::*;
 
-const SECRET: &str = "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn";
+const SECRET: &str = "ghp_madeUpBobToken000000000000000000002";
 
 /// A runner that answers what the test scripted and remembers what it was asked to run.
 struct Scripted {

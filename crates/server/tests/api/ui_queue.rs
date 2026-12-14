@@ -1,4 +1,4 @@
-//! Queue (`/ui/queue`) through the real router: the ready tickets grouped by priority and those that
+//! Queue (`/ui/queue`) through the real router: the ready tickets in queue order and those that
 //! are not ready with their reasons, the cap on a group, the text filter and the narrowings to a
 //! claim's kept-out tickets and to an area, a ticket in the inspector with its command — printed as
 //! it is copied, quoted for a shell — and every reference a link, the claimed tickets that are not
@@ -186,8 +186,17 @@ fn inspector(page: &Page) -> &str {
 }
 
 #[tokio::test]
-async fn the_ready_tickets_are_grouped_by_priority_soonest_first_and_the_waiting_ones_come_last() {
+async fn the_ready_tickets_come_in_queue_order_whatever_their_priority_then_the_waiting_ones() {
     let seeded = Seeded::new().await;
+    let moved = seeded
+        .world
+        .post(
+            &seeded.alice,
+            &format!("/v1/items/{}/move", seeded.bold),
+            json!({"top": true, "reason": "the release needs it first"}),
+        )
+        .await;
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.body);
     let page = seeded.page("/ui/queue").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
     assert!(
@@ -206,23 +215,22 @@ async fn the_ready_tickets_are_grouped_by_priority_soonest_first_and_the_waiting
             .find(&format!(r#"<div class="grp">{text}"#))
             .unwrap_or_else(|| panic!("no group {text} in {}", page.text))
     };
-    let first = head(r#"<span class="pri pri--1">P1</span><b>Ready</b><span class="r">1</span>"#);
-    let second = head(r#"<span class="pri pri--2">P2</span><b>Ready</b><span class="r">1</span>"#);
-    let third = head(r#"<span class="pri pri--3">P3</span><b>Ready</b><span class="r">1</span>"#);
+    let ready = head(r#"<b>Ready</b><span class="r">3</span>"#);
     let waiting = head(r#"<b>Not ready</b><span class="r">2</span>"#);
-    assert!(
-        first < second && second < third && third < waiting,
-        "{}",
-        page.text
-    );
+    assert!(ready < waiting, "{}", page.text);
     let at = |id: u64| {
         page.text
             .find(&format!(r#"data-inspect href="/ui/queue/{id}""#))
             .unwrap()
     };
-    assert!(first < at(seeded.search) && at(seeded.search) < second);
-    assert!(second < at(seeded.plain) && at(seeded.plain) < third);
-    assert!(third < at(seeded.bold) && at(seeded.bold) < waiting);
+    assert!(
+        ready < at(seeded.bold)
+            && at(seeded.bold) < at(seeded.search)
+            && at(seeded.search) < at(seeded.plain)
+            && at(seeded.plain) < waiting,
+        "the priority 3 ticket moved to the top comes first: {}",
+        page.text
+    );
     assert!(waiting < at(seeded.touches) && at(seeded.touches) < at(seeded.blocked));
     assert_eq!(rows(&page, &seeded.queued()), seeded.queued());
     assert!(
@@ -294,7 +302,7 @@ async fn a_group_shows_its_first_twenty_five_rows_and_offers_all_of_them() {
     assert_eq!(rows(&page, &ids).len(), 25, "{}", page.text);
     assert!(
         page.text
-            .contains(r#"<span class="pri pri--4">P4</span><b>Ready</b><span class="r">30</span>"#),
+            .contains(r#"<div class="grp"><b>Ready</b><span class="r">30</span>"#),
         "{}",
         page.text
     );

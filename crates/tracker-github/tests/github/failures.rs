@@ -8,7 +8,7 @@ use yw_domain::ids::ItemId;
 use yw_domain::tracker::CommentMarker;
 use yw_fake_endpoints::{FakeHttp, HttpAnswer, base_url, silent, unreachable};
 
-use crate::support::{ALICE, GitHub, NOW, at, board, graph_error, token, tracker_at};
+use crate::support::{ALICE, GitHub, NOW, at, board, graph_error, login, token, tracker_at};
 
 fn marker() -> CommentMarker {
     CommentMarker::close(ItemId(7))
@@ -23,7 +23,7 @@ async fn read_failing_with(answer: HttpAnswer) -> TrackerError {
     github.fake.then_answer(answer);
     github
         .tracker
-        .find_marked_comment(&token(ALICE), &at(1), &marker())
+        .find_marked_comment(&token(ALICE), &at(1), &marker(), &login("alice"))
         .await
         .unwrap_err()
 }
@@ -158,7 +158,7 @@ async fn a_github_nobody_answers_for_is_transient() {
         &clock,
     );
     let failure = tracker
-        .find_marked_comment(&token(ALICE), &at(1), &marker())
+        .find_marked_comment(&token(ALICE), &at(1), &marker(), &login("alice"))
         .await
         .unwrap_err();
     assert!(
@@ -176,7 +176,7 @@ async fn a_read_whose_answer_comes_too_late_is_transient() {
         &clock,
     );
     let failure = tracker
-        .find_marked_comment(&token(ALICE), &at(1), &marker())
+        .find_marked_comment(&token(ALICE), &at(1), &marker(), &login("alice"))
         .await
         .unwrap_err();
     assert!(
@@ -218,7 +218,7 @@ async fn a_next_page_on_another_host_is_not_followed_with_the_token() {
         ));
     let failure = github
         .tracker
-        .find_marked_comment(&token(ALICE), &at(1), &marker())
+        .find_marked_comment(&token(ALICE), &at(1), &marker(), &login("alice"))
         .await
         .unwrap_err();
     assert!(

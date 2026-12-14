@@ -17,7 +17,7 @@ use yw_domain::member::Role;
 use crate::support::{Person, World, checkout_of, tracker};
 use crate::ui_support::{Browser, Page, claim, sign_in};
 
-const ALICE_TOKEN: &str = "ghp_tpYlSXpfKtHFvUCsMehGAkWvjFAcQeWJKYuv";
+const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
 const FULL: &[&str] = &["repo", "project"];
 
 /// A project whose repository `api` is `acme/widgets` on GitHub, with the area `billing` and the

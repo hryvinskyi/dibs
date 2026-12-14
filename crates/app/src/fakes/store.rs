@@ -1109,6 +1109,7 @@ impl ItemAggregateRows for MemoryTx {
             closed: item.closed,
             source: item.source,
             created_by: item.created_by,
+            tracker_author: item.tracker_author,
             created_at: item.created_at,
             severity: parts.severity,
             module: parts.module,

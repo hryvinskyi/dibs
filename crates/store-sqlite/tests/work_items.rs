@@ -14,22 +14,26 @@ mod work_items {
     use yw_app::ports::{Clock, Store};
     use yw_app::records::SourceKey;
     use yw_app::use_cases::{
-        AddNoteInput, ClaimItemInput, CreateItemInput, CreateMemberInput, DeploymentFact,
-        DropItemInput, EditItemInput, EventCursor, HoldAsk, HoldItemInput, HoldMade,
-        InitProjectInput, LinkItemsInput, MoveItemInput, MoveTo, NewMember, PrReport,
+        AddNoteInput, ClaimItemInput, CreateItemInput, CreateMemberInput, DependencyInput,
+        DeploymentFact, DropItemInput, EditItemInput, EventCursor, HoldAsk, HoldItemInput,
+        HoldMade, InitProjectInput, LinkItemsInput, MoveItemInput, MoveTo, NewMember, PrReport,
         RegisterSessionInput, ReportedEnd, SetStageInput, StartReviewInput, TakeOverInput,
         UseCases,
     };
     use yw_app::{Actor, AppError, Dependencies};
     use yw_domain::commit::CommitSha;
-    use yw_domain::event::{EventKind, HoldLifted, ItemChanged, ItemDropped, StageChanged};
+    use yw_domain::event::{
+        DependencyAdded, DependencyRemoved, EventKind, HoldLifted, HoldSet, ItemChanged,
+        ItemDropped, Linked, StageChanged,
+    };
     use yw_domain::handle::Handle;
     use yw_domain::ids::{EventId, ItemId, ProjectId, SessionId};
     use yw_domain::import::{ImportBatch, Listing, ReportedItem};
     use yw_domain::item::{
-        ChangeReason, DropReason, Environment, ExternalRef, FieldChange, FieldEdit, HoldText,
-        ItemError, ItemField, ItemState, ItemStatus, LiftReason, LinkKind, NoteText, Priority,
-        Reaches, Severity, SourceId, SourceStatus, Stage, Summary, Title, UntilCommit,
+        ChangeReason, DropReason, Environment, ExternalRef, FieldChange, FieldEdit, HoldKind,
+        HoldText, ItemError, ItemField, ItemMilestone, ItemState, ItemStatus, LiftReason, LinkKind,
+        NoteText, Priority, Reaches, Severity, SourceId, SourceStatus, Stage, Summary, Title,
+        UntilCommit, UntilItem,
     };
     use yw_domain::member::{DisplayName, Role};
     use yw_domain::message::SessionLabel;
@@ -393,6 +397,102 @@ mod work_items {
     }
 
     #[tokio::test]
+    async fn dropping_the_awaited_item_lifts_the_hold_that_waits_for_it() {
+        let world = World::new().await;
+        let held = world.item(1).await;
+        let awaited = world.item(2).await;
+        let made = world
+            .app
+            .hold_item
+            .execute(
+                &world.alice,
+                HoldItemInput {
+                    item: held,
+                    wait: HoldAsk::UntilItem {
+                        item: awaited,
+                        reaches: Reaches::parse("merged").unwrap(),
+                    },
+                    text: hold_text("waits for the rates fix"),
+                    source_key: None,
+                },
+            )
+            .await
+            .unwrap();
+        let HoldMade::Held { hold, .. } = made else {
+            panic!("a merge is waited for by a hold: {made:?}");
+        };
+        let before = world.events().await.len();
+
+        world
+            .app
+            .drop_item
+            .execute(
+                &world.bob,
+                DropItemInput {
+                    item: awaited,
+                    reason: DropReason::parse("the feature was cut").unwrap(),
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(world.state(held).await.holds.is_empty());
+        let lifted: Vec<EventKind> = world
+            .kinds_after(before)
+            .await
+            .into_iter()
+            .filter(|kind| matches!(kind, EventKind::HoldLifted(_)))
+            .collect();
+        assert_eq!(
+            lifted,
+            [EventKind::HoldLifted(HoldLifted {
+                item: held,
+                hold: hold.id,
+                by: None,
+                reason: LiftReason::ItemDropped { item: awaited },
+            })]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hold_until_an_item_that_already_got_there_is_refused_and_nothing_is_stored() {
+        let world = World::new().await;
+        let held = world.item(1).await;
+        let awaited = world.item(2).await;
+        let session = world.session(&world.bob, "laptop").await;
+        world.claim(&world.bob, session, awaited, &[]).await;
+        world
+            .app
+            .complete
+            .execute(&world.bob, awaited)
+            .await
+            .unwrap();
+        let before = world.events().await.len();
+
+        let refused = world
+            .app
+            .hold_item
+            .execute(
+                &world.alice,
+                HoldItemInput {
+                    item: held,
+                    wait: HoldAsk::UntilItem {
+                        item: awaited,
+                        reaches: Reaches::parse("merged").unwrap(),
+                    },
+                    text: hold_text("waits for the rates fix"),
+                    source_key: None,
+                },
+            )
+            .await
+            .unwrap_err();
+
+        assert_eq!(refused.code(), "hold_already_met", "{refused:?}");
+        assert!(world.state(held).await.holds.is_empty());
+        assert_eq!(world.events().await.len(), before);
+    }
+
+    #[tokio::test]
     async fn asking_to_hold_until_another_item_is_done_records_a_dependency_instead() {
         let world = World::new().await;
         let held = world.item(1).await;
@@ -561,11 +661,45 @@ mod work_items {
     }
 
     #[tokio::test]
-    async fn a_same_link_drops_the_newer_item_into_the_older_and_leaves_its_notes_readable() {
+    async fn a_same_link_drops_the_newer_item_into_the_older_which_takes_over_what_waited_for_it() {
         let world = World::new().await;
         let older = world.item(1).await;
         world.fakes.clock.advance(Duration::minutes(1));
         let newer = world.item(2).await;
+        let waiting = world.item(3).await;
+        let held = world.item(4).await;
+        world
+            .app
+            .add_dependency
+            .execute(
+                &world.alice,
+                DependencyInput {
+                    item: waiting,
+                    blocked_by: newer,
+                },
+            )
+            .await
+            .unwrap();
+        let made = world
+            .app
+            .hold_item
+            .execute(
+                &world.alice,
+                HoldItemInput {
+                    item: held,
+                    wait: HoldAsk::UntilItem {
+                        item: newer,
+                        reaches: Reaches::parse("merged").unwrap(),
+                    },
+                    text: hold_text("waits for the rates fix"),
+                    source_key: None,
+                },
+            )
+            .await
+            .unwrap();
+        let HoldMade::Held { hold, .. } = made else {
+            panic!("a merge is waited for by a hold: {made:?}");
+        };
         let note = world
             .app
             .add_note
@@ -582,6 +716,8 @@ mod work_items {
             .unwrap()
             .note;
 
+        let before = world.events().await.len();
+
         let made = world
             .app
             .link_items
@@ -597,6 +733,53 @@ mod work_items {
             .unwrap();
 
         assert_eq!(made.dropped, Some(newer));
+        let by = world.alice.member;
+        let until_older_merged = HoldKind::UntilItem(UntilItem {
+            item: older,
+            reaches: ItemMilestone::Merged,
+        });
+        assert_eq!(
+            world.kinds_after(before).await,
+            [
+                EventKind::Linked(Linked {
+                    from: newer,
+                    to: older,
+                    kind: LinkKind::Same,
+                    by,
+                }),
+                EventKind::ItemDropped(ItemDropped {
+                    item: newer,
+                    by,
+                    into: Some(older),
+                    reason: None,
+                }),
+                EventKind::DependencyRemoved(DependencyRemoved {
+                    item: waiting,
+                    blocked_by: newer,
+                    by,
+                }),
+                EventKind::DependencyAdded(DependencyAdded {
+                    item: waiting,
+                    blocked_by: older,
+                    by,
+                }),
+                EventKind::HoldSet(HoldSet {
+                    item: held,
+                    hold: hold.id,
+                    kind: until_older_merged.clone(),
+                    text: hold_text("waits for the rates fix"),
+                    by,
+                }),
+            ]
+        );
+        let holds: Vec<_> = world
+            .state(held)
+            .await
+            .holds
+            .into_iter()
+            .map(|kept| (kept.id, kept.kind))
+            .collect();
+        assert_eq!(holds, [(hold.id, until_older_merged)]);
         let dropped = world.state(newer).await;
         assert_eq!(
             (dropped.status, dropped.stage),
@@ -612,10 +795,120 @@ mod work_items {
             .collect();
         assert_eq!(links, [(newer, older, LinkKind::Same)]);
         assert_eq!(tx.notes_of(world.project(), newer).await.unwrap(), [note]);
+        let edges: Vec<(ItemId, ItemId)> = tx
+            .dependencies(world.project())
+            .await
+            .unwrap()
+            .iter()
+            .map(|edge| (edge.item, edge.blocked_by))
+            .collect();
+        assert_eq!(edges, [(waiting, older)]);
         drop(tx);
         let ready = world.app.ready.execute(&world.alice).await.unwrap();
         let listed: Vec<ItemId> = ready.ready.iter().map(|entry| entry.item.item.id).collect();
-        assert_eq!(listed, [older]);
+        assert_eq!(listed, [older], "the older item's waiters wait for it");
+
+        let session = world.session(&world.bob, "laptop").await;
+        world.claim(&world.bob, session, older, &[]).await;
+        world.app.complete.execute(&world.bob, older).await.unwrap();
+
+        let ready = world.app.ready.execute(&world.alice).await.unwrap();
+        let listed: Vec<ItemId> = ready.ready.iter().map(|entry| entry.item.item.id).collect();
+        assert_eq!(
+            listed,
+            [waiting, held],
+            "finishing the older item frees both"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_hold_a_same_link_hands_to_an_older_item_that_already_got_there_is_lifted_instead() {
+        for done in [true, false] {
+            let world = World::new().await;
+            let older = world.item(1).await;
+            world.fakes.clock.advance(Duration::minutes(1));
+            let newer = world.item(2).await;
+            let held = world.item(3).await;
+            let made = world
+                .app
+                .hold_item
+                .execute(
+                    &world.alice,
+                    HoldItemInput {
+                        item: held,
+                        wait: HoldAsk::UntilItem {
+                            item: newer,
+                            reaches: Reaches::parse("merged").unwrap(),
+                        },
+                        text: hold_text("waits for the rates fix"),
+                        source_key: None,
+                    },
+                )
+                .await
+                .unwrap();
+            let HoldMade::Held { hold, .. } = made else {
+                panic!("a merge is waited for by a hold: {made:?}");
+            };
+            let session = world.session(&world.bob, "laptop").await;
+            world.claim(&world.bob, session, older, &[]).await;
+            if done {
+                world.app.complete.execute(&world.bob, older).await.unwrap();
+            } else {
+                let pr = PrRef::parse("acme/widgets#7").unwrap();
+                world
+                    .app
+                    .start_review
+                    .execute(
+                        &world.bob,
+                        StartReviewInput {
+                            item: older,
+                            pr: pr.clone(),
+                            more: true,
+                            head: None,
+                        },
+                    )
+                    .await
+                    .unwrap();
+                world.report(&pr, merged()).await;
+                assert_eq!(world.state(older).await.status, ItemStatus::Claimed);
+            }
+            let before = world.events().await.len();
+
+            world
+                .app
+                .link_items
+                .execute(
+                    &world.alice,
+                    LinkItemsInput {
+                        from: newer,
+                        to: older,
+                        kind: LinkKind::Same,
+                    },
+                )
+                .await
+                .unwrap();
+
+            let on_holds: Vec<EventKind> = world
+                .kinds_after(before)
+                .await
+                .into_iter()
+                .filter(|kind| matches!(kind, EventKind::HoldSet(_) | EventKind::HoldLifted(_)))
+                .collect();
+            assert_eq!(
+                on_holds,
+                [EventKind::HoldLifted(HoldLifted {
+                    item: held,
+                    hold: hold.id,
+                    by: None,
+                    reason: LiftReason::ItemDropped { item: newer },
+                })],
+                "older item done: {done}"
+            );
+            assert!(
+                world.state(held).await.holds.is_empty(),
+                "older item done: {done}"
+            );
+        }
     }
 
     #[tokio::test]

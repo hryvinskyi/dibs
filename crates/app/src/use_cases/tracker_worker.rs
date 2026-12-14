@@ -9,7 +9,8 @@
 //! each token in turn, no more than a pass takes.
 //!
 //! Each action is written under its author's token, or the reader's when nobody's change filed
-//! it. One whose author has no token yw can use waits for one, spending no attempt. A token the
+//! it. One whose author has no token yw can use waits for one, spending no attempt, and one nobody
+//! knew had landed or not is still found out once it runs again. A token the
 //! tracker paused, one short of query points and one that made its writes for the hour are left
 //! for a later pass, and two writes under one token are spaced apart.
 //!
@@ -18,7 +19,8 @@
 //! A write that landed is done and recorded in its token's ledger; one the tracker refused is
 //! blocked with its reason; a limit pauses the token and puts the action back where it started,
 //! spending no attempt; a passing fault spends an attempt and waits longer each time, until the
-//! action fails; and a write whose answer never came is found out before it is made again.
+//! action fails; and a write whose answer never came is found out before it is made again. A
+//! token the tracker refused is marked so only while it is still the one its member stores.
 
 mod calls;
 
@@ -43,10 +45,10 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::outbox;
 use crate::ports::{
-    Clock, EventNotifier, Pacer, Read, Store, StoreError, Tracker, TrackerCredentials, TrackerError,
+    Clock, EventNotifier, Pacer, Read, Store, StoreError, Tracker, TrackerCredentials,
+    TrackerError, UsableToken,
 };
 use crate::publishing::from_credentials;
-use crate::tracker_token::TrackerToken;
 use crate::work::Work;
 
 /// How long a member's request waits at most for the tracker; an intent older than this was left
@@ -80,8 +82,8 @@ pub struct TrackerWorker {
 
 /// A token a pass writes under, and what the pass knows of it.
 struct TokenState {
-    /// The token, when yw has one it can use.
-    token: Option<TrackerToken>,
+    /// The token, when yw has one it can use, with which stored token it is.
+    token: Option<UsableToken>,
     /// The login it signs in as.
     login: Option<ExternalLogin>,
     /// What the tracker last said is left of its allowance.
@@ -311,7 +313,7 @@ impl TrackerWorker {
     ) -> Result<TokenState, AppError> {
         let token = self
             .credentials
-            .token_for(project, member)
+            .usable_token(project, member)
             .await
             .map_err(from_credentials)?;
         let login = self
@@ -348,8 +350,8 @@ impl TrackerWorker {
             return Ok(());
         }
         let mut waiting = stored.clone();
-        waiting.start(now).map_err(corrupt)?;
-        waiting.wait_for_token(now).map_err(corrupt)?;
+        let from = waiting.start(now).map_err(corrupt)?;
+        waiting.wait_for_token(now, from).map_err(corrupt)?;
         if work
             .update_tracker_action(project, &waiting, stored.version)
             .await?
@@ -370,7 +372,7 @@ impl TrackerWorker {
         taken: &Taken,
         state: &mut TokenState,
     ) -> Result<bool, AppError> {
-        let Some(token) = state.token.clone() else {
+        let Some(token) = state.token.as_ref().map(|usable| usable.token.clone()) else {
             return Ok(false);
         };
         if let Some(last) = state.last_write {
@@ -468,30 +470,22 @@ impl TrackerWorker {
         let mut refused = None;
         match outcome {
             Ok(read) => {
-                self.landed(
-                    &mut work,
-                    project,
-                    &mut moved,
-                    started.item.as_ref(),
-                    &read.value,
-                )
-                .await?;
+                self.landed(&mut work, project, &mut moved, started, &read.value)
+                    .await?;
                 if read.value.wrote() {
                     work.record_tracker_write(project, runner, now).await?;
                     state.writes += 1;
                 }
-                state.allowance = state.allowance.answered(
-                    read.allowance.rest_remaining,
-                    read.allowance.graphql_remaining,
-                    read.allowance.reset_at,
-                );
+                state.allowance = state
+                    .allowance
+                    .answered(read.allowance.rest, read.allowance.graphql);
                 work.put_tracker_allowance(project, &state.allowance)
                     .await?;
             }
             Err(TrackerError::Refused { reason }) => moved.block(now, reason).map_err(corrupt)?,
             Err(TrackerError::TokenRefused(reason)) => {
                 if moved.author.is_some() {
-                    moved.wait_for_token(now).map_err(corrupt)?;
+                    moved.wait_for_token(now, from).map_err(corrupt)?;
                 } else {
                     moved.defer(now, now, from).map_err(corrupt)?;
                 }
@@ -525,9 +519,10 @@ impl TrackerWorker {
             )));
         }
         work.commit(&*self.notifier).await?;
-        if let Some(reason) = refused {
+        let used = state.token.as_ref().map(|usable| &usable.stamp);
+        if let (Some(reason), Some(used)) = (refused, used) {
             self.credentials
-                .mark_refused(project, runner, now, reason)
+                .mark_token_refused(project, runner, used, now, reason)
                 .await
                 .map_err(from_credentials)?;
         } else if outcome.as_ref().is_ok_and(|read| read.value.wrote())
@@ -538,19 +533,20 @@ impl TrackerWorker {
         Ok(())
     }
 
-    /// Moves the running action as what landed says, recording in `work` what follows from it:
-    /// an opened or adopted issue becomes the item's reference and its publication, which asks
-    /// for its board row; a written row is kept as the one last written. Only an action on an
-    /// item's issue opens, adopts or writes a row.
+    /// Moves the running action, `started`, as what landed says, recording in `work` what
+    /// follows from it: an opened or adopted issue becomes the item's reference and its
+    /// publication, which asks for its board row; a written row is kept as the one last written.
+    /// Only an action on an item's issue opens, adopts or writes a row.
     async fn landed(
         &self,
         work: &mut Work,
         project: ProjectId,
         moved: &mut Action,
-        item: Option<&ItemState>,
+        started: &Started,
         landed: &Landed,
     ) -> Result<(), AppError> {
         let now = self.clock.now();
+        let item = started.item.as_ref();
         let item = || {
             item.ok_or_else(|| {
                 corrupt(format!(
@@ -561,7 +557,7 @@ impl TrackerWorker {
         };
         match landed {
             Landed::Withdrawn(reason) => moved.withdraw(now, reason).map_err(corrupt)?,
-            Landed::NeedsToken => moved.wait_for_token(now).map_err(corrupt)?,
+            Landed::NeedsToken => moved.wait_for_token(now, started.from).map_err(corrupt)?,
             Landed::Opened(reference) | Landed::Adopted(reference) => {
                 let item = item()?;
                 work.set_item_ref(project, item.id, reference).await?;

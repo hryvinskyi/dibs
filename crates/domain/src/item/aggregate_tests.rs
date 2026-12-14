@@ -8,10 +8,10 @@ use crate::event::{
 };
 use crate::ids::{HoldId, ItemId};
 use crate::item::{
-    ChangeReason, DropReason, Evidence, EvidenceDigest, Fact, FieldChange, FieldEdit, HoldKind,
-    HoldText, Item, ItemChanges, ItemError, ItemField, ItemMilestone, ItemRepository, ItemState,
-    ItemStatus, LiftReason, Link, LinkKind, ModuleName, NeedsPerson, Priority, Queued, Rank,
-    Severity, Stage, Summary, Title, UntilItem, placement,
+    ChangeReason, DropReason, Environment, Evidence, EvidenceDigest, Fact, FieldChange, FieldEdit,
+    HoldKind, HoldText, Item, ItemChanges, ItemError, ItemField, ItemMilestone, ItemRepository,
+    ItemState, ItemStatus, LiftReason, Link, LinkKind, ModuleName, NeedsPerson, Priority, Queued,
+    Rank, Severity, Stage, Summary, Title, UntilItem, placement,
 };
 use crate::review::PrRef;
 use crate::testing::{ALICE, BOB, at, settings};
@@ -42,6 +42,7 @@ fn item_at(id: u64, status: ItemStatus, stage: Stage) -> Item {
         closed: false,
         source: None,
         created_by: ALICE,
+        tracker_author: None,
         created_at: at(i64::try_from(id).unwrap()),
         severity: None,
         module: None,
@@ -401,6 +402,170 @@ fn a_same_link_drops_the_newer_item_into_the_older_whichever_way_it_is_asked() {
             (a.state().status, a.state().stage),
             (ItemStatus::Open, Stage::Open)
         );
+    }
+}
+
+fn until(item: u64, reaches: ItemMilestone) -> HoldKind {
+    HoldKind::UntilItem(UntilItem {
+        item: ItemId(item),
+        reaches,
+    })
+}
+
+#[test]
+fn the_holds_waiting_for_an_item_dropped_into_another_wait_for_that_one_unless_already_or_for_itself()
+ {
+    let staging = || ItemMilestone::Deployed(Environment::parse("staging").unwrap());
+    let mut c = item(3, ItemStatus::Open);
+    held(
+        &mut c,
+        10,
+        until(2, ItemMilestone::Merged),
+        "needs the new rates",
+    );
+    held(&mut c, 11, until(1, staging()), "on staging first");
+    held(&mut c, 12, until(2, staging()), "on staging first");
+    held(
+        &mut c,
+        13,
+        HoldKind::NeedsPerson(NeedsPerson {}),
+        "legal signs off",
+    );
+    held(
+        &mut c,
+        14,
+        until(5, ItemMilestone::Merged),
+        "after the export",
+    );
+
+    let handed = c.hand_holds_over(ItemId(2), ItemId(1), ItemStatus::Open, &[], BOB);
+
+    assert_eq!(
+        handed,
+        [
+            EventKind::HoldSet(HoldSet {
+                item: ItemId(3),
+                hold: HoldId(10),
+                kind: until(1, ItemMilestone::Merged),
+                text: HoldText::parse("needs the new rates").unwrap(),
+                by: BOB,
+            }),
+            EventKind::HoldLifted(HoldLifted {
+                item: ItemId(3),
+                hold: HoldId(12),
+                by: None,
+                reason: LiftReason::ItemDropped { item: ItemId(2) },
+            }),
+        ]
+    );
+    let left: Vec<(HoldId, HoldKind)> = c
+        .state()
+        .holds
+        .iter()
+        .map(|hold| (hold.id, hold.kind.clone()))
+        .collect();
+    assert_eq!(
+        left,
+        [
+            (HoldId(10), until(1, ItemMilestone::Merged)),
+            (HoldId(11), until(1, staging())),
+            (HoldId(13), HoldKind::NeedsPerson(NeedsPerson {})),
+            (HoldId(14), until(5, ItemMilestone::Merged)),
+        ]
+    );
+
+    let mut a = item(1, ItemStatus::Open);
+    held(
+        &mut a,
+        20,
+        until(2, ItemMilestone::Merged),
+        "after its duplicate",
+    );
+    assert_eq!(
+        a.hand_holds_over(ItemId(2), ItemId(1), ItemStatus::Open, &[], BOB),
+        [EventKind::HoldLifted(HoldLifted {
+            item: ItemId(1),
+            hold: HoldId(20),
+            by: None,
+            reason: LiftReason::ItemDropped { item: ItemId(2) },
+        })],
+        "the item it was dropped into does not wait for itself"
+    );
+    assert!(a.state().holds.is_empty());
+}
+
+#[test]
+fn a_hold_handed_to_an_item_that_already_got_where_it_waited_is_lifted_instead() {
+    let staging = || ItemMilestone::Deployed(Environment::parse("staging").unwrap());
+    let merged = [pr()];
+    let rows: [(ItemStatus, &[PrRef], ItemMilestone, bool, &str); 4] = [
+        (
+            ItemStatus::Done,
+            &[],
+            ItemMilestone::Merged,
+            true,
+            "a done item has no merge still to come",
+        ),
+        (
+            ItemStatus::Done,
+            &[],
+            staging(),
+            false,
+            "a done item can still be deployed",
+        ),
+        (
+            ItemStatus::Dropped,
+            &[],
+            staging(),
+            true,
+            "a dropped item gets no further",
+        ),
+        (
+            ItemStatus::Open,
+            &merged,
+            ItemMilestone::Merged,
+            true,
+            "an open item whose pull request was merged",
+        ),
+    ];
+    for (status, prs, reaches, lifted, case) in rows {
+        let mut c = item(3, ItemStatus::Open);
+        held(&mut c, 10, until(2, reaches.clone()), "needs the new rates");
+
+        let handed = c.hand_holds_over(ItemId(2), ItemId(1), status, prs, BOB);
+
+        let left: Vec<(HoldId, HoldKind)> = c
+            .state()
+            .holds
+            .iter()
+            .map(|hold| (hold.id, hold.kind.clone()))
+            .collect();
+        if lifted {
+            assert_eq!(
+                handed,
+                [EventKind::HoldLifted(HoldLifted {
+                    item: ItemId(3),
+                    hold: HoldId(10),
+                    by: None,
+                    reason: LiftReason::ItemDropped { item: ItemId(2) },
+                })],
+                "{case}"
+            );
+            assert!(left.is_empty(), "{case}");
+        } else {
+            assert_eq!(
+                handed,
+                [EventKind::HoldSet(HoldSet {
+                    item: ItemId(3),
+                    hold: HoldId(10),
+                    kind: until(1, reaches.clone()),
+                    text: HoldText::parse("needs the new rates").unwrap(),
+                    by: BOB,
+                })],
+                "{case}"
+            );
+            assert_eq!(left, [(HoldId(10), until(1, reaches))], "{case}");
+        }
     }
 }
 

@@ -844,11 +844,12 @@ The server also serves pages for people at `/ui`, where you sign in with your to
 - **Item** (`/ui/items/{id}`): one work item, read-only: its fields and stage, its issue, the claim that holds it, its
   summary, holds, links, pull requests, branches, evidence and notes, and its history a page at a time. The title in a
   claim's, a ticket's or a search hit's inspector opens it.
-- **Queue** (`/ui/queue`): the tickets that wait to be claimed, the ready ones by priority, then those that are not and
-  why (a blocker, or an area someone holds). The inspector shows the areas a ticket will probably touch, who holds
-  them, and the `yw claim` command to copy, its words quoted for the shell wherever a reference holds anything a
-  shell would read. A Claims or Areas inspector's count of tickets leads to the queue narrowed to exactly those
-  tickets: the ones a claim keeps out (`?kept_by=<item>`) or the ones that will touch an area (`?area=<repo:area>`).
+- **Queue** (`/ui/queue`): the tickets that wait to be claimed, the ready ones in queue order (the order `yw ready`
+  lists, each row with its priority), then those that are not and why (a blocker, or an area someone holds). The
+  inspector shows the areas a ticket will probably touch, who holds them, and the `yw claim` command to copy, its words
+  quoted for the shell wherever a reference holds anything a shell would read. A Claims or Areas inspector's count of
+  tickets leads to the queue narrowed to exactly those tickets: the ones a claim keeps out (`?kept_by=<item>`) or the
+  ones that will touch an area (`?area=<repo:area>`).
 - **Areas** (`/ui/areas`): the project's areas as a map by repository, the held ones first, each marked with its
   holder, and set apart when it is held for a finished ticket or for more than a week. The inspector shows an area's
   paths, the claims that hold it and the tickets that will probably touch it.

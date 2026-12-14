@@ -4,8 +4,9 @@
 
 use super::*;
 
+use yw_app::item_facts::{PrState, ReportedPr};
 use yw_app::records::{QueuedItem, SourceKey};
-use yw_domain::event::{Linked, Renewed};
+use yw_domain::event::{Linked, PrReported, Renewed, ReviewStarted};
 use yw_domain::ids::{HoldId, NoteId};
 use yw_domain::item::{
     Environment, Hold, HoldKind, HoldText, ItemMilestone, ItemState, Link, LinkKind, Listed,
@@ -440,6 +441,7 @@ async fn the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_ne
     store: Arc<dyn Store>,
 ) {
     seed(&store).await;
+    let pr = PrRef::parse("acme/widgets#7").unwrap();
     let renewed = EventKind::Renewed(Renewed {
         item: FIRST,
         member: ALICE,
@@ -476,6 +478,22 @@ async fn the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_ne
             }),
         ),
         (
+            21,
+            EventKind::ReviewStarted(ReviewStarted {
+                item: FIRST,
+                member: ALICE,
+                prs: BTreeSet::from([pr.clone()]),
+            }),
+        ),
+        (
+            22,
+            EventKind::PrMerged(PrReported {
+                item: FIRST,
+                member: ALICE,
+                pr: pr.clone(),
+            }),
+        ),
+        (
             30,
             EventKind::SettingsChanged(SettingsChanged { by: ALICE }),
         ),
@@ -485,8 +503,14 @@ async fn the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_ne
     tx.commit().await.unwrap();
 
     let mut tx = store.begin().await.unwrap();
+    let pruned = tx.delete_events_before(A, at(25)).await.unwrap();
     assert_eq!(
-        tx.delete_events_before(A, at(25)).await.unwrap(),
+        tx.computed_links(A, FIRST).await.unwrap().pull_requests,
+        [ReportedPr::new(pr, PrState::Merged)],
+        "a pull request merged before the date still reads merged"
+    );
+    assert_eq!(
+        pruned,
         PrunedEvents {
             count: 2,
             through: Some(ids[2]),
@@ -501,7 +525,7 @@ async fn the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_ne
         .iter()
         .map(|event| event.id)
         .collect();
-    assert_eq!(left, [ids[0], ids[3], ids[4]]);
+    assert_eq!(left, [ids[0], ids[3], ids[4], ids[5], ids[6]]);
     let history: Vec<EventId> = tx
         .item_events(A, FIRST, None, 10)
         .await
@@ -509,7 +533,7 @@ async fn the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_ne
         .iter()
         .map(|event| event.id)
         .collect();
-    assert_eq!(history, [ids[3], ids[0]]);
+    assert_eq!(history, [ids[5], ids[4], ids[3], ids[0]]);
     assert_eq!(
         tx.delete_events_before(A, at(25)).await.unwrap(),
         PrunedEvents::default(),

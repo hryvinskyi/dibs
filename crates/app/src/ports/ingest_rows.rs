@@ -1,6 +1,7 @@
 //! The rows the store keeps of what the reading of the tracker found, beyond where each reading
 //! left off: each deployment seen, each answer of whether one commit contains another, each
-//! merged pull request with the commit it was merged as, and each environment a commit reached.
+//! merged pull request with the commit it was merged as or whether it is still to be read, and
+//! each environment a commit reached.
 
 use async_trait::async_trait;
 use time::OffsetDateTime;
@@ -52,10 +53,14 @@ pub struct MergedPull {
     pub number: IssueNumber,
     /// The item it is the work of.
     pub item: ItemId,
-    /// The commit it was merged as; `None` until the tracker says.
+    /// The commit it was merged as; `None` while it is unread, and for good once the tracker says
+    /// the pull was not merged.
     pub merge_commit: Option<CommitSha>,
     /// The version tag of the answer that said so.
     pub etag: Option<Etag>,
+    /// When the tracker last refused to show the pull, while its merge commit is unread and a
+    /// later pass reads it again; `None` once the tracker answered.
+    pub unread_at: Option<OffsetDateTime>,
 }
 
 /// What the reading of the tracker found.
@@ -115,6 +120,13 @@ pub trait TrackerIngestRows: Send {
     ///
     /// The transaction fails to commit when its item is not an item of the project.
     async fn put_tracker_pull(&mut self, project: ProjectId, pull: &MergedPull) -> StoreResult<()>;
+    /// At most `limit` merged pull requests of the project whose merge commit is unread, the one
+    /// refused longest ago first.
+    async fn unread_tracker_pulls(
+        &mut self,
+        project: ProjectId,
+        limit: usize,
+    ) -> StoreResult<Vec<MergedPull>>;
     /// Every merged pull request of the item stored, by repository and number.
     async fn tracker_pulls_of(
         &mut self,

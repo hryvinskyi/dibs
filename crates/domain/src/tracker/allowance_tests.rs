@@ -1,7 +1,7 @@
 //! A token's pause: GitHub is not called under a paused token until the pause ends.
 
 use crate::testing::{ALICE, at};
-use crate::tracker::TokenAllowance;
+use crate::tracker::{AllowanceLeft, TokenAllowance};
 
 #[test]
 fn a_token_is_paused_until_the_instant_its_pause_ends() {
@@ -25,32 +25,38 @@ fn a_limit_pauses_the_token_at_least_two_minutes_for_bursts_doubling_each_time_i
     assert_eq!(second.pause_repeats, 2);
 }
 
+/// What an interface said is left: `remaining`, starting again at minute `reset`.
+fn left(remaining: Option<u32>, reset: Option<i64>) -> AllowanceLeft {
+    AllowanceLeft {
+        remaining,
+        reset_at: reset.map(at),
+    }
+}
+
 #[test]
 fn an_answered_call_ends_the_run_of_pauses_and_keeps_what_the_answer_said_is_left() {
     let paused = TokenAllowance {
         paused_until: Some(at(10)),
         pause_repeats: 3,
-        rest_remaining: Some(4000),
-        graphql_remaining: Some(4000),
+        rest: left(Some(4000), Some(5)),
+        graphql: left(Some(4000), Some(5)),
         ..TokenAllowance::fresh(ALICE)
     };
-    let answered = paused.answered(None, Some(900), Some(at(60)));
+    let answered = paused.answered(AllowanceLeft::default(), left(Some(900), Some(60)));
     assert_eq!(answered.paused_until, None);
     assert_eq!(answered.pause_repeats, 0);
     assert_eq!(
-        answered.rest_remaining,
-        Some(4000),
-        "a graph answer says nothing of REST"
+        answered.rest,
+        left(Some(4000), Some(5)),
+        "a graph answer says nothing of REST, neither what is left nor when it starts again"
     );
-    assert_eq!(answered.graphql_remaining, Some(900));
-    assert_eq!(answered.reset_at, Some(at(60)));
+    assert_eq!(answered.graphql, left(Some(900), Some(60)));
 }
 
 #[test]
 fn a_token_is_short_of_graph_points_below_500_until_its_allowance_starts_again() {
-    let with = |left: u32, reset: Option<i64>| TokenAllowance {
-        graphql_remaining: Some(left),
-        reset_at: reset.map(at),
+    let with = |remaining: u32, reset: Option<i64>| TokenAllowance {
+        graphql: left(Some(remaining), reset),
         ..TokenAllowance::fresh(ALICE)
     };
     assert!(with(499, Some(10)).graphql_low(at(0)));
@@ -60,32 +66,53 @@ fn a_token_is_short_of_graph_points_below_500_until_its_allowance_starts_again()
         "the allowance started again"
     );
     assert!(with(499, None).graphql_low(at(0)));
+    assert!(
+        !TokenAllowance {
+            rest: left(Some(4000), Some(10)),
+            ..with(499, Some(0))
+        }
+        .graphql_low(at(0)),
+        "the graph allowance started again, whenever the REST one does"
+    );
     assert!(!TokenAllowance::fresh(ALICE).graphql_low(at(0)));
 }
 
 #[test]
-fn a_token_is_too_short_to_read_with_below_1000_of_either_allowance_until_it_starts_again() {
-    let with = |rest: Option<u32>, graph: Option<u32>, reset: Option<i64>| TokenAllowance {
-        rest_remaining: rest,
-        graphql_remaining: graph,
-        reset_at: reset.map(at),
+fn a_token_is_too_short_to_read_with_below_1000_of_either_allowance_until_that_one_starts_again() {
+    let with = |rest: AllowanceLeft, graphql: AllowanceLeft| TokenAllowance {
+        rest,
+        graphql,
         ..TokenAllowance::fresh(ALICE)
     };
     let rows = [
         (
             "requests below",
-            with(Some(999), Some(4000), Some(10)),
+            with(left(Some(999), Some(10)), left(Some(4000), Some(10))),
             true,
         ),
-        ("points below", with(Some(4000), Some(999), Some(10)), true),
+        (
+            "points below",
+            with(left(Some(4000), Some(10)), left(Some(999), Some(10))),
+            true,
+        ),
         (
             "1000 of each is enough",
-            with(Some(1000), Some(1000), Some(10)),
+            with(left(Some(1000), Some(10)), left(Some(1000), Some(10))),
             false,
         ),
         (
             "the allowance started again",
-            with(Some(999), None, Some(0)),
+            with(left(Some(999), Some(0)), AllowanceLeft::default()),
+            false,
+        ),
+        (
+            "the REST allowance started again, the graph one starts later",
+            with(left(Some(999), Some(0)), left(Some(4000), Some(60))),
+            false,
+        ),
+        (
+            "the graph allowance started again, the REST one starts later",
+            with(left(Some(4000), Some(60)), left(Some(999), Some(0))),
             false,
         ),
         ("nothing known", TokenAllowance::fresh(ALICE), false),

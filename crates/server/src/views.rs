@@ -150,6 +150,10 @@ pub struct ItemView {
     pub source: Option<SourceId>,
     /// Who created it.
     pub created_by: Handle,
+    /// The tracker login its issue was opened under, when it was made from an issue someone who
+    /// is no member opened; its creator is then the project's tracker reader. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracker_author: Option<ExternalLogin>,
     /// When.
     #[serde(serialize_with = "time::serde::rfc3339::serialize")]
     pub created_at: OffsetDateTime,
@@ -177,6 +181,7 @@ impl ItemView {
             closed: item.closed,
             source: item.source,
             created_by: named.created_by,
+            tracker_author: item.tracker_author,
             created_at: item.created_at,
         }
     }
@@ -201,6 +206,7 @@ impl ItemView {
             closed: state.closed,
             source: state.source,
             created_by,
+            tracker_author: state.tracker_author,
             created_at: state.created_at,
         }
     }

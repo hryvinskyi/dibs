@@ -5,6 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use super::ItemStatus;
 use super::error::ItemError;
 use super::values::{ChangeReason, Environment, HoldText};
 use crate::commit::CommitSha;
@@ -134,6 +135,11 @@ pub enum Fact<'a> {
         /// The pull request.
         pr: PrRef,
     },
+    /// An item was dropped, so its work will reach no point any more.
+    ItemDropped {
+        /// The item.
+        item: ItemId,
+    },
     /// A repository was deployed to an environment.
     Deployed {
         /// The repository.
@@ -156,6 +162,7 @@ impl Fact<'_> {
                 item: *item,
                 pr: pr.clone(),
             },
+            Self::ItemDropped { item } => LiftReason::ItemDropped { item: *item },
             Self::Deployed {
                 repo,
                 environment,
@@ -191,6 +198,11 @@ pub enum LiftReason {
         /// The pull request.
         pr: PrRef,
     },
+    /// The item it waited for was dropped, so it will never get there.
+    ItemDropped {
+        /// That item.
+        item: ItemId,
+    },
     /// A deployment carried what it waited for.
     Deployed {
         /// The repository.
@@ -217,15 +229,37 @@ pub struct UntilItem {
     pub reaches: ItemMilestone,
 }
 
+impl UntilItem {
+    /// Whether the item waited for already got as far as the hold asks, given its status and the
+    /// pull requests of it reported merged: a fact that lifts the hold has happened already, so
+    /// none still to come would. It is the rule of [`Lifts::lifted_by`] applied to what the item's
+    /// state shows: a drop meets every milestone, and a completion or a merge meets a merge.
+    pub fn already_met(&self, status: ItemStatus, merged: &[PrRef]) -> bool {
+        let item = self.item;
+        let by_status = match status {
+            ItemStatus::Done => Some(Fact::ItemCompleted { item }),
+            ItemStatus::Dropped => Some(Fact::ItemDropped { item }),
+            ItemStatus::Open | ItemStatus::Claimed => None,
+        };
+        by_status
+            .into_iter()
+            .chain(merged.iter().map(|pr| Fact::PrMerged {
+                item,
+                pr: pr.clone(),
+            }))
+            .any(|fact| self.lifted_by(&fact))
+    }
+}
+
 impl Lifts for UntilItem {
     /// A merge waited for is met by a merge of the item's pull request, or by the item's
     /// completion, after which no merge of its work is still to come; a deployment waited for is
-    /// met by a deployment to that environment that carries the item's work.
+    /// met by a deployment to that environment that carries the item's work. The item's drop
+    /// meets either, since its work will get no further.
     fn lifted_by(&self, fact: &Fact<'_>) -> bool {
         match (&self.reaches, fact) {
-            (ItemMilestone::Merged, Fact::PrMerged { item, .. } | Fact::ItemCompleted { item }) => {
-                *item == self.item
-            }
+            (ItemMilestone::Merged, Fact::PrMerged { item, .. } | Fact::ItemCompleted { item })
+            | (_, Fact::ItemDropped { item }) => *item == self.item,
             (
                 ItemMilestone::Deployed(waited),
                 Fact::Deployed {
@@ -267,7 +301,7 @@ impl Lifts for UntilCommit {
                     && *environment == self.environment
                     && contents.contains(&self.commit)
             }
-            Fact::ItemCompleted { .. } | Fact::PrMerged { .. } => false,
+            Fact::ItemCompleted { .. } | Fact::PrMerged { .. } | Fact::ItemDropped { .. } => false,
         }
     }
 }

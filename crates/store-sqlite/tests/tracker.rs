@@ -1,33 +1,47 @@
 //! What yw asks of the outside tracker as members work, over the SQLite store on a real file: the
 //! actions each change of a published item causes are written in the change's own transaction,
 //! an issue closes on completion or only on evidence as the project says, a member's stored token
-//! puts their waiting actions back in the queue, and a removed member's unfinished actions end.
+//! puts their waiting actions back in the queue, a removed member's unfinished actions end, a
+//! claim refused after it opened its item's issue keeps the issue and nothing of the claim, and a
+//! refusal of a token marks only that token, never one its member stored during the call.
 
 #[cfg(test)]
 mod tracker {
+    use std::path::PathBuf;
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
+    use sqlx::sqlite::SqliteConnectOptions;
+    use sqlx::{Connection, SqliteConnection};
     use tempfile::TempDir;
     use time::OffsetDateTime;
 
-    use yw_app::fakes::{FakeForge, Fakes, ScriptedVerifier};
-    use yw_app::ports::{ForgePull, PullRead, Store, TokenTools, TrackerTokens};
+    use async_trait::async_trait;
+    use yw_app::fakes::{FakeForge, FakeTracker, Fakes, ScriptedVerifier};
+    use yw_app::ports::{
+        BoardCatalog, BoardRow, BoardShape, ConditionalRead, Deployment, DeploymentStatus, Etag,
+        ForgePull, IssueAt, IssueListing, PullRead, Read, RefusedReason, Store, TokenTools,
+        TrackedComment, TrackedIssue, TrackerError, TrackerIngest, TrackerTokens,
+    };
     use yw_app::tracker_token::TrackerToken;
     use yw_app::use_cases::{
         ClaimItemInput, CompleteInput, CreateItemInput, CreateMemberInput, DropItemInput,
         GiveEvidenceInput, InitProjectInput, NewMember, RegisterSessionInput, SetStageInput,
-        StartReviewInput, UseCases,
+        SetTrackerToken, StartReviewInput, UseCases,
     };
-    use yw_app::{Actor, Dependencies};
+    use yw_app::{Actor, AppError, Dependencies};
+    use yw_domain::commit::CommitSha;
     use yw_domain::handle::Handle;
     use yw_domain::ids::{ItemId, NoteId, ProjectId, SessionId};
-    use yw_domain::item::{ChangeReason, DropReason, Evidence, ExternalRef, Stage, Title};
-    use yw_domain::member::{DisplayName, Role};
+    use yw_domain::item::{
+        ChangeReason, DropReason, Evidence, ExternalRef, ItemStatus, Stage, Title,
+    };
+    use yw_domain::member::{DisplayName, ExternalLogin, Role};
     use yw_domain::message::SessionLabel;
     use yw_domain::project::ProjectSlug;
     use yw_domain::review::PrRef;
     use yw_domain::session::{AgentLabel, HostName};
-    use yw_domain::settings::SettingsDocument;
+    use yw_domain::settings::{Board, SettingsDocument};
     use yw_domain::tracker::{
         Action, ActionKind, ActionOn, ActionPayload, ActionState, CloseReason, Comment,
         CommentBody, CommentMarker, IssueNumber, NewAction, PullEnd, RowProjection, TrackerRepo,
@@ -57,8 +71,11 @@ mod tracker {
     /// member with a session.
     struct World {
         store: Arc<SqliteStore>,
+        path: PathBuf,
         verifier: Arc<ScriptedVerifier>,
         forge: Arc<FakeForge>,
+        tracker: Arc<FakeTracker>,
+        deps: Dependencies,
         app: UseCases,
         alice: Actor,
         bob: Actor,
@@ -85,7 +102,8 @@ mod tracker {
     impl World {
         async fn new(on: &str) -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let store = Arc::new(SqliteStore::open(&dir.path().join("yw.db")).await.unwrap());
+            let path = dir.path().join("yw.db");
+            let store = Arc::new(SqliteStore::open(&path).await.unwrap());
             let fakes = Fakes::new(OffsetDateTime::UNIX_EPOCH);
             let verifier = Arc::new(ScriptedVerifier::default());
             let deps = Dependencies {
@@ -145,8 +163,11 @@ mod tracker {
                 .id;
             Self {
                 store,
+                path,
                 verifier,
                 forge: fakes.forge.clone(),
+                tracker: fakes.tracker.clone(),
+                deps,
                 app,
                 alice,
                 bob,
@@ -177,6 +198,11 @@ mod tracker {
         }
 
         async fn claim(&self, item: ItemId) {
+            self.claimed(item).await.unwrap();
+        }
+
+        /// Bob claims `item` in his session.
+        async fn claimed(&self, item: ItemId) -> Result<(), AppError> {
             self.app
                 .claim_item
                 .execute(
@@ -191,7 +217,7 @@ mod tracker {
                     },
                 )
                 .await
-                .unwrap();
+                .map(|_| ())
         }
 
         async fn review(&self, item: ItemId, pr: &PrRef) {
@@ -560,5 +586,236 @@ mod tracker {
         }
         assert_eq!(after[3], before[3], "alice's action is not bob's");
         assert_eq!(after.len(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_claim_that_fails_after_it_opened_its_items_issue_keeps_the_issue_and_nothing_of_the_claim()
+     {
+        let world = World::new("completion").await;
+        let item = world.item(None).await;
+        world
+            .verifier
+            .accepts("bob-token", "bob-gh", Some(&["repo", "project"]));
+        world.tracker.signs_in("bob-token", "bob-gh");
+        world
+            .app
+            .set_tracker_token
+            .execute(&world.bob, TrackerToken::parse("bob-token").unwrap())
+            .await
+            .unwrap();
+        world
+            .app
+            .create_member
+            .execute(
+                &world.alice,
+                CreateMemberInput {
+                    member: member("carol"),
+                    role: Role::Member,
+                },
+            )
+            .await
+            .unwrap();
+        let mut connection =
+            SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&world.path))
+                .await
+                .unwrap();
+        sqlx::query("UPDATE members SET role = 'owner' WHERE handle = 'carol'")
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        connection.close().await.unwrap();
+
+        let refused = world.claimed(item).await;
+
+        let Err(AppError::PublishedThenRefused { issue, .. }) = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(issue.to_string(), "gh:acme/widgets#1");
+        let mut tx = world.store.read().await.unwrap();
+        let stored = tx.item(world.project(), item).await.unwrap().unwrap();
+        assert_eq!(stored.external_ref, Some(issue), "the issue is kept");
+        assert_eq!(stored.status, ItemStatus::Open, "the item is not claimed");
+        assert_eq!(tx.claim(world.project(), item).await.unwrap(), None);
+    }
+
+    /// The stand-in for GitHub's boards and reads while a member replaces their token: the first
+    /// time it is asked, `member` stores another token, and then the token it was asked with is
+    /// refused, as when a call under the old token was still on its way.
+    struct ReplacedWhileAsked {
+        replace: SetTrackerToken,
+        member: Actor,
+        replaced: AtomicBool,
+    }
+
+    impl ReplacedWhileAsked {
+        fn new(deps: &Dependencies, member: &Actor) -> Self {
+            Self {
+                replace: SetTrackerToken::new(deps),
+                member: member.clone(),
+                replaced: AtomicBool::new(false),
+            }
+        }
+
+        async fn refuse<T>(&self) -> Result<T, TrackerError> {
+            if !self.replaced.swap(true, Ordering::SeqCst) {
+                self.replace
+                    .execute(
+                        &self.member,
+                        TrackerToken::parse("alice-second-token").unwrap(),
+                    )
+                    .await
+                    .unwrap();
+            }
+            Err(TrackerError::TokenRefused(RefusedReason::Refused))
+        }
+    }
+
+    #[async_trait]
+    impl BoardCatalog for ReplacedWhileAsked {
+        async fn board(&self, _: &TrackerToken, _: &Board) -> Result<BoardShape, TrackerError> {
+            self.refuse().await
+        }
+
+        async fn can_read(&self, _: &TrackerToken, _: &TrackerRepo) -> Result<bool, TrackerError> {
+            self.refuse().await
+        }
+    }
+
+    #[async_trait]
+    impl TrackerIngest for ReplacedWhileAsked {
+        async fn issues(
+            &self,
+            _: &TrackerToken,
+            _: &TrackerRepo,
+            _: &IssueListing,
+            _: Option<&Etag>,
+        ) -> ConditionalRead<Vec<TrackedIssue>> {
+            self.refuse().await
+        }
+
+        async fn comments(
+            &self,
+            _: &TrackerToken,
+            _: &TrackerRepo,
+            _: OffsetDateTime,
+            _: Option<&Etag>,
+        ) -> ConditionalRead<Vec<TrackedComment>> {
+            self.refuse().await
+        }
+
+        async fn board_rows(
+            &self,
+            _: &TrackerToken,
+            _: &Board,
+        ) -> Result<Read<Vec<BoardRow>>, TrackerError> {
+            self.refuse().await
+        }
+
+        async fn status_actor(
+            &self,
+            _: &TrackerToken,
+            _: &Board,
+            _: &IssueAt,
+        ) -> Result<Read<Option<ExternalLogin>>, TrackerError> {
+            self.refuse().await
+        }
+
+        async fn deployments(
+            &self,
+            _: &TrackerToken,
+            _: &TrackerRepo,
+            _: OffsetDateTime,
+            _: Option<&Etag>,
+        ) -> ConditionalRead<Vec<Deployment>> {
+            self.refuse().await
+        }
+
+        async fn deployment_statuses(
+            &self,
+            _: &TrackerToken,
+            _: &TrackerRepo,
+            _: u64,
+            _: Option<&Etag>,
+        ) -> ConditionalRead<Vec<DeploymentStatus>> {
+            self.refuse().await
+        }
+
+        async fn merge_commit(
+            &self,
+            _: &TrackerToken,
+            _: &IssueAt,
+            _: Option<&Etag>,
+        ) -> ConditionalRead<Option<CommitSha>> {
+            self.refuse().await
+        }
+
+        async fn contains(
+            &self,
+            _: &TrackerToken,
+            _: &TrackerRepo,
+            _: &CommitSha,
+            _: &CommitSha,
+        ) -> Result<Read<bool>, TrackerError> {
+            self.refuse().await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refusal_of_a_token_its_member_replaced_during_the_call_leaves_the_new_one_usable() {
+        // the check of new tracker settings, under the admin's token, and a reader pass, under
+        // the reader's: alice is both
+        for checking in [true, false] {
+            let world = World::new("completion").await;
+            for token in ["alice-token", "alice-second-token"] {
+                world
+                    .verifier
+                    .accepts(token, "alice-gh", Some(&["repo", "project"]));
+            }
+            world
+                .app
+                .set_tracker_token
+                .execute(&world.alice, TrackerToken::parse("alice-token").unwrap())
+                .await
+                .unwrap();
+            let asked = Arc::new(ReplacedWhileAsked::new(&world.deps, &world.alice));
+            let app = UseCases::new(&Dependencies {
+                board_catalog: Some(asked.clone()),
+                tracker_ingest: Some(asked.clone()),
+                ..world.deps.clone()
+            });
+
+            if checking {
+                let refused = app
+                    .apply_settings
+                    .execute(&world.alice, settings("evidence"))
+                    .await
+                    .map(|_| ());
+                assert_eq!(
+                    refused.unwrap_err().code(),
+                    "tracker_token_missing",
+                    "the settings are refused for the token the check used"
+                );
+            } else {
+                let report = app.tracker_ingest.execute().await.unwrap();
+                assert_eq!(
+                    report.stopped, 1,
+                    "the pass stops for the token it read with"
+                );
+            }
+            assert!(asked.replaced.load(Ordering::SeqCst), "asked: {checking}");
+            let usable = world
+                .deps
+                .credentials()
+                .usable_token(world.project(), world.alice.member)
+                .await
+                .unwrap();
+            assert_eq!(
+                usable
+                    .map(|usable| usable.token.expose().to_owned())
+                    .as_deref(),
+                Some("alice-second-token"),
+                "checking the settings: {checking}"
+            );
+        }
     }
 }

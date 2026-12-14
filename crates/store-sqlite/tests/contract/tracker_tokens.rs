@@ -1,11 +1,13 @@
 //! The contract of the tracker tokens members store: one row per member, kept whole and replaced
 //! whole; a login held by one member of a project at most, whatever its case; a refusal kept from
-//! its first time until the token is replaced; and the login a member is known by elsewhere, set
-//! once it is learnt.
+//! its first time until the token is replaced, and marked only on the token a call used; and the
+//! login a member is known by elsewhere, set once it is learnt.
 
 use super::*;
 
-use yw_app::ports::{KeyId, RefusedReason, SealedToken, StoredTrackerToken, TokenRefusal};
+use yw_app::ports::{
+    KeyId, RefusedReason, SealedToken, StoredTrackerToken, TokenRefusal, TokenStamp,
+};
 
 contract!(
     a_tracker_token_is_one_per_member_kept_whole_and_replaced_whole,
@@ -123,6 +125,11 @@ async fn a_refusal_is_kept_from_its_first_time_and_a_deleted_token_is_gone(store
     seed(&store).await;
     put(&store, A, &stored(ALICE, "alice-gh", 20)).await;
     put(&store, A, &stored(BOB, "bob-gh", 20)).await;
+    let used = TokenStamp::of(&stored(ALICE, "alice-gh", 20).sealed);
+    let replaced = TokenStamp::of(&SealedToken {
+        nonce: vec![4; 24],
+        ..stored(ALICE, "alice-gh", 10).sealed
+    });
     let first = TokenRefusal {
         at: at(30),
         reason: RefusedReason::Refused,
@@ -130,7 +137,13 @@ async fn a_refusal_is_kept_from_its_first_time_and_a_deleted_token_is_gone(store
     let mut tx = store.begin().await.unwrap();
     tx.mark_tracker_token_used(A, ALICE, at(25)).await.unwrap();
     assert!(
-        tx.mark_tracker_token_refused(A, ALICE, &first)
+        !tx.mark_tracker_token_refused(A, ALICE, &replaced, &first)
+            .await
+            .unwrap(),
+        "a token no longer stored"
+    );
+    assert!(
+        tx.mark_tracker_token_refused(A, ALICE, &used, &first)
             .await
             .unwrap()
     );
@@ -139,13 +152,13 @@ async fn a_refusal_is_kept_from_its_first_time_and_a_deleted_token_is_gone(store
         reason: RefusedReason::Unreadable,
     };
     assert!(
-        !tx.mark_tracker_token_refused(A, ALICE, &later)
+        !tx.mark_tracker_token_refused(A, ALICE, &used, &later)
             .await
             .unwrap(),
         "refused already"
     );
     assert!(
-        !tx.mark_tracker_token_refused(A, DAVE, &first)
+        !tx.mark_tracker_token_refused(A, DAVE, &used, &first)
             .await
             .unwrap(),
         "no token to refuse"

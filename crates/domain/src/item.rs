@@ -248,8 +248,8 @@ pub enum ItemStatus {
 pub enum ClaimOpening {
     /// The item is open or claimed: the claim is decided as any other.
     AsItStands,
-    /// The item was completed, but the tracker it is imported from still has it open: the work
-    /// came back, and the claim brings the item back with it.
+    /// The item was completed, but the tracker that reports it has it open: the work came back,
+    /// and the claim brings the item back with it.
     Reopens,
 }
 
@@ -261,23 +261,24 @@ pub struct ItemShut {
     pub status: ItemStatus,
 }
 
-/// Whether an item may be claimed, given where it stands, whether an importer lists it, and
-/// whether its tracker closed it.
+/// Whether an item may be claimed, given where it stands, whether a tracker reports its state
+/// (`tracked`), and whether that tracker closed it.
 ///
-/// A completed item stays completed unless the tracker it is imported from still has it open:
-/// work that went on to be checked and came back is claimed again on the same item. A local item
-/// has no tracker to say so, and a dropped item was given up, so neither comes back.
+/// A completed item stays completed unless the tracker that reports it has it open: work that
+/// went on to be checked and came back, or whose issue was reopened, is claimed again on the same
+/// item, whether the item was made from the issue or the issue from the item. An item no tracker
+/// reports has nothing to say so, and a dropped item was given up, so neither comes back.
 ///
 /// # Errors
 /// [`ItemShut`] when the item is done or dropped and no tracker has it open.
 pub const fn claim_opening(
     status: ItemStatus,
-    imported: bool,
+    tracked: bool,
     closed_in_tracker: bool,
 ) -> Result<ClaimOpening, ItemShut> {
     match status {
         ItemStatus::Open | ItemStatus::Claimed => Ok(ClaimOpening::AsItStands),
-        ItemStatus::Done if imported && !closed_in_tracker => Ok(ClaimOpening::Reopens),
+        ItemStatus::Done if tracked && !closed_in_tracker => Ok(ClaimOpening::Reopens),
         ItemStatus::Done | ItemStatus::Dropped => Err(ItemShut { status }),
     }
 }
@@ -856,13 +857,13 @@ mod tests {
 
     #[test]
     fn a_completed_item_stays_shut_once_its_tracker_closed_it_or_when_it_has_none() {
-        for (imported, closed) in [(true, true), (false, false), (false, true)] {
+        for (tracked, closed) in [(true, true), (false, false), (false, true)] {
             assert_eq!(
-                claim_opening(ItemStatus::Done, imported, closed),
+                claim_opening(ItemStatus::Done, tracked, closed),
                 Err(ItemShut {
                     status: ItemStatus::Done
                 }),
-                "imported {imported}, closed {closed}"
+                "tracked {tracked}, closed {closed}"
             );
         }
     }

@@ -12,6 +12,7 @@ use super::cursor::{self, Cursor};
 use crate::error::AppError;
 use crate::ports::{Conditional, TrackedComment};
 use crate::records::SourceKey;
+use crate::use_cases::reader_pass::logins::Logins;
 use crate::use_cases::reader_pass::{PassRun, PassStep, StepResult};
 use crate::work::Work;
 
@@ -27,7 +28,12 @@ impl<'a> CommentsStep<'a> {
     }
 
     /// Makes the note of `comment`, in its own transaction, unless one was made of it before.
-    async fn apply(&self, run: &PassRun<'_>, comment: &TrackedComment) -> Result<(), AppError> {
+    async fn apply(
+        &self,
+        run: &PassRun<'_>,
+        logins: &Logins,
+        comment: &TrackedComment,
+    ) -> Result<(), AppError> {
         if comment.on_pull_request || written_by_yw(&comment.body) {
             return Ok(());
         }
@@ -47,15 +53,10 @@ impl<'a> CommentsStep<'a> {
         let Some(record) = work.item_by_ref(run.project, &reference).await? else {
             return work.commit_quietly().await;
         };
-        let writer = match &comment.author {
-            Some(login) => work
-                .members(run.project)
-                .await?
-                .into_iter()
-                .find(|member| member.is_present() && member.external_login.as_ref() == Some(login))
-                .map(|member| member.id),
-            None => None,
-        };
+        let writer = comment
+            .author
+            .as_ref()
+            .and_then(|login| logins.member(login));
         let item = work.aggregate(record.id).await?;
         let id = NoteId(ingest.ids.next());
         let by = writer.unwrap_or(run.reader.id);
@@ -75,6 +76,12 @@ impl<'a> CommentsStep<'a> {
 impl PassStep for CommentsStep<'_> {
     fn name(&self) -> String {
         format!("comments {}", self.repo)
+    }
+
+    /// The repository's issues: a comment on an issue that step has not read yet makes no note,
+    /// so the comments are read only once the issues were.
+    fn relies_on(&self) -> Option<String> {
+        Some(super::issues::IssuesStep::new(self.ingest, self.repo.clone()).name())
     }
 
     async fn run(&self, run: &mut PassRun<'_>) -> StepResult {
@@ -103,8 +110,12 @@ impl PassStep for CommentsStep<'_> {
         };
         let mut oldest_first: Vec<&TrackedComment> = value.iter().collect();
         oldest_first.sort_by_key(|comment| (comment.created_at, comment.id));
+        let logins = {
+            let mut look = self.ingest.store.read().await?;
+            Logins::of(&look.members(run.project).await?)
+        };
         for comment in oldest_first {
-            self.apply(run, comment).await?;
+            self.apply(run, &logins, comment).await?;
         }
         let since = cursor::newest(value.iter().map(|comment| comment.updated_at), last.since);
         let mut work = Work::begin_unattended(store, run.project).await?;

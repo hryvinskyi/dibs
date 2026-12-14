@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use yw_app::ports::Tracker;
 use yw_app::ports::{BoardCatalog, BoardField, TrackerError, TrackerIngest};
-use yw_domain::tracker::{BoardFieldName, ColumnName, IssueNumber, RowProjection};
+use yw_domain::tracker::{AllowanceLeft, BoardFieldName, ColumnName, IssueNumber, RowProjection};
 
 use crate::support::{ALICE, GitHub, at, board, graph, login, repo, token, variable_values};
 
@@ -424,6 +424,6 @@ async fn a_written_row_answers_what_github_said_is_left_of_the_tokens_graph_poin
         .set_fields(&token(ALICE), &board(), &at(7), &row("Todo", &[]))
         .await
         .unwrap();
-    assert_eq!(written.allowance.graphql_remaining, Some(4999));
-    assert_eq!(written.allowance.rest_remaining, None);
+    assert_eq!(written.allowance.graphql.remaining, Some(4999));
+    assert_eq!(written.allowance.rest, AllowanceLeft::UNSAID);
 }

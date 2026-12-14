@@ -13,7 +13,7 @@
 <dt>Tracker issue</dt><dd>{% if let Some(issue) = view.published %}<span class="tag">Published</span>{% call links::ticket(issue) %}{% endcall %}{% else %}<span class="tag">Not published</span><span class="faint">yw keeps no issue for it in the tracker.</span>{% endif %}</dd>
 {% for row in view.fields %}<dt>{{ row.label }}</dt><dd>{% if let Some(value) = row.value %}{{ value }}{% else %}<span class="faint">{{ row.none }}</span>{% endif %}</dd>
 {% endfor %}<dt>Areas</dt><dd>{% for area in view.areas %}{% call links::area(area, true) %}{% endcall %}{% else %}<span class="faint">none named</span>{% endfor %}</dd>
-<dt>Created</dt><dd>by <a class="lnk" href="{{ view.created_by.href }}">{{ view.created_by.handle }}</a> {% call moments::since(view.created) %}{% endcall %}</dd>
+<dt>Created</dt><dd>by <a class="lnk" href="{{ view.created_by.href }}">{{ view.created_by.handle }}</a> {% if let Some(login) = view.tracker_author %}<span class="tag">opened in the tracker as {{ login }}</span> {% endif %}{% call moments::since(view.created) %}{% endcall %}</dd>
 </dl>
 <section class="blk"><h3 class="label">Summary</h3>
 {% if let Some(summary) = view.summary %}<p>{% call links::linked(summary) %}{% endcall %}</p>{% else %}<p class="faint">Nobody wrote a summary.</p>{% endif %}</section>

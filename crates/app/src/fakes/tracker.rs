@@ -102,8 +102,9 @@ pub struct FakeIssue {
     pub body: String,
     /// The login of the token that opened it.
     pub creator: String,
-    /// Its comments, each ending with its marker.
-    pub comments: Vec<String>,
+    /// Its comments, each the login of the token that wrote it and its text, ending with its
+    /// marker.
+    pub comments: Vec<(String, String)>,
     /// How it was closed, if it was.
     pub closed: Option<CloseReason>,
     /// Its board row, as last written.
@@ -227,11 +228,7 @@ impl FakeTracker {
 const fn written<T>(value: T) -> Read<T> {
     Read {
         value,
-        allowance: Allowance {
-            rest_remaining: None,
-            graphql_remaining: None,
-            reset_at: None,
-        },
+        allowance: Allowance::UNSAID,
     }
 }
 
@@ -341,10 +338,10 @@ impl Tracker for FakeTracker {
             body: body.to_owned(),
             marker: marker.clone(),
         };
-        let (mut state, _, _) = self.begin(token, call)?;
+        let (mut state, login, _) = self.begin(token, call)?;
         Self::issue_mut(&mut state, issue)?
             .comments
-            .push(format!("{body}\n\n{}", marker.as_str()));
+            .push((login, format!("{body}\n\n{}", marker.as_str())));
         Ok(written(()))
     }
 
@@ -353,6 +350,7 @@ impl Tracker for FakeTracker {
         token: &TrackerToken,
         issue: &IssueAt,
         marker: &CommentMarker,
+        author: &ExternalLogin,
     ) -> Result<bool, TrackerError> {
         let call = TrackerCall::FindMarkedComment {
             token: token.expose().to_owned(),
@@ -363,7 +361,9 @@ impl Tracker for FakeTracker {
         Ok(Self::issue_mut(&mut state, issue)?
             .comments
             .iter()
-            .any(|comment| comment.ends_with(marker.as_str())))
+            .any(|(login, text)| {
+                login.eq_ignore_ascii_case(author.as_str()) && text.ends_with(marker.as_str())
+            }))
     }
 
     async fn close(
@@ -385,7 +385,7 @@ impl Tracker for FakeTracker {
 }
 
 /// The stand-in for the tracker's boards: it answers the shape the test gives it, or the failure,
-/// for any token.
+/// for any token, and that any token reads every repository.
 #[derive(Debug)]
 pub struct FakeBoardCatalog {
     answer: Mutex<Result<BoardShape, TrackerError>>,
@@ -436,6 +436,14 @@ impl BoardCatalog for FakeBoardCatalog {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
+    }
+
+    async fn can_read(
+        &self,
+        _token: &TrackerToken,
+        _repo: &TrackerRepo,
+    ) -> Result<bool, TrackerError> {
+        Ok(true)
     }
 }
 

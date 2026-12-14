@@ -102,6 +102,34 @@ async fn a_new_item_goes_after_the_last_of_its_priority_and_before_the_first_of_
 
     let page = world.ready_page(Page::first(PageSize::default())).await;
     assert_eq!(ready_ids(&page), [zero, one, new, two, three]);
+
+    // The tail of the band is claimed, so it leaves the open items; the next item of the same
+    // priority still takes a rank of its own after it, and a move between the two succeeds.
+    let session = world.session(&world.bob, "laptop").await;
+    world.claim(&world.bob, session, new, &[]).await;
+    let newer = world.item_of_priority(6, 1).await;
+    world
+        .app
+        .move_item
+        .execute(
+            &world.bob,
+            MoveItemInput {
+                item: three,
+                to: MoveTo::After(new),
+                reason: reason("between the two"),
+            },
+        )
+        .await
+        .unwrap();
+    let mut tx = world.store.begin().await.unwrap();
+    let queue: Vec<ItemId> = tx
+        .queue(world.project())
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|queued| queued.id)
+        .collect();
+    assert_eq!(queue, [zero, one, new, three, newer, two]);
 }
 
 #[tokio::test]

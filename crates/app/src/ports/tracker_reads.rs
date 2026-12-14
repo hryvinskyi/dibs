@@ -19,22 +19,28 @@ use yw_domain::paths::RelPath;
 use yw_domain::radar::BranchName;
 use yw_domain::settings::Board;
 use yw_domain::tracker::{
-    CommitStatus, IssueNumber, PullEnd, STATUS_FIELD, TrackerRepo, WorkflowRun,
+    AllowanceLeft, CommitStatus, IssueNumber, PullEnd, STATUS_FIELD, TrackerRepo, WorkflowRun,
 };
 
 use super::tracker_writes::{IssueAt, TrackerError};
 use crate::tracker_token::TrackerToken;
 
-/// What the tracker said was left of a token's allowance when it answered a call, for the
-/// interface the call spent.
+/// What the tracker said was left of a token's allowance when it answered a call: of the
+/// interface the call spent, and nothing of the other.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Allowance {
-    /// The requests its main interface said were left, when the call spent that one.
-    pub rest_remaining: Option<u32>,
-    /// The points its query interface said were left, when the call spent that one.
-    pub graphql_remaining: Option<u32>,
-    /// When it said that allowance starts again.
-    pub reset_at: Option<OffsetDateTime>,
+    /// What its main interface said is left of its requests, when the call spent that one.
+    pub rest: AllowanceLeft,
+    /// What its query interface said is left of its points, when the call spent that one.
+    pub graphql: AllowanceLeft,
+}
+
+impl Allowance {
+    /// An answer that said nothing of either allowance.
+    pub const UNSAID: Self = Self {
+        rest: AllowanceLeft::UNSAID,
+        graphql: AllowanceLeft::UNSAID,
+    };
 }
 
 /// The answer to a call, and what was left of the allowance once it was given.

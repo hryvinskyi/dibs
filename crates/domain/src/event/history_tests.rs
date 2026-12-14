@@ -46,9 +46,9 @@ fn a_field_change_is_stored_with_its_author_reason_and_each_fields_old_and_new_v
 }
 
 /// Every kind that is part of an item's history: its field changes, order, holds, notes, links,
-/// drops, stage moves, evidence and publication, its dependencies, and the lifecycle of the
-/// claims on it.
-const KEPT: [&str; 26] = [
+/// drops, stage moves, evidence and publication, its dependencies, the lifecycle of the claims on
+/// it, and every event its pull requests are read from.
+const KEPT: [&str; 29] = [
     "item_created",
     "item_updated",
     "item_changed",
@@ -70,6 +70,9 @@ const KEPT: [&str; 26] = [
     "completed_by_close",
     "review_started",
     "review_ended",
+    "pr_merged",
+    "pr_closed",
+    "pr_dropped",
     "item_reopened",
     "taken_over",
     "force_released",

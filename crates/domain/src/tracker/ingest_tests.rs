@@ -4,6 +4,7 @@
 
 use crate::ids::ItemId;
 use crate::item::{Severity, Stage};
+use crate::member::ExternalLogin;
 use crate::settings::Columns;
 use crate::tracker::{
     ColumnName, IssueNumber, RowSeen, RowVerdict, adopted_stage, comment_note, issue_summary,
@@ -75,8 +76,13 @@ fn a_comment_keeps_its_line_breaks_and_one_with_no_text_makes_no_note() {
     assert_eq!(comment_note(" \r\n "), None);
 }
 
+fn login(text: &str) -> ExternalLogin {
+    ExternalLogin::parse(text).unwrap()
+}
+
 #[test]
 fn an_issue_body_names_the_item_whose_marker_it_carries_and_a_comments_marker_names_none() {
+    let filers = [login("alice-gh")];
     let rows = [
         ("What it is about.\n\n<!-- yw item 12 -->", Some(ItemId(12))),
         ("<!-- yw item 12 note 3 -->", None),
@@ -84,7 +90,30 @@ fn an_issue_body_names_the_item_whose_marker_it_carries_and_a_comments_marker_na
         ("No marker here.", None),
     ];
     for (body, expected) in rows {
-        assert_eq!(marked_item(body), expected, "{body:?}");
+        assert_eq!(
+            marked_item(body, Some(&login("alice-gh")), &filers),
+            expected,
+            "{body:?}"
+        );
+    }
+}
+
+#[test]
+fn a_marked_issue_names_its_item_only_when_a_login_yw_opens_issues_under_opened_it() {
+    let filers = [login("alice-gh"), login("bob-gh")];
+    let body = "Opened by hand.\n\n<!-- yw item 12 -->";
+    let rows = [
+        (Some(login("bob-gh")), Some(ItemId(12))),
+        (Some(login("Bob-GH")), Some(ItemId(12))),
+        (Some(login("dave-gh")), None),
+        (None, None),
+    ];
+    for (author, expected) in rows {
+        assert_eq!(
+            marked_item(body, author.as_ref(), &filers),
+            expected,
+            "{author:?}"
+        );
     }
 }
 

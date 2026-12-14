@@ -14,9 +14,10 @@ use yw_domain::ids::ActionId;
 use yw_domain::pr_status::{PrState, StatusContext};
 use yw_domain::tracker::CommitStatus;
 use yw_domain::tracker::{
-    Action, ActionOn, ActionPayload, ActionState, ActionTarget, BoardFieldName, Close, CloseReason,
-    ColumnName, Comment, CommentBody, CommentKey, CommentMarker, CreateIssue, IssueBody,
-    IssueNumber, NewAction, PullEnd, RowProjection, TokenAllowance, TrackerRepo, WrittenRow,
+    Action, ActionOn, ActionPayload, ActionState, ActionTarget, AllowanceLeft, BoardFieldName,
+    Close, CloseReason, ColumnName, Comment, CommentBody, CommentKey, CommentMarker, CreateIssue,
+    IssueBody, IssueNumber, NewAction, PullEnd, RowProjection, TokenAllowance, TrackerRepo,
+    WrittenRow,
 };
 
 contract!(
@@ -239,9 +240,14 @@ async fn a_tokens_allowance_is_one_row_per_member_replaced_whole(store: Arc<dyn 
     let paused = TokenAllowance {
         paused_until: Some(at(600)),
         pause_repeats: 2,
-        rest_remaining: Some(4_100),
-        graphql_remaining: Some(900),
-        reset_at: Some(at(3_600)),
+        rest: AllowanceLeft {
+            remaining: Some(4_100),
+            reset_at: Some(at(3_600)),
+        },
+        graphql: AllowanceLeft {
+            remaining: Some(900),
+            reset_at: Some(at(1_800)),
+        },
         ..TokenAllowance::fresh(ALICE)
     };
     let mut tx = store.begin().await.unwrap();

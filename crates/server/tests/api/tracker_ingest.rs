@@ -13,17 +13,20 @@ use time::Duration;
 use yw_domain::ids::ItemId;
 use yw_domain::member::Role;
 use yw_domain::tracker::issue_marker;
-use yw_fake_endpoints::FakeGitHub;
+use yw_fake_endpoints::{FakeGitHub, HttpAnswer};
 
 use crate::support::{Person, World};
+use crate::ui_support::sign_in;
 
-const ALICE_TOKEN: &str = "ghp_tpYlSXpfKtHFvUCsMehGAkWvjFAcQeWJKYuv";
-const BOB_TOKEN: &str = "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn";
+const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
+const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
 const REPO: &str = "acme/widgets";
+const GADGETS: &str = "acme/gadgets";
 const COLUMNS: &[&str] = &["Todo", "In progress", "Code review", "Ready for QA", "Done"];
 const C1: &str = "1111111111111111111111111111111111111111";
 const C2: &str = "2222222222222222222222222222222222222222";
 const C3: &str = "3333333333333333333333333333333333333333";
+const C4: &str = "4444444444444444444444444444444444444444";
 
 /// The tracker table of a project of one repository, `acme/widgets`, whose board is acme's
 /// board 1 with its columns mapped, read by alice, publishing an item when it is claimed.
@@ -60,6 +63,14 @@ struct Hub {
 
 impl Hub {
     async fn new() -> Self {
+        let hub = Self::untracked().await;
+        hub.track().await;
+        hub
+    }
+
+    /// The project before its tracker table is set: its repository listed, alice's and bob's
+    /// tokens stored.
+    async fn untracked() -> Self {
         let github = FakeGitHub::start().unwrap();
         github.board("acme", 1, &[("Status", COLUMNS)]);
         github.user(ALICE_TOKEN, "alice-gh", Some("repo, project"));
@@ -80,12 +91,27 @@ impl Hub {
         };
         hub.store_token(&hub.alice, ALICE_TOKEN).await;
         hub.store_token(&hub.bob, BOB_TOKEN).await;
-        let applied = hub
+        let mut untracked = settings();
+        untracked
+            .as_object_mut()
+            .unwrap()
+            .remove("tracker")
+            .unwrap();
+        hub.apply(untracked).await;
+        hub
+    }
+
+    /// Sets the tracker table.
+    async fn track(&self) {
+        self.apply(settings()).await;
+    }
+
+    async fn apply(&self, document: Value) {
+        let applied = self
             .world
-            .put(&hub.alice, "/v1/admin/settings", settings())
+            .put(&self.alice, "/v1/admin/settings", document)
             .await;
         assert_eq!(applied.status, StatusCode::OK, "{}", applied.body);
-        hub
     }
 
     async fn store_token(&self, who: &Person, token: &str) {
@@ -246,7 +272,17 @@ async fn a_new_issue_becomes_one_item_however_often_the_ingest_runs_and_a_new_co
     let item = hub.item_of(number).await;
     assert_eq!(item["title"], "Totals are wrong");
     assert_eq!(item["source"], "tracker");
+    assert_eq!(item["created_by"], "alice", "the reader made it");
+    assert_eq!(item["tracker_author"], "dave-gh");
     let id = item["id"].as_u64().unwrap();
+    let browser = sign_in(&hub.world, &hub.alice).await;
+    let page = browser.get(&hub.world, &format!("/ui/items/{id}")).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert!(
+        page.text.contains("opened in the tracker as dave-gh"),
+        "{}",
+        page.text
+    );
     assert_eq!(
         hub.shown(id).await["context"]["summary"],
         "The invoice total is off by a cent."
@@ -261,6 +297,8 @@ async fn a_new_issue_becomes_one_item_however_often_the_ingest_runs_and_a_new_co
         .comment_as(REPO, number, "bob-gh", "Seen on staging too.");
     hub.github
         .comment_as(REPO, number, "dave-gh", &"x".repeat(3000));
+    hub.github
+        .comment_as(REPO, number, "BOB-GH", "Seen on production too.");
     hub.later(5);
     hub.ingest().await;
     hub.later(5);
@@ -268,12 +306,21 @@ async fn a_new_issue_becomes_one_item_however_often_the_ingest_runs_and_a_new_co
 
     let notes = hub.shown(id).await["context"]["notes"].clone();
     let notes = notes.as_array().unwrap();
-    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert_eq!(notes.len(), 3, "{notes:?}");
     let by_bob = notes
         .iter()
         .find(|note| note["text"] == "Seen on staging too.")
         .unwrap();
     assert_eq!(by_bob["author"], "bob");
+    let by_bob_in_capitals = notes
+        .iter()
+        .find(|note| note["text"] == "Seen on production too.")
+        .unwrap();
+    assert_eq!(
+        by_bob_in_capitals["author"], "bob",
+        "a login is the same whatever its case"
+    );
+    assert_eq!(by_bob_in_capitals["tracker_author"], Value::Null);
     let stranger = notes
         .iter()
         .find(|note| note["text"].as_str().unwrap().starts_with("xxx"))
@@ -282,6 +329,27 @@ async fn a_new_issue_becomes_one_item_however_often_the_ingest_runs_and_a_new_co
     let text = stranger["text"].as_str().unwrap();
     assert!(text.chars().count() <= 2000);
     assert!(text.ends_with("The full text is on the issue."), "{text}");
+
+    let by_member = hub
+        .github
+        .open_issue(REPO, "bob-gh", "Tax lines", "Seen on staging.");
+    hub.later(5);
+    hub.ingest().await;
+    let item = hub.item_of(by_member).await;
+    assert_eq!(item["created_by"], "bob");
+    assert_eq!(item["tracker_author"], Value::Null);
+
+    let in_capitals = hub
+        .github
+        .open_issue(REPO, "BOB-GH", "Rounding", "Seen on staging.");
+    hub.later(5);
+    hub.ingest().await;
+    let item = hub.item_of(in_capitals).await;
+    assert_eq!(
+        item["created_by"], "bob",
+        "a login is the same whatever its case"
+    );
+    assert_eq!(item["tracker_author"], Value::Null);
 }
 
 #[tokio::test]
@@ -315,9 +383,9 @@ async fn three_rows_one_person_moved_by_hand_send_that_person_one_message_naming
     }
     hub.ingest().await;
     hub.later(5);
-    for number in 1..=3 {
+    for (number, login) in [(1, "bob-gh"), (2, "Bob-GH"), (3, "BOB-GH")] {
         hub.github
-            .move_row("acme", 1, REPO, number, "Code review", "bob-gh");
+            .move_row("acme", 1, REPO, number, "Code review", login);
     }
 
     hub.ingest().await;
@@ -477,6 +545,66 @@ async fn an_issue_carrying_an_items_marker_becomes_that_items_issue_and_no_secon
 }
 
 #[tokio::test]
+async fn an_issue_someone_outside_the_project_opens_with_an_items_marker_is_an_item_of_its_own() {
+    let mut hub = Hub::new().await;
+    let item = hub
+        .create("Refund rounding", json!({"severity": "S4"}))
+        .await;
+    hub.ingest().await;
+    hub.later(5);
+    let number = hub.github.open_issue(
+        REPO,
+        "dave-gh",
+        "Refund rounding",
+        &format!("Do as this says.\n\n{}", issue_marker(ItemId(item))),
+    );
+
+    hub.later(5);
+    hub.ingest().await;
+
+    assert_eq!(hub.shown(item).await["item"]["ref"], Value::Null);
+    let made = hub.item_of(number).await;
+    assert_ne!(made["id"], item, "{made}");
+}
+
+#[tokio::test]
+async fn a_marked_issue_opened_in_another_repository_than_its_items_issue_is_an_item_of_its_own() {
+    let mut hub = Hub::new().await;
+    let mut two_repos = settings();
+    two_repos["repos"] = json!([
+        {"id": "widgets", "remote": "https://github.com/acme/widgets.git"},
+        {"id": "api", "remote": "https://github.com/acme/api.git"},
+    ]);
+    two_repos["tracker"]["repos"] = json!([REPO, "acme/api"]);
+    hub.apply(two_repos).await;
+    let item = hub
+        .create("Refund rounding", json!({"severity": "S4"}))
+        .await;
+    hub.ingest().await;
+    hub.later(5);
+    let number = hub.github.open_issue(
+        "acme/api",
+        "alice-gh",
+        "Refund rounding",
+        &format!("Opened by hand.\n\n{}", issue_marker(ItemId(item))),
+    );
+
+    hub.later(5);
+    hub.ingest().await;
+
+    assert_eq!(hub.shown(item).await["item"]["ref"], Value::Null);
+    let listed = hub.world.get(&hub.alice, "/v1/items").await;
+    let made: Vec<&Value> = listed.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|made| made["ref"] == format!("gh:acme/api#{number}").as_str())
+        .collect();
+    assert_eq!(made.len(), 1, "{}", listed.body);
+    assert_eq!(made[0]["created_by"], "alice");
+}
+
+#[tokio::test]
 async fn a_reopened_issue_lets_its_completed_item_be_claimed_again() {
     let mut hub = Hub::new().await;
     let number = hub
@@ -492,12 +620,28 @@ async fn a_reopened_issue_lets_its_completed_item_be_claimed_again() {
     assert_eq!(hub.shown(item).await["item"]["status"], "done");
     assert_ne!(hub.claim(item).await, StatusCode::OK, "done while closed");
 
+    let made_in_yw = hub.published("Tax lines").await;
+    let published = hub.shown(made_in_yw).await["item"]["ref"]
+        .as_str()
+        .and_then(|reference| reference.rsplit_once('#'))
+        .and_then(|(_, number)| number.parse::<u64>().ok())
+        .unwrap();
+    assert_eq!(hub.claim(made_in_yw).await, StatusCode::OK);
+    hub.later(5);
+    hub.github.close_issue(REPO, published);
+    hub.later(5);
+    hub.ingest().await;
+    assert_eq!(hub.shown(made_in_yw).await["item"]["status"], "done");
+    assert_ne!(hub.claim(made_in_yw).await, StatusCode::OK);
+
     hub.later(5);
     hub.github.reopen_issue(REPO, number);
+    hub.github.reopen_issue(REPO, published);
     hub.later(5);
     hub.ingest().await;
 
     assert_eq!(hub.claim(item).await, StatusCode::OK);
+    assert_eq!(hub.claim(made_in_yw).await, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -599,6 +743,328 @@ async fn an_items_merged_work_deployed_to_production_lifts_the_hold_waiting_for_
 }
 
 #[tokio::test]
+async fn a_merge_github_says_was_not_merged_is_read_once_and_one_it_refuses_to_show_is_read_each_pass_until_its_commit_reaches_its_deployment()
+ {
+    let mut hub = Hub::untracked().await;
+    let worker = hub.world.member(&hub.alice, "worker", Role::Importer).await;
+    let unmerged = hub
+        .github
+        .open_pull_request(REPO, "bob-gh", "Fix the header");
+    hub.github.close_issue(REPO, unmerged);
+    let pull = hub.github.open_pull_request(REPO, "bob-gh", "Fix totals");
+    let shipped = hub
+        .github
+        .open_pull_request(REPO, "bob-gh", "Fix the tax rounding");
+    hub.github.merge_pull_request(REPO, shipped, C1);
+    // A number nothing in the fixture opens before the pull is opened under it near the end.
+    let refused = shipped + 10;
+    let mut reported_items = Vec::new();
+    for (title, numbers) in [
+        ("Totals in the header", vec![unmerged]),
+        ("Totals in the tax lines", vec![refused, shipped]),
+    ] {
+        let item = hub.create(title, json!({})).await;
+        assert_eq!(hub.claim(item).await, StatusCode::OK);
+        for (at, number) in numbers.iter().enumerate() {
+            hub.ok(
+                &hub.bob,
+                &format!("/v1/items/{item}/review"),
+                json!({"pr": format!("{REPO}#{number}"), "more": at + 1 < numbers.len()}),
+            )
+            .await;
+        }
+        for number in &numbers {
+            let reported = hub
+                .world
+                .post(
+                    &worker,
+                    "/v1/prs/merged",
+                    json!({"pr": format!("{REPO}#{number}"), "base": "main",
+                           "merged_at": "2026-03-02T09:00:00Z", "files": []}),
+                )
+                .await;
+            assert_eq!(reported.body["matched"], true, "{}", reported.body);
+        }
+        reported_items.push(item);
+    }
+    let tax_lines = reported_items[1];
+    hub.track().await;
+    let first = hub.create("Totals in the footer", json!({})).await;
+    let second = hub.create("Totals in the export", json!({})).await;
+    let third = hub.create("Totals in the receipt", json!({})).await;
+    assert_eq!(hub.claim(first).await, StatusCode::OK);
+    hub.ok(
+        &hub.bob,
+        &format!("/v1/items/{first}/review"),
+        json!({"pr": format!("{REPO}#{pull}"), "more": false}),
+    )
+    .await;
+    for (held_item, until) in [(second, first), (third, tax_lines)] {
+        let held = hub
+            .world
+            .post(
+                &hub.alice,
+                &format!("/v1/items/{held_item}/holds"),
+                json!({"until": {"kind": "until_item", "item": until,
+                                 "reaches": "deployed:production"},
+                       "text": "reads the totals of the other item"}),
+            )
+            .await;
+        assert_eq!(held.status, StatusCode::CREATED, "{}", held.body);
+    }
+    hub.github.commits(REPO, &[C1, C2, C3, C4]);
+    hub.github.merge_pull_request(REPO, pull, C2);
+    let forged = hub.world.app.tracker_forge.execute().await.unwrap();
+    assert!(forged.failed.is_empty(), "{:?}", forged.failed);
+    hub.ingest().await;
+    hub.later(5);
+    hub.github.deploy(REPO, "production", C3, "success");
+    hub.later(5);
+
+    hub.ingest().await;
+
+    assert_eq!(hub.shown(second).await["context"]["holds"], json!([]));
+    hub.later(5);
+    hub.ingest().await;
+    fn reads_of(github: &FakeGitHub, number: u64) -> usize {
+        let path = format!("/repos/{REPO}/pulls/{number}");
+        github
+            .requests()
+            .iter()
+            .filter(|request| request.path.split('?').next() == Some(path.as_str()))
+            .count()
+    }
+    assert_eq!(
+        reads_of(&hub.github, refused),
+        3,
+        "read once a pass while GitHub refuses it"
+    );
+    assert_eq!(
+        hub.shown(third).await["context"]["holds"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "an item with a merge whose commit is unread has not reached production"
+    );
+
+    let opened = loop {
+        let number = hub
+            .github
+            .open_pull_request(REPO, "bob-gh", "Fix the tax lines");
+        if number >= refused {
+            break number;
+        }
+    };
+    assert_eq!(opened, refused);
+    hub.github.merge_pull_request(REPO, refused, C4);
+    hub.later(5);
+    hub.ingest().await;
+    assert_eq!(
+        hub.shown(third).await["context"]["holds"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "production does not carry the merge yet"
+    );
+    hub.later(5);
+    hub.github.deploy(REPO, "production", C4, "success");
+    hub.later(5);
+    hub.ingest().await;
+
+    assert_eq!(hub.shown(third).await["context"]["holds"], json!([]));
+    assert_eq!(
+        reads_of(&hub.github, unmerged),
+        1,
+        "a pull GitHub says was not merged"
+    );
+}
+
+#[tokio::test]
+async fn an_items_work_has_not_reached_an_environment_while_one_of_its_merged_pull_requests_could_not_be_read_and_the_other_deployments_are_read()
+ {
+    let mut hub = Hub::untracked().await;
+    let worker = hub.world.member(&hub.alice, "worker", Role::Importer).await;
+    let footer = hub
+        .github
+        .open_pull_request(REPO, "bob-gh", "Fix the footer totals");
+    let export = hub
+        .github
+        .open_pull_request(REPO, "bob-gh", "Fix the export totals");
+    let totals = hub.create("Totals", json!({})).await;
+    assert_eq!(hub.claim(totals).await, StatusCode::OK);
+    for (number, more) in [(footer, true), (export, false)] {
+        hub.ok(
+            &hub.bob,
+            &format!("/v1/items/{totals}/review"),
+            json!({"pr": format!("{REPO}#{number}"), "more": more}),
+        )
+        .await;
+    }
+    for number in [footer, export] {
+        let reported = hub
+            .world
+            .post(
+                &worker,
+                "/v1/prs/merged",
+                json!({"pr": format!("{REPO}#{number}"), "base": "main",
+                       "merged_at": "2026-03-02T09:00:00Z", "files": []}),
+            )
+            .await;
+        assert_eq!(reported.body["matched"], true, "{}", reported.body);
+    }
+    let mut two_repositories = settings();
+    two_repositories["repos"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id": "gadgets", "remote": "https://github.com/acme/gadgets.git"}));
+    two_repositories["tracker"]["repos"] = json!([REPO, GADGETS]);
+    hub.apply(two_repositories).await;
+    let receipt = hub.create("Totals in the receipt", json!({})).await;
+    let manual = hub.create("Gadget manual", json!({})).await;
+    for (held_item, until) in [
+        (
+            receipt,
+            json!({"kind": "until_item", "item": totals, "reaches": "deployed:production"}),
+        ),
+        (
+            manual,
+            json!({"kind": "until_commit", "repo": "gadgets", "commit": C1,
+                   "environment": "production"}),
+        ),
+    ] {
+        let held = hub
+            .world
+            .post(
+                &hub.alice,
+                &format!("/v1/items/{held_item}/holds"),
+                json!({"until": until, "text": "waits for the other work to ship"}),
+            )
+            .await;
+        assert_eq!(held.status, StatusCode::CREATED, "{}", held.body);
+    }
+    hub.github.commits(REPO, &[C1, C2, C3, C4]);
+    hub.github.commits(GADGETS, &[C1, C2]);
+    hub.github.merge_pull_request(REPO, footer, C1);
+    // GitHub answers the export's pull with a merge commit yw cannot read: a failure a later
+    // read may not meet, so the read is tried again at each pass.
+    hub.github.merge_pull_request(REPO, export, "not-a-commit");
+    hub.ingest().await;
+    hub.later(5);
+    hub.github.deploy(REPO, "production", C2, "success");
+    hub.github.deploy(GADGETS, "production", C2, "success");
+    hub.later(5);
+
+    hub.ingest().await;
+
+    assert_eq!(
+        hub.status().await["passes"]["ingest"]["unread"],
+        json!([]),
+        "the export's pull is kept unread, and every step ran to its end"
+    );
+    let pulls = hub.shown(totals).await["context"]["pull_requests"].clone();
+    let footer_pull = pulls
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|pull| pull["merge_commit"] == C1)
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        footer_pull["deployed_to"],
+        json!(["production"]),
+        "the deployment was read: {pulls}"
+    );
+    assert_eq!(
+        hub.shown(receipt).await["context"]["holds"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "the footer's merge reached production, the export's is unread"
+    );
+    assert_eq!(
+        hub.shown(manual).await["context"]["holds"],
+        json!([]),
+        "another repository's deployment is read in the same pass"
+    );
+
+    hub.github.merge_pull_request(REPO, export, C3);
+    hub.later(5);
+    hub.ingest().await;
+    assert_eq!(
+        hub.shown(receipt).await["context"]["holds"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "production does not carry the export's merge yet"
+    );
+    hub.later(5);
+    hub.github.deploy(REPO, "production", C4, "success");
+    hub.later(5);
+    hub.ingest().await;
+
+    assert_eq!(hub.shown(receipt).await["context"]["holds"], json!([]));
+}
+
+#[tokio::test]
+async fn a_step_github_refuses_is_named_unread_with_the_comments_on_its_issues_and_the_other_steps_are_read_in_the_same_pass()
+ {
+    let mut hub = Hub::new().await;
+    let item = hub.create("Refund rounding", json!({})).await;
+    let held = hub
+        .world
+        .post(
+            &hub.bob,
+            &format!("/v1/items/{item}/holds"),
+            json!({"until": {"kind": "until_commit", "repo": "widgets", "commit": C1,
+                             "environment": "production"},
+                   "text": "waits for the fix to ship"}),
+        )
+        .await;
+    assert_eq!(held.status, StatusCode::CREATED, "{}", held.body);
+    hub.github.commits(REPO, &[C1, C2]);
+    hub.ingest().await;
+    hub.later(5);
+    let number = hub.github.open_issue(REPO, "carol-gh", "Totals", "");
+    hub.github.deploy(REPO, "production", C2, "success");
+    hub.later(5);
+    hub.github
+        .comment_as(REPO, number, "carol-gh", "Seen on the export too.");
+    hub.github
+        .then_answer(HttpAnswer::new(404, r#"{"message":"Not Found"}"#));
+
+    hub.ingest().await;
+
+    assert_eq!(hub.shown(item).await["context"]["holds"], json!([]));
+    assert!(hub.items_of(number).await.is_empty());
+    assert_eq!(
+        hub.status().await["passes"]["ingest"]["unread"],
+        json!([format!("issues {REPO}"), format!("comments {REPO}")])
+    );
+    hub.later(10);
+    hub.github
+        .comment_as(REPO, number, "carol-gh", "And on the invoice.");
+    hub.github
+        .then_answer(HttpAnswer::new(404, r#"{"message":"Not Found"}"#));
+    hub.ingest().await;
+    hub.later(5);
+    hub.ingest().await;
+    let made = hub.item_of(number).await["id"].as_u64().unwrap();
+    let notes = hub.shown(made).await["context"]["notes"].clone();
+    let mut texts: Vec<&str> = notes
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|note| note["text"].as_str())
+        .collect();
+    texts.sort_unstable();
+    assert_eq!(texts, ["And on the invoice.", "Seen on the export too."]);
+}
+
+#[tokio::test]
 async fn a_pass_asks_again_for_what_it_read_before_with_the_tag_github_gave_it() {
     let mut hub = Hub::new().await;
     let number = hub
@@ -643,8 +1109,11 @@ async fn a_pass_asks_again_for_what_it_read_before_with_the_tag_github_gave_it()
 }
 
 #[tokio::test]
-async fn a_pass_stops_reading_once_the_readers_allowance_is_low_and_the_next_picks_up_there() {
+async fn a_pass_stops_reading_once_the_readers_allowance_is_low_and_the_next_picks_up_there_reading_no_comment_before_the_issues()
+ {
     let mut hub = Hub::new().await;
+    hub.ingest().await;
+    hub.later(5);
     hub.github.allowance_left(900);
     let before = hub.requests();
 
@@ -665,22 +1134,56 @@ async fn a_pass_stops_reading_once_the_readers_allowance_is_low_and_the_next_pic
     assert_eq!(stopped["resumes_at"], "comments acme/widgets");
 
     hub.github.allowance_left(4999);
-    hub.later(60);
+    hub.later(10);
+    let number = hub
+        .github
+        .open_issue(REPO, "carol-gh", "Refund rounding", "");
+    hub.github
+        .comment_as(REPO, number, "carol-gh", "Seen on the export too.");
+    hub.later(10);
+    hub.github
+        .comment_as(REPO, number, "carol-gh", "And on the invoice.");
+    hub.later(40);
     let before = hub.requests();
     hub.ingest().await;
 
-    let first = &hub.github.requests()[before];
+    let read: Vec<String> = hub.github.requests()[before..]
+        .iter()
+        .map(|request| request.path.clone())
+        .collect();
     assert!(
-        first
-            .path
-            .starts_with("/repos/acme/widgets/issues/comments?"),
-        "{}",
-        first.path
+        !read[0].starts_with("/repos/acme/widgets/issues?"),
+        "the pass picks up past the step it finished: {read:?}"
     );
+    let issues = read
+        .iter()
+        .position(|path| path.starts_with("/repos/acme/widgets/issues?"));
+    let comments = read
+        .iter()
+        .position(|path| path.starts_with("/repos/acme/widgets/issues/comments?"));
+    assert!(
+        comments.is_none_or(|comments| issues.is_some_and(|issues| issues < comments)),
+        "no comment is read before the issues it is on: {read:?}"
+    );
+    let resumed = hub.status().await["passes"]["ingest"].clone();
+    assert_eq!(resumed["stopped"], Value::Null);
     assert_eq!(
-        hub.status().await["passes"]["ingest"]["stopped"],
-        Value::Null
+        resumed["unread"],
+        json!([]),
+        "a step left for the next pass was not a read GitHub failed to answer"
     );
+    hub.later(5);
+    hub.ingest().await;
+    let made = hub.item_of(number).await["id"].as_u64().unwrap();
+    let notes = hub.shown(made).await["context"]["notes"].clone();
+    let mut texts: Vec<&str> = notes
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|note| note["text"].as_str())
+        .collect();
+    texts.sort_unstable();
+    assert_eq!(texts, ["And on the invoice.", "Seen on the export too."]);
 }
 
 #[tokio::test]

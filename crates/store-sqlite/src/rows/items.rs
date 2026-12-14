@@ -12,6 +12,7 @@ use yw_domain::item::{
     EvidenceDigest, ExternalRef, Hold, ItemRepository, ItemState, ItemStatus, Listed, Priority,
     Rank, Severity, SourceId, SourceStatus, Stage, Summary, Title,
 };
+use yw_domain::member::ExternalLogin;
 use yw_domain::repo::{RemoteUrl, RepoId};
 
 use crate::SqliteTx;
@@ -22,7 +23,7 @@ use crate::error::corrupt;
 macro_rules! columns {
     () => {
         "id, external_ref, title, status, repo, remote, areas_hint, priority, source_status, \
-         closed, source, created_by, created_at"
+         closed, source, created_by, tracker_author, created_at"
     };
 }
 
@@ -64,6 +65,7 @@ fn item(row: &SqliteRow) -> StoreResult<ItemRecord> {
         closed: f.flag("closed")?,
         source: f.opt_parse("source", SourceId::parse)?,
         created_by: MemberId(f.number("created_by")?),
+        tracker_author: f.opt_parse("tracker_author", ExternalLogin::parse)?,
         created_at: f.time("created_at")?,
     })
 }
@@ -119,6 +121,7 @@ pub(super) fn state(
         closed: record.closed,
         source: record.source,
         created_by: record.created_by,
+        tracker_author: record.tracker_author,
         created_at: record.created_at,
         severity: f.opt_parse("severity", Severity::parse)?,
         module: f.opt_parse("module", Listed::restore)?,
@@ -156,8 +159,8 @@ impl ItemRows for SqliteTx {
         let statement = sqlx::query(
             "INSERT INTO items (project_id, id, external_ref, title, status, repo, remote, \
              created_by, created_at, areas_hint, priority, source_status, closed, source, rank, \
-             stage) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+             stage, tracker_author) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         )
         .bind(int(project.get())?)
         .bind(int(record.id.get())?)
@@ -174,7 +177,13 @@ impl ItemRows for SqliteTx {
         .bind(i64::from(record.closed))
         .bind(record.source.as_ref().map(|s| s.as_str().to_owned()))
         .bind(rank.as_str().to_owned())
-        .bind(first_stage(record.status).as_str());
+        .bind(first_stage(record.status).as_str())
+        .bind(
+            record
+                .tracker_author
+                .as_ref()
+                .map(|login| login.as_str().to_owned()),
+        );
         self.run(statement).await?;
         Ok(())
     }

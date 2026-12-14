@@ -37,7 +37,8 @@ pub(super) struct CallFor<'a> {
     pub writer: Option<&'a TrackerToken>,
     /// The token that looks for an earlier write.
     pub finder: &'a TrackerToken,
-    /// The login an earlier opening was made under, if it is known.
+    /// The login the action writes under, if it is known: an earlier opening or comment counts
+    /// as the action's only when this login made it.
     pub creator: Option<&'a ExternalLogin>,
     /// The action, running.
     pub action: &'a Action,
@@ -53,6 +54,25 @@ impl CallFor<'_> {
     /// Whether the write may have landed before.
     fn may_have_landed(&self) -> bool {
         self.action.may_have_landed(self.from)
+    }
+
+    /// Whether an earlier attempt posted the comment carrying `marker` on `issue`: only a
+    /// comment written by the login the action writes under counts, and none does while that
+    /// login is not known.
+    ///
+    /// # Errors
+    /// The tracker's failure.
+    async fn posted_before(
+        &self,
+        issue: &IssueAt,
+        marker: &CommentMarker,
+    ) -> Result<bool, TrackerError> {
+        let Some(author) = self.creator.filter(|_| self.may_have_landed()) else {
+            return Ok(false);
+        };
+        self.tracker
+            .find_marked_comment(self.finder, issue, marker, author)
+            .await
     }
 
     /// Its item.
@@ -153,11 +173,7 @@ impl Landed {
 const fn read_only(value: Landed) -> Read<Landed> {
     Read {
         value,
-        allowance: Allowance {
-            rest_remaining: None,
-            graphql_remaining: None,
-            reset_at: None,
-        },
+        allowance: Allowance::UNSAID,
     }
 }
 
@@ -286,12 +302,7 @@ impl KindCall for PostComment {
             return Err(foreign());
         };
         let issue = call.issue()?;
-        if call.may_have_landed()
-            && call
-                .tracker
-                .find_marked_comment(call.finder, &issue, &comment.marker)
-                .await?
-        {
+        if call.posted_before(&issue, &comment.marker).await? {
             return Ok(read_only(Landed::Found));
         }
         let Some(writer) = call.writer else {
@@ -324,12 +335,7 @@ impl KindCall for CloseIssue {
         };
         if let Some(comment) = &close.comment {
             let marker = CommentMarker::close(call.item()?.id);
-            let posted = call.may_have_landed()
-                && call
-                    .tracker
-                    .find_marked_comment(call.finder, &issue, &marker)
-                    .await?;
-            if !posted {
+            if !call.posted_before(&issue, &marker).await? {
                 call.tracker
                     .comment(writer, &issue, comment.as_str(), &marker)
                     .await?;

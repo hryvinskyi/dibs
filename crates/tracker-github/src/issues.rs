@@ -1,7 +1,8 @@
 //! Issues and comments through GitHub's REST interface: an issue opened within the caller's
 //! deadline; the issue carrying an item's marker found among those its creator opened since a
 //! time, newest first, never through the search interface, whose index lags; a comment posted
-//! with its marker at its end and found again by it; and an issue closed once, read first so a
+//! with its marker at its end and found again by it among the comments its author wrote; and an
+//! issue closed once, read first so a
 //! closed issue is left alone and a pull request's number is refused.
 
 use async_trait::async_trait;
@@ -61,12 +62,13 @@ impl GitHubTracker {
         })
     }
 
-    /// Whether a comment on issue or pull request `issue` carries `marker`.
+    /// Whether a comment `author` wrote on issue or pull request `issue` carries `marker`.
     pub(crate) async fn has_marked_comment(
         &self,
         token: &TrackerToken,
         issue: &IssueAt,
         marker: &CommentMarker,
+        author: &ExternalLogin,
     ) -> Result<bool, TrackerError> {
         let url = self.transport.url(
             &format!("{}/comments", issue_path(issue)),
@@ -78,9 +80,13 @@ impl GitHubTracker {
                 let comments: Vec<WireBody> = decode(body, "an issue's comments")?;
                 found = comments.iter().any(|comment| {
                     comment
-                        .body
-                        .as_deref()
-                        .is_some_and(|text| text.contains(marker.as_str()))
+                        .user
+                        .as_ref()
+                        .is_some_and(|user| user.login.eq_ignore_ascii_case(author.as_str()))
+                        && comment
+                            .body
+                            .as_deref()
+                            .is_some_and(|text| text.contains(marker.as_str()))
                 });
                 Ok(if found { Flow::Stop } else { Flow::More })
             })
@@ -183,8 +189,9 @@ impl Tracker for GitHubTracker {
         token: &TrackerToken,
         issue: &IssueAt,
         marker: &CommentMarker,
+        author: &ExternalLogin,
     ) -> Result<bool, TrackerError> {
-        self.has_marked_comment(token, issue, marker).await
+        self.has_marked_comment(token, issue, marker, author).await
     }
 
     async fn close(

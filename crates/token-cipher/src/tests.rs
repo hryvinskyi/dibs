@@ -7,7 +7,7 @@ use yw_domain::ids::{MemberId, ProjectId};
 
 use super::*;
 
-const SECRET: &str = "ghp_ujzPdeIgxLdGncfBAepfJBdKhoOOLdKLzdoc";
+const SECRET: &str = "ghp_madeUpToken0000000000000000000000007";
 
 const ALICE: TokenOwner = TokenOwner {
     project: ProjectId(1),

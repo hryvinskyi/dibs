@@ -507,9 +507,13 @@ it needs. What it reads, in this order, each repository in turn:
   is not missed. An issue already known by its reference has its open or closed state brought in, whatever made the
   item. A close completes the claim on it and tells its holder; a reopen lets the item be claimed again. An issue
   whose body carries the marker yw writes into the issues it opens becomes that item's issue, and makes no second
-  item. Any other new open issue becomes an item with `source` `tracker`: its title is the issue's first 200
-  characters on one line, its summary the first 600 characters of the body, and nothing checks it against similar
-  items. A pull request in the listing is passed over.
+  item, when it was opened under the GitHub login of a token a member of the project stores, in the repository that
+  item's issue is opened in; the same marker in an issue anyone else opened, or in another repository, counts for
+  nothing. Any other new open issue becomes an item with `source` `tracker`: its title is
+  the issue's first 200 characters on one line, its summary the first 600 characters of the body, and nothing checks
+  it against similar items. The item is created by the member whose GitHub login opened the issue, or, opened by
+  someone who is no member, by the reader, keeping that login as `tracker_author`. A pull request in the listing is
+  passed over.
 - **Comments** made since the last pass, each once: it becomes a note by the member whose GitHub login it was written
   under, or, written by someone who is no member, a note by the reader that keeps that login. A comment over 2,000
   characters is cut and ends saying the full text is on the issue. yw's own comments, and comments on pull requests,
@@ -719,7 +723,7 @@ checkpointed.
 | Record | Kept |
 |---|---|
 | A conversation and its messages | 180 days after its last message; while it is about a work item that is still open (not done, not dropped), as long as the item is; while it carries an escalation no arbiter has settled, until one does. The link from a claim to its conversation goes with its conversation |
-| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `linked`, `item_dropped`, `stage_changed`, `evidence_given`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on` | for good |
+| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `linked`, `item_dropped`, `stage_changed`, `evidence_given`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on`, and of a pull request `pr_merged`, `pr_closed`, `pr_dropped` | for good |
 | Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report) | 90 days |
 | A day's report of a member's machine | as long as the events of that day (90 days) |
 | What an integration last said of a pull request | 90 days after it last reported the pull request |

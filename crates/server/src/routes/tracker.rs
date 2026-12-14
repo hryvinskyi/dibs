@@ -184,11 +184,14 @@ pub struct CommentBodyFields {
 
 /// Files the comment on issue or pull request `number` of `repo` under `key`, to be posted in the
 /// caller's name with a marker naming the key: `201` with the write when it is filed now, `200`
-/// with the write filed under that key before, which is posted once however often it is filed.
+/// with the write the caller filed under that key before on the same issue or pull request, which
+/// is posted once however often it is filed.
 ///
 /// # Errors
 /// `forbidden` for an integration; `tracker_off` (`409`) when the project names no tracker;
-/// `unknown_repo` (`422`, details: `repo`) for a repository the tracker does not list;
+/// `comment_key_taken` (`409`, details: `key`) when the key names another member's comment or
+/// one on another issue or pull request; `unknown_repo` (`422`, details: `repo`) for a
+/// repository the tracker does not list;
 /// `invalid_request` for a missing or malformed field.
 pub async fn comment(
     State(state): State<AppState>,

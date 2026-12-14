@@ -23,8 +23,8 @@ use yw_fake_endpoints::FakeGitHub;
 
 use crate::support::{Person, World, assert_error, checkout_of};
 
-const ALICE_TOKEN: &str = "ghp_tpYlSXpfKtHFvUCsMehGAkWvjFAcQeWJKYuv";
-const BOB_TOKEN: &str = "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn";
+const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
+const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
 const REPO: &str = "acme/widgets";
 const COLUMNS: &[&str] = &["Todo", "In progress", "Code review", "Ready for QA", "Done"];
 const C1: &str = "1111111111111111111111111111111111111111";
@@ -371,6 +371,41 @@ async fn a_comment_filed_twice_whose_first_post_lost_its_answer_shows_once_on_th
     assert_eq!(comments[0].author, "alice-gh");
 }
 
+/// Files `body` as `who` on pull request `number` under the key `review:acme/widgets#42`.
+async fn file_review(hub: &Hub, who: &Person, number: u64, body: &str) -> crate::support::Answer {
+    hub.world
+        .post(
+            who,
+            "/v1/tracker/comments",
+            json!({"repo": REPO, "number": number, "key": "review:acme/widgets#42",
+                   "body": body}),
+        )
+        .await
+}
+
+#[tokio::test]
+async fn a_key_answers_only_its_own_filing_again_and_refuses_another_naming_the_key() {
+    let hub = Hub::new().await;
+    let number = hub.github.open_pull_request(REPO, "carol-gh", "Release 7");
+    let first = file_review(&hub, &hub.bob, number, "Looks good.").await;
+    assert_eq!(first.status, StatusCode::CREATED, "{}", first.body);
+
+    let by_another = file_review(&hub, &hub.alice, number, "Ship it.").await;
+    let on_another = file_review(&hub, &hub.bob, number + 1, "Looks good.").await;
+    let again = file_review(&hub, &hub.bob, number, "Looks good, with one nit.").await;
+
+    for refused in [&by_another, &on_another] {
+        assert_error(refused, StatusCode::CONFLICT, "comment_key_taken");
+        assert_eq!(
+            refused.body["error"]["details"]["key"],
+            "review:acme/widgets#42"
+        );
+    }
+    assert_eq!(again.status, StatusCode::OK, "{}", again.body);
+    assert_eq!(again.body["action"]["id"], first.body["action"]["id"]);
+    assert_eq!(hub.status().await["actions"]["queued"], 1);
+}
+
 #[tokio::test]
 async fn a_comment_reaches_only_a_repository_the_tracker_lists() {
     let hub = Hub::new().await;
@@ -605,9 +640,10 @@ async fn a_pass_writes_twenty_statuses_and_the_rest_wait_for_the_next_pass() {
     let mut hub = Hub::with(with_statuses(true)).await;
     let heads: Vec<String> = (0..21)
         .map(|n| {
+            let author = if n % 2 == 0 { "bob-gh" } else { "BOB-GH" };
             let number = hub
                 .github
-                .open_pull_request(REPO, "bob-gh", &format!("Part {n}"));
+                .open_pull_request(REPO, author, &format!("Part {n}"));
             hub.github.head_of(REPO, number)
         })
         .collect();
@@ -619,7 +655,11 @@ async fn a_pass_writes_twenty_statuses_and_the_rest_wait_for_the_next_pass() {
     };
 
     hub.forge().await;
-    assert_eq!(carrying(&hub), 20);
+    assert_eq!(
+        carrying(&hub),
+        20,
+        "bob's pull requests, his login written in any case"
+    );
     hub.later(2);
     hub.forge().await;
     assert_eq!(carrying(&hub), 21);
@@ -699,6 +739,7 @@ async fn a_branch_with_its_own_open_pull_request_is_measured_against_that_pull_r
     hub.on_branch(&branch).await;
     hub.github
         .branch(REPO, &branch, C1, BASE_AT, &[("src/refunds.rs", None)]);
+    let before = hub.github.requests().len();
 
     hub.forge().await;
 
@@ -707,8 +748,7 @@ async fn a_branch_with_its_own_open_pull_request_is_measured_against_that_pull_r
         Some("release".to_owned())
     );
     assert!(
-        !hub.github
-            .requests()
+        !hub.github.requests()[before..]
             .iter()
             .any(|request| request.path == "/repos/acme/widgets"),
         "the repository's default branch is not asked"

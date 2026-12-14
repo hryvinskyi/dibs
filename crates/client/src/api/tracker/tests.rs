@@ -1,6 +1,6 @@
 use super::*;
 
-const SECRET: &str = "ghp_tpYlSXpfKtHFvUCsMehGAkWvjFAcQeWJKYuv";
+const SECRET: &str = "ghp_madeUpAliceToken0000000000000000006";
 
 #[test]
 fn the_token_sent_prints_no_part_of_itself() {

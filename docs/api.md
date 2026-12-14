@@ -110,11 +110,11 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere) |
+| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met` |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself`, `repository_differs_from_ref` (`repo`), `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value) |
+| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself`, `repository_differs_from_ref` (`repo`), `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value), `repo_unreadable` (`repo`) |
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
 | `500` | `internal`, `stage_mismatch` (an item whose stage and status disagree in the store) |
@@ -231,7 +231,7 @@ member   { handle, display_name, external_login | null, role: "admin" | "member"
 session  { session_id, host, label, agent, push, last_seen }
 item     { id, ref | null, title, status: "open" | "claimed" | "done" | "dropped",
            repo | null, unlisted_remote | null, priority: 0..4, areas_hint: ["repo:area", …],
-           source_status | null, closed, source | null, created_by, created_at }
+           source_status | null, closed, source | null, created_by, tracker_author?, created_at }
 item ref { id, ref | null, title, link | null }
 claim    { item, holder, session_id, host, areas: ["repo:area", …], wide: { areas: ["repo:area", …], reason } | null,
            claimed_at, renewed_at, last_seen, state, review, branches: { "<repo id>": "<branch>", … },
@@ -252,7 +252,9 @@ the repository the reference names when the project does not list it. `priority`
 said otherwise), `areas_hint` (the areas the work will probably touch; advisory, no claim declares them),
 `source_status` (the outside tracker's own state, as it shows it), `closed` (the tracker closed the item; the import
 of its own source that reports it closed, listed or carried as a blocker, completes a claim on it) and `source` (the
-importer's source that lists it) are what an importer reports. An *item ref* is how an answer mentions another item:
+importer's source that lists it) are what an importer reports. An item the tracker ingest made from a GitHub issue that
+someone who is no member opened carries `tracker_author`, their GitHub login, and its `created_by` is the project's
+tracker reader; the key is left out otherwise. An *item ref* is how an answer mentions another item:
 `link` is the tracker's page for its reference (a `gh` reference links to its GitHub issue), or `null`.
 
 A message's `importance` says how much it asks for its recipients' attention, and `ack_required` whether it asks each of
@@ -686,13 +688,15 @@ records nothing.
 `POST /v1/items/{id}/holds`, body `{ "until": { "kind": "needs_person" }, "text": "Finance decides the rule" }`, holds
 the item: it leaves the ready list, with the reason `held`, until the hold is lifted. `until` is
 `{ "kind": "until_item", "item": 40, "reaches": "merged" | "deployed:<environment>" }` (lifted when that item's pull
-request merges or its work is deployed there), `{ "kind": "until_commit", "repo": "default", "commit": "abc1234",
+request merges or its work is deployed there, or when that item is dropped), `{ "kind": "until_commit", "repo": "default", "commit": "abc1234",
 "environment": "production" }` (lifted when a deployment there contains the commit) or `{ "kind": "needs_person" }`
 (lifted only by a member). It answers `201 { "recorded": "hold", "hold": hold, "existing": false }`. Waiting until
 another item is **done** — `"reaches": "done"` — is what a dependency means: it is recorded as one, and the answer is
 `200 { "recorded": "dependency", "dependency": { "item": item, "blocked_by": item, "changed": true } }`. An admin may
 give `source_key`, the key of a scripted hold: a hold sent again with the same key answers `200` with the hold it made
-and `existing: true`; a member who is not an admin is refused with `forbidden`.
+and `existing: true`; a member who is not an admin is refused with `forbidden`. A hold until an item that already got
+that far — dropped, or, for `merged`, done or with a pull request merged — would never lift, and is refused with
+`hold_already_met` (`409`).
 
 `DELETE /v1/items/{id}/holds/{hold}?reason=Finance%20answered` lifts a hold of any kind and answers `{ "item": 42,
 "hold": 3 }`; a hold the item does not hold is `hold_not_found` (`404`).
@@ -726,6 +730,15 @@ work: the newer of the two is dropped when it is open, and the answer names it i
 `twin`, `found_at` or `differs`. It answers `201 { "link": { "from": 42, "to": 40, "kind": "same", "at": "…" },
 "dropped": 42, "existing": false }`, or `200` with `existing: true` when the two were linked so already. A link to the
 item itself is `link_to_itself`.
+
+In the same transaction, the older item takes over what waited for the one dropped into it. Each item blocked by the
+dropped one is blocked by the older one instead (a `dependency_removed` and a `dependency_added` event); when the new
+edge would make an item wait for itself, repeat an edge or close a cycle, the old edge is only removed. Each hold until
+the dropped item reaches a point now waits for the older one to reach that point (a `hold_set` event for the same hold
+id). A hold is lifted instead (a `hold_lifted` event with cause `item_dropped`) when it would make the older item wait
+for itself, when it would repeat another hold of its item, or when the older item already got where it waited for, so
+the fact it waits for will not come: the older item was dropped, or the hold waits for a merge and the older item is
+done or a pull request of it was merged.
 
 `GET /v1/items/{id}/history?limit=20&cursor=…` answers a page of the item's events, newest first:
 `{ "events": [event, …], "next": "118" | null, "shrunk": false }`. Each event is shaped as in the event log
@@ -911,9 +924,11 @@ lists the commit statuses the forge wrote in the last hour and still stands behi
 request 12 of `acme/widgets`, written by the worker under the caller's own token with the marker
 `<!-- yw comment release-7 -->` after the text. `key` is 1 to 100 letters, digits and `._:/#-`, and is the project's:
 the first filing under it answers `201` and `{ "action": action }`, the write as `GET /v1/tracker/status` lists it, and
-every later one answers `200` with that same write and files nothing, whatever its body. So a filing sent again after
-its answer was lost posts nothing twice; and a post whose answer GitHub lost is looked for by its marker before it is
-made again. Refusals: `tracker_off` (`409`) in a project with no tracker; `unknown_repo` (`422`, details: `repo`) for a
+a later one by the same member on the same issue or pull request answers `200` with that same write and files nothing,
+whatever its body. So a filing sent again after its answer was lost posts nothing twice; and a post whose answer GitHub
+lost is looked for by its marker among the comments of the login it was written under before it is made again.
+Refusals: `tracker_off` (`409`) in a project with no tracker; `comment_key_taken` (`409`, details: `key`) for a key
+another member's filing holds, or one on another issue or pull request; `unknown_repo` (`422`, details: `repo`) for a
 repository the `tracker` table does not list; `invalid_request` for a missing or malformed field. From the command
 line: `yw tracker comment --repo acme/widgets --number 12 --key release-7 --body-file note.md` (`--body-file -` reads
 standard input).
@@ -950,7 +965,7 @@ before pages: every ready item and every other open item, as `{ "ready": […], 
 The `yw` client always sends `limit`. Refusals: `invalid_request` naming `limit` or `cursor`.
 
 An item is weighed when it is open — not done, not dropped, not closed by its tracker. It is *ready* when no live claim
-holds it, it has no hold, nothing it waits for is still unfinished (a blocker stops blocking when it is done or closed),
+holds it, it has no hold, nothing it waits for is still unfinished (a blocker stops blocking when it is done, dropped or closed),
 and no area of its `areas_hint` is held by another member's live claim. A stale claim does not hide an item: it is
 ready, with `stale_holder` naming whose claim went stale (taking it is a takeover). Both lists follow the queue: by rank,
 then id; an item's priority places it in the queue when it is created. `reasons` are, in order: `claimed` (`holder`),
@@ -994,9 +1009,11 @@ below), `kind_fixed`, `unknown_area`, `invalid_area`, `ambiguous_area`, `item_cl
 no tracker has open), `unlisted_repository` (`422`, `details.repo` the repository of `branches` as written) for a
 branch in a repository the project does not list, `invalid_request` for a `kind` that is neither `feature` nor `debt`,
 and for `branches` that is not an object from a repository to a branch name, names a malformed branch, or names one
-repository twice with two branches (`details.field` `branches`). A refused `branches` writes nothing. A done item an
-importer lists and its tracker has not closed (`closed: false`) is claimed again: the work went on to be checked and came back, so the
-claim is made as a new one, the item is `claimed` again, and the log appends `item_reopened` before `claimed`. A local
+repository twice with two branches (`details.field` `branches`). A refused `branches` writes nothing. A done item
+that an importer lists, or whose reference names an issue of a repository the `tracker` table reads, and that its
+tracker has not closed (`closed: false`), is claimed again: the work went on to be checked and came back, or its issue
+was reopened, so the claim is made as a new one, the item is `claimed` again, and the log appends `item_reopened`
+before `claimed`. This holds whether the item was made from its issue or its issue was opened for the item. Any other
 item has no tracker to say so and stays done; a dropped item stays dropped. An area belongs to one member at a time. A claim on a blocked item is made all the same — dependent work
 is often started in parallel — and `blocked_by` lists, as item refs, the items it waits for that are neither done nor
 closed, for the client to warn about. `item` is the claimed item as an item ref, so a client names it by its reference.
@@ -1971,8 +1988,8 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `item_updated` | `item`, `by` |
 | `item_changed` | `item`, `by`, `reason`, `changes` (each changed field as `{ "field", "before", "after" }`, in the order title, priority, severity, module, environment, work type, summary, areas hint) |
 | `item_moved` | `item`, `by`, `reason`, `before`, `after` (the item's place in the queue, as the rank strings of `GET /v1/items`) |
-| `hold_set` | `item`, `hold`, `kind` (`{ "kind": "needs_person" }`, `{ "kind": "until_item", … }` or `{ "kind": "until_commit", … }`), `text`, `by` |
-| `hold_lifted` | `item`, `hold`, `by` (`null` when a fact met the hold), `reason`, tagged by `cause`: `{ "cause": "member", "reason": "…" }`, or, when the thing the hold waited for happened, `{ "cause": "item_completed", "item" }`, `{ "cause": "pr_merged", "item", "pr" }` or `{ "cause": "deployed", "repo", "environment", "commit" }` |
+| `hold_set` | `item`, `hold`, `kind` (`{ "kind": "needs_person" }`, `{ "kind": "until_item", … }` or `{ "kind": "until_commit", … }`), `text`, `by`. A `hold_set` for a hold id already set means that hold now waits for the new `kind`: when an item is linked as `same` and dropped into an older one, each hold that waited for it moves to the older item this way, unless it would wait for the older item itself, repeat another hold, or wait for a point the older item already reached, when it is lifted with cause `item_dropped` instead |
+| `hold_lifted` | `item`, `hold`, `by` (`null` when a fact met the hold), `reason`, tagged by `cause`: `{ "cause": "member", "reason": "…" }`, or, when the thing the hold waited for happened, `{ "cause": "item_completed", "item" }`, `{ "cause": "pr_merged", "item", "pr" }`, `{ "cause": "item_dropped", "item" }` or `{ "cause": "deployed", "repo", "environment", "commit" }` |
 | `note_added` | `item`, `note`, `by`, `publish` (`true` when the note is also posted on the item's issue) |
 | `linked` | `from`, `to`, `kind`, `by` |
 | `item_dropped` | `item`, `by`, `into` (the older item a `same` link dropped it into; else `null`), `reason` (a member's own drop; else `null`) |
@@ -2224,7 +2241,8 @@ The table's keys are written as `[tracker]` with `[tracker.board]`, `[tracker.pu
 
 Before a changed `tracker` table is saved, yw reads the board with the admin's own token and checks that it offers
 every column and field the table names, and, for a field with options, every severity (`S1` to `S4`) and every name of
-`lists` it carries. A name matches an option that reads the same in any case, or else the one option that starts
+`lists` it carries. It then reads each repository of `repos` with the same token: an admin cannot make yw read, under
+the `reader`'s or any member's token, a repository the admin cannot read. A name matches an option that reads the same in any case, or else the one option that starts
 with it (`code` matches `Code review`). Applying the same table again reads no board. Refusals, each with nothing
 saved:
 
@@ -2233,6 +2251,7 @@ saved:
 | `tracker_token_missing` | `409` | The admin, or the `reader`, has no usable GitHub token (details: `member`). |
 | `invalid_settings` | `422` | The `reader` is no member of the project (details: `member`). |
 | `unknown_board_option` | `422` | The board lacks a column, a field or a field's option (details: `kind` — `column`, `field` or `value` —, `name`, `options` the board offers, and `field` for a value). |
+| `repo_unreadable` | `422` | The admin's own token cannot read a repository of `repos` (details: `repo`). |
 | `tracker_unavailable` | `503` | GitHub could not be asked, or the server has no connection to it. |
 
 ### Admin routes

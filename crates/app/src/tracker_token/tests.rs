@@ -1,6 +1,6 @@
 use super::*;
 
-const SECRET: &str = "ghp_JisAjIhKtJRlgLKOmxgJTeKdNnFRIBXuDLDx";
+const SECRET: &str = "ghp_fakeQzxvFakeQzxvFakeQzxvFakeQzxv0001";
 
 /// Whether `text` holds any four bytes of the secret in a row.
 fn shows_part_of_secret(text: &str) -> bool {

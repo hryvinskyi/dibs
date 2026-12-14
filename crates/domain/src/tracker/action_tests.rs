@@ -156,15 +156,18 @@ fn an_action_that_has_not_started_can_be_cancelled_and_a_running_one_cannot() {
 
 #[test]
 fn a_write_whose_token_the_tracker_refused_waits_for_its_authors_token_spending_no_attempt() {
-    for state in [ActionState::Held, ActionState::Running] {
+    for (state, from) in [
+        (ActionState::Held, ActionState::Held),
+        (ActionState::Running, ActionState::Queued),
+    ] {
         let mut waiting = action(state);
-        waiting.wait_for_token(at(4)).unwrap();
+        waiting.wait_for_token(at(4), from).unwrap();
         assert_eq!(waiting.state, ActionState::WaitingForToken, "{state:?}");
         assert_eq!(waiting.attempts, 2, "{state:?}");
         assert_eq!(waiting.version, 4);
     }
     assert_eq!(
-        action(ActionState::Queued).wait_for_token(at(4)),
+        action(ActionState::Queued).wait_for_token(at(4), ActionState::Queued),
         Err(ActionTransitionError {
             from: ActionState::Queued,
             to: ActionState::WaitingForToken
@@ -383,4 +386,43 @@ fn an_opening_whose_asking_request_was_refused_is_unknown_and_says_so() {
     assert!(!plain.was_unasked());
     let mut queued = action(ActionState::Queued);
     assert!(queued.lose_unasked(at(1)).is_err());
+}
+
+#[test]
+fn a_write_that_waited_for_a_token_goes_back_to_being_looked_for_when_it_may_have_landed() {
+    let fresh = Action {
+        attempts: 0,
+        ..action(ActionState::Queued)
+    };
+    let mut unasked = Action {
+        attempts: 0,
+        ..action(ActionState::Held)
+    };
+    unasked.lose_unasked(at(1)).unwrap();
+    let rows = [
+        // nobody knew whether it landed before it waited
+        (
+            Action {
+                state: ActionState::Unknown,
+                ..fresh.clone()
+            },
+            ActionState::Unknown,
+            true,
+        ),
+        // never sent before it waited: nothing to look for
+        (fresh, ActionState::Queued, false),
+        // lost for a refused request: still withdrawn when it never landed
+        (unasked, ActionState::Unknown, true),
+    ];
+    for (before, state, unknown) in rows {
+        let unasked = before.was_unasked();
+        let mut waited = before.clone();
+        let from = waited.start(at(2)).unwrap();
+        waited.wait_for_token(at(3), from).unwrap();
+        waited.requeue(at(4)).unwrap();
+        assert_eq!(waited.state, state, "{before:?}");
+        assert_eq!(waited.may_have_landed(waited.state), unknown, "{before:?}");
+        assert_eq!(waited.was_unasked(), unasked, "{before:?}");
+        assert_eq!(waited.attempts, 0, "waiting spends no attempt");
+    }
 }

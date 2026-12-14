@@ -22,10 +22,10 @@ use yw_server::commands::logger;
 
 use crate::support::{Answer, PEER, Person, START, World, assert_error, tracker};
 
-const ALICE_TOKEN: &str = "ghp_tpYlSXpfKtHFvUCsMehGAkWvjFAcQeWJKYuv";
-const BOB_TOKEN: &str = "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn";
-const REFUSED_TOKEN: &str = "ghp_sajAIxNKuiSGNPRVdDXRZJzzzzgEOzdmenCk";
-const NARROW_TOKEN: &str = "ghp_XsiVpzzFfkCzJriBJrTAwRyojfljoQoaFLlq";
+const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
+const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
+const REFUSED_TOKEN: &str = "ghp_madeUpToken0000000000000000000000005";
+const NARROW_TOKEN: &str = "ghp_madeUpToken0000000000000000000000003";
 const FULL: &[&str] = &["read:org", "repo", "project", "workflow"];
 
 /// A project whose server keeps tracker tokens under the key of bytes `1`, its admin alice and
@@ -259,17 +259,24 @@ async fn a_token_github_starts_refusing_is_marked_refused_its_member_told_once_a
     let (project, alice) = (tokens.alice.actor.project, tokens.alice.actor.member);
     tokens.set(&tokens.alice, ALICE_TOKEN).await;
     let credentials = &tokens.world.credentials;
-    let usable = credentials.token_for(project, alice).await.unwrap();
-    assert_eq!(
-        usable.map(|token| token.expose().to_owned()).as_deref(),
-        Some(ALICE_TOKEN)
-    );
+    let usable = credentials
+        .usable_token(project, alice)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(usable.token.expose(), ALICE_TOKEN);
 
     let refused_at = START + Duration::minutes(5);
     tokens.world.fakes.clock.set(refused_at);
     for _ in 0..2 {
         credentials
-            .mark_refused(project, alice, refused_at, RefusedReason::Refused)
+            .mark_token_refused(
+                project,
+                alice,
+                &usable.stamp,
+                refused_at,
+                RefusedReason::Refused,
+            )
             .await
             .unwrap();
     }
@@ -279,7 +286,7 @@ async fn a_token_github_starts_refusing_is_marked_refused_its_member_told_once_a
     assert_eq!(status["refused_at"], "2026-03-02T09:05:00Z");
     assert!(
         credentials
-            .token_for(project, alice)
+            .usable_token(project, alice)
             .await
             .unwrap()
             .is_none()
@@ -293,7 +300,7 @@ async fn a_token_github_starts_refusing_is_marked_refused_its_member_told_once_a
     assert_eq!(status["refused_at"], Value::Null);
     assert!(
         credentials
-            .token_for(project, alice)
+            .usable_token(project, alice)
             .await
             .unwrap()
             .is_some()
@@ -321,7 +328,7 @@ async fn a_removed_members_token_is_gone() {
         tokens
             .world
             .credentials
-            .token_for(project, bob)
+            .usable_token(project, bob)
             .await
             .unwrap()
             .is_none()
@@ -344,7 +351,7 @@ async fn a_token_stored_under_another_key_reads_as_set_it_again_and_its_member_i
         assert!(
             restarted
                 .credentials
-                .token_for(project, alice)
+                .usable_token(project, alice)
                 .await
                 .unwrap()
                 .is_none()
@@ -363,7 +370,7 @@ async fn a_token_stored_under_another_key_reads_as_set_it_again_and_its_member_i
         again
             .world
             .credentials
-            .token_for(project, alice)
+            .usable_token(project, alice)
             .await
             .unwrap()
             .is_some()

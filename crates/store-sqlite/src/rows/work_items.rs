@@ -171,7 +171,8 @@ impl ItemAggregateRows for SqliteTx {
             self.run(
                 sqlx::query(
                     "INSERT INTO item_holds (project_id, id, item_id, kind, text, set_by, set_at) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (project_id, id) DO NOTHING",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+                     ON CONFLICT (project_id, id) DO UPDATE SET kind = excluded.kind",
                 )
                 .bind(project)
                 .bind(int(hold.id.get())?)

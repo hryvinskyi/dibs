@@ -3,8 +3,9 @@
 use thiserror::Error;
 
 use super::ItemStatus;
+use super::hold::ItemMilestone;
 use super::stage::Stage;
-use crate::ids::HoldId;
+use crate::ids::{HoldId, ItemId};
 use crate::settings::ListKind;
 
 /// Why a value of an item is invalid, or why a change to an item is refused. Each has a stable
@@ -114,6 +115,17 @@ pub enum ItemError {
         /// Where the item stands.
         status: ItemStatus,
     },
+    /// The item a hold would wait for already got as far as the hold asks, so nothing still to
+    /// come would lift it.
+    #[error(
+        "item {item} already got as far as the hold waits for ({reaches}), so the hold would never lift"
+    )]
+    HoldAlreadyMet {
+        /// The item waited for.
+        item: ItemId,
+        /// How far the hold asked its work to get.
+        reaches: ItemMilestone,
+    },
 }
 
 impl ItemError {
@@ -146,6 +158,7 @@ impl ItemError {
             Self::InvalidStageMove { .. } => "invalid_stage_move",
             Self::HoldNotFound { .. } => "hold_not_found",
             Self::EvidenceNotAccepted { .. } => "evidence_not_accepted",
+            Self::HoldAlreadyMet { .. } => "hold_already_met",
         }
     }
 }

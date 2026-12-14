@@ -17,9 +17,9 @@ use yw_fake_endpoints::FakeGitHub;
 
 use crate::support::{Person, World, assert_error};
 
-const ALICE_TOKEN: &str = "ghp_tpYlSXpfKtHFvUCsMehGAkWvjFAcQeWJKYuv";
-const BOB_TOKEN: &str = "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn";
-const CAROL_TOKEN: &str = "ghp_cWqRrZtHJmkPLvBxYuEoNdSaGfIiTeKlQwer";
+const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
+const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
+const CAROL_TOKEN: &str = "ghp_madeUpToken0000000000000000000000004";
 const COLUMNS: &[&str] = &["Todo", "In progress", "Code review", "Ready for QA", "Done"];
 
 /// The tracker table of a project of one repository, `acme/widgets`, whose board is acme's
@@ -330,6 +330,36 @@ async fn settings_naming_a_column_the_github_board_lacks_are_refused_with_its_op
     let message = refused.body["error"]["message"].as_str().unwrap();
     assert!(message.contains("Shipping"), "{message}");
     assert!(message.contains("In progress"), "{message}");
+    let me = hub.world.get(&hub.alice, "/v1/me").await;
+    assert_eq!(
+        me.body["settings"]["tracker"],
+        Value::Null,
+        "nothing is saved"
+    );
+}
+
+#[tokio::test]
+async fn settings_tracking_a_repository_the_admins_own_token_cannot_read_are_refused_naming_it() {
+    let hub = Hub::without_tracker().await;
+    hub.github.private_repo("bob-gh/notes", &["bob-gh"]);
+    let mut aimed = settings(&claimed_or_severity());
+    aimed["repos"] = json!([
+        {"id": "widgets", "remote": "https://github.com/acme/widgets.git"},
+        {"id": "notes", "remote": "https://github.com/bob-gh/notes.git"},
+    ]);
+    aimed["tracker"]["repos"] = json!(["acme/widgets", "bob-gh/notes"]);
+    aimed["tracker"]["reader"] = json!("bob");
+
+    let refused = hub.world.put(&hub.alice, "/v1/admin/settings", aimed).await;
+
+    assert_error(
+        &refused,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "repo_unreadable",
+    );
+    assert_eq!(refused.body["error"]["details"]["repo"], "bob-gh/notes");
+    let message = refused.body["error"]["message"].as_str().unwrap();
+    assert!(message.contains("bob-gh/notes"), "{message}");
     let me = hub.world.get(&hub.alice, "/v1/me").await;
     assert_eq!(
         me.body["settings"]["tracker"],

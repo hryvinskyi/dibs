@@ -11,6 +11,7 @@ use super::Forge;
 use super::record::{ReadAlone, Seen};
 use crate::error::AppError;
 use crate::ports::{Conditional, IssueAt};
+use crate::use_cases::reader_pass::logins::Logins;
 use crate::use_cases::reader_pass::{PassRun, PassStep, StepResult};
 
 /// Reads one repository's pull requests that yw waits on.
@@ -40,19 +41,13 @@ impl<'a> ReviewsStep<'a> {
                 }
             }
         }
-        let logins: BTreeSet<_> = read
-            .members(run.project)
-            .await?
-            .into_iter()
-            .filter(|member| member.is_present())
-            .filter_map(|member| member.external_login)
-            .collect();
+        let logins = Logins::of(&read.members(run.project).await?);
         for seen in read.open_forge_pulls(run.project, &self.repo).await? {
             if seen
                 .pull
                 .author
                 .as_ref()
-                .is_some_and(|author| logins.contains(author))
+                .is_some_and(|author| logins.member(author).is_some())
             {
                 numbers.insert(seen.pull.number);
             }

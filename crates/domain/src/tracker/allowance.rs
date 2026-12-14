@@ -6,8 +6,44 @@ use time::{Duration, OffsetDateTime};
 use super::pacing::{LOWEST_GRAPH_POINTS, LOWEST_READING_ALLOWANCE, pause_wait};
 use crate::ids::MemberId;
 
+/// What one of the tracker's interfaces said is left of its allowance: requests for the main
+/// interface, points for the query one, each counted and started again on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct AllowanceLeft {
+    /// What it said is left, if it said.
+    pub remaining: Option<u32>,
+    /// When it said this allowance starts again, if it said.
+    pub reset_at: Option<OffsetDateTime>,
+}
+
+impl AllowanceLeft {
+    /// An allowance nothing was said of.
+    pub const UNSAID: Self = Self {
+        remaining: None,
+        reset_at: None,
+    };
+
+    /// This allowance once `answer` spoke of it: what the answer said, and what was known before
+    /// where it said nothing.
+    #[must_use]
+    pub fn answered(self, answer: Self) -> Self {
+        Self {
+            remaining: answer.remaining.or(self.remaining),
+            reset_at: answer.reset_at.or(self.reset_at),
+        }
+    }
+
+    /// Whether fewer than `floor` are left at `now`, and the allowance has not started again
+    /// since.
+    #[must_use]
+    pub fn below(self, floor: u32, now: OffsetDateTime) -> bool {
+        self.remaining.is_some_and(|left| left < floor)
+            && self.reset_at.is_none_or(|reset| now < reset)
+    }
+}
+
 /// A member's token as the tracker last answered it: whether yw pauses before calling under it
-/// again, how often a pause was repeated in a row, and the requests the tracker said were left.
+/// again, how often a pause was repeated in a row, and what each interface said was left.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TokenAllowance {
     /// The member whose token it is.
@@ -16,12 +52,10 @@ pub struct TokenAllowance {
     pub paused_until: Option<OffsetDateTime>,
     /// How many pauses came one after another without a call landing between them.
     pub pause_repeats: u32,
-    /// The requests the tracker's main interface said were left, if it said.
-    pub rest_remaining: Option<u32>,
-    /// The points the tracker's query interface said were left, if it said.
-    pub graphql_remaining: Option<u32>,
-    /// When the tracker said its allowance starts again, if it said.
-    pub reset_at: Option<OffsetDateTime>,
+    /// What the tracker's main interface said is left of its requests.
+    pub rest: AllowanceLeft,
+    /// What the tracker's query interface said is left of its points.
+    pub graphql: AllowanceLeft,
 }
 
 impl TokenAllowance {
@@ -31,9 +65,8 @@ impl TokenAllowance {
             member,
             paused_until: None,
             pause_repeats: 0,
-            rest_remaining: None,
-            graphql_remaining: None,
-            reset_at: None,
+            rest: AllowanceLeft::UNSAID,
+            graphql: AllowanceLeft::UNSAID,
         }
     }
 
@@ -58,38 +91,30 @@ impl TokenAllowance {
         }
     }
 
-    /// The token after a call under it was answered, saying what is left of each allowance it
-    /// spoke of: no longer paused, its run of pauses over.
-    pub fn answered(
-        &self,
-        rest_remaining: Option<u32>,
-        graphql_remaining: Option<u32>,
-        reset_at: Option<OffsetDateTime>,
-    ) -> Self {
+    /// The token after a call under it was answered, saying what is left of the allowance of
+    /// the interface it spent: no longer paused, its run of pauses over. An answer changes only
+    /// the allowance it spoke of.
+    pub fn answered(&self, rest: AllowanceLeft, graphql: AllowanceLeft) -> Self {
         Self {
             member: self.member,
             paused_until: None,
             pause_repeats: 0,
-            rest_remaining: rest_remaining.or(self.rest_remaining),
-            graphql_remaining: graphql_remaining.or(self.graphql_remaining),
-            reset_at: reset_at.or(self.reset_at),
+            rest: self.rest.answered(rest),
+            graphql: self.graphql.answered(graphql),
         }
     }
 
     /// Whether the token has too few query points left at `now` for its writes to go on: fewer
-    /// than [`LOWEST_GRAPH_POINTS`], and the allowance not started again since.
+    /// than [`LOWEST_GRAPH_POINTS`], and the query allowance not started again since.
     pub fn graphql_low(&self, now: OffsetDateTime) -> bool {
-        self.graphql_remaining
-            .is_some_and(|left| left < LOWEST_GRAPH_POINTS)
-            && self.reset_at.is_none_or(|reset| now < reset)
+        self.graphql.below(LOWEST_GRAPH_POINTS, now)
     }
 
     /// Whether the token has too little left at `now` to go on reading the tracker: fewer than
-    /// [`LOWEST_READING_ALLOWANCE`] requests or query points, and the allowance not started
-    /// again since.
+    /// [`LOWEST_READING_ALLOWANCE`] requests or query points, in an allowance that has not
+    /// started again since.
     pub fn reading_low(&self, now: OffsetDateTime) -> bool {
-        let low = |left: Option<u32>| left.is_some_and(|left| left < LOWEST_READING_ALLOWANCE);
-        (low(self.rest_remaining) || low(self.graphql_remaining))
-            && self.reset_at.is_none_or(|reset| now < reset)
+        self.rest.below(LOWEST_READING_ALLOWANCE, now)
+            || self.graphql.below(LOWEST_READING_ALLOWANCE, now)
     }
 }

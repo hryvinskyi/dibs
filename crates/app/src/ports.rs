@@ -33,8 +33,8 @@ pub use store::{
 };
 pub use tracker::{
     CredentialsError, KeyId, RefusedReason, SealError, SealedToken, StoredTrackerToken, TokenOwner,
-    TokenRefusal, TokenSealer, TokenTools, TokenVerifier, TrackerCredentials, TrackerOff,
-    TrackerTokenRows, TrackerTokens, Verified, VerifyError,
+    TokenRefusal, TokenSealer, TokenStamp, TokenTools, TokenVerifier, TrackerCredentials,
+    TrackerOff, TrackerTokenRows, TrackerTokens, UsableToken, Verified, VerifyError,
 };
 pub use tracker_reads::{
     Allowance, BoardRow, BranchMeasure, Conditional, ConditionalRead, Deployment, DeploymentState,

@@ -2,7 +2,8 @@
 //! read over every page and kept for an hour; a row written by adding the issue to the board
 //! (which answers the row it already has) and setting each value by its option's id, every name
 //! matched before anything is written and read again from a fresh shape when the kept one lacks
-//! it; the rows read with their values; and who last moved a row's status.
+//! it; the rows read with their values; who last moved a row's status; and whether a token can
+//! read a repository, which GitHub answers by showing it or by answering that it is not there.
 
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -18,7 +19,11 @@ use yw_domain::tracker::{
 };
 
 use crate::GitHubTracker;
-use crate::transport::{Effect, decode_value, unexpected};
+use crate::transport::{Call, Effect, Found, decode_value, unexpected};
+
+/// The status GitHub answers a read of a repository the token cannot see with, whether it is
+/// private or not there at all.
+const NOT_FOUND: u16 = 404;
 
 /// How long a board's shape is kept before it is read again.
 const KEPT_FOR: Duration = Duration::hours(1);
@@ -778,5 +783,21 @@ impl BoardCatalog for GitHubTracker {
                 })
                 .collect(),
         })
+    }
+
+    async fn can_read(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+    ) -> Result<bool, TrackerError> {
+        let call = Call::read(self.transport.url(&format!("/repos/{repo}"), &[]));
+        match self
+            .transport
+            .fetch_or_absent(token, call, &[NOT_FOUND])
+            .await?
+        {
+            Found::There(_) => Ok(true),
+            Found::Absent(_) => Ok(false),
+        }
     }
 }

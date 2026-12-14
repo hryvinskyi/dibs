@@ -24,6 +24,7 @@ use crate::error::AppError;
 use crate::named::ItemName;
 use crate::outbox;
 use crate::ports::{BoardRow, IssueAt};
+use crate::use_cases::reader_pass::logins::Logins;
 use crate::use_cases::reader_pass::{PassRun, PassStep, StepResult};
 use crate::use_cases::writing::{Posted, SystemPost, titled_body};
 use crate::work::Work;
@@ -340,9 +341,9 @@ impl PassStep for BoardStep<'_> {
         for (item, row) in to_adopt {
             self.adopt(run, item, row).await?;
         }
-        let members = {
+        let logins = {
             let mut look = ingest.store.read().await?;
-            look.members(run.project).await?
+            Logins::of(&look.members(run.project).await?)
         };
         let mut movers = Vec::with_capacity(to_write.len());
         for (_, row, _) in &to_write {
@@ -359,14 +360,7 @@ impl PassStep for BoardStep<'_> {
         }
         let mut moved: BTreeMap<MemberId, Vec<Moved>> = BTreeMap::new();
         for ((item, row, written), login) in to_write.into_iter().zip(movers) {
-            let mover = login.and_then(|login| {
-                members
-                    .iter()
-                    .find(|member| {
-                        member.is_present() && member.external_login.as_ref() == Some(&login)
-                    })
-                    .map(|member| member.id)
-            });
+            let mover = login.and_then(|login| logins.member(&login));
             if let Some(mover) = mover {
                 moved.entry(mover).or_default().push(Moved {
                     item,

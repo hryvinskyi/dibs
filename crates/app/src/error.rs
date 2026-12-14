@@ -19,7 +19,7 @@ use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::{AreaLookupError, SettingsError};
 use yw_domain::slot::{BeatRefused, SlotRefused};
-use yw_domain::tracker::{ActionState, BoardMismatch, TrackerRepo};
+use yw_domain::tracker::{ActionState, BoardMismatch, CommentKey, TrackerRepo};
 use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
 
@@ -194,11 +194,28 @@ pub enum TrackerRefused {
         "this server cannot write to GitHub or read its boards, so a project's tracker cannot be turned on; its operator connects it to GitHub first"
     )]
     NoConnection,
-    /// The board could not be read.
+    /// The board, or a repository the settings list, could not be read.
     #[error(
-        "yw could not read the GitHub board, so the settings were not saved; try again in a minute"
+        "yw could not read the GitHub board or a repository the settings list, so the settings were not saved; try again in a minute"
     )]
     BoardUnreachable,
+    /// The settings list a repository the applying admin's own token cannot read.
+    #[error(
+        "your GitHub token cannot read {repo}, so the settings were not saved; yw reads a tracked repository under a member's token only when the admin who lists it can read it too"
+    )]
+    RepoUnreadable {
+        /// The repository.
+        repo: TrackerRepo,
+    },
+    /// The comment key names another filing: another member's, or one on another issue or pull
+    /// request.
+    #[error(
+        "the key {key} names another comment of this project, so nothing was filed; file this comment under a key of its own"
+    )]
+    KeyTaken {
+        /// The key.
+        key: CommentKey,
+    },
     /// The settings name a column, a field or a value the board does not offer.
     #[error("{}", mismatch_sentence(.0))]
     UnknownOption(BoardMismatch),
@@ -279,6 +296,8 @@ impl TrackerRefused {
             Self::OwnsItems => "tracker_owns_items",
             Self::OwnsForge => "tracker_owns_forge",
             Self::UnknownRepo { .. } => "unknown_repo",
+            Self::RepoUnreadable { .. } => "repo_unreadable",
+            Self::KeyTaken { .. } => "comment_key_taken",
             Self::Off => "tracker_off",
             Self::NotRetryable { .. } | Self::NotCancellable { .. } => "tracker_action_state",
         }

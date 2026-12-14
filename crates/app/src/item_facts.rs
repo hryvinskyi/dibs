@@ -18,6 +18,17 @@ pub struct ComputedLinks {
     pub footprints: Vec<Footprint>,
 }
 
+impl ComputedLinks {
+    /// The item's pull requests last reported merged, in the order each was first recorded.
+    pub fn merged(self) -> Vec<PrRef> {
+        self.pull_requests
+            .into_iter()
+            .filter(|reported| reported.state == PrState::Merged)
+            .map(|reported| reported.pr)
+            .collect()
+    }
+}
+
 /// A pull request of an item with the state last reported of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReportedPr {

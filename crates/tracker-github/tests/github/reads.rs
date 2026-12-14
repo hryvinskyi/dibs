@@ -7,10 +7,11 @@ use serde_json::json;
 use time::macros::datetime;
 
 use yw_app::ports::{
-    Conditional, DeploymentState, Etag, IssueListing, IssueState, ListedState, TrackerIngest,
+    Allowance, Conditional, DeploymentState, Etag, IssueListing, IssueState, ListedState,
+    TrackerIngest,
 };
 use yw_domain::commit::CommitSha;
-use yw_domain::tracker::IssueNumber;
+use yw_domain::tracker::{AllowanceLeft, IssueNumber};
 use yw_fake_endpoints::HttpAnswer;
 
 use crate::support::{ALICE, GitHub, NOW, REPO, at, board, graph, login, repo, token};
@@ -124,9 +125,16 @@ async fn a_rest_answer_reports_the_rest_allowance_and_a_graph_answer_the_graph_o
         .await
         .unwrap()
         .allowance;
-    assert_eq!(rest.rest_remaining, Some(4999));
-    assert_eq!(rest.graphql_remaining, None);
-    assert_eq!(rest.reset_at, Some(datetime!(2026-12-14 11:00:00 UTC)));
+    assert_eq!(
+        rest,
+        Allowance {
+            rest: AllowanceLeft {
+                remaining: Some(4999),
+                reset_at: Some(datetime!(2026-12-14 11:00:00 UTC)),
+            },
+            graphql: AllowanceLeft::default(),
+        }
+    );
     github.fake.then_graphql(
         graph(&json!({ "repository": { "issue": { "timelineItems": { "nodes": [] } } } }))
             .with_header("x-ratelimit-remaining", "4200")
@@ -138,8 +146,17 @@ async fn a_rest_answer_reports_the_rest_allowance_and_a_graph_answer_the_graph_o
         .await
         .unwrap()
         .allowance;
-    assert_eq!(graphql.graphql_remaining, Some(4200));
-    assert_eq!(graphql.rest_remaining, None);
+    assert_eq!(
+        graphql,
+        Allowance {
+            rest: AllowanceLeft::default(),
+            graphql: AllowanceLeft {
+                remaining: Some(4200),
+                reset_at: Some(datetime!(2026-12-15 10:00:00 UTC)),
+            },
+        },
+        "a graph answer's reset is the graph allowance's, and leaves the REST one unsaid"
+    );
 }
 
 #[tokio::test]

@@ -24,8 +24,8 @@ use yw_domain::tracker::{Action, ActionPayload, ActionState, TokenAllowance, iss
 
 use crate::support::{Answer, PEER, Person, START, World, assert_error, request, tracker};
 
-const ALICE_TOKEN: &str = "ghp_tpYlSXpfKtHFvUCsMehGAkWvjFAcQeWJKYuv";
-const BOB_TOKEN: &str = "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn";
+const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
+const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
 const FULL: &[&str] = &["repo", "project"];
 
 /// The settings of a project of one repository, `acme/widgets`, listing the modules `billing`
@@ -59,6 +59,7 @@ fn claimed_or_severity() -> Value {
 /// `publish` says.
 struct Board {
     world: World,
+    verifier: Arc<ScriptedVerifier>,
     alice: Person,
     bob: Person,
     session: u64,
@@ -99,6 +100,7 @@ impl Board {
         let session = world.session(&bob, "laptop").await;
         Self {
             world,
+            verifier,
             alice,
             bob,
             session,
@@ -166,6 +168,18 @@ impl Board {
         let me = self.world.get(&self.alice, "/v1/me").await;
         assert_eq!(me.status, StatusCode::OK, "{}", me.body);
         me.body["settings"].clone()
+    }
+
+    /// Edits `item` as bob through `PATCH /v1/items/{id}` with `body`.
+    async fn edit(&self, item: u64, body: Value) -> Answer {
+        self.world
+            .call(
+                Method::PATCH,
+                &format!("/v1/items/{item}"),
+                Some(&self.bob.token),
+                Some(body),
+            )
+            .await
     }
 
     /// Applies `document` as alice through `PUT /v1/admin/settings`.
@@ -542,6 +556,160 @@ async fn a_token_github_refuses_at_the_call_is_marked_and_the_claim_is_refused_s
     assert_eq!(status.body["token"]["state"], "refused", "{}", status.body);
     assert_eq!(board.actions(item).await[0].state, ActionState::Blocked);
     assert_eq!(board.shown(item).await["claim"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_limit_github_sets_on_a_members_request_pauses_their_token_and_their_next_request_waits_for_it()
+ {
+    let board = Board::new(&claimed_or_severity()).await;
+    let item = board.item("Refund rounding", "S4").await;
+    board
+        .world
+        .fakes
+        .tracker
+        .answer_next(Scripted::Fail(TrackerError::RateLimited {
+            retry_after: Some(Duration::minutes(5)),
+            secondary: true,
+        }));
+    let claimed = board.claim(item).await;
+    assert_error(
+        &claimed,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "tracker_unavailable",
+    );
+    assert_eq!(
+        claimed.body["error"]["details"]["until"], "2026-03-02T09:05:00Z",
+        "{}",
+        claimed.body
+    );
+
+    let other = board.item("Footer links", "S4").await;
+    let published = board
+        .world
+        .post(&board.bob, &format!("/v1/items/{other}/publish"), json!({}))
+        .await;
+    assert_error(
+        &published,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "tracker_unavailable",
+    );
+    assert_eq!(
+        published.body["error"]["details"]["until"], "2026-03-02T09:05:00Z",
+        "{}",
+        published.body
+    );
+    assert_eq!(board.creations().len(), 1, "GitHub is asked once");
+}
+
+#[tokio::test]
+async fn a_token_github_refuses_after_its_member_replaced_it_leaves_the_new_one_usable() {
+    // a claim refused for the token, and a creation whose issue is left to the worker
+    for claiming in [true, false] {
+        let board = Board::new(&claimed_or_severity()).await;
+        let (path, body) = if claiming {
+            let item = board.item("Refund rounding", "S4").await;
+            (
+                format!("/v1/items/{item}/claim"),
+                json!({"session_id": board.session}),
+            )
+        } else {
+            (
+                "/v1/items".to_owned(),
+                json!({"title": "Invoices total zero", "severity": "S2"}),
+            )
+        };
+        let gate = board.world.fakes.tracker.hold_next_create();
+        let mut asked = request(
+            Method::POST,
+            &path,
+            Some(&board.bob.token),
+            Some(body.to_string()),
+        );
+        asked
+            .extensions_mut()
+            .insert(ConnectInfo(PEER.parse::<SocketAddr>().unwrap()));
+        let router = board.world.router.clone();
+        let bobs = tokio::spawn(async move {
+            let response = router.oneshot(asked).await.unwrap();
+            let status = response.status();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+        });
+        gate.arrived().await;
+
+        board
+            .verifier
+            .accepts("bob-second-token", "bob-gh", Some(FULL));
+        board
+            .world
+            .app
+            .set_tracker_token
+            .execute(
+                &board.bob.actor,
+                TrackerToken::parse("bob-second-token").unwrap(),
+            )
+            .await
+            .unwrap();
+        board
+            .world
+            .fakes
+            .tracker
+            .answer_next(Scripted::Fail(TrackerError::TokenRefused(
+                RefusedReason::Refused,
+            )));
+        gate.release();
+
+        let (status, body) = bobs.await.unwrap();
+        if claiming {
+            assert_eq!(status, StatusCode::CONFLICT, "{body}");
+            assert_eq!(body["error"]["code"], "tracker_token_missing", "{body}");
+        } else {
+            assert_eq!(status, StatusCode::CREATED, "{body}");
+        }
+        let token = board.world.get(&board.bob, "/v1/tracker/token").await;
+        assert_eq!(
+            token.body["token"]["state"], "usable",
+            "{path}: {}",
+            token.body
+        );
+    }
+}
+
+#[tokio::test]
+async fn raising_an_items_severity_to_the_one_published_files_its_opening_for_the_worker() {
+    let board = Board::new(&claimed_or_severity()).await;
+    let item = board.item("Refund rounding", "S4").await;
+    let cleared = board
+        .edit(item, json!({"severity": null, "reason": "not a defect"}))
+        .await;
+    assert_eq!(cleared.status, StatusCode::OK, "{}", cleared.body);
+    assert!(
+        board.actions(item).await.is_empty(),
+        "a severity the rule does not publish files nothing"
+    );
+
+    let raised = board
+        .edit(
+            item,
+            json!({"severity": "S2", "reason": "seen in production"}),
+        )
+        .await;
+    assert_eq!(raised.status, StatusCode::OK, "{}", raised.body);
+    let actions = board.actions(item).await;
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    assert!(
+        matches!(
+            &actions[0].payload,
+            ActionPayload::CreateIssue(create) if create.title.as_str() == "Refund rounding"
+        ),
+        "{actions:?}"
+    );
+    assert_eq!(actions[0].state, ActionState::Queued, "through the outbox");
+    assert_eq!(actions[0].author, Some(board.bob.actor.member));
+    assert!(
+        board.creations().is_empty(),
+        "nothing is opened in the request"
+    );
 }
 
 #[tokio::test]

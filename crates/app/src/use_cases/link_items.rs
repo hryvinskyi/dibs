@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
-use yw_domain::event::EventKind;
+use yw_domain::dependency::hand_over;
+use yw_domain::event::{DependencyAdded, DependencyRemoved, EventKind};
 use yw_domain::ids::{ItemId, MemberId};
 use yw_domain::item::{Item, Link, LinkKind};
 
@@ -37,8 +38,9 @@ pub struct LinkMade {
 }
 
 /// Links one item to another. A `same` link drops the newer of the two into the older in the same
-/// transaction, and is refused while the newer is claimed. A pair already related this way — a
-/// `differs` answer either way round — is answered as it is and changes nothing.
+/// transaction, and is refused while the newer is claimed; the older then takes over what waited
+/// for the newer. A pair already related this way — a `differs` answer either way round — is
+/// answered as it is and changes nothing.
 pub struct LinkItems {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -115,6 +117,7 @@ pub(crate) async fn record_link(
 }
 
 /// Links the loaded item `from` to the loaded item `to`, storing the link and both items' changes.
+/// An item a `same` link drops hands what waited for it to the item it went into.
 async fn link_loaded(
     work: &mut Work,
     from: &mut Item,
@@ -126,7 +129,7 @@ async fn link_loaded(
     let project = work.project_id();
     let events = from.link(to, kind, by, now)?;
     let dropped = events.iter().find_map(|event| match event {
-        EventKind::ItemDropped(dropped) => Some(dropped.item),
+        EventKind::ItemDropped(dropped) => Some((dropped.item, dropped.into)),
         _ => None,
     });
     let link = Link {
@@ -139,5 +142,57 @@ async fn link_loaded(
     work.insert_link(project, &link).await?;
     work.save_item_state(project, to.state()).await?;
     work.save_item(from, now, events).await?;
-    Ok((link, dropped))
+    if let Some((dropped, Some(into))) = dropped {
+        hand_waiters_over(work, dropped, into, by, now).await?;
+    }
+    Ok((link, dropped.map(|(dropped, _)| dropped)))
+}
+
+/// Makes everything that waited for `dropped` wait for `into`, the item it was dropped into: the
+/// dependencies on it, then the holds until it reaches a point, each change recorded on the item
+/// that waits. A hold `into` already met, by its status and the pull requests of it reported
+/// merged, is lifted rather than handed over.
+async fn hand_waiters_over(
+    work: &mut Work,
+    dropped: ItemId,
+    into: ItemId,
+    by: MemberId,
+    now: OffsetDateTime,
+) -> Result<(), AppError> {
+    let project = work.project_id();
+    let graph = work.dependencies(project).await?;
+    for handed in hand_over(&graph, dropped, into) {
+        let removed = handed.removed;
+        work.delete_dependency(project, removed.item, removed.blocked_by)
+            .await?;
+        work.record(
+            now,
+            EventKind::DependencyRemoved(DependencyRemoved {
+                item: removed.item,
+                blocked_by: removed.blocked_by,
+                by,
+            }),
+        )
+        .await?;
+        if let Some(added) = handed.added {
+            work.save_dependency(project, &added).await?;
+            work.record(
+                now,
+                EventKind::DependencyAdded(DependencyAdded {
+                    item: added.item,
+                    blocked_by: added.blocked_by,
+                    by,
+                }),
+            )
+            .await?;
+        }
+    }
+    let into_status = work.aggregate(into).await?.state().status;
+    let into_merged = work.computed_links(project, into).await?.merged();
+    for held in work.items_waiting_for(project, dropped).await? {
+        let mut item = work.aggregate(held).await?;
+        let events = item.hand_holds_over(dropped, into, into_status, &into_merged, by);
+        work.save_item(&item, now, events).await?;
+    }
+    Ok(())
 }

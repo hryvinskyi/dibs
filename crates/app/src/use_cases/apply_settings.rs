@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use yw_domain::event::{EventKind, SettingsChanged};
+use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::MemberId;
 use yw_domain::item::Stage;
@@ -18,11 +19,11 @@ use crate::dependencies::Dependencies;
 use crate::error::{AppError, TrackerRefused};
 use crate::outbox;
 use crate::ports::{
-    BoardCatalog, Clock, EventNotifier, IdGen, Store, StoreError, TrackerCredentials, TrackerError,
+    BoardCatalog, Clock, EventNotifier, IdGen, Store, StoreError, TokenStamp, TrackerCredentials,
+    TrackerError, UsableToken,
 };
 use crate::publishing::from_credentials;
 use crate::records::{PublishedFilter, QueueFilter, QueuePosition};
-use crate::tracker_token::TrackerToken;
 use crate::use_cases::radar::Radar;
 use crate::work::Work;
 
@@ -48,8 +49,10 @@ pub struct AppliedSettings {
 ///
 /// A tracker table that is new or changed is checked against the tracker before anything is
 /// saved, with the applying admin's own token: the reader it names must be a member with a usable
-/// token, and the board must offer every column it names, every field it maps, and every value
-/// each mapped field may carry, matched as the tracker's writes match them. A server with no
+/// token, the board must offer every column it names, every field it maps, and every value each
+/// mapped field may carry, matched as the tracker's writes match them, and the admin's token must
+/// read every repository it tracks, so that no admin aims another member's token at a repository
+/// the admin cannot read themself. A server with no
 /// connection to the tracker refuses a tracker table at all. When the tracker is turned on, or
 /// its rule for publishing changes, the opening of every open, unpublished item the new rule
 /// publishes is filed for the worker in the same transaction; switching the rule back opens and
@@ -156,7 +159,8 @@ impl ApplySettings {
             .and_then(|stored| stored.tracker().cloned()))
     }
 
-    /// Checks `tracker` against the tracker with the admin's token, outside any transaction.
+    /// Checks `tracker` against the tracker with the admin's token, outside any transaction: the
+    /// board first, then each tracked repository in the order listed.
     ///
     /// # Errors
     /// [`TrackerRefused`] for the first thing that does not hold; [`AppError::Store`] when the
@@ -183,7 +187,7 @@ impl ApplySettings {
             .handle;
         let reader = read.member_by_handle(project, tracker.reader()).await?;
         drop(read);
-        let token =
+        let UsableToken { token, stamp } =
             self.usable_token(actor, actor.member)
                 .await?
                 .ok_or(TrackerRefused::NoToken {
@@ -200,17 +204,7 @@ impl ApplySettings {
         }
         let shape = match boards.board(&token, tracker.board()).await {
             Ok(shape) => shape,
-            Err(TrackerError::TokenRefused(reason)) => {
-                self.credentials
-                    .mark_refused(project, actor.member, self.clock.now(), reason)
-                    .await
-                    .map_err(from_credentials)?;
-                return Err(TrackerRefused::TokenRefusedNow { member: admin }.into());
-            }
-            Err(error) => {
-                tracing::warn!(error = ?error, "a board could not be read");
-                return Err(TrackerRefused::BoardUnreachable.into());
-            }
+            Err(error) => return Err(self.unread(actor, admin, &stamp, error).await),
         };
         let fields: Vec<OfferedField<'_>> = shape
             .fields
@@ -220,20 +214,56 @@ impl ApplySettings {
                 options: &field.options,
             })
             .collect();
-        match board_mismatch(tracker, settings.lists(), &fields) {
-            Some(mismatch) => Err(TrackerRefused::UnknownOption(mismatch).into()),
-            None => Ok(()),
+        if let Some(mismatch) = board_mismatch(tracker, settings.lists(), &fields) {
+            return Err(TrackerRefused::UnknownOption(mismatch).into());
         }
+        for tracked in tracker.repos() {
+            match boards.can_read(&token, &tracked.repo).await {
+                Ok(true) => {}
+                Ok(false) | Err(TrackerError::Refused { .. }) => {
+                    return Err(TrackerRefused::RepoUnreadable {
+                        repo: tracked.repo.clone(),
+                    }
+                    .into());
+                }
+                Err(error) => return Err(self.unread(actor, admin, &stamp, error).await),
+            }
+        }
+        Ok(())
     }
 
-    /// The member's usable token.
+    /// The refusal of settings whose check could not read the tracker with the admin's token,
+    /// `admin`, the stored token `used` stamps: a token the tracker refused is marked so, unless
+    /// the admin stored another since; anything else leaves the tracker unreachable for now.
+    async fn unread(
+        &self,
+        actor: &Actor,
+        admin: Handle,
+        used: &TokenStamp,
+        error: TrackerError,
+    ) -> AppError {
+        if let TrackerError::TokenRefused(reason) = error {
+            if let Err(error) = self
+                .credentials
+                .mark_token_refused(actor.project, actor.member, used, self.clock.now(), reason)
+                .await
+            {
+                return from_credentials(error);
+            }
+            return TrackerRefused::TokenRefusedNow { member: admin }.into();
+        }
+        tracing::warn!(error = ?error, "the tracker could not be read to check the settings");
+        TrackerRefused::BoardUnreachable.into()
+    }
+
+    /// The member's usable token, with which stored token it is.
     async fn usable_token(
         &self,
         actor: &Actor,
         member: MemberId,
-    ) -> Result<Option<TrackerToken>, AppError> {
+    ) -> Result<Option<UsableToken>, AppError> {
         self.credentials
-            .token_for(actor.project, member)
+            .usable_token(actor.project, member)
             .await
             .map_err(from_credentials)
     }

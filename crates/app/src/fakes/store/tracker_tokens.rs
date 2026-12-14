@@ -10,7 +10,9 @@ use yw_domain::ids::{MemberId, ProjectId};
 use yw_domain::member::ExternalLogin;
 
 use super::MemoryTx;
-use crate::ports::{StoreError, StoreResult, StoredTrackerToken, TokenRefusal, TrackerTokenRows};
+use crate::ports::{
+    StoreError, StoreResult, StoredTrackerToken, TokenRefusal, TokenStamp, TrackerTokenRows,
+};
 
 /// Every project's tokens.
 #[derive(Debug, Clone, Default)]
@@ -100,10 +102,11 @@ impl TrackerTokenRows for MemoryTx {
         &mut self,
         project: ProjectId,
         member: MemberId,
+        used: &TokenStamp,
         refusal: &TokenRefusal,
     ) -> StoreResult<bool> {
         match self.work.tracker_tokens.tokens.get_mut(&(project, member)) {
-            Some(token) if token.refused.is_none() => {
+            Some(token) if token.refused.is_none() && token.sealed.nonce == used.nonce() => {
                 token.refused = Some(*refusal);
                 Ok(true)
             }

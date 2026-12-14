@@ -124,6 +124,14 @@ struct State {
     lose_next_write: bool,
     status_moves: Vec<StatusMove>,
     forge: ForgeState,
+    private: Vec<PrivateRepo>,
+}
+
+/// A repository only some logins may read.
+#[derive(Debug, Clone)]
+struct PrivateRepo {
+    repo: String,
+    readers: Vec<String>,
 }
 
 /// A row someone moved from one column to another by hand.
@@ -136,7 +144,8 @@ struct StatusMove {
 }
 
 /// A stand-in for GitHub on an ephemeral port of the loopback address. It takes the tokens the
-/// test names and refuses any other with a 401, opens and closes issues, posts and lists
+/// test names and refuses any other with a 401, hides a private repository from a token that
+/// may not read it, opens and closes issues, posts and lists
 /// comments, lists a repository's issues and comments by creator, state and time with GitHub's
 /// paging, lists deployments and their statuses, compares commits, lists a repository's pull
 /// requests and reads one with its merge, its branches, whether it merges cleanly and the files it
@@ -178,6 +187,7 @@ impl FakeGitHub {
             lose_next_write: false,
             status_moves: Vec::new(),
             forge: ForgeState::default(),
+            private: Vec::new(),
         }));
         let serving = Arc::clone(&state);
         let http = FakeHttp::responding(Arc::new(move |request: &HttpRequest| {
@@ -206,6 +216,15 @@ impl FakeGitHub {
     /// Refuses `token` with a 401 from now on, as GitHub does a token its owner revoked.
     pub fn forget_user(&self, token: &str) {
         lock(&self.state).users.retain(|user| user.token != token);
+    }
+
+    /// Makes `repo` private, read only by the logins `readers`: a request under it with any other
+    /// token is answered `404`, as GitHub answers a token that may not read a private repository.
+    pub fn private_repo(&self, repo: &str, readers: &[&str]) {
+        lock(&self.state).private.push(PrivateRepo {
+            repo: repo.to_ascii_lowercase(),
+            readers: readers.iter().map(|login| (*login).to_owned()).collect(),
+        });
     }
 
     /// Makes board `number` of `owner` with `fields`, each a name and the options it offers (none
@@ -537,6 +556,9 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
     }
     let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
     let mut answer = match (request.method.as_str(), segments.as_slice()) {
+        (_, ["repos", owner, name, ..]) if hidden(state, &format!("{owner}/{name}"), &user) => {
+            not_found()
+        }
         ("GET", ["user"]) => {
             let mut answer = json_answer(200, &json!({ "login": user.login }));
             if let Some(scopes) = &user.scopes {
@@ -737,6 +759,18 @@ fn signed_in(state: &State, request: &HttpRequest) -> Option<User> {
         .strip_prefix("Bearer ")?
         .to_owned();
     state.users.iter().find(|user| user.token == token).cloned()
+}
+
+/// Whether `repo` is private and `user` may not read it.
+fn hidden(state: &State, repo: &str, user: &User) -> bool {
+    let repo = repo.to_ascii_lowercase();
+    state.private.iter().any(|private| {
+        private.repo == repo
+            && !private
+                .readers
+                .iter()
+                .any(|reader| reader.eq_ignore_ascii_case(&user.login))
+    })
 }
 
 /// `answer`, written late when the test asked for the next write to stall, and never written

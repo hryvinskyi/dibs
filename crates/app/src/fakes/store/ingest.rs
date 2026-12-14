@@ -165,6 +165,27 @@ impl TrackerIngestRows for MemoryTx {
         Ok(())
     }
 
+    async fn unread_tracker_pulls(
+        &mut self,
+        project: ProjectId,
+        limit: usize,
+    ) -> StoreResult<Vec<MergedPull>> {
+        let mut unread: Vec<(OffsetDateTime, &MergedPull)> = self
+            .work
+            .ingest
+            .pulls
+            .iter()
+            .filter(|((p, _, _), _)| *p == project)
+            .filter_map(|(_, pull)| pull.unread_at.map(|at| (at, pull)))
+            .collect();
+        unread.sort_by_key(|(at, _)| *at);
+        Ok(unread
+            .into_iter()
+            .take(limit)
+            .map(|(_, pull)| pull.clone())
+            .collect())
+    }
+
     async fn tracker_pulls_of(
         &mut self,
         project: ProjectId,

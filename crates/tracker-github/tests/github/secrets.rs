@@ -12,7 +12,7 @@ use yw_domain::ids::ItemId;
 use yw_domain::tracker::{CloseReason, CommentMarker};
 use yw_fake_endpoints::{FakeGitHub, HttpAnswer, base_url, silent, unreachable};
 
-use crate::support::{NOW, at, board, graph_error, token, tracker_at};
+use crate::support::{NOW, at, board, graph_error, login, token, tracker_at};
 
 const SECRET: &str = "ghp_madeUpSecretForTheLeakTest0123456789";
 
@@ -90,7 +90,7 @@ async fn no_failure_of_any_call_carries_the_token() {
         let elsewhere = tracker_at(&base_url(address), Duration::from_millis(300), &clock);
         failures.push(written(
             &elsewhere
-                .find_marked_comment(&secret, &at(1), &marker)
+                .find_marked_comment(&secret, &at(1), &marker, &login("alice"))
                 .await
                 .unwrap_err(),
         ));

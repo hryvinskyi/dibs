@@ -18,7 +18,7 @@ pub use action::{
     Action, ActionKind, ActionOn, ActionPayload, ActionState, ActionTarget, ActionTransitionError,
     Close, Comment, CreateIssue, MEMBER_REMOVED, NewAction,
 };
-pub use allowance::TokenAllowance;
+pub use allowance::{AllowanceLeft, TokenAllowance};
 pub use board::{
     BoardMismatch, OfferedField, OptionMatch, STATUS_FIELD, board_mismatch, match_field,
     match_option,
@@ -42,7 +42,7 @@ pub use pacing::{
 };
 pub use passes::{PassStop, StopReason, TrackerPass};
 pub use projection::{Effect, RowProjection, WrittenRow, effects};
-pub use publish::{Publication, PublishCase, PublishDecision, decide_publish};
+pub use publish::{Publication, PublishCase, PublishDecision, decide_publish, issue_repository};
 pub(crate) use values::is_github_account;
 pub use values::{
     BoardFieldName, CloseReason, ColumnName, CommentBody, CommentKey, CommentMarker, IssueBody,

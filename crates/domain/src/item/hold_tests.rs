@@ -1,12 +1,13 @@
-//! Holds: which facts lift which kind of hold, and what waiting for an item to be done becomes.
+//! Holds: which facts lift which kind of hold, which state of an item already meets a hold on it,
+//! and what waiting for an item to be done becomes.
 
 use std::collections::BTreeSet;
 
 use crate::commit::CommitSha;
 use crate::ids::ItemId;
 use crate::item::{
-    DeploymentContents, Environment, Fact, HoldKind, ItemMilestone, LiftReason, NeedsPerson,
-    Reaches, UntilCommit, UntilItem, WaitFor, wait_for,
+    DeploymentContents, Environment, Fact, HoldKind, ItemMilestone, ItemStatus, LiftReason,
+    NeedsPerson, Reaches, UntilCommit, UntilItem, WaitFor, wait_for,
 };
 use crate::repo::RepoId;
 use crate::review::PrRef;
@@ -69,6 +70,8 @@ fn each_kind_of_hold_is_lifted_by_the_facts_that_meet_it_and_by_no_other() {
     let c_completed = Fact::ItemCompleted { item: C };
     let b_merged = Fact::PrMerged { item: B, pr: pr() };
     let c_merged = Fact::PrMerged { item: C, pr: pr() };
+    let b_dropped = Fact::ItemDropped { item: B };
+    let c_dropped = Fact::ItemDropped { item: C };
     let to_prod = deployed("api", "production", &carries_c1_and_b);
     let to_staging = deployed("api", "staging", &carries_c1_and_b);
     let web_to_prod = deployed("web", "production", &carries_c1_and_b);
@@ -82,6 +85,8 @@ fn each_kind_of_hold_is_lifted_by_the_facts_that_meet_it_and_by_no_other() {
         &to_staging,
         &web_to_prod,
         &empty_to_prod,
+        &b_dropped,
+        &c_dropped,
     ];
     let until_b_merged = HoldKind::UntilItem(UntilItem {
         item: B,
@@ -98,22 +103,30 @@ fn each_kind_of_hold_is_lifted_by_the_facts_that_meet_it_and_by_no_other() {
     });
     let needs_person = HoldKind::NeedsPerson(NeedsPerson {});
     // For each hold, which of the facts above lift it.
-    let rows: [(&HoldKind, [bool; 8]); 4] = [
+    let rows: [(&HoldKind, [bool; 10]); 4] = [
         (
             &until_b_merged,
-            [true, false, true, false, false, false, false, false],
+            [
+                true, false, true, false, false, false, false, false, true, false,
+            ],
         ),
         (
             &until_b_in_prod,
-            [false, false, false, false, true, false, true, false],
+            [
+                false, false, false, false, true, false, true, false, true, false,
+            ],
         ),
         (
             &until_c1_in_prod,
-            [false, false, false, false, true, false, false, false],
+            [
+                false, false, false, false, true, false, false, false, false, false,
+            ],
         ),
         (
             &needs_person,
-            [false, false, false, false, false, false, false, false],
+            [
+                false, false, false, false, false, false, false, false, false, false,
+            ],
         ),
     ];
     for (hold, lifts) in rows {
@@ -144,6 +157,10 @@ fn a_fact_names_itself_as_the_reason_of_the_lift() {
             LiftReason::PrMerged { item: B, pr: pr() },
         ),
         (
+            Fact::ItemDropped { item: B },
+            LiftReason::ItemDropped { item: B },
+        ),
+        (
             Fact::Deployed {
                 repo: repo("api"),
                 environment: env("production"),
@@ -159,6 +176,39 @@ fn a_fact_names_itself_as_the_reason_of_the_lift() {
     ];
     for (fact, reason) in rows {
         assert_eq!(fact.reason(), reason);
+    }
+}
+
+#[test]
+fn a_hold_on_an_item_is_met_already_once_the_item_got_where_it_waits_for() {
+    let until_merged = UntilItem {
+        item: B,
+        reaches: ItemMilestone::Merged,
+    };
+    let until_in_prod = UntilItem {
+        item: B,
+        reaches: ItemMilestone::Deployed(env("production")),
+    };
+    let merged = [pr()];
+    // The awaited item's status and merged pull requests, and whether each hold is met already.
+    let rows: [(ItemStatus, &[PrRef], bool, bool); 5] = [
+        (ItemStatus::Open, &[], false, false),
+        (ItemStatus::Claimed, &[], false, false),
+        (ItemStatus::Claimed, &merged, true, false),
+        (ItemStatus::Done, &[], true, false),
+        (ItemStatus::Dropped, &[], true, true),
+    ];
+    for (status, prs, merged_met, deployed_met) in rows {
+        assert_eq!(
+            until_merged.already_met(status, prs),
+            merged_met,
+            "until merged, {status:?} with {prs:?}"
+        );
+        assert_eq!(
+            until_in_prod.already_met(status, prs),
+            deployed_met,
+            "until deployed, {status:?} with {prs:?}"
+        );
     }
 }
 

@@ -1,6 +1,6 @@
 //! `GET /ui/queue` and `GET /ui/queue/{item}`: the tickets that wait to be claimed — the ready ones
-//! grouped by priority, then those that are not ready and why — filtered by text, and a ticket in
-//! the inspector beside them.
+//! in queue order, each with its priority, then those that are not ready and why — filtered by
+//! text, and a ticket in the inspector beside them.
 //!
 //! Besides the text (`q`) and every row (`all=1`), the address can narrow the list to exactly the
 //! tickets the claim on an item keeps out of the queue (`kept_by={item}`) and to those that will
@@ -16,7 +16,7 @@ mod inspector;
 pub(crate) mod listing;
 pub(crate) mod view;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use askama::Template;
 use axum::extract::rejection::{PathRejection, QueryRejection};
@@ -71,7 +71,7 @@ struct ListView {
     ready: usize,
     /// How many tickets that are not ready it leaves.
     waiting: usize,
-    /// The groups: a ready one for each priority present, soonest first, then the not ready ones.
+    /// The groups: the ready tickets in queue order, then the not ready ones.
     groups: Vec<Group>,
 }
 
@@ -87,8 +87,8 @@ struct Narrowed {
 /// What a group of rows is.
 #[derive(Debug, Clone, Copy)]
 enum Heading {
-    /// The ready tickets of a priority.
-    Ready(u8),
+    /// The ready tickets.
+    Ready,
     /// The tickets that are not ready.
     NotReady,
 }
@@ -328,26 +328,25 @@ impl ListView {
         current: Option<ItemId>,
         links: &LinkContext,
     ) -> Self {
-        let mut ready: BTreeMap<u8, Vec<Row>> = BTreeMap::new();
+        let mut ready = Vec::new();
         let mut waiting = Vec::new();
         for item in items
             .into_iter()
             .filter(|item| kept.contains(&item.id) && list.text.leaves(&item.text()))
         {
-            let priority = item.priority;
             let is_ready = item.is_ready();
             let row = Row::of(item, list, current);
             if is_ready {
-                ready.entry(priority).or_default().push(row);
+                ready.push(row);
             } else {
                 waiting.push(row);
             }
         }
-        let ready_count = ready.values().map(Vec::len).sum();
+        let ready_count = ready.len();
         let waiting_count = waiting.len();
-        let groups = ready
+        let groups = (!ready.is_empty())
+            .then(|| Group::of(Heading::Ready, ready, list, current))
             .into_iter()
-            .map(|(priority, rows)| Group::of(Heading::Ready(priority), rows, list, current))
             .chain(
                 (!waiting.is_empty()).then(|| Group::of(Heading::NotReady, waiting, list, current)),
             )

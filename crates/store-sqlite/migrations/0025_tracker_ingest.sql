@@ -12,6 +12,10 @@ ALTER TABLE tracker_passes ADD COLUMN resume_at TEXT;
 -- then the tracker's reader's.
 ALTER TABLE item_notes ADD COLUMN tracker_author TEXT;
 
+-- The login an item's issue was opened under on the tracker, when the item was made from an issue
+-- someone who is no member opened: the item is then created by the tracker's reader.
+ALTER TABLE items ADD COLUMN tracker_author TEXT;
+
 -- Each deployment of a tracked repository seen, by the tracker's id of it: the environment, the
 -- commit deployed, when it was made, and `progress`: `pending` while no status said it ended,
 -- `succeeded` once one said it succeeded, `ended` once one said it failed or was replaced.
@@ -42,7 +46,9 @@ CREATE TABLE tracker_commit_checks (
 ) STRICT;
 
 -- Each merged pull request of an item, of a tracked repository, with the commit it was merged
--- as (NULL until the tracker says) and the version tag of the answer that said so.
+-- as (NULL while it is unread, and for good once the tracker says the pull was not merged), the
+-- version tag of the answer that said so, and `unread_at`: when the tracker last refused to show
+-- the pull, while its merge commit is still to be read (NULL once the tracker answered).
 CREATE TABLE tracker_pulls (
     project_id INTEGER NOT NULL,
     repo TEXT NOT NULL,
@@ -50,12 +56,16 @@ CREATE TABLE tracker_pulls (
     item_id INTEGER NOT NULL,
     merge_commit TEXT,
     etag TEXT,
+    unread_at INTEGER CHECK (unread_at IS NULL OR merge_commit IS NULL),
     PRIMARY KEY (project_id, repo, number),
     FOREIGN KEY (project_id, item_id) REFERENCES items (project_id, id)
         DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 
 CREATE INDEX tracker_pulls_by_item ON tracker_pulls (project_id, item_id);
+
+CREATE INDEX tracker_pulls_unread ON tracker_pulls (project_id, unread_at)
+    WHERE unread_at IS NOT NULL;
 
 -- Each environment a commit of a tracked repository reached, and when yw first saw it there.
 CREATE TABLE tracker_reached (
