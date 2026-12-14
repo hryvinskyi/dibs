@@ -657,6 +657,14 @@ fn a_worktree_with_a_sign_of_life_after_its_release_is_skipped() {
     pool.release("worktree1");
     let beat = pool.state_file("worktree1", "beat");
     fs::write(&beat, b"").unwrap();
+    // A file's change time comes from a coarser clock than the one the release is dated by, so a
+    // beat written at once may read as older than the release; it is dated a second later instead.
+    fs::File::options()
+        .write(true)
+        .open(&beat)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() + Duration::from_secs(1))
+        .unwrap();
     let out = pool.yw(&["worktree", "take", "--agent", "agent-2"]);
     assert_eq!(status(&out), 0);
     assert_eq!(last_line(&out), pool.worktree("worktree2"));
