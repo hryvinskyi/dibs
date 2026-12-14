@@ -1,6 +1,7 @@
 //! The ports: what the use cases need from the world outside, as traits this crate owns. Adapters
 //! implement them and the composition roots inject them; no use case names an adapter.
 
+mod forge_rows;
 mod ingest_rows;
 mod notify;
 mod outbox;
@@ -10,6 +11,7 @@ mod tracker;
 mod tracker_reads;
 mod tracker_writes;
 
+pub use forge_rows::{ForgeRows, SeenPull};
 pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIngestRows};
 pub use notify::{
     ChannelRegistry, ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, PublicUrl,
@@ -34,8 +36,8 @@ pub use tracker::{
 };
 pub use tracker_reads::{
     Allowance, BoardRow, Conditional, ConditionalRead, Deployment, DeploymentState,
-    DeploymentStatus, Etag, EtagError, IssueListing, IssueState, ListedState, Read, TrackedComment,
-    TrackedIssue, TrackerForge, TrackerIngest,
+    DeploymentStatus, Etag, EtagError, ForgePull, IssueListing, IssueState, ListedState,
+    MOST_PULL_FILES, PullRead, Read, TrackedComment, TrackedIssue, TrackerForge, TrackerIngest,
 };
 pub use tracker_writes::{
     BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Pacer, Tracker, TrackerError,

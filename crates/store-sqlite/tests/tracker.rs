@@ -10,13 +10,13 @@ mod tracker {
     use tempfile::TempDir;
     use time::OffsetDateTime;
 
-    use yw_app::fakes::{Fakes, ScriptedVerifier};
-    use yw_app::ports::{Store, TokenTools, TrackerTokens};
+    use yw_app::fakes::{FakeForge, Fakes, ScriptedVerifier};
+    use yw_app::ports::{ForgePull, PullRead, Store, TokenTools, TrackerTokens};
     use yw_app::tracker_token::TrackerToken;
     use yw_app::use_cases::{
         ClaimItemInput, CompleteInput, CreateItemInput, CreateMemberInput, DropItemInput,
-        GiveEvidenceInput, InitProjectInput, NewMember, PrReport, RegisterSessionInput,
-        ReportedEnd, SetStageInput, StartReviewInput, UseCases,
+        GiveEvidenceInput, InitProjectInput, NewMember, RegisterSessionInput, SetStageInput,
+        StartReviewInput, UseCases,
     };
     use yw_app::{Actor, Dependencies};
     use yw_domain::handle::Handle;
@@ -29,8 +29,9 @@ mod tracker {
     use yw_domain::session::{AgentLabel, HostName};
     use yw_domain::settings::SettingsDocument;
     use yw_domain::tracker::{
-        Action, ActionKind, ActionPayload, ActionState, CloseReason, Comment, CommentBody,
-        CommentMarker, NewAction, RowProjection, blockers,
+        Action, ActionKind, ActionOn, ActionPayload, ActionState, CloseReason, Comment,
+        CommentBody, CommentMarker, IssueNumber, NewAction, PullEnd, RowProjection, TrackerRepo,
+        blockers,
     };
     use yw_store_sqlite::SqliteStore;
     use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
@@ -52,15 +53,15 @@ mod tracker {
         .unwrap()
     }
 
-    /// The project on a fresh database file: alice its admin, bob a member with a session, and
-    /// a bot that reports pull requests.
+    /// The project on a fresh database file: alice its admin and the tracker's reader, and bob a
+    /// member with a session.
     struct World {
         store: Arc<SqliteStore>,
         verifier: Arc<ScriptedVerifier>,
+        forge: Arc<FakeForge>,
         app: UseCases,
         alice: Actor,
         bob: Actor,
-        bot: Actor,
         bob_session: SessionId,
         _dir: TempDir,
     }
@@ -115,24 +116,19 @@ mod tracker {
             let mut tx = store.begin().await.unwrap();
             tx.put_settings(alice.project, &settings(on)).await.unwrap();
             tx.commit().await.unwrap();
-            let mut signed_in = Vec::new();
-            for (handle, role) in [("bob", Role::Member), ("bot", Role::Importer)] {
-                let token = app
-                    .create_member
-                    .execute(
-                        &alice,
-                        CreateMemberInput {
-                            member: member(handle),
-                            role,
-                        },
-                    )
-                    .await
-                    .unwrap()
-                    .token;
-                signed_in.push(app.authenticate.execute(token.expose()).await.unwrap());
-            }
-            let bot = signed_in.pop().unwrap();
-            let bob = signed_in.pop().unwrap();
+            let token = app
+                .create_member
+                .execute(
+                    &alice,
+                    CreateMemberInput {
+                        member: member("bob"),
+                        role: Role::Member,
+                    },
+                )
+                .await
+                .unwrap()
+                .token;
+            let bob = app.authenticate.execute(token.expose()).await.unwrap();
             let bob_session = app
                 .register_session
                 .execute(
@@ -150,10 +146,10 @@ mod tracker {
             Self {
                 store,
                 verifier,
+                forge: fakes.forge.clone(),
                 app,
                 alice,
                 bob,
-                bot,
                 bob_session,
                 _dir: dir,
             }
@@ -214,23 +210,33 @@ mod tracker {
                 .unwrap();
         }
 
+        /// Merges `pr` on the tracker, and lets one pass of the forge, reading under alice's
+        /// token, find it.
         async fn merge(&self, pr: &PrRef) {
+            let repo = TrackerRepo::parse(pr.repo_path()).unwrap();
+            self.forge.put_pull(PullRead {
+                pull: ForgePull {
+                    repo: repo.clone(),
+                    number: IssueNumber::new(pr.number()).unwrap(),
+                    end: Some(PullEnd::Merged),
+                    merged_at: Some(OffsetDateTime::UNIX_EPOCH),
+                    updated_at: OffsetDateTime::UNIX_EPOCH,
+                    author: None,
+                    head_ref: "bob/rounding".to_owned(),
+                    head_repo: Some(repo),
+                    base_ref: "main".to_owned(),
+                },
+                mergeable: None,
+            });
+            self.verifier
+                .accepts("alice-token", "alice-gh", Some(&["repo", "project"]));
             self.app
-                .report_pr
-                .execute(
-                    &self.bot,
-                    PrReport {
-                        pr: pr.clone(),
-                        end: ReportedEnd::Merged {
-                            base: "main".to_owned(),
-                            merged_at: OffsetDateTime::UNIX_EPOCH,
-                            files: None,
-                            head: None,
-                        },
-                    },
-                )
+                .set_tracker_token
+                .execute(&self.alice, TrackerToken::parse("alice-token").unwrap())
                 .await
                 .unwrap();
+            let report = self.app.tracker_forge.execute().await.unwrap();
+            assert!(report.failed.is_empty(), "{:?}", report.failed);
         }
 
         async fn actions(&self, item: ItemId) -> Vec<Action> {
@@ -288,7 +294,8 @@ mod tracker {
                 .insert_tracker_action(
                     self.project(),
                     &NewAction {
-                        item,
+                        on: ActionOn::Item(item),
+                        key: None,
                         author: Some(author.member),
                         payload,
                         login: None,

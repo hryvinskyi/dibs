@@ -5,6 +5,7 @@
 
 mod board;
 mod deploys;
+mod pulls;
 
 use std::collections::VecDeque;
 use std::collections::hash_map::DefaultHasher;
@@ -21,6 +22,7 @@ use crate::lock;
 use board::FakeBoard;
 pub use board::{BoardWrite, GitHubBoardRow};
 use deploys::{FakeDeployment, FakeMerge};
+use pulls::PullParts;
 
 /// How many entries a page holds when the request names no size, as GitHub's default.
 const DEFAULT_PAGE: usize = 30;
@@ -115,6 +117,8 @@ struct State {
     deployments: Vec<FakeDeployment>,
     lines: Vec<(String, Vec<String>)>,
     merges: Vec<FakeMerge>,
+    pull_parts: Vec<PullParts>,
+    lose_next_write: bool,
     status_moves: Vec<StatusMove>,
 }
 
@@ -130,8 +134,9 @@ struct StatusMove {
 /// A stand-in for GitHub on an ephemeral port of the loopback address. It takes the tokens the
 /// test names and refuses any other with a 401, opens and closes issues, posts and lists
 /// comments, lists a repository's issues and comments by creator, state and time with GitHub's
-/// paging, lists deployments and their statuses, compares commits, reads a pull request's merge,
-/// and answers its graph interface from a queue, or else from the boards the test made: their
+/// paging, lists deployments and their statuses, compares commits, lists a repository's pull
+/// requests and reads one with its merge, its branches, whether it merges cleanly and the files it
+/// changed, and answers its graph interface from a queue, or else from the boards the test made: their
 /// fields, their rows, the values written on them and who moved a row by hand. Every answer says
 /// what is left of the allowance; every listing carries a version tag, and a read sent with the
 /// tag of what it would answer now is answered `304` with no body. An answer queued with
@@ -163,6 +168,8 @@ impl FakeGitHub {
             deployments: Vec::new(),
             lines: Vec::new(),
             merges: Vec::new(),
+            pull_parts: Vec::new(),
+            lose_next_write: false,
             status_moves: Vec::new(),
         }));
         let serving = Arc::clone(&state);
@@ -316,7 +323,7 @@ impl FakeGitHub {
         let now = state.now.clone();
         if let Some(issue) = find(&mut state.issues, &repo, number) {
             issue.state = "closed".to_owned();
-            issue.updated_at = now;
+            issue.updated_at.clone_from(&now);
         }
         state
             .merges
@@ -325,7 +332,24 @@ impl FakeGitHub {
             repo,
             number,
             sha: sha.to_owned(),
+            at: now,
         });
+    }
+
+    /// Says from now on whether pull request `number` of `repo` merges cleanly; `None` while
+    /// GitHub is still working it out. A pull request is said to merge cleanly until this says
+    /// otherwise.
+    pub fn set_mergeable(&self, repo: &str, number: u64, mergeable: Option<bool>) {
+        pulls::parts(&mut lock(&self.state), repo, number).mergeable = mergeable;
+    }
+
+    /// The files pull request `number` of `repo` changed from now on, each with the path it had
+    /// before when it was renamed.
+    pub fn pull_files(&self, repo: &str, number: u64, files: &[(&str, Option<&str>)]) {
+        pulls::parts(&mut lock(&self.state), repo, number).files = files
+            .iter()
+            .map(|(path, before)| ((*path).to_owned(), before.map(str::to_owned)))
+            .collect();
     }
 
     /// Every answer says from now on that `remaining` requests and points are left of the
@@ -404,6 +428,12 @@ impl FakeGitHub {
     /// written only after `delay`, as when the answer of a write that landed is lost.
     pub fn stall_next_write(&self, delay: Duration) {
         lock(&self.state).stall_next_write = Some(delay);
+    }
+
+    /// The next write (a `POST` or a `PATCH` of the REST interface) is made, and its answer is
+    /// never written: the connection closes, as when the answer of a write that landed is lost.
+    pub fn lose_next_write_answer(&self) {
+        lock(&self.state).lose_next_write = true;
     }
 
     /// Queues `answer` for the next request, whatever it asks.
@@ -545,10 +575,26 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
                 None => not_found(),
             }
         }
+        ("GET", ["repos", owner, name, "pulls"]) => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            let wanted = query
+                .iter()
+                .find(|(key, _)| key == "state")
+                .map_or("open", |(_, value)| value.as_str());
+            let listed = pulls::pulls(state, &repo, wanted);
+            paged(state, listed, path, &query)
+        }
         ("GET", ["repos", owner, name, "pulls", number]) => {
             let repo = format!("{owner}/{name}").to_ascii_lowercase();
-            match deploys::pull(state, &repo, number.parse().unwrap_or(0)) {
+            match pulls::pull(state, &repo, number.parse().unwrap_or(0)) {
                 Some(shown) => json_answer(200, &shown),
+                None => not_found(),
+            }
+        }
+        ("GET", ["repos", owner, name, "pulls", number, "files"]) => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            match pulls::files(state, &repo, number.parse().unwrap_or(0)) {
+                Some(listed) => paged(state, listed, path, &query),
                 None => not_found(),
             }
         }
@@ -657,12 +703,17 @@ fn signed_in(state: &State, request: &HttpRequest) -> Option<User> {
     state.users.iter().find(|user| user.token == token).cloned()
 }
 
-/// `answer`, written late when the test asked for the next write to stall.
+/// `answer`, written late when the test asked for the next write to stall, and never written
+/// when it asked for the next write's answer to be lost.
 fn stalled(state: &mut State, answer: HttpAnswer) -> HttpAnswer {
-    match state.stall_next_write.take() {
+    let answer = match state.stall_next_write.take() {
         Some(delay) => answer.delayed(delay),
         None => answer,
+    };
+    if std::mem::take(&mut state.lose_next_write) {
+        return answer.unanswered();
     }
+    answer
 }
 
 /// The issues of `repo` the query asks for, newest first when it asks so, one page of them.

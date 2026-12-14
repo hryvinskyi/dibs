@@ -169,6 +169,7 @@ pub fn router(
         )
         .route("/v1/tracker/tokens", get(routes::tracker::list))
         .route("/v1/tracker/status", get(routes::tracker::tracker_status))
+        .route("/v1/tracker/comments", post(routes::tracker::comment))
         .route("/v1/members", get(routes::members::list))
         .route("/v1/sessions", post(routes::sessions::register))
         .route("/v1/sessions/{id}/end", post(routes::sessions::end))

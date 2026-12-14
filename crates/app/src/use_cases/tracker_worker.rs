@@ -124,8 +124,8 @@ struct Started {
     action: Action,
     /// The state it was started from.
     from: ActionState,
-    /// Its item.
-    item: ItemState,
+    /// Its item, when it writes on an item's issue.
+    item: Option<ItemState>,
 }
 
 impl TrackerWorker {
@@ -194,7 +194,7 @@ impl TrackerWorker {
         work.commit_quietly().await?;
         let ran = self.run(project, tracker, &settings).await;
         let mut work = Work::begin_unattended(&*self.store, project).await?;
-        work.end_tracker_pass(project, TrackerPass::Worker, self.clock.now(), None)
+        work.end_tracker_pass(project, TrackerPass::Worker, self.clock.now(), None, &[])
             .await?;
         work.commit_quietly().await?;
         ran.map(Some)
@@ -394,7 +394,7 @@ impl TrackerWorker {
             creator,
             action: &started.action,
             from: started.from,
-            item: &started.item,
+            item: started.item.as_ref(),
             settings,
         };
         let outcome = call_of(started.action.payload.kind()).make(&call).await;
@@ -403,7 +403,8 @@ impl TrackerWorker {
         Ok(true)
     }
 
-    /// Marks the action running, when it is as the pass read it; with its item.
+    /// Marks the action running, when it is as the pass read it; with its item, when it writes on
+    /// one.
     async fn start(&self, project: ProjectId, read: &Action) -> Result<Option<Started>, AppError> {
         let now = self.clock.now();
         let mut work = Work::begin_unattended(&*self.store, project).await?;
@@ -413,11 +414,17 @@ impl TrackerWorker {
         if stored.version != read.version {
             return Ok(None);
         }
-        let Some(item) = work.item_state(project, stored.item).await? else {
-            return Err(corrupt(format!(
-                "tracker action {} names item {}, which is gone",
-                stored.id, stored.item
-            )));
+        let item = match stored.on.item() {
+            Some(id) => match work.item_state(project, id).await? {
+                Some(item) => Some(item),
+                None => {
+                    return Err(corrupt(format!(
+                        "tracker action {} names item {id}, which is gone",
+                        stored.id
+                    )));
+                }
+            },
+            None => None,
         };
         let mut running = stored.clone();
         let from = running.start(now).map_err(corrupt)?;
@@ -464,8 +471,14 @@ impl TrackerWorker {
         let mut refused = None;
         match outcome {
             Ok(read) => {
-                self.landed(&mut work, project, &mut moved, &started.item, &read.value)
-                    .await?;
+                self.landed(
+                    &mut work,
+                    project,
+                    &mut moved,
+                    started.item.as_ref(),
+                    &read.value,
+                )
+                .await?;
                 if read.value.wrote() {
                     work.record_tracker_write(project, runner, now).await?;
                     state.writes += 1;
@@ -530,20 +543,30 @@ impl TrackerWorker {
 
     /// Moves the running action as what landed says, recording in `work` what follows from it:
     /// an opened or adopted issue becomes the item's reference and its publication, which asks
-    /// for its board row; a written row is kept as the one last written.
+    /// for its board row; a written row is kept as the one last written. Only an action on an
+    /// item's issue opens, adopts or writes a row.
     async fn landed(
         &self,
         work: &mut Work,
         project: ProjectId,
         moved: &mut Action,
-        item: &ItemState,
+        item: Option<&ItemState>,
         landed: &Landed,
     ) -> Result<(), AppError> {
         let now = self.clock.now();
+        let item = || {
+            item.ok_or_else(|| {
+                corrupt(format!(
+                    "tracker action {} landed on an item it does not name",
+                    moved.id
+                ))
+            })
+        };
         match landed {
             Landed::Withdrawn(reason) => moved.withdraw(now, reason).map_err(corrupt)?,
             Landed::NeedsToken => moved.wait_for_token(now).map_err(corrupt)?,
             Landed::Opened(reference) | Landed::Adopted(reference) => {
+                let item = item()?;
                 work.set_item_ref(project, item.id, reference).await?;
                 work.record(
                     now,
@@ -556,6 +579,7 @@ impl TrackerWorker {
                 moved.succeed(now, &landed.result()).map_err(corrupt)?;
             }
             Landed::Row(row) => {
+                let item = item()?;
                 work.put_tracker_row(
                     project,
                     &WrittenRow {

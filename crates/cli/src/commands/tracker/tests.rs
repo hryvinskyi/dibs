@@ -157,6 +157,8 @@ fn stopped(reason: &str) -> TrackerStatus {
                     at: datetime!(2026-03-02 09:00:00 UTC),
                     resumes_at: Some("comments acme/widgets".to_owned()),
                 }),
+                unread: Vec::new(),
+                cursors: std::collections::BTreeMap::new(),
             },
         )]
         .into(),
@@ -186,4 +188,55 @@ fn a_reading_pass_that_stopped_early_says_why_and_what_to_do() {
             assert!(text.contains(part), "{reason}: {text}");
         }
     }
+}
+
+#[test]
+fn the_forges_pass_names_what_it_could_not_read_and_where_each_repositorys_listing_left_off() {
+    let status = TrackerStatus {
+        actions: std::collections::BTreeMap::new(),
+        paused: Vec::new(),
+        passes: [(
+            "forge".to_owned(),
+            TrackerPass {
+                last_ended_at: Some(datetime!(2026-03-02 09:00:00 UTC)),
+                stopped: None,
+                unread: vec!["reviews acme/widgets".to_owned()],
+                cursors: [("acme/widgets".to_owned(), "2026-03-02T08:58:00Z".to_owned())].into(),
+            },
+        )]
+        .into(),
+        needs_attention: Vec::new(),
+    };
+    let text = writes_text(&status);
+    for part in [
+        "could not read",
+        "reviews acme/widgets",
+        "acme/widgets",
+        "2026-03-02T08:58:00Z",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+}
+
+#[test]
+fn a_write_on_a_pull_request_no_item_names_is_shown_by_its_pull_request() {
+    let action = TrackerAction {
+        id: 9,
+        kind: "comment".to_owned(),
+        state: "failed".to_owned(),
+        item: None,
+        target: Some(yw_client::api::TrackerActionTarget {
+            repo: "acme/widgets".to_owned(),
+            number: 12,
+        }),
+        author: None,
+        attempts: 5,
+        reason: None,
+        updated_at: datetime!(2026-03-02 09:00:00 UTC),
+    };
+    assert!(
+        action_line(&action).contains("acme/widgets#12"),
+        "{}",
+        action_line(&action)
+    );
 }

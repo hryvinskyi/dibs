@@ -1,7 +1,9 @@
 //! What reading the outside tracker needs from it, for the two that read it on a schedule: the
 //! ingest, which reads a repository's issues and comments, its board's rows and who moved them,
 //! a merged pull request's merge commit, its deployments and whether a commit reached one; and
-//! the forge, which comments on pull requests. Every answer says what the tracker said
+//! the forge, which reads a repository's pull requests, one pull request with whether it merges
+//! cleanly and the files it changed, and comments on pull requests. Every answer says what the
+//! tracker said
 //! was left of the token's allowance, and a read the tracker can answer "unchanged" is sent with
 //! the version tag of the answer the caller holds.
 
@@ -12,7 +14,7 @@ use time::OffsetDateTime;
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::CommitSha;
 use yw_domain::settings::Board;
-use yw_domain::tracker::{CommentMarker, IssueNumber, STATUS_FIELD, TrackerRepo};
+use yw_domain::tracker::{CommentMarker, IssueNumber, PullEnd, STATUS_FIELD, TrackerRepo};
 
 use super::tracker_writes::{IssueAt, TrackerError};
 use crate::tracker_token::TrackerToken;
@@ -337,9 +339,81 @@ pub trait TrackerIngest: Send + Sync {
     ) -> Result<Read<bool>, TrackerError>;
 }
 
+/// A pull request as the forge reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForgePull {
+    /// Its repository.
+    pub repo: TrackerRepo,
+    /// Its number.
+    pub number: IssueNumber,
+    /// How it ended; `None` while it is open.
+    pub end: Option<PullEnd>,
+    /// When it was merged, once it was.
+    pub merged_at: Option<OffsetDateTime>,
+    /// When it last changed.
+    pub updated_at: OffsetDateTime,
+    /// The account that opened it; `None` when the account is gone.
+    pub author: Option<ExternalLogin>,
+    /// The name of its head branch.
+    pub head_ref: String,
+    /// The repository its head branch lives in; `None` when that repository is gone.
+    pub head_repo: Option<TrackerRepo>,
+    /// The name of the branch it merges into.
+    pub base_ref: String,
+}
+
+/// A pull request read alone, with whether it merges cleanly into its base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PullRead {
+    /// The pull request.
+    pub pull: ForgePull,
+    /// Whether it merges cleanly; `None` while the tracker is still working it out.
+    pub mergeable: Option<bool>,
+}
+
+/// The most files of a pull request the forge reads, counting both paths of a rename.
+pub const MOST_PULL_FILES: usize = 3000;
+
 /// What the forge reads from the outside tracker and writes there, with a member's token.
 #[async_trait]
 pub trait TrackerForge: Send + Sync {
+    /// The pull requests of `repo` in `state`, the most recently changed first, down to the first
+    /// one changed before `floor` (every one when `floor` is `None`); unchanged when `etag` still
+    /// holds.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked.
+    async fn pull_requests(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        state: ListedState,
+        floor: Option<OffsetDateTime>,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Vec<ForgePull>>;
+
+    /// Pull request `pull`, with whether it merges cleanly; unchanged when `etag` still holds.
+    ///
+    /// # Errors
+    /// [`TrackerError`]; [`TrackerError::Refused`] when the number names no pull request.
+    async fn pull_request(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<PullRead>;
+
+    /// The paths pull request `pull` changed, both paths of a rename, each once, at most
+    /// [`MOST_PULL_FILES`] of them.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked.
+    async fn pull_files(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+    ) -> Result<Read<Vec<String>>, TrackerError>;
+
     /// Posts `body` on pull request `pull`, ending with `marker`.
     ///
     /// # Errors

@@ -10,11 +10,12 @@ use time::OffsetDateTime;
 
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
 use yw_domain::tracker::{
-    Action, ActionState, NewAction, PassStop, TokenAllowance, TrackerPass, WrittenRow,
+    Action, ActionOn, ActionState, ActionTarget, CommentKey, NewAction, PassStop, TokenAllowance,
+    TrackerPass, WrittenRow,
 };
 
 use super::MemoryTx;
-use crate::ports::{PassRecord, StoreResult, TrackerActionRows, TrackerStateRows};
+use crate::ports::{PassRecord, StoreError, StoreResult, TrackerActionRows, TrackerStateRows};
 
 /// Every project's tracker rows.
 #[derive(Debug, Clone, Default)]
@@ -29,13 +30,13 @@ pub(super) struct OutboxState {
 }
 
 impl OutboxState {
-    /// The item and the author, if any, of every action.
+    /// The item, when it writes on one, and the author, if any, of every action.
     pub(super) fn action_references(
         &self,
-    ) -> impl Iterator<Item = (ProjectId, ItemId, Option<MemberId>)> + '_ {
+    ) -> impl Iterator<Item = (ProjectId, Option<ItemId>, Option<MemberId>)> + '_ {
         self.actions
             .values()
-            .map(|(project, action)| (*project, action.item, action.author))
+            .map(|(project, action)| (*project, action.on.item(), action.author))
     }
 
     /// The member of every allowance and every write.
@@ -67,11 +68,19 @@ impl TrackerActionRows for MemoryTx {
         action: &NewAction,
     ) -> StoreResult<ActionId> {
         let state = &mut self.work.outbox;
+        if action.key.is_some()
+            && state
+                .of(project)
+                .any(|known| known.key.is_some() && known.key == action.key)
+        {
+            return Err(StoreError::Duplicate);
+        }
         state.last_action += 1;
         let id = ActionId(state.last_action);
         let stored = Action {
             id,
-            item: action.item,
+            on: action.on.clone(),
+            key: action.key.clone(),
             author: action.author,
             payload: action.payload.clone(),
             login: action.login.clone(),
@@ -111,9 +120,36 @@ impl TrackerActionRows for MemoryTx {
             .work
             .outbox
             .of(project)
-            .filter(|action| action.item == item)
+            .filter(|action| action.on.item() == Some(item))
             .cloned()
             .collect())
+    }
+
+    async fn tracker_actions_on_target(
+        &mut self,
+        project: ProjectId,
+        target: &ActionTarget,
+    ) -> StoreResult<Vec<Action>> {
+        Ok(self
+            .work
+            .outbox
+            .of(project)
+            .filter(|action| matches!(&action.on, ActionOn::Target(on) if on == target))
+            .cloned()
+            .collect())
+    }
+
+    async fn tracker_action_by_key(
+        &mut self,
+        project: ProjectId,
+        key: &CommentKey,
+    ) -> StoreResult<Option<Action>> {
+        Ok(self
+            .work
+            .outbox
+            .of(project)
+            .find(|action| action.key.as_ref() == Some(key))
+            .cloned())
     }
 
     async fn unfinished_tracker_actions_by(
@@ -319,6 +355,7 @@ impl TrackerStateRows for MemoryTx {
                     leased_until: Some(until),
                     last_ended_at: None,
                     stopped: None,
+                    unread: Vec::new(),
                 },
             )),
         }
@@ -331,11 +368,13 @@ impl TrackerStateRows for MemoryTx {
         pass: TrackerPass,
         at: OffsetDateTime,
         stopped: Option<&PassStop>,
+        unread: &[String],
     ) -> StoreResult<()> {
         let ended = PassRecord {
             leased_until: None,
             last_ended_at: Some(at),
             stopped: stopped.cloned(),
+            unread: unread.to_vec(),
         };
         let passes = &mut self.work.outbox.passes;
         match passes

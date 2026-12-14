@@ -78,7 +78,10 @@ answers it `403 forbidden`. An integration's calls are recorded, at most one a m
 token, and an admin's calls to the routes an integration's job makes (`PUT /v1/items`, `PUT /v1/items/{id}/footprint`,
 `POST /v1/prs/merged`, `POST /v1/prs/closed`, `POST /v1/prs/state`, `POST /v1/slots/{name}/run-finished`,
 `GET /v1/review-claims`, `GET /v1/pr-status`), so a job that runs under an admin's own token counts too. `GET /v1/status`
-says when they all went silent, while the project's reviews rely on them. Routes marked *people*,
+says when they all went silent, while the project's reviews rely on them. In a project with a `tracker` table, yw reads
+the pull requests from GitHub itself (see [the forge](operations.md#the-forge)), so `POST /v1/prs/merged`, `POST /v1/prs/closed`,
+`POST /v1/prs/state`, `GET /v1/pr-status`, `PUT /v1/items/{id}/footprint` and `POST /v1/slots/{name}/run-finished`
+answer `409 tracker_owns_forge` there and change nothing; `GET /v1/review-claims` still answers. Routes marked *people*,
 *import* and *admin* answer `403 forbidden` to a role they do not name before they read the request.
 
 ## Errors
@@ -107,7 +110,7 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `tracker_off`, `tracker_owns_items`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere) |
+| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
@@ -136,6 +139,7 @@ cause of an internal failure and answers `internal`.
 | `DELETE /v1/tracker/token` | people | Delete your GitHub token. |
 | `GET /v1/tracker/tokens` | admin | Where every person's GitHub token stands. |
 | `GET /v1/tracker/status` | any | Where the project's writes to GitHub stand, and the ones that need a person. |
+| `POST /v1/tracker/comments` | people | File a comment on an issue or a pull request under a key; it is posted once in your name. |
 | `POST /v1/sessions` | people | Register a session, or update the one of the same label. |
 | `POST /v1/heartbeat` | people | A session's sign of life, the checkout it works in and its branch, the edits its machine let through unchecked, and what it counted. |
 | `POST /v1/sessions/{id}/end` | people | A session of yours ended: the worktree holds it and its agents have end. |
@@ -866,10 +870,15 @@ second issue and posts no second comment.
   "actions": { "queued": 2, "held": 0, "running": 0, "waiting_for_token": 1, "unknown": 0,
                "done": 40, "blocked": 1, "failed": 0, "cancelled": 0 },
   "paused": [ { "member": "bob", "until": "2026-03-02T10:15:00Z" } ],
-  "passes": { "worker": { "last_ended_at": "2026-03-02T10:14:30Z", "stopped": null },
+  "passes": { "worker": { "last_ended_at": "2026-03-02T10:14:30Z", "stopped": null,
+                          "unread": [], "cursors": {} },
               "ingest": { "last_ended_at": "2026-03-02T10:14:00Z",
                           "stopped": { "reason": "reader_allowance", "at": "2026-03-02T10:14:00Z",
-                                       "resumes_at": "comments acme/widgets" } } },
+                                       "resumes_at": "comments acme/widgets" },
+                          "unread": [], "cursors": {} },
+              "forge": { "last_ended_at": "2026-03-02T10:13:00Z", "stopped": null,
+                         "unread": ["reviews acme/widgets"],
+                         "cursors": { "acme/widgets": "2026-03-02T10:12:41Z" } } },
   "needs_attention": [
     { "id": 17, "kind": "set_fields", "state": "blocked", "item": { "id": 12, "ref": "gh:acme/widgets#3" },
       "author": "bob", "attempts": 1, "reason": "…", "updated_at": "…" }
@@ -877,13 +886,31 @@ second issue and posts no second comment.
 ```
 
 `actions` counts every state, zero included; `paused` lists the tokens resting while GitHub's allowance for them
-renews; `passes` says when the worker and the ingest last finished a pass over the project, and `stopped`, `null` when the
-last one ran to its end, why the ingest's last pass stopped early: `no_reader_token` (the tracker's reader has no
-token GitHub takes, so nothing was read) or `reader_allowance` (little was left of the reader's allowance), with the
-step the next pass starts from in `resumes_at`; `needs_attention` lists the
+renews; `passes` says when the worker, the ingest and the forge last finished a pass over the project, and `stopped`,
+`null` when the last one ran to its end, why a reading pass stopped early: `no_reader_token` (the tracker's reader has
+no token GitHub takes, so nothing was read) or `reader_allowance` (little was left of the reader's allowance), with the
+step the next pass starts from in `resumes_at`. `unread` names the steps of the last pass GitHub did not answer
+(`pulls acme/widgets`, `reviews acme/widgets`, `files acme/widgets#12`); the next pass reads them again. `cursors`, for
+the forge, says by repository the newest change of a pull request it has read. A write on a pull request no item names
+(a comment filed with `POST /v1/tracker/comments`) has `item` `null` and `target` `{ "repo", "number" }`; an item's
+write has `target` `null`. `needs_attention` lists the
 `blocked` and `failed` writes, in the order queued. `tracker_off` (`409`) refuses it in a project that writes to no
 tracker. An admin acts on such a write with `POST /v1/admin/tracker/actions/{id}/retry` or `…/cancel` (see
 [Admin routes](#admin-routes)).
+
+### Comments on pull requests
+
+`POST /v1/tracker/comments` (people), body
+`{ "repo": "acme/widgets", "number": 12, "key": "release-7", "body": "Shipped in 7." }`, files a comment on issue or pull
+request 12 of `acme/widgets`, written by the worker under the caller's own token with the marker
+`<!-- yw comment release-7 -->` after the text. `key` is 1 to 100 letters, digits and `._:/#-`, and is the project's:
+the first filing under it answers `201` and `{ "action": action }`, the write as `GET /v1/tracker/status` lists it, and
+every later one answers `200` with that same write and files nothing, whatever its body. So a filing sent again after
+its answer was lost posts nothing twice; and a post whose answer GitHub lost is looked for by its marker before it is
+made again. Refusals: `tracker_off` (`409`) in a project with no tracker; `unknown_repo` (`422`, details: `repo`) for a
+repository the `tracker` table does not list; `invalid_request` for a missing or malformed field. From the command
+line: `yw tracker comment --repo acme/widgets --number 12 --key release-7 --body-file note.md` (`--body-file -` reads
+standard input).
 
 ### Ready work and dependencies
 

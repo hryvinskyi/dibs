@@ -44,14 +44,16 @@ pub trait KindRules: Send + Sync {
     fn arrival(&self, on_item: &[Action]) -> Arrival;
 }
 
-/// The unfinished actions of `on_item` that hold `action` back. An action runs once none does.
+/// The unfinished actions of `on_item` that hold `action` back: only actions on what `action`
+/// writes on, the same item's issue or the same named issue or pull request, ever do. An action
+/// runs once none does.
 pub fn blockers<'a>(action: &Action, on_item: &'a [Action]) -> Vec<&'a Action> {
     let rules = action.payload.kind().rules();
     on_item
         .iter()
         .filter(|other| {
             other.id != action.id
-                && other.item == action.item
+                && other.on == action.on
                 && !other.state.is_finished()
                 && rules.waits_for(action, other)
         })

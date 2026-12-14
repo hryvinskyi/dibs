@@ -1,29 +1,33 @@
 //! The reads of the ingest and the forge through GitHub's REST interface: a repository's issues
 //! and comments since a time, newest change first, with pull requests marked, since GitHub lists
 //! them among the issues; its deployments and their statuses; whether one commit is in another;
-//! a pull request's merge commit; and comments on pull requests, which GitHub keeps as an issue's.
-//! A listing sent with a version tag that still holds is answered unchanged.
+//! a pull request's merge commit; a repository's pull requests by update, one pull request with
+//! whether it merges cleanly, and the files one changed; and comments on pull requests, which
+//! GitHub keeps as an issue's. A listing sent with a version tag that still holds is answered
+//! unchanged.
+
+use std::collections::BTreeSet;
 
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_app::ports::{
     BoardRow, Conditional, ConditionalRead, Deployment, DeploymentState, DeploymentStatus, Etag,
-    IssueAt, IssueListing, IssueState, ListedState, Read, TrackedComment, TrackedIssue,
-    TrackerError, TrackerForge, TrackerIngest,
+    ForgePull, IssueAt, IssueListing, IssueState, ListedState, MOST_PULL_FILES, PullRead, Read,
+    TrackedComment, TrackedIssue, TrackerError, TrackerForge, TrackerIngest,
 };
 use yw_app::tracker_token::TrackerToken;
 use yw_domain::member::ExternalLogin;
 use yw_domain::radar::CommitSha;
 use yw_domain::settings::Board;
-use yw_domain::tracker::{CommentMarker, IssueNumber, TrackerRepo};
+use yw_domain::tracker::{CommentMarker, IssueNumber, PullEnd, TrackerRepo};
 
 use crate::GitHubTracker;
 use crate::issues::PAGE;
 use crate::transport::{Call, Fetched, Flow, Listed, decode, unexpected};
 use crate::wire::{
-    WireComment, WireCompare, WireDeployment, WireDeploymentStatus, WireIssue, WirePull,
-    github_time, login, time,
+    WireComment, WireCompare, WireDeployment, WireDeploymentStatus, WireFile, WireForgePull,
+    WireIssue, WirePull, github_time, login, time,
 };
 
 /// The name of a listing's state as GitHub takes it.
@@ -96,6 +100,35 @@ fn comment_of(wire: WireComment) -> Result<TrackedComment, TrackerError> {
         on_pull_request: wire.html_url.contains("/pull/"),
         body: wire.body.unwrap_or_default(),
     })
+}
+
+/// A pull request of `repo` as yw reads it, and whether it merges cleanly when the answer says.
+fn pull_of(
+    repo: &TrackerRepo,
+    wire: WireForgePull,
+) -> Result<(ForgePull, Option<bool>), TrackerError> {
+    let merged_at = wire.merged_at.as_deref().map(time).transpose()?;
+    let end = match (wire.state.as_str(), merged_at) {
+        ("open", _) => None,
+        ("closed", Some(_)) => Some(PullEnd::Merged),
+        ("closed", None) => Some(PullEnd::Closed),
+        _ => return Err(unexpected("a pull request's state")),
+    };
+    let pull = ForgePull {
+        repo: repo.clone(),
+        number: IssueNumber::new(wire.number).map_err(|_| unexpected("a pull request's number"))?,
+        end,
+        merged_at,
+        updated_at: time(&wire.updated_at)?,
+        author: login(wire.user.as_ref()),
+        head_ref: wire.head.name,
+        head_repo: wire
+            .head
+            .repo
+            .and_then(|head| TrackerRepo::parse(&head.full_name).ok()),
+        base_ref: wire.base.name,
+    };
+    Ok((pull, wire.mergeable))
 }
 
 /// What a listing read, as the answer to a conditional read.
@@ -339,6 +372,112 @@ impl TrackerIngest for GitHubTracker {
 
 #[async_trait]
 impl TrackerForge for GitHubTracker {
+    async fn pull_requests(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        state: ListedState,
+        floor: Option<OffsetDateTime>,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Vec<ForgePull>> {
+        let query = [
+            ("state", state_name(state).to_owned()),
+            ("sort", "updated".to_owned()),
+            ("direction", "desc".to_owned()),
+            ("per_page", PAGE.to_owned()),
+        ];
+        let mut pulls = Vec::new();
+        let listed = self
+            .list(
+                token,
+                &format!("/repos/{repo}/pulls"),
+                &query,
+                etag,
+                "a repository's pull requests",
+                |wire: WireForgePull| {
+                    let (pull, _) = pull_of(repo, wire)?;
+                    if floor.is_some_and(|floor| pull.updated_at < floor) {
+                        return Ok(Flow::Stop);
+                    }
+                    pulls.push(pull);
+                    Ok(Flow::More)
+                },
+            )
+            .await?;
+        Ok(conditional(listed, pulls))
+    }
+
+    async fn pull_request(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<PullRead> {
+        let url = self
+            .transport
+            .url(&format!("/repos/{}/pulls/{}", pull.repo, pull.number), &[]);
+        let mut call = Call::read(url);
+        call.etag = etag;
+        let answer = match self.transport.fetch(token, call).await? {
+            Fetched::Unchanged(allowance) => {
+                return Ok(Read {
+                    value: Conditional::Unchanged,
+                    allowance,
+                });
+            }
+            Fetched::Changed(answer) => answer,
+        };
+        let wire: WireForgePull = decode(&answer.body, "a pull request")?;
+        let (read, mergeable) = pull_of(&pull.repo, wire)?;
+        Ok(Read {
+            value: Conditional::Changed {
+                value: PullRead {
+                    pull: read,
+                    mergeable,
+                },
+                etag: answer.etag,
+            },
+            allowance: answer.allowance,
+        })
+    }
+
+    async fn pull_files(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+    ) -> Result<Read<Vec<String>>, TrackerError> {
+        let query = [("per_page", PAGE.to_owned())];
+        let mut seen = BTreeSet::new();
+        let mut files = Vec::new();
+        let listed = self
+            .list(
+                token,
+                &format!("/repos/{}/pulls/{}/files", pull.repo, pull.number),
+                &query,
+                None,
+                "a pull request's files",
+                |wire: WireFile| {
+                    for path in std::iter::once(wire.filename).chain(wire.previous_filename) {
+                        if files.len() == MOST_PULL_FILES {
+                            return Ok(Flow::Stop);
+                        }
+                        if seen.insert(path.clone()) {
+                            files.push(path);
+                        }
+                    }
+                    Ok(Flow::More)
+                },
+            )
+            .await?;
+        let allowance = match listed {
+            Listed::Read { allowance, .. } | Listed::Unchanged(allowance) => allowance,
+        };
+        Ok(Read {
+            value: files,
+            allowance,
+        })
+    }
+
     async fn comment_on_pull_request(
         &self,
         token: &TrackerToken,

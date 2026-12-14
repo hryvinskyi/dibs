@@ -13,7 +13,8 @@
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
 //! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep
 //! stops, finishing a sweep it is running, the tracker worker stops, finishing a pass it is
-//! running, the search indexer stops, finishing a pass it is
+//! running, the tracker ingest and the forge stop, each finishing a pass it is running, the
+//! search indexer stops, finishing a pass it is
 //! running, the notifier stops, finishing a pass it is running and
 //! recording what it sent, the retention stops, finishing a pass it is running, and the snapshot
 //! schedule stops, finishing a snapshot it is writing; the write-ahead log is checkpointed into
@@ -51,7 +52,7 @@ use crate::snapshot::{Snapshots, run_schedule};
 use crate::stream::{EventStreams, Shutdown, StreamOptions};
 use crate::sweep::{SWEEP_EVERY, run_sweeper};
 use crate::token_key::{TokenKeyError, load, tracker_tokens};
-use crate::tracker_ingest::{READ_EVERY, run_tracker_ingest};
+use crate::tracker_reading::{FORGE_EVERY, INGEST_EVERY, run_tracker_reading};
 use crate::tracker_worker::{WRITE_EVERY, run_tracker_worker};
 
 /// How many wake-ups a slow follower of the event log may fall behind before it misses some.
@@ -139,7 +140,10 @@ pub fn use_cases_with_schemes(
         board_catalog: github
             .clone()
             .map(|github| -> Arc<dyn yw_app::ports::BoardCatalog> { github }),
-        tracker_ingest: github.map(|github| -> Arc<dyn yw_app::ports::TrackerIngest> { github }),
+        tracker_ingest: github
+            .clone()
+            .map(|github| -> Arc<dyn yw_app::ports::TrackerIngest> { github }),
+        tracker_forge: github.map(|github| -> Arc<dyn yw_app::ports::TrackerForge> { github }),
         pacer: Arc::new(TimerPacer),
     };
     UseCases::new(&deps)
@@ -218,10 +222,25 @@ pub async fn serve(
         WRITE_EVERY,
         stopping.signal(),
     ));
-    let reader = tokio::spawn(run_tracker_ingest(
-        app.clone(),
-        READ_EVERY,
+    let ingest_app = app.clone();
+    let reader = tokio::spawn(run_tracker_reading(
+        "ingest",
+        INGEST_EVERY,
         stopping.signal(),
+        move || {
+            let app = ingest_app.clone();
+            async move { app.tracker_ingest.execute().await }
+        },
+    ));
+    let forge_app = app.clone();
+    let forge = tokio::spawn(run_tracker_reading(
+        "forge",
+        FORGE_EVERY,
+        stopping.signal(),
+        move || {
+            let app = forge_app.clone();
+            async move { app.tracker_forge.execute().await }
+        },
     ));
     let indexer = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), meaning)),
@@ -293,6 +312,9 @@ pub async fn serve(
     }
     if let Err(error) = reader.await {
         tracing::error!(error = %error, "the tracker ingest ended abnormally");
+    }
+    if let Err(error) = forge.await {
+        tracing::error!(error = %error, "the forge ended abnormally");
     }
     if let Err(error) = indexer.await {
         tracing::error!(error = %error, "the search indexer ended abnormally");

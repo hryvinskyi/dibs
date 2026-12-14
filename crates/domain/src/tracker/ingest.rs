@@ -4,6 +4,7 @@
 //! which item field value a board's value names.
 
 use super::board::{OptionMatch, match_option};
+use super::values::{ITEM_MARKER_START as MARKER_START, KEYED_MARKER_START};
 use crate::ids::ItemId;
 use crate::item::{NoteText, Severity, Stage, Summary, Title};
 use crate::settings::Columns;
@@ -14,9 +15,6 @@ const LONGEST_TITLE: usize = 200;
 
 /// The line that ends a note cut from a longer comment.
 const CUT_CLOSING: &str = "\n\n… The full text is on the issue.";
-
-/// The start every marker yw writes on the tracker shares.
-const MARKER_START: &str = "<!-- yw item ";
 
 /// The title of the item made from issue `number` titled `title`: its first 200 characters on
 /// one line, every control character a space; `Issue #<number>` when nothing is left.
@@ -72,7 +70,7 @@ pub fn marked_item(body: &str) -> Option<ItemId> {
 
 /// Whether a comment whose text is `body` was posted by yw: it carries one of yw's markers.
 pub fn written_by_yw(body: &str) -> bool {
-    body.contains(MARKER_START)
+    body.contains(MARKER_START) || body.contains(KEYED_MARKER_START)
 }
 
 /// A board row as the ingest finds it, beside what yw knows of it.

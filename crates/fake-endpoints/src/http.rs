@@ -20,6 +20,9 @@ pub struct HttpAnswer {
     pub headers: Vec<(String, String)>,
     /// How long the endpoint waits before it writes the answer.
     pub delay: Option<Duration>,
+    /// Whether the endpoint closes the connection without writing the answer at all, as when the
+    /// answer to a request that was carried out is lost on its way back.
+    pub unanswered: bool,
 }
 
 impl HttpAnswer {
@@ -30,6 +33,7 @@ impl HttpAnswer {
             body: body.to_owned(),
             headers: Vec::new(),
             delay: None,
+            unanswered: false,
         }
     }
 
@@ -44,6 +48,13 @@ impl HttpAnswer {
     #[must_use]
     pub fn delayed(mut self, delay: Duration) -> Self {
         self.delay = Some(delay);
+        self
+    }
+
+    /// The same answer, never written: the connection closes once the request is read.
+    #[must_use]
+    pub const fn unanswered(mut self) -> Self {
+        self.unanswered = true;
         self
     }
 }
@@ -167,6 +178,9 @@ fn serve(stream: TcpStream, shared: &Shared) {
         (script.queued.pop_front(), Arc::clone(&script.default))
     };
     let answer = queued.unwrap_or_else(|| default(&request));
+    if answer.unanswered {
+        return;
+    }
     if let Some(delay) = answer.delay {
         std::thread::sleep(delay);
     }

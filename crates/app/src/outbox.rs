@@ -10,8 +10,9 @@ use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
 use yw_domain::item::ItemState;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::tracker::{
-    Action, ActionKind, ActionPayload, ActionState, ActionTransitionError, Arrival, Close, Comment,
-    CommentBody, CommentMarker, CreateIssue, Effect, IssueBody, NewAction, TrackerRepo, effects,
+    Action, ActionKind, ActionOn, ActionPayload, ActionState, ActionTransitionError, Arrival,
+    Close, Comment, CommentBody, CommentMarker, CreateIssue, Effect, IssueBody, NewAction,
+    TrackerRepo, effects,
 };
 
 use crate::error::AppError;
@@ -29,8 +30,9 @@ pub(crate) enum Enqueued {
     Merged(ActionId),
 }
 
-/// Files `action` on its item in the transaction, as the rules of its kind say: dropped into a
-/// waiting action that makes the same write, or filed in place of the actions it supersedes.
+/// Files `action` in the transaction, as the rules of its kind say, among the actions on what it
+/// writes on: dropped into a waiting action that makes the same write, or filed in place of the
+/// actions it supersedes.
 ///
 /// # Errors
 /// [`AppError::Store`] when the store fails.
@@ -39,7 +41,7 @@ pub(crate) async fn enqueue(
     project: ProjectId,
     action: &NewAction,
 ) -> Result<Enqueued, AppError> {
-    let on_item = tx.tracker_actions_of(project, action.item).await?;
+    let on_item = actions_on(tx, project, &action.on).await?;
     match action.payload.kind().rules().arrival(&on_item) {
         Arrival::Drop { into } => Ok(Enqueued::Merged(into)),
         Arrival::Insert { cancel } => {
@@ -51,6 +53,21 @@ pub(crate) async fn enqueue(
             ))
         }
     }
+}
+
+/// Every action on what `on` names, finished or not, in the order filed.
+///
+/// # Errors
+/// [`AppError::Store`] when the store fails.
+pub(crate) async fn actions_on(
+    tx: &mut dyn Tx,
+    project: ProjectId,
+    on: &ActionOn,
+) -> Result<Vec<Action>, AppError> {
+    Ok(match on {
+        ActionOn::Item(item) => tx.tracker_actions_of(project, *item).await?,
+        ActionOn::Target(target) => tx.tracker_actions_on_target(project, target).await?,
+    })
 }
 
 /// The write that opens the issue of `item` in `repo`: its title and what it is about.
@@ -76,7 +93,8 @@ pub(crate) async fn open_later(
     at: OffsetDateTime,
 ) -> Result<Enqueued, AppError> {
     let action = NewAction {
-        item,
+        on: ActionOn::Item(item),
+        key: None,
         author,
         payload: ActionPayload::CreateIssue(issue),
         login: None,
@@ -253,7 +271,8 @@ pub(crate) async fn project_changes(
         for effect in effects(&events, state.stage, &tracker) {
             let payload = payload(tx, project, item, &effect).await?;
             let action = NewAction {
-                item,
+                on: ActionOn::Item(item),
+                key: None,
                 author,
                 payload,
                 login: None,

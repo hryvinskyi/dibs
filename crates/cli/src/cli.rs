@@ -1196,14 +1196,35 @@ pub enum TrackerCommand {
     #[command(subcommand)]
     Token(TrackerTokenCommand),
     /// Show where the project's writes to GitHub stand: how many wait, run, are done or need a
-    /// person, the tokens GitHub asked yw to slow down for, when the last passes ended, and the
+    /// person, the tokens GitHub asked yw to slow down for, when the last passes ended, what they
+    /// could not read, how far the forge has read each repository's pull requests, and the
     /// blocked and failed writes with their ids and reasons.
     Status,
+    /// File a comment on an issue or a pull request, posted in your name. The same --key posts it
+    /// once however often you file it, so a command run again after a lost answer is safe.
+    Comment(TrackerCommentArgs),
     /// Queue a blocked or failed write again, with every attempt back (admins only). One blocked
     /// because its author left the project is written with your token from then on.
     Retry(TrackerActionArgs),
     /// Drop a write that has not been made, so it never is (admins only).
     Cancel(TrackerActionArgs),
+}
+
+/// `yw tracker comment`.
+#[derive(Debug, Args)]
+pub struct TrackerCommentArgs {
+    /// The repository, `owner/name`, as the tracker settings list it.
+    #[arg(long)]
+    pub repo: String,
+    /// The issue's or pull request's number.
+    #[arg(long)]
+    pub number: u64,
+    /// The key the comment is filed under: up to 100 letters, digits and `._:/#-`.
+    #[arg(long)]
+    pub key: String,
+    /// The file holding the comment, or `-` to read it from standard input.
+    #[arg(long, value_name = "FILE")]
+    pub body_file: PathBuf,
 }
 
 /// `yw tracker retry` and `yw tracker cancel`.

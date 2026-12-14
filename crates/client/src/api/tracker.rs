@@ -1,6 +1,7 @@
 //! The member's token for the outside tracker, as sent and as its status is read. The token itself
-//! is sent once, as plain text, and never read back. And where the project's writes to the tracker
-//! stand, with an admin's say over one of them.
+//! is sent once, as plain text, and never read back. Where the project's writes to the tracker
+//! stand, with an admin's say over one of them; and a comment a member files on an issue or a
+//! pull request under a key.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -106,7 +107,7 @@ pub struct TrackerStatus {
     pub actions: BTreeMap<String, u64>,
     /// The tokens GitHub asked yw to slow down for.
     pub paused: Vec<PausedToken>,
-    /// The worker's and the ingest's last pass, by name.
+    /// The last pass of the worker, the ingest and the forge, by name.
     pub passes: BTreeMap<String, TrackerPass>,
     /// The blocked and failed writes, in the order filed.
     pub needs_attention: Vec<TrackerAction>,
@@ -131,6 +132,12 @@ pub struct TrackerPass {
     /// How its last run stopped before its end; `None` when it ran to its end.
     #[serde(default)]
     pub stopped: Option<TrackerPassStop>,
+    /// What its last run could not read from the tracker, each named as its step is.
+    #[serde(default)]
+    pub unread: Vec<String>,
+    /// For the forge, where each repository's listing of pull requests left off, by repository.
+    #[serde(default)]
+    pub cursors: BTreeMap<String, String>,
 }
 
 /// How a pass that reads the tracker stopped before its end.
@@ -155,8 +162,12 @@ pub struct TrackerAction {
     pub kind: String,
     /// Its state.
     pub state: String,
-    /// Its item.
-    pub item: TrackerActionItem,
+    /// Its item; `None` when it writes on an issue or a pull request no item names.
+    #[serde(default)]
+    pub item: Option<TrackerActionItem>,
+    /// The issue or pull request it writes on when no item names it.
+    #[serde(default)]
+    pub target: Option<TrackerActionTarget>,
     /// The member whose token writes it; `None` when the reader's does.
     pub author: Option<Handle>,
     /// The attempts it spent.
@@ -178,7 +189,30 @@ pub struct TrackerActionItem {
     pub reference: Option<String>,
 }
 
-/// The answer of `POST /v1/admin/tracker/actions/{id}/retry` and `…/cancel`.
+/// An issue or a pull request a write names when no item does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerActionTarget {
+    /// Its repository, `owner/name`.
+    pub repo: String,
+    /// Its number.
+    pub number: u64,
+}
+
+/// The body of `POST /v1/tracker/comments`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerCommentRequest {
+    /// The repository, `owner/name`.
+    pub repo: String,
+    /// The issue's or pull request's number.
+    pub number: u64,
+    /// The key it is filed under: the same key posts it once, however often it is filed.
+    pub key: String,
+    /// What it says.
+    pub body: String,
+}
+
+/// The answer of `POST /v1/admin/tracker/actions/{id}/retry`, `…/cancel` and
+/// `POST /v1/tracker/comments`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackerActionAnswer {
     /// The write, as it stands now.

@@ -1,4 +1,4 @@
-//! Stand-ins for the outside tracker's reads by the ingest and the forge's comments. Each answers from what
+//! Stand-ins for the outside tracker's reads by the ingest and the forge. Each answers from what
 //! the test put in, filtered and ordered as the real adapter promises (by state, by time, newest
 //! first), records every call with the token's text, gives every answer the allowance the test
 //! set, and answers the next call with the failure the test queued. A listing's version tag
@@ -17,9 +17,9 @@ use yw_domain::settings::Board;
 use yw_domain::tracker::{CommentMarker, TrackerRepo};
 
 use crate::ports::{
-    Allowance, BoardRow, Conditional, ConditionalRead, Deployment, DeploymentStatus, Etag, IssueAt,
-    IssueListing, IssueState, ListedState, Read, TrackedComment, TrackedIssue, TrackerError,
-    TrackerForge, TrackerIngest,
+    Allowance, BoardRow, Conditional, ConditionalRead, Deployment, DeploymentStatus, Etag,
+    ForgePull, IssueAt, IssueListing, IssueState, ListedState, MOST_PULL_FILES, PullRead, Read,
+    TrackedComment, TrackedIssue, TrackerError, TrackerForge, TrackerIngest,
 };
 use crate::tracker_token::TrackerToken;
 
@@ -342,12 +342,15 @@ impl TrackerIngest for FakeIngest {
 #[derive(Debug, Default)]
 struct ForgeState {
     comments: Vec<(IssueAt, String)>,
+    pulls: Vec<PullRead>,
+    files: Vec<(IssueAt, Vec<String>)>,
     failures: VecDeque<TrackerError>,
     calls: Vec<ReadCall>,
 }
 
 /// The stand-in for what the forge reads and writes. A comment it is asked to post is kept, its
-/// marker at its end, and found again by that marker.
+/// marker at its end, and found again by that marker. Pull requests and their files are answered
+/// as the test put them, never unchanged.
 #[derive(Debug, Default)]
 pub struct FakeForge {
     state: Mutex<ForgeState>,
@@ -361,6 +364,22 @@ impl FakeForge {
     /// The next call answers `failure`.
     pub fn fail_next(&self, failure: TrackerError) {
         self.lock().failures.push_back(failure);
+    }
+
+    /// Keeps `pull` in place of the pull request of its repository and number.
+    pub fn put_pull(&self, pull: PullRead) {
+        let mut state = self.lock();
+        state.pulls.retain(|held| {
+            (&held.pull.repo, held.pull.number) != (&pull.pull.repo, pull.pull.number)
+        });
+        state.pulls.push(pull);
+    }
+
+    /// Keeps `files` as the paths pull request `pull` changed.
+    pub fn put_files(&self, pull: &IssueAt, files: Vec<String>) {
+        let mut state = self.lock();
+        state.files.retain(|(held, _)| held != pull);
+        state.files.push((pull.clone(), files));
     }
 
     /// The comments posted on `pull`, oldest first, each with its marker.
@@ -397,8 +416,80 @@ impl FakeForge {
     }
 }
 
+/// An answer of the forge's stand-in, which reports no allowance.
+fn answered<T>(value: T) -> Read<T> {
+    Read {
+        value,
+        allowance: Allowance::default(),
+    }
+}
+
 #[async_trait]
 impl TrackerForge for FakeForge {
+    async fn pull_requests(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        state: ListedState,
+        floor: Option<OffsetDateTime>,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Vec<ForgePull>> {
+        let held = self.record(token, format!("pulls {repo}"), etag)?;
+        let mut pulls: Vec<ForgePull> = held
+            .pulls
+            .iter()
+            .map(|read| read.pull.clone())
+            .filter(|pull| &pull.repo == repo)
+            .filter(|pull| match state {
+                ListedState::Open => pull.end.is_none(),
+                ListedState::Closed => pull.end.is_some(),
+                ListedState::All => true,
+            })
+            .filter(|pull| floor.is_none_or(|floor| pull.updated_at >= floor))
+            .collect();
+        pulls.sort_by_key(|pull| std::cmp::Reverse(pull.updated_at));
+        Ok(answered(Conditional::Changed {
+            value: pulls,
+            etag: None,
+        }))
+    }
+
+    async fn pull_request(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<PullRead> {
+        let held = self.record(token, format!("pull {}#{}", pull.repo, pull.number), etag)?;
+        let found = held
+            .pulls
+            .iter()
+            .find(|read| read.pull.repo == pull.repo && read.pull.number == pull.number)
+            .cloned()
+            .ok_or_else(|| TrackerError::Refused {
+                reason: "no such pull request".to_owned(),
+            })?;
+        Ok(answered(Conditional::Changed {
+            value: found,
+            etag: None,
+        }))
+    }
+
+    async fn pull_files(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+    ) -> Result<Read<Vec<String>>, TrackerError> {
+        let held = self.record(token, format!("files {}#{}", pull.repo, pull.number), None)?;
+        let files = held
+            .files
+            .iter()
+            .find(|(at, _)| at == pull)
+            .map(|(_, files)| files.iter().take(MOST_PULL_FILES).cloned().collect())
+            .unwrap_or_default();
+        Ok(answered(files))
+    }
+
     async fn comment_on_pull_request(
         &self,
         token: &TrackerToken,

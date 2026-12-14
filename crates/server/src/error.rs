@@ -480,9 +480,10 @@ const fn tracker_token_status(refused: &TrackerTokenRefused) -> StatusCode {
 
 /// The HTTP status of a refused publication, tracker table or tracker action: a missing token, a
 /// closed issue, an item yw does not publish, an import into a project its tracker writes, a
-/// project with no tracker, and an action in a state the request does not move it from conflict
-/// with the request; a name the board does not offer, and a
-/// reader who is no member, cannot be processed; a tracker that is paused, unreachable or not
+/// forge's report to a project whose tracker reads its pull requests, a project with no tracker,
+/// and an action in a state the request does not move it from conflict with the request; a name
+/// the board does not offer, a repository the tracker does not list, and a reader who is no
+/// member, cannot be processed; a tracker that is paused, unreachable or not
 /// connected makes the service unavailable.
 const fn tracker_status(refused: &TrackerRefused) -> StatusCode {
     match refused {
@@ -493,12 +494,13 @@ const fn tracker_status(refused: &TrackerRefused) -> StatusCode {
         | TrackerRefused::ItemClosed
         | TrackerRefused::Untracked { .. }
         | TrackerRefused::OwnsItems
+        | TrackerRefused::OwnsForge
         | TrackerRefused::Off
         | TrackerRefused::NotRetryable { .. }
         | TrackerRefused::NotCancellable { .. } => StatusCode::CONFLICT,
-        TrackerRefused::UnknownOption(_) | TrackerRefused::ReaderUnknown { .. } => {
-            StatusCode::UNPROCESSABLE_ENTITY
-        }
+        TrackerRefused::UnknownOption(_)
+        | TrackerRefused::ReaderUnknown { .. }
+        | TrackerRefused::UnknownRepo { .. } => StatusCode::UNPROCESSABLE_ENTITY,
         TrackerRefused::Paused { .. }
         | TrackerRefused::CallFailed
         | TrackerRefused::NoConnection
@@ -535,12 +537,14 @@ fn tracker_details(refused: &TrackerRefused, details: &mut Details) {
             details.put("options", offered);
         }
         TrackerRefused::Untracked { reference } => details.put("ref", reference),
+        TrackerRefused::UnknownRepo { repo } => details.put("repo", repo),
         TrackerRefused::NotRetryable { action, state }
         | TrackerRefused::NotCancellable { action, state } => {
             details.put("action", action.get());
             details.put("state", state.key());
         }
         TrackerRefused::OwnsItems
+        | TrackerRefused::OwnsForge
         | TrackerRefused::Off
         | TrackerRefused::CallFailed
         | TrackerRefused::NoConnection

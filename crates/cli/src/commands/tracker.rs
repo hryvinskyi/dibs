@@ -4,19 +4,23 @@
 //!
 //! `yw tracker status`, `retry` and `cancel`: where the project's writes to GitHub stand, and an
 //! admin's say over one of them.
+//!
+//! `yw tracker comment`: a comment filed on an issue or a pull request under a key, read from a
+//! file or standard input, and posted in the member's name once however often it is filed.
 
-use std::io;
+use std::io::{self, Read};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use zeroize::Zeroizing;
 
 use yw_client::api::{
-    TrackerAction, TrackerPassStop, TrackerSecret, TrackerStatus, TrackerTokenLine,
-    TrackerTokenStatus,
+    TrackerAction, TrackerCommentRequest, TrackerPassStop, TrackerSecret, TrackerStatus,
+    TrackerTokenLine, TrackerTokenStatus,
 };
 
 use super::secret_input::{Prompts, StandardInput, read_secret};
-use crate::cli::{TrackerCommand, TrackerTokenCommand};
+use crate::cli::{TrackerCommand, TrackerCommentArgs, TrackerTokenCommand};
 use crate::context::Context;
 use crate::failure::Failure;
 
@@ -83,6 +87,7 @@ pub async fn run(command: TrackerCommand, ctx: &Context) -> Result<(), Failure> 
         TrackerCommand::Token(TrackerTokenCommand::Status(_)) => status(ctx).await,
         TrackerCommand::Status => writes(ctx).await,
         TrackerCommand::Retry(args) => retry(args.id, ctx).await,
+        TrackerCommand::Comment(args) => comment(args, ctx).await,
         TrackerCommand::Cancel(args) => cancel(args.id, ctx).await,
     }
 }
@@ -216,6 +221,48 @@ async fn writes(ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Files the comment and says where its write stands.
+async fn comment(args: TrackerCommentArgs, ctx: &Context) -> Result<(), Failure> {
+    let body = comment_body(&args.body_file)?;
+    let connection = ctx.connect().await?;
+    let answer = connection
+        .client
+        .file_tracker_comment(&TrackerCommentRequest {
+            repo: args.repo,
+            number: args.number,
+            key: args.key,
+            body,
+        })
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer.show(&answer.action, || {
+        format!(
+            "Filed: {}. yw posts it once, however often it is filed under this key.",
+            action_line(&answer.action)
+        )
+    });
+    Ok(())
+}
+
+/// The comment's text: the file `source` names, or standard input for `-`.
+fn comment_body(source: &Path) -> Result<String, Failure> {
+    let unreadable = || {
+        Failure::config(
+            "no_comment_body",
+            "The comment could not be read; give a readable file with --body-file, or - to read standard input.",
+        )
+    };
+    if source == Path::new("-") {
+        let mut text = String::new();
+        io::stdin()
+            .read_to_string(&mut text)
+            .map_err(|_| unreadable())?;
+        Ok(text)
+    } else {
+        std::fs::read_to_string(source).map_err(|_| unreadable())
+    }
+}
+
 /// Queues a write again.
 async fn retry(id: u64, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
@@ -245,7 +292,8 @@ async fn cancel(id: u64, ctx: &Context) -> Result<(), Failure> {
 }
 
 /// Where the writes stand, as lines: a count for each state that has any, the paused tokens, the
-/// last passes, then each write that needs a person.
+/// last passes with what each could not read and how far the forge has listed each repository,
+/// then each write that needs a person.
 pub fn writes_text(status: &TrackerStatus) -> String {
     let counts: Vec<String> = status
         .actions
@@ -273,6 +321,17 @@ pub fn writes_text(status: &TrackerStatus) -> String {
         });
         if let Some(stopped) = &ended.stopped {
             lines.push(stop_text(pass, stopped));
+        }
+        if !ended.unread.is_empty() {
+            lines.push(format!(
+                "The {pass} pass could not read {}; GitHub did not answer, and the next pass reads it again.",
+                ended.unread.join(", ")
+            ));
+        }
+        for (repo, at) in &ended.cursors {
+            lines.push(format!(
+                "The {pass} pass has read the pull requests of {repo} changed up to {at}."
+            ));
         }
     }
     if !status.needs_attention.is_empty() {
@@ -305,11 +364,18 @@ fn stop_text(pass: &str, stopped: &TrackerPassStop) -> String {
     }
 }
 
-/// One write as a line: `#7 comment on item 12 (gh:acme/api#3), failed after 5 attempts: …`.
+/// One write as a line: `#7 comment on item 12 (gh:acme/api#3), failed after 5 attempts: …`, or
+/// `… on acme/api#3, …` for a write on a pull request no item names.
 fn action_line(action: &TrackerAction) -> String {
-    let item = match &action.item.reference {
-        Some(reference) => format!("item {} ({reference})", action.item.id),
-        None => format!("item {}", action.item.id),
+    let item = match &action.item {
+        Some(item) => match &item.reference {
+            Some(reference) => format!("item {} ({reference})", item.id),
+            None => format!("item {}", item.id),
+        },
+        None => match &action.target {
+            Some(target) => format!("{}#{}", target.repo, target.number),
+            None => "nothing named".to_owned(),
+        },
     };
     let reason = action
         .reason

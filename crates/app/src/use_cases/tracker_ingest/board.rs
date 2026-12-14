@@ -15,8 +15,8 @@ use yw_domain::item::{
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::settings::{ItemLists, ListKind};
 use yw_domain::tracker::{
-    ActionKind, ActionPayload, BoardFieldName, ColumnName, NewAction, RowProjection, RowSeen,
-    RowVerdict, WrittenRow, adopted_stage, listed_name, row_verdict, shown_severity,
+    ActionKind, ActionOn, ActionPayload, BoardFieldName, ColumnName, NewAction, RowProjection,
+    RowSeen, RowVerdict, WrittenRow, adopted_stage, listed_name, row_verdict, shown_severity,
 };
 
 use super::Ingest;
@@ -129,7 +129,8 @@ impl<'a> BoardStep<'a> {
         let ingest = self.ingest;
         let mut work = Work::begin_unattended(&*ingest.store, run.project).await?;
         let action = NewAction {
-            item,
+            on: ActionOn::Item(item),
+            key: None,
             author: None,
             payload: ActionPayload::SetFields,
             login: None,

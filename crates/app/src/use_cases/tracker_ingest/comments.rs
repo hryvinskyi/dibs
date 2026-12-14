@@ -90,7 +90,12 @@ impl PassStep for CommentsStep<'_> {
         let read = self
             .ingest
             .reads
-            .comments(run.token, &self.repo, last.read_from(), last.etag.as_ref())
+            .comments(
+                run.token,
+                &self.repo,
+                last.read_from(cursor::OVERLAP),
+                last.etag.as_ref(),
+            )
             .await?;
         run.spent(read.allowance);
         let Conditional::Changed { value, etag } = read.value else {

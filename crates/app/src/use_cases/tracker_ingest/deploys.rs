@@ -195,7 +195,12 @@ impl<'a> DeploymentsStep<'a> {
         };
         let read = ingest
             .reads
-            .deployments(run.token, repo, last.read_from(), last.etag.as_ref())
+            .deployments(
+                run.token,
+                repo,
+                last.read_from(cursor::OVERLAP),
+                last.etag.as_ref(),
+            )
             .await?;
         run.spent(read.allowance);
         let Conditional::Changed { value, etag } = read.value else {

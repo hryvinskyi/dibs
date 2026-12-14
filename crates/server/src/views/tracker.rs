@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 
 use yw_app::use_cases::{
     ActionLine, IssueState, TokenLine, TokenState, TokenStatus, TrackerStatusReport,
@@ -13,7 +14,7 @@ use yw_app::use_cases::{
 use yw_domain::handle::Handle;
 use yw_domain::item::ExternalRef;
 use yw_domain::member::ExternalLogin;
-use yw_domain::tracker::{ActionState, issue_number};
+use yw_domain::tracker::{ActionOn, ActionState, TrackerRepo, issue_number};
 
 /// An item's issue in the tracker: `{ "ref": "gh:acme/widgets#12", "number": 12 }`, or
 /// `"pending"` while its opening is under way.
@@ -120,8 +121,8 @@ impl TokenLineView {
     }
 }
 
-/// A write to the tracker: its id, its kind and state, its item, its author, the attempts it
-/// spent, and why it stopped when it did.
+/// A write to the tracker: its id, its kind and state, its item or the issue or pull request it
+/// writes on, its author, the attempts it spent, and why it stopped when it did.
 #[derive(Debug, Serialize)]
 pub struct ActionView {
     /// Its id.
@@ -130,8 +131,10 @@ pub struct ActionView {
     pub kind: &'static str,
     /// Its state, as `GET /v1/tracker/status` counts it.
     pub state: &'static str,
-    /// Its item.
-    pub item: ActionItemView,
+    /// Its item; null when it writes on an issue or a pull request no item names.
+    pub item: Option<ActionItemView>,
+    /// The issue or pull request it writes on when no item names it; null for an item's write.
+    pub target: Option<ActionTargetView>,
     /// The handle of the member whose token writes it; null when the reader's does.
     pub author: Option<Handle>,
     /// The attempts it spent.
@@ -153,6 +156,15 @@ pub struct ActionItemView {
     pub reference: Option<ExternalRef>,
 }
 
+/// An issue or a pull request of a repository the tracker lists.
+#[derive(Debug, Serialize)]
+pub struct ActionTargetView {
+    /// The repository, `owner/name`.
+    pub repo: TrackerRepo,
+    /// Its number.
+    pub number: u64,
+}
+
 impl ActionView {
     /// The view of a line.
     pub fn of(line: ActionLine) -> Self {
@@ -161,14 +173,28 @@ impl ActionView {
             author,
             item_ref: reference,
         } = line;
+        let (item, target) = match &action.on {
+            ActionOn::Item(item) => (
+                Some(ActionItemView {
+                    id: item.get(),
+                    reference,
+                }),
+                None,
+            ),
+            ActionOn::Target(target) => (
+                None,
+                Some(ActionTargetView {
+                    repo: target.repo.clone(),
+                    number: target.number.get(),
+                }),
+            ),
+        };
         Self {
             id: action.id.get(),
             kind: action.payload.kind().key(),
             state: action.state.key(),
-            item: ActionItemView {
-                id: action.item.get(),
-                reference,
-            },
+            item,
+            target,
             author,
             attempts: action.attempts,
             reason: action.last_error,
@@ -195,6 +221,11 @@ pub struct PassView {
     pub last_ended_at: Option<OffsetDateTime>,
     /// How its last run stopped before its end; null when it ran to its end.
     pub stopped: Option<PassStopView>,
+    /// What its last run could not read from the tracker, each named as its step is.
+    pub unread: Vec<String>,
+    /// For the forge, where each repository's listing of pull requests left off, by repository:
+    /// the newest change it read. Empty for the other passes.
+    pub cursors: BTreeMap<String, String>,
 }
 
 /// How a pass that reads the tracker stopped before its end.
@@ -216,10 +247,15 @@ pub struct TrackerStatusView {
     pub actions: BTreeMap<&'static str, u64>,
     /// The tokens paused now.
     pub paused: Vec<PausedView>,
-    /// The worker's and the ingest's last pass, by name.
+    /// The last pass of the worker, the ingest and the forge, by name.
     pub passes: BTreeMap<&'static str, PassView>,
     /// The blocked and failed actions, in the order filed.
     pub needs_attention: Vec<ActionView>,
+}
+
+/// `at` written as RFC 3339, the way every other time of the answer is.
+fn rfc3339(at: OffsetDateTime) -> String {
+    at.format(&Rfc3339).unwrap_or_default()
 }
 
 impl TrackerStatusView {
@@ -252,6 +288,12 @@ impl TrackerStatusView {
                                 at: stop.at,
                                 resumes_at: stop.resume_at,
                             }),
+                            unread: ended.unread,
+                            cursors: ended
+                                .cursors
+                                .into_iter()
+                                .map(|(repo, at)| (repo.as_str().to_owned(), rfc3339(at)))
+                                .collect(),
                         },
                     )
                 })

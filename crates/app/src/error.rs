@@ -19,7 +19,7 @@ use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::{AreaLookupError, SettingsError};
 use yw_domain::slot::{BeatRefused, SlotRefused};
-use yw_domain::tracker::{ActionState, BoardMismatch};
+use yw_domain::tracker::{ActionState, BoardMismatch, TrackerRepo};
 use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
 
@@ -221,6 +221,20 @@ pub enum TrackerRefused {
         "this project's items are kept in step with its GitHub tracker, so the import changed nothing; create or edit items in yw instead"
     )]
     OwnsItems,
+    /// The project's tracker reads its pull requests from GitHub itself, so a report of them from
+    /// outside would be heard twice.
+    #[error(
+        "this project reads its pull requests, their merges and their checks from GitHub itself, so the report changed nothing; nothing outside yw needs to send it"
+    )]
+    OwnsForge,
+    /// The repository is not one the tracker settings list.
+    #[error(
+        "yw writes only to the repositories this project's tracker settings list, and {repo} is not one of them, so nothing was filed"
+    )]
+    UnknownRepo {
+        /// The repository named.
+        repo: TrackerRepo,
+    },
     /// The project names no tracker, so there is nothing of one to show or change.
     #[error("this project writes its items to no tracker, so there is nothing to show or change")]
     Off,
@@ -263,6 +277,8 @@ impl TrackerRefused {
             Self::ReaderUnknown { .. } => "invalid_settings",
             Self::NoTracker | Self::ItemClosed | Self::Untracked { .. } => "not_publishable",
             Self::OwnsItems => "tracker_owns_items",
+            Self::OwnsForge => "tracker_owns_forge",
+            Self::UnknownRepo { .. } => "unknown_repo",
             Self::Off => "tracker_off",
             Self::NotRetryable { .. } | Self::NotCancellable { .. } => "tracker_action_state",
         }

@@ -49,9 +49,10 @@ pub use slots::{
     TakeOverSlotRequest, TakeSlotRequest, Took,
 };
 pub use tracker::{
-    PausedToken, TrackerAction, TrackerActionAnswer, TrackerActionItem, TrackerPass,
-    TrackerPassStop, TrackerSecret, TrackerStatus, TrackerStatusAnswer, TrackerTokenAnswer,
-    TrackerTokenCleared, TrackerTokenLine, TrackerTokenStatus, TrackerTokens,
+    PausedToken, TrackerAction, TrackerActionAnswer, TrackerActionItem, TrackerActionTarget,
+    TrackerCommentRequest, TrackerPass, TrackerPassStop, TrackerSecret, TrackerStatus,
+    TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokenLine,
+    TrackerTokenStatus, TrackerTokens,
 };
 pub use worktrees::{
     BeatWorktreesRequest, BeatenWorktree, BoardWorktreeHold, ForceReleaseWorktreeRequest,

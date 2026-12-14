@@ -25,7 +25,7 @@ use yw_domain::item::{ExternalRef, ItemState};
 use yw_domain::member::ExternalLogin;
 use yw_domain::settings::ProjectSettings;
 use yw_domain::tracker::{
-    ActionPayload, CreateIssue, NewAction, PublishCase, PublishDecision, TokenAllowance,
+    ActionOn, ActionPayload, CreateIssue, NewAction, PublishCase, PublishDecision, TokenAllowance,
     decide_publish,
 };
 
@@ -267,7 +267,8 @@ impl Publisher {
             return Err(TrackerRefused::Paused { until }.into());
         }
         let action = NewAction {
-            item: due.item,
+            on: ActionOn::Item(due.item),
+            key: None,
             author: Some(due.member),
             payload: ActionPayload::CreateIssue(due.issue.clone()),
             login,

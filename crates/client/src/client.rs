@@ -57,8 +57,8 @@ use crate::api::{
     TakeOverSlotRequest, TakeSlotRequest, ThreadDeleted, Took,
 };
 use crate::api::{
-    TrackerActionAnswer, TrackerSecret, TrackerStatusAnswer, TrackerTokenAnswer,
-    TrackerTokenCleared, TrackerTokens,
+    TrackerActionAnswer, TrackerCommentRequest, TrackerSecret, TrackerStatusAnswer,
+    TrackerTokenAnswer, TrackerTokenCleared, TrackerTokens,
 };
 use crate::error::{ClientError, Response, decode};
 use crate::server_url::ServerUrl;
@@ -1095,6 +1095,22 @@ impl Client {
     /// [`ClientError::ServerTooOld`] from a server that writes to no tracker; [`ClientError`].
     pub async fn tracker_status(&self) -> Result<TrackerStatusAnswer, ClientError> {
         let request = self.request(Method::GET, "/v1/tracker/status");
+        self.newer_route(self.send_repeatable(request).await)
+    }
+
+    /// `POST /v1/tracker/comments`: files a comment on an issue or a pull request under a key,
+    /// posted in the caller's name once however often it is filed; sent again when its answer is
+    /// lost, since the key makes that safe.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that files no such comment; [`ClientError`].
+    pub async fn file_tracker_comment(
+        &self,
+        comment: &TrackerCommentRequest,
+    ) -> Result<TrackerActionAnswer, ClientError> {
+        let request = self
+            .request(Method::POST, "/v1/tracker/comments")
+            .json(comment);
         self.newer_route(self.send_repeatable(request).await)
     }
 

@@ -1,4 +1,4 @@
-//! The two passes that talk to the tracker on a schedule, each holding its project while it runs
+//! The passes that talk to the tracker on a schedule, each holding its project while it runs
 //! so that no two of the same pass run at once, and why a pass that reads the tracker stopped
 //! before its end.
 
@@ -11,17 +11,20 @@ pub enum TrackerPass {
     Worker,
     /// The ingest, which reads what changed in the tracker.
     Ingest,
+    /// The forge, which reads the pull requests of the tracker's repositories.
+    Forge,
 }
 
 impl TrackerPass {
     /// Every pass, in the order a status shows them.
-    pub const ALL: [Self; 2] = [Self::Worker, Self::Ingest];
+    pub const ALL: [Self; 3] = [Self::Worker, Self::Ingest, Self::Forge];
 
     /// The name the pass is stored and shown under.
     pub const fn key(self) -> &'static str {
         match self {
             Self::Worker => "worker",
             Self::Ingest => "ingest",
+            Self::Forge => "forge",
         }
     }
 }

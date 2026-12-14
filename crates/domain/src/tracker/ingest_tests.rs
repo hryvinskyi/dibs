@@ -93,6 +93,7 @@ fn a_comment_carrying_one_of_yws_markers_was_written_by_yw() {
     assert!(written_by_yw(
         "Verified.\n\n<!-- yw item 4 evidence abc -->"
     ));
+    assert!(written_by_yw("Shipped.\n\n<!-- yw comment release-7 -->"));
     assert!(!written_by_yw("Verified on staging."));
 }
 

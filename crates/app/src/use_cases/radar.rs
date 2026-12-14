@@ -36,6 +36,7 @@ use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
 use crate::records::{EscalationRecord, ItemRecord};
 use crate::use_cases::claim_notice::{ClaimNotice, claim_link};
 use crate::use_cases::escalate::{Case, Origin, Raised, item_about};
+use crate::use_cases::tracker_forge::outside_forge_refused;
 use crate::use_cases::writing::{SystemReply, titled_body};
 use crate::work::Work;
 
@@ -117,8 +118,11 @@ impl RecordFootprint {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for a member who is neither an integration nor an admin;
-    /// [`AppError::NotFound`] for a repository the project does not list; [`AppError::Store`]
-    /// when the store fails.
+    /// [`AppError::NotFound`] for a repository the project does not list;
+    /// [`TrackerRefused::OwnsForge`] while the project's tracker reads its pull requests itself;
+    /// [`AppError::Store`] when the store fails.
+    ///
+    /// [`TrackerRefused::OwnsForge`]: crate::error::TrackerRefused::OwnsForge
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -129,6 +133,7 @@ impl RecordFootprint {
         let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
+        outside_forge_refused(&settings)?;
         let repo = settings
             .repo_named(&input.repo)
             .map(|repo| repo.id.clone())

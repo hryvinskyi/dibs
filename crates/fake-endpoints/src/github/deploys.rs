@@ -1,7 +1,6 @@
 //! The stand-in's deployments, commits and pull request merges, answered as GitHub's REST
 //! interface answers them: a repository's deployments newest first, a deployment's statuses
-//! newest first, how one commit stands to another on the line of commits the test laid down, and
-//! a pull request's merge commit.
+//! newest first, and how one commit stands to another on the line of commits the test laid down.
 
 use serde_json::{Value, json};
 
@@ -20,12 +19,13 @@ pub(super) struct FakeDeployment {
     pub(super) statuses: Vec<(String, String)>,
 }
 
-/// A pull request merged as a commit.
+/// A pull request merged as a commit, when it was.
 #[derive(Debug, Clone)]
 pub(super) struct FakeMerge {
     pub(super) repo: String,
     pub(super) number: u64,
     pub(super) sha: String,
+    pub(super) at: String,
 }
 
 /// The deployments of `repo`, newest first, as JSON.
@@ -91,23 +91,4 @@ pub(super) fn compare(state: &State, repo: &str, base: &str, head: &str) -> Http
         }
     };
     HttpAnswer::new(200, &json!({ "status": status }).to_string())
-}
-
-/// Pull request `number` of `repo` as JSON, merged when the test merged it; `None` when the
-/// number names no pull request.
-pub(super) fn pull(state: &State, repo: &str, number: u64) -> Option<Value> {
-    let found = state
-        .issues
-        .iter()
-        .find(|issue| issue.repo == repo && issue.number == number && issue.pull_request)?;
-    let merge = state
-        .merges
-        .iter()
-        .find(|merge| merge.repo == repo && merge.number == number);
-    Some(json!({
-        "number": found.number,
-        "state": found.state,
-        "merged": merge.is_some(),
-        "merge_commit_sha": merge.map(|merge| merge.sha.clone()),
-    }))
 }

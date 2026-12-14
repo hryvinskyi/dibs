@@ -9,20 +9,23 @@ use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ActionId;
 use yw_domain::item::ExternalRef;
-use yw_domain::tracker::{Action, ActionState, PassStop, TrackerPass};
+use yw_domain::settings::TrackerSettings;
+use yw_domain::tracker::{Action, ActionState, PassStop, TrackerPass, TrackerRepo};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, TrackerRefused};
 use crate::named::Names;
 use crate::ports::{Clock, Store, StoreError};
+use crate::use_cases::reader_pass::cursor::Cursor;
+use crate::use_cases::tracker_forge::listing_source;
 use crate::work::Work;
 
 /// Why an admin's cancel leaves an action.
 const CANCELLED_BY_ADMIN: &str = "cancelled by an admin";
 
-/// When a scheduled pass over the project last ended, and how it stopped when it stopped before
-/// its end.
+/// When a scheduled pass over the project last ended, how it stopped when it stopped before its
+/// end, and what it could not read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PassEnded {
     /// The pass.
@@ -31,6 +34,11 @@ pub struct PassEnded {
     pub at: Option<OffsetDateTime>,
     /// How its last run stopped before its end; `None` when it ran to its end.
     pub stopped: Option<PassStop>,
+    /// What its last run could not read from the tracker, each named as its step is.
+    pub unread: Vec<String>,
+    /// For the forge, where each repository's listing of pull requests left off: the newest
+    /// change it read; a repository not listed yet is left out. Empty for the other passes.
+    pub cursors: Vec<(TrackerRepo, OffsetDateTime)>,
 }
 
 /// An action, with whom and what it names.
@@ -40,17 +48,24 @@ pub struct ActionLine {
     pub action: Action,
     /// The handle of its author, when a member's change filed it.
     pub author: Option<Handle>,
-    /// Its item's reference, when it has one.
+    /// Its item's reference, when it writes on an item's issue and the item has one.
     pub item_ref: Option<ExternalRef>,
 }
 
 /// The line of `action`, read in `work`.
-async fn line_of(work: &mut Work, names: &Names, action: Action) -> Result<ActionLine, AppError> {
+pub(crate) async fn line_of(
+    work: &mut Work,
+    names: &Names,
+    action: Action,
+) -> Result<ActionLine, AppError> {
     let project = work.project_id();
-    let item_ref = work
-        .item_state(project, action.item)
-        .await?
-        .and_then(|item| item.external_ref);
+    let item_ref = match action.on.item() {
+        Some(item) => work
+            .item_state(project, item)
+            .await?
+            .and_then(|item| item.external_ref),
+        None => None,
+    };
     let author = action
         .author
         .map(|member| names.handle(member))
@@ -102,7 +117,7 @@ impl TrackerStatus {
         let now = self.clock.now();
         let project = actor.project;
         let mut work = Work::begin_reading_for(&*self.store, actor).await?;
-        tracked(&mut work, &self.hot_rules).await?;
+        let tracker = tracked(&mut work, &self.hot_rules).await?;
         let names = Names::load(&mut work).await?;
         let counts = work.tracker_action_counts(project).await?;
         let mut paused = Vec::new();
@@ -114,10 +129,26 @@ impl TrackerStatus {
         let mut passes = Vec::new();
         for pass in TrackerPass::ALL {
             let record = work.tracker_pass(project, pass).await?;
+            let mut cursors = Vec::new();
+            if pass == TrackerPass::Forge {
+                for tracked in tracker.repos() {
+                    let kept = work
+                        .tracker_cursor(project, &listing_source(&tracked.repo))
+                        .await?;
+                    if let Some(cursor) = kept.as_deref().and_then(Cursor::parse) {
+                        cursors.push((tracked.repo.clone(), cursor.since));
+                    }
+                }
+            }
             passes.push(PassEnded {
                 pass,
                 at: record.as_ref().and_then(|record| record.last_ended_at),
+                unread: record
+                    .as_ref()
+                    .map(|record| record.unread.clone())
+                    .unwrap_or_default(),
                 stopped: record.and_then(|record| record.stopped),
+                cursors,
             });
         }
         let mut needs_attention = Vec::new();
@@ -234,13 +265,16 @@ impl CancelTrackerAction {
     }
 }
 
-/// Refuses a project that names no tracker.
-async fn tracked(work: &mut Work, hot_rules: &HotRuleRegistry) -> Result<(), AppError> {
+/// The tracker the project names; refuses a project that names none.
+async fn tracked(
+    work: &mut Work,
+    hot_rules: &HotRuleRegistry,
+) -> Result<TrackerSettings, AppError> {
     let settings = work.project_settings(hot_rules).await?;
-    if settings.tracker().is_none() {
-        return Err(TrackerRefused::Off.into());
-    }
-    Ok(())
+    settings
+        .tracker()
+        .cloned()
+        .ok_or_else(|| TrackerRefused::Off.into())
 }
 
 /// The project's action of this id.

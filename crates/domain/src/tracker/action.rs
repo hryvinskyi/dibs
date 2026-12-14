@@ -8,7 +8,9 @@ use time::OffsetDateTime;
 
 use super::kinds::{CloseRules, CommentRules, CreateIssueRules, KindRules, SetFieldsRules};
 use super::pacing::{MOST_ATTEMPTS, retry_wait};
-use super::values::{CloseReason, CommentBody, CommentMarker, IssueBody, TrackerRepo};
+use super::values::{
+    CloseReason, CommentBody, CommentKey, CommentMarker, IssueBody, IssueNumber, TrackerRepo,
+};
 use crate::ids::{ActionId, ItemId, MemberId};
 use crate::item::Title;
 use crate::member::ExternalLogin;
@@ -18,6 +20,34 @@ pub const MEMBER_REMOVED: &str = "member_removed";
 
 /// Why a write is unknown that a refused request sent.
 const UNASKED: &str = "asking_request_refused";
+
+/// What an action writes on.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ActionOn {
+    /// The issue of an item, which the item's reference names once the issue is open.
+    Item(ItemId),
+    /// An issue or pull request named outright, which no item stands for.
+    Target(ActionTarget),
+}
+
+impl ActionOn {
+    /// The item, when it writes on an item's issue.
+    pub const fn item(&self) -> Option<ItemId> {
+        match self {
+            Self::Item(item) => Some(*item),
+            Self::Target(_) => None,
+        }
+    }
+}
+
+/// An issue or pull request of the tracker, named by its repository and number.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ActionTarget {
+    /// Its repository.
+    pub repo: TrackerRepo,
+    /// Its number there.
+    pub number: IssueNumber,
+}
 
 /// Where an action stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -206,8 +236,10 @@ pub struct ActionTransitionError {
 pub struct Action {
     /// Its id, in the order it was filed.
     pub id: ActionId,
-    /// The item it writes for.
-    pub item: ItemId,
+    /// What it writes on: an item's issue, or an issue or pull request named outright.
+    pub on: ActionOn,
+    /// The key a member filed it under, unique in its project, when one did.
+    pub key: Option<CommentKey>,
     /// The member whose change asked for it, and whose token it is written with; `None` when
     /// nobody's change did (a merge the forge reported), and the tracker's reader writes it.
     pub author: Option<MemberId>,
@@ -490,8 +522,10 @@ impl Action {
 /// while it waits; with no attempt made, at its first version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewAction {
-    /// The item it writes for.
-    pub item: ItemId,
+    /// What it writes on.
+    pub on: ActionOn,
+    /// The key a member files it under, if any.
+    pub key: Option<CommentKey>,
     /// The member whose change asked for it, if any.
     pub author: Option<MemberId>,
     /// What it writes.

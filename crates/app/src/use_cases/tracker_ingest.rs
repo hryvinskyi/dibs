@@ -24,7 +24,6 @@ mod issues;
 
 use std::sync::Arc;
 
-use yw_domain::ids::ProjectId;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::tracker::TrackerPass;
@@ -36,18 +35,7 @@ use self::issues::IssuesStep;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, IdGen, Store, TrackerIngest};
-use crate::use_cases::reader_pass::{PassEnd, PassStep, ReaderPasses, ReadingPass};
-
-/// What one pass over every project did.
-#[derive(Debug, Default)]
-pub struct IngestReport {
-    /// How many projects that name a tracker were read.
-    pub projects: usize,
-    /// How many of them stopped before the end of their pass.
-    pub stopped: usize,
-    /// The projects the pass failed in, each with why; the others were read all the same.
-    pub failed: Vec<(ProjectId, AppError)>,
-}
+use crate::use_cases::reader_pass::{PassStep, PassesReport, ReaderPasses, ReadingPass};
 
 /// What every step of the ingest works with.
 pub(crate) struct Ingest {
@@ -81,7 +69,6 @@ impl ReadingPass for Ingest {
 
 /// Brings what changed on the tracker into yw, as the module says.
 pub struct TrackerIngestPass {
-    store: Arc<dyn Store>,
     passes: ReaderPasses,
     ingest: Option<Ingest>,
 }
@@ -90,7 +77,6 @@ impl TrackerIngestPass {
     /// Builds the use case.
     pub fn new(deps: &Dependencies) -> Self {
         Self {
-            store: deps.store.clone(),
             passes: ReaderPasses::new(deps),
             ingest: deps.tracker_ingest.clone().map(|reads| Ingest {
                 store: deps.store.clone(),
@@ -109,25 +95,10 @@ impl TrackerIngestPass {
     /// # Errors
     /// [`AppError::Store`] when the projects cannot be listed; a project the pass fails in is in
     /// the report instead.
-    pub async fn execute(&self) -> Result<IngestReport, AppError> {
-        let mut report = IngestReport::default();
-        let Some(ingest) = &self.ingest else {
-            return Ok(report);
-        };
-        let mut tx = self.store.read().await?;
-        let projects = tx.project_ids().await?;
-        drop(tx);
-        for project in projects {
-            match self.passes.run(ingest, project).await {
-                Ok(PassEnd::Skipped) => {}
-                Ok(PassEnd::Ran) => report.projects += 1,
-                Ok(PassEnd::Stopped(_)) => {
-                    report.projects += 1;
-                    report.stopped += 1;
-                }
-                Err(error) => report.failed.push((project, error)),
-            }
+    pub async fn execute(&self) -> Result<PassesReport, AppError> {
+        match &self.ingest {
+            Some(ingest) => self.passes.run_all(ingest).await,
+            None => Ok(PassesReport::default()),
         }
-        Ok(report)
     }
 }

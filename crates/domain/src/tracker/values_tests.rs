@@ -5,8 +5,8 @@ use crate::handle::Handle;
 use crate::ids::{ItemId, NoteId};
 use crate::item::{Evidence, EvidenceDigest, ExternalRef, Summary};
 use crate::tracker::{
-    ColumnName, CommentBody, CommentMarker, IssueBody, IssueNumber, TrackerRepo, TrackerValueError,
-    issue_marker, issue_number,
+    ColumnName, CommentBody, CommentKey, CommentMarker, IssueBody, IssueNumber, TrackerRepo,
+    TrackerValueError, issue_marker, issue_number,
 };
 
 fn reference(text: &str) -> ExternalRef {
@@ -140,6 +140,32 @@ fn the_markers_name_the_item_and_what_was_posted_in_one_form_each() {
             .as_str()
             .contains(&issue_marker(ItemId(12)))
     );
+}
+
+#[test]
+fn a_comments_key_is_1_to_100_characters_of_letters_digits_and_a_few_signs() {
+    let rows = [
+        ("release-2026.12.5/reply:42#1", true),
+        (&*"k".repeat(100), true),
+        (&*"k".repeat(101), false),
+        ("", false),
+        ("a-->b", false),
+    ];
+    for (text, ok) in rows {
+        assert_eq!(CommentKey::parse(text).is_ok(), ok, "{text:?}");
+    }
+    assert_eq!(
+        CommentKey::parse("a-->b"),
+        Err(TrackerValueError::CommentKey)
+    );
+}
+
+#[test]
+fn a_keyed_comments_marker_names_its_key_and_reads_back_as_a_marker() {
+    let key = CommentKey::parse("release-7").unwrap();
+    let marker = CommentMarker::keyed(&key);
+    assert_eq!(marker.as_str(), "<!-- yw comment release-7 -->");
+    assert_eq!(CommentMarker::parse(marker.as_str()), Ok(marker));
 }
 
 #[test]

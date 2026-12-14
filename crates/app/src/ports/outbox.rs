@@ -1,14 +1,15 @@
 //! The rows the store keeps of yw's writes to the outside tracker: the actions waiting to be made
 //! or made, what is left of each token's allowance and the writes made under it, the row last
-//! written for each item, where each reading of the tracker left off, and the hold, last end and
-//! early stop of each pass that runs on a schedule.
+//! written for each item, where each reading of the tracker left off, and the hold, last end,
+//! early stop and unread sources of each pass that runs on a schedule.
 
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
 use yw_domain::tracker::{
-    Action, ActionState, NewAction, PassStop, TokenAllowance, TrackerPass, WrittenRow,
+    Action, ActionState, ActionTarget, CommentKey, NewAction, PassStop, TokenAllowance,
+    TrackerPass, WrittenRow,
 };
 
 use super::store::StoreResult;
@@ -23,6 +24,8 @@ pub struct PassRecord {
     pub last_ended_at: Option<OffsetDateTime>,
     /// How its last run stopped before its end; `None` when it ran to its end.
     pub stopped: Option<PassStop>,
+    /// What its last run could not read from the tracker, each named as its step is.
+    pub unread: Vec<String>,
 }
 
 /// The tracker actions. An action is filed in the transaction of the change that asked for it,
@@ -32,7 +35,10 @@ pub trait TrackerActionRows: Send {
     /// Files an action, queued or held, with no attempt made, at its first version.
     ///
     /// The transaction fails to commit when the action's item is not an item of the project, or
-    /// its author not a member of it.
+    /// its author not a member of it. Fails with [`StoreError::Duplicate`] when its key is the key
+    /// of another action of the project.
+    ///
+    /// [`StoreError::Duplicate`]: super::StoreError::Duplicate
     async fn insert_tracker_action(
         &mut self,
         project: ProjectId,
@@ -50,6 +56,19 @@ pub trait TrackerActionRows: Send {
         project: ProjectId,
         item: ItemId,
     ) -> StoreResult<Vec<Action>>;
+    /// Every action on the issue or pull request `target` names outright, finished or not, in
+    /// the order filed.
+    async fn tracker_actions_on_target(
+        &mut self,
+        project: ProjectId,
+        target: &ActionTarget,
+    ) -> StoreResult<Vec<Action>>;
+    /// The action filed under `key`.
+    async fn tracker_action_by_key(
+        &mut self,
+        project: ProjectId,
+        key: &CommentKey,
+    ) -> StoreResult<Option<Action>>;
     /// The member's unfinished actions, in the order filed.
     async fn unfinished_tracker_actions_by(
         &mut self,
@@ -145,14 +164,15 @@ pub trait TrackerStateRows: Send {
         until: OffsetDateTime,
     ) -> StoreResult<bool>;
     /// Ends the run of `pass` over the project at `at`: its hold is let go, and `stopped` is kept
-    /// as how it stopped before its end, in place of the one stored; `None` for a run that went
-    /// to its end.
+    /// as how it stopped before its end (`None` for a run that went to its end) and `unread` as
+    /// what it could not read, each in place of the one stored.
     async fn end_tracker_pass(
         &mut self,
         project: ProjectId,
         pass: TrackerPass,
         at: OffsetDateTime,
         stopped: Option<&PassStop>,
+        unread: &[String],
     ) -> StoreResult<()>;
     /// Where `pass` over the project stands; `None` before it first ran.
     async fn tracker_pass(

@@ -69,7 +69,7 @@ impl<'a> IssuesStep<'a> {
         };
         let listing = IssueListing {
             state: ListedState::All,
-            since: Some(last.read_from()),
+            since: Some(last.read_from(cursor::OVERLAP)),
         };
         let read = reads
             .issues(run.token, &self.repo, &listing, last.etag.as_ref())

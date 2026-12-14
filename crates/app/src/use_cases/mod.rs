@@ -83,6 +83,8 @@ mod tick_claims;
 mod tick_grants;
 mod tick_overlaps;
 mod tracker_actions;
+mod tracker_comment;
+mod tracker_forge;
 mod tracker_ingest;
 mod tracker_tokens;
 mod tracker_worker;
@@ -170,6 +172,7 @@ pub use radar::{
 };
 pub use read_stats::{MAX_STATS_EVENTS, ReadStats, StatsView};
 pub use read_thread::{ReadThread, RecipientAck, ThreadView};
+pub use reader_pass::PassesReport;
 pub use ready::{ExcludedEntry, NamedNotReady, Ready, ReadyEntry, ReadyPage, ReadyView};
 pub use register_session::{RegisterSession, RegisterSessionInput};
 pub use release::Release;
@@ -202,7 +205,9 @@ pub use tracker_actions::{
     ActionLine, CancelTrackerAction, PassEnded, RetryTrackerAction, TrackerStatus,
     TrackerStatusReport,
 };
-pub use tracker_ingest::{IngestReport, TrackerIngestPass};
+pub use tracker_comment::{FileTrackerComment, FiledComment, TrackerCommentInput};
+pub use tracker_forge::TrackerForgePass;
+pub use tracker_ingest::TrackerIngestPass;
 pub use tracker_tokens::{
     ClearTrackerToken, ListTrackerTokens, ReadTrackerToken, SetTrackerToken, StoredCredentials,
     TokenLine, TokenState, TokenStatus,
@@ -416,6 +421,10 @@ pub struct UseCases {
     pub tracker_worker: TrackerWorker,
     /// See [`TrackerIngestPass`].
     pub tracker_ingest: TrackerIngestPass,
+    /// See [`TrackerForgePass`].
+    pub tracker_forge: TrackerForgePass,
+    /// See [`FileTrackerComment`].
+    pub file_tracker_comment: FileTrackerComment,
     /// See [`TrackerStatus`].
     pub tracker_status: TrackerStatus,
     /// See [`RetryTrackerAction`].
@@ -537,6 +546,8 @@ impl UseCases {
             tick_claims: TickClaims::new(deps),
             tracker_worker: TrackerWorker::new(deps),
             tracker_ingest: TrackerIngestPass::new(deps),
+            tracker_forge: TrackerForgePass::new(deps),
+            file_tracker_comment: FileTrackerComment::new(deps),
             tracker_status: TrackerStatus::new(deps),
             retry_tracker_action: RetryTrackerAction::new(deps),
             cancel_tracker_action: CancelTrackerAction::new(deps),

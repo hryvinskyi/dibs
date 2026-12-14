@@ -9,8 +9,8 @@ use yw_domain::item::{ExternalRef, ItemState};
 use yw_domain::member::ExternalLogin;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::tracker::{
-    Action, ActionKind, ActionPayload, ActionState, CommentMarker, PublishCase, PublishDecision,
-    RowProjection, decide_publish, issue_marker, issue_number,
+    Action, ActionKind, ActionOn, ActionPayload, ActionState, CommentMarker, PublishCase,
+    PublishDecision, RowProjection, decide_publish, issue_marker, issue_number,
 };
 
 use crate::ports::{Allowance, IssueAt, NewIssue, Read, Tracker, TrackerError};
@@ -43,8 +43,8 @@ pub(super) struct CallFor<'a> {
     pub action: &'a Action,
     /// The state it was started from.
     pub from: ActionState,
-    /// Its item as it is now.
-    pub item: &'a ItemState,
+    /// Its item as it is now, when it writes on an item's issue.
+    pub item: Option<&'a ItemState>,
     /// The project's tracker table.
     pub settings: &'a TrackerSettings,
 }
@@ -55,16 +55,43 @@ impl CallFor<'_> {
         self.action.may_have_landed(self.from)
     }
 
-    /// The item's issue, as its reference names it.
+    /// Its item.
     ///
     /// # Errors
-    /// [`TrackerError::Refused`] when the reference names no issue of a tracked repository.
+    /// [`TrackerError::Refused`] for an action on an issue or pull request no item stands for:
+    /// only an item's issue is opened, has a board row or is closed.
+    fn item(&self) -> Result<&ItemState, TrackerError> {
+        self.item.ok_or_else(|| TrackerError::Refused {
+            reason: "the action names no item, and only an item's issue takes it".to_owned(),
+        })
+    }
+
+    /// The issue or pull request it writes on: the one it names outright, or its item's issue,
+    /// as the item's reference names it.
+    ///
+    /// # Errors
+    /// [`TrackerError::Refused`] when that is no issue of a repository the tracker settings list.
     fn issue(&self) -> Result<IssueAt, TrackerError> {
         let refused = || TrackerError::Refused {
-            reason: "the item's reference names no issue of a repository the tracker settings list"
+            reason: "the action names no issue of a repository the tracker settings list"
                 .to_owned(),
         };
-        let reference = self.item.external_ref.as_ref().ok_or_else(refused)?;
+        if let ActionOn::Target(target) = &self.action.on {
+            let listed = self
+                .settings
+                .repos()
+                .iter()
+                .any(|tracked| tracked.repo == target.repo);
+            return if listed {
+                Ok(IssueAt {
+                    repo: target.repo.clone(),
+                    number: target.number,
+                })
+            } else {
+                Err(refused())
+            };
+        }
+        let reference = self.item()?.external_ref.as_ref().ok_or_else(refused)?;
         let repo = self
             .settings
             .repos()
@@ -173,7 +200,8 @@ impl KindCall for OpenIssue {
         let ActionPayload::CreateIssue(issue) = &call.action.payload else {
             return Err(foreign());
         };
-        let item = call.item.id;
+        let current = call.item()?;
+        let item = current.id;
         if call.may_have_landed() {
             if let Some(creator) = call.creator {
                 let since = call.action.created_at - OPENED_BEFORE_INTENT;
@@ -195,14 +223,14 @@ impl KindCall for OpenIssue {
                 return Ok(read_only(Landed::Withdrawn(NOT_LANDED)));
             }
         }
-        let publication = call.settings.publication(call.item.external_ref.as_ref());
+        let publication = call.settings.publication(current.external_ref.as_ref());
         let case = PublishCase {
             publication: &publication,
-            stage: call.item.stage,
+            stage: current.stage,
             claiming: false,
-            severity: call.item.severity,
+            severity: current.severity,
             asked: true,
-            repository: &call.item.repository,
+            repository: &current.repository,
         };
         if decide_publish(&case, call.settings) == PublishDecision::Never {
             return Ok(read_only(Landed::Withdrawn(NOT_NEEDED)));
@@ -236,7 +264,7 @@ impl KindCall for WriteRow {
         let Some(writer) = call.writer else {
             return Ok(read_only(Landed::NeedsToken));
         };
-        let row = RowProjection::of(call.item, call.settings);
+        let row = RowProjection::of(call.item()?, call.settings);
         let written = call
             .tracker
             .set_fields(writer, call.settings.board(), &issue, &row)
@@ -295,7 +323,7 @@ impl KindCall for CloseIssue {
             return Ok(read_only(Landed::NeedsToken));
         };
         if let Some(comment) = &close.comment {
-            let marker = CommentMarker::close(call.item.id);
+            let marker = CommentMarker::close(call.item()?.id);
             let posted = call.may_have_landed()
                 && call
                     .tracker

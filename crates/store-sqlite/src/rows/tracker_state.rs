@@ -258,20 +258,23 @@ impl TrackerStateRows for SqliteTx {
         pass: TrackerPass,
         at: OffsetDateTime,
         stopped: Option<&PassStop>,
+        unread: &[String],
     ) -> StoreResult<()> {
         let statement = sqlx::query(
             "INSERT INTO tracker_passes (project_id, pass, leased_until, last_ended_at, stopped, \
-             stopped_at, resume_at) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6) \
+             stopped_at, resume_at, unread) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6, ?7) \
              ON CONFLICT (project_id, pass) DO UPDATE SET leased_until = NULL, \
              last_ended_at = excluded.last_ended_at, stopped = excluded.stopped, \
-             stopped_at = excluded.stopped_at, resume_at = excluded.resume_at",
+             stopped_at = excluded.stopped_at, resume_at = excluded.resume_at, \
+             unread = excluded.unread",
         )
         .bind(int(project.get())?)
         .bind(pass.key())
         .bind(nanos(at)?)
         .bind(stopped.map(|stop| stop.reason.key()))
         .bind(opt_nanos(stopped.map(|stop| stop.at))?)
-        .bind(stopped.and_then(|stop| stop.resume_at.clone()));
+        .bind(stopped.and_then(|stop| stop.resume_at.clone()))
+        .bind(json(unread)?);
         self.run(statement).await?;
         Ok(())
     }
@@ -282,7 +285,7 @@ impl TrackerStateRows for SqliteTx {
         pass: TrackerPass,
     ) -> StoreResult<Option<PassRecord>> {
         let statement = sqlx::query(
-            "SELECT leased_until, last_ended_at, stopped, stopped_at, resume_at \
+            "SELECT leased_until, last_ended_at, stopped, stopped_at, resume_at, unread \
              FROM tracker_passes WHERE project_id = ?1 AND pass = ?2",
         )
         .bind(int(project.get())?)
@@ -304,6 +307,7 @@ impl TrackerStateRows for SqliteTx {
                     leased_until: f.opt_time("leased_until")?,
                     last_ended_at: f.opt_time("last_ended_at")?,
                     stopped,
+                    unread: f.json("unread")?,
                 })
             })
             .transpose()

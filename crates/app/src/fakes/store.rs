@@ -42,11 +42,13 @@ use yw_domain::slot::SlotBoard;
 use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
+mod forge;
 mod index;
 mod ingest;
 mod outbox;
 mod tracker_tokens;
 
+use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
 use outbox::OutboxState;
@@ -141,6 +143,7 @@ struct State {
     tracker_tokens: TrackerTokenState,
     outbox: OutboxState,
     ingest: IngestState,
+    forge: ForgeState,
 }
 
 /// What an item holds beyond the facts of its record: the fields members set, its place in the
@@ -396,9 +399,9 @@ impl State {
             ),
             (
                 "a tracker action",
-                self.outbox
-                    .action_references()
-                    .all(|(p, i, m)| item(p, i) && m.is_none_or(|m| member(p, m))),
+                self.outbox.action_references().all(|(p, i, m)| {
+                    i.is_none_or(|i| item(p, i)) && m.is_none_or(|m| member(p, m))
+                }),
             ),
             (
                 "a token's allowance or write",

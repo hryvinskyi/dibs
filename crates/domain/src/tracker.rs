@@ -1,10 +1,11 @@
 //! The outside tracker yw writes its items to: the issues it opens, the board rows it keeps, the
-//! comments and closes it posts, the rules that order those writes, and the rule that decides
-//! when an item gets an issue.
+//! comments and closes it posts, the rules that order those writes, the rule that decides when an
+//! item gets an issue, and what yw makes of the pull requests it reads there.
 
 mod action;
 mod allowance;
 mod board;
+mod forge;
 mod ingest;
 mod kinds;
 mod pacing;
@@ -14,13 +15,17 @@ mod publish;
 mod values;
 
 pub use action::{
-    Action, ActionKind, ActionPayload, ActionState, ActionTransitionError, Close, Comment,
-    CreateIssue, MEMBER_REMOVED, NewAction,
+    Action, ActionKind, ActionOn, ActionPayload, ActionState, ActionTarget, ActionTransitionError,
+    Close, Comment, CreateIssue, MEMBER_REMOVED, NewAction,
 };
 pub use allowance::TokenAllowance;
 pub use board::{
     BoardMismatch, OfferedField, OptionMatch, STATUS_FIELD, board_mismatch, match_field,
     match_option,
+};
+pub use forge::{
+    LISTING_OVERLAP, PullEnd, end_to_report, in_listing_window, kept_report, listing_floor,
+    mergeability_to_tell, merged_head,
 };
 pub use ingest::{
     RowSeen, RowVerdict, adopted_stage, comment_note, issue_summary, issue_title, listed_name,
@@ -38,8 +43,8 @@ pub use projection::{Effect, RowProjection, WrittenRow, effects};
 pub use publish::{Publication, PublishCase, PublishDecision, decide_publish};
 pub(crate) use values::is_github_account;
 pub use values::{
-    BoardFieldName, CloseReason, ColumnName, CommentBody, CommentMarker, IssueBody, IssueNumber,
-    TrackerRepo, TrackerValueError, issue_marker, issue_number,
+    BoardFieldName, CloseReason, ColumnName, CommentBody, CommentKey, CommentMarker, IssueBody,
+    IssueNumber, TrackerRepo, TrackerValueError, issue_marker, issue_number,
 };
 
 #[cfg(test)]
@@ -48,6 +53,8 @@ mod action_tests;
 mod allowance_tests;
 #[cfg(test)]
 mod board_tests;
+#[cfg(test)]
+mod forge_tests;
 #[cfg(test)]
 mod ingest_tests;
 #[cfg(test)]

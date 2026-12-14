@@ -5,8 +5,9 @@ use crate::ids::{ActionId, ItemId, MemberId};
 use crate::item::Title;
 use crate::testing::{ALICE, BOB, at};
 use crate::tracker::{
-    Action, ActionKind, ActionPayload, ActionState, Arrival, Close, CloseReason, Comment,
-    CommentBody, CommentMarker, CreateIssue, IssueBody, Needs, TrackerRepo, blockers,
+    Action, ActionKind, ActionOn, ActionPayload, ActionState, ActionTarget, Arrival, Close,
+    CloseReason, Comment, CommentBody, CommentMarker, CreateIssue, IssueBody, IssueNumber, Needs,
+    TrackerRepo, blockers,
 };
 
 fn create() -> ActionPayload {
@@ -32,9 +33,20 @@ fn close() -> ActionPayload {
 }
 
 fn action(id: u64, payload: ActionPayload, author: Option<MemberId>, state: ActionState) -> Action {
+    on(ActionOn::Item(ItemId(7)), id, payload, author, state)
+}
+
+fn on(
+    subject: ActionOn,
+    id: u64,
+    payload: ActionPayload,
+    author: Option<MemberId>,
+    state: ActionState,
+) -> Action {
     Action {
         id: ActionId(id),
-        item: ItemId(7),
+        on: subject,
+        key: None,
         author,
         payload,
         login: None,
@@ -114,6 +126,33 @@ fn every_other_action_waits_for_the_items_unfinished_create_issue_and_not_for_a_
         }
         assert_eq!(held_back(&item[0], &item), Vec::<ActionId>::new());
     }
+}
+
+fn target(number: u64) -> ActionOn {
+    ActionOn::Target(ActionTarget {
+        repo: TrackerRepo::parse("acme/widgets").unwrap(),
+        number: IssueNumber::new(number).unwrap(),
+    })
+}
+
+#[test]
+fn an_action_on_a_pull_request_is_ordered_only_among_the_actions_of_that_pull_request() {
+    let actions = [
+        action(1, create(), Some(BOB), ActionState::Queued),
+        on(target(7), 2, comment(7), Some(BOB), ActionState::Queued),
+        on(target(8), 3, comment(7), Some(BOB), ActionState::Queued),
+        on(target(7), 4, close(), Some(BOB), ActionState::Queued),
+    ];
+    assert_eq!(
+        held_back(&actions[1], &actions),
+        Vec::<ActionId>::new(),
+        "an item's unopened issue holds back no action on a pull request"
+    );
+    assert_eq!(
+        held_back(&actions[3], &actions),
+        vec![ActionId(2)],
+        "only the earlier comment on the same pull request"
+    );
 }
 
 #[test]

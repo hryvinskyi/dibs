@@ -543,7 +543,6 @@ async fn a_deployment_whose_commit_contains_the_held_commit_lifts_the_hold_in_th
 async fn an_items_merged_work_deployed_to_production_lifts_the_hold_waiting_for_it_and_shows_on_the_item()
  {
     let mut hub = Hub::new().await;
-    let worker = hub.world.member(&hub.alice, "worker", Role::Importer).await;
     let first = hub.create("Totals in the footer", json!({})).await;
     let second = hub.create("Totals in the export", json!({})).await;
     assert_eq!(hub.claim(first).await, StatusCode::OK);
@@ -568,12 +567,8 @@ async fn an_items_merged_work_deployed_to_production_lifts_the_hold_waiting_for_
     assert_eq!(held.status, StatusCode::CREATED, "{}", held.body);
     hub.github.commits(REPO, &[C1, C2, C3]);
     hub.github.merge_pull_request(REPO, pull, C2);
-    hub.ok(
-        &worker,
-        "/v1/prs/merged",
-        json!({"pr": pr, "base": "main", "merged_at": "2026-03-02T09:00:00Z"}),
-    )
-    .await;
+    let forged = hub.world.app.tracker_forge.execute().await.unwrap();
+    assert!(forged.failed.is_empty(), "{:?}", forged.failed);
     hub.ingest().await;
     hub.later(5);
     hub.github.deploy(REPO, "staging", C3, "success");

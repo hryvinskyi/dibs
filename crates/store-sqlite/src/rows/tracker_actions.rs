@@ -7,7 +7,10 @@ use sqlx::sqlite::SqliteRow;
 use yw_app::ports::{StoreResult, TrackerActionRows};
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
 use yw_domain::member::ExternalLogin;
-use yw_domain::tracker::{Action, ActionPayload, ActionState, NewAction};
+use yw_domain::tracker::{
+    Action, ActionOn, ActionPayload, ActionState, ActionTarget, CommentKey, IssueNumber, NewAction,
+    TrackerRepo,
+};
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, nanos, opt_nanos};
@@ -15,8 +18,8 @@ use crate::codec::{Fields, int, json, nanos, opt_nanos};
 /// The columns of `tracker_actions` an action is read from by [`action`].
 macro_rules! action_columns {
     () => {
-        "id, item_id, author_id, kind, payload, login, state, attempts, not_before, last_error, \
-         result, version, created_at, updated_at"
+        "id, item_id, target_repo, target_number, comment_key, author_id, kind, payload, login, \
+         state, attempts, not_before, last_error, result, version, created_at, updated_at"
     };
 }
 
@@ -28,9 +31,22 @@ fn action(row: &SqliteRow) -> StoreResult<Action> {
         return Err(f.bad("kind", format!("{kind} beside a payload of another kind")));
     }
     let state = f.text("state")?;
+    let on = match (
+        f.opt_number("item_id")?,
+        f.opt_parse("target_repo", TrackerRepo::parse)?,
+        f.opt_number("target_number")?,
+    ) {
+        (Some(item), None, None) => ActionOn::Item(ItemId(item)),
+        (None, Some(repo), Some(number)) => ActionOn::Target(ActionTarget {
+            repo,
+            number: IssueNumber::new(number).map_err(|_| f.bad("target_number", number))?,
+        }),
+        _ => return Err(f.bad("item_id", "neither an item nor one target")),
+    };
     Ok(Action {
         id: ActionId(f.number("id")?),
-        item: ItemId(f.number("item_id")?),
+        on,
+        key: f.opt_parse("comment_key", CommentKey::parse)?,
         author: f.opt_number("author_id")?.map(MemberId),
         payload,
         login: f.opt_parse("login", ExternalLogin::parse)?,
@@ -42,6 +58,18 @@ fn action(row: &SqliteRow) -> StoreResult<Action> {
         version: small(&f, "version")?,
         created_at: f.time("created_at")?,
         updated_at: f.time("updated_at")?,
+    })
+}
+
+/// The item, or the repository and number of the target, an action is kept under.
+fn subject(on: &ActionOn) -> StoreResult<(Option<i64>, Option<String>, Option<i64>)> {
+    Ok(match on {
+        ActionOn::Item(item) => (Some(int(item.get())?), None, None),
+        ActionOn::Target(target) => (
+            None,
+            Some(target.repo.as_str().to_owned()),
+            Some(int(target.number.get())?),
+        ),
     })
 }
 
@@ -59,19 +87,25 @@ impl TrackerActionRows for SqliteTx {
         action: &NewAction,
     ) -> StoreResult<ActionId> {
         let statement = sqlx::query(
-            "INSERT INTO tracker_actions (project_id, item_id, author_id, kind, payload, login, \
-             state, attempts, not_before, last_error, result, version, created_at, updated_at) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, NULL, NULL, NULL, 1, ?8, ?8) \
+            "INSERT INTO tracker_actions (project_id, item_id, target_repo, target_number, \
+             comment_key, author_id, kind, payload, login, state, attempts, not_before, \
+             last_error, result, version, created_at, updated_at) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, NULL, NULL, NULL, 1, ?11, ?11) \
              RETURNING id",
-        )
-        .bind(int(project.get())?)
-        .bind(int(action.item.get())?)
-        .bind(action.author.map(|member| int(member.get())).transpose()?)
-        .bind(action.payload.kind().key())
-        .bind(json(&action.payload)?)
-        .bind(action.login.as_ref().map(|login| login.as_str().to_owned()))
-        .bind(action.state().key())
-        .bind(nanos(action.at)?);
+        );
+        let (item, repo, number) = subject(&action.on)?;
+        let statement = statement
+            .bind(int(project.get())?)
+            .bind(item)
+            .bind(repo)
+            .bind(number)
+            .bind(action.key.as_ref().map(|key| key.as_str().to_owned()))
+            .bind(action.author.map(|member| int(member.get())).transpose()?)
+            .bind(action.payload.kind().key())
+            .bind(json(&action.payload)?)
+            .bind(action.login.as_ref().map(|login| login.as_str().to_owned()))
+            .bind(action.state().key())
+            .bind(nanos(action.at)?);
         let row = self.one(statement).await?;
         Ok(ActionId(Fields::of(&row, "tracker_actions").number("id")?))
     }
@@ -108,6 +142,42 @@ impl TrackerActionRows for SqliteTx {
         .bind(int(project.get())?)
         .bind(int(item.get())?);
         self.all(statement).await?.iter().map(action).collect()
+    }
+
+    async fn tracker_actions_on_target(
+        &mut self,
+        project: ProjectId,
+        target: &ActionTarget,
+    ) -> StoreResult<Vec<Action>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            action_columns!(),
+            " FROM tracker_actions WHERE project_id = ?1 AND target_repo = ?2 \
+             AND target_number = ?3 ORDER BY id"
+        ))
+        .bind(int(project.get())?)
+        .bind(target.repo.as_str().to_owned())
+        .bind(int(target.number.get())?);
+        self.all(statement).await?.iter().map(action).collect()
+    }
+
+    async fn tracker_action_by_key(
+        &mut self,
+        project: ProjectId,
+        key: &CommentKey,
+    ) -> StoreResult<Option<Action>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            action_columns!(),
+            " FROM tracker_actions WHERE project_id = ?1 AND comment_key = ?2"
+        ))
+        .bind(int(project.get())?)
+        .bind(key.as_str().to_owned());
+        self.optional(statement)
+            .await?
+            .as_ref()
+            .map(action)
+            .transpose()
     }
 
     async fn unfinished_tracker_actions_by(
@@ -182,27 +252,33 @@ impl TrackerActionRows for SqliteTx {
         read_at: u32,
     ) -> StoreResult<bool> {
         let statement = sqlx::query(
-            "UPDATE tracker_actions SET item_id = ?4, author_id = ?5, kind = ?6, payload = ?7, \
-             login = ?8, state = ?9, attempts = ?10, not_before = ?11, last_error = ?12, \
-             result = ?13, version = ?14, created_at = ?15, updated_at = ?16 \
+            "UPDATE tracker_actions SET item_id = ?4, target_repo = ?5, target_number = ?6, \
+             comment_key = ?7, author_id = ?8, kind = ?9, payload = ?10, login = ?11, \
+             state = ?12, attempts = ?13, not_before = ?14, last_error = ?15, result = ?16, \
+             version = ?17, created_at = ?18, updated_at = ?19 \
              WHERE project_id = ?1 AND id = ?2 AND version = ?3",
-        )
-        .bind(int(project.get())?)
-        .bind(int(action.id.get())?)
-        .bind(i64::from(read_at))
-        .bind(int(action.item.get())?)
-        .bind(action.author.map(|member| int(member.get())).transpose()?)
-        .bind(action.payload.kind().key())
-        .bind(json(&action.payload)?)
-        .bind(action.login.as_ref().map(|login| login.as_str().to_owned()))
-        .bind(action.state.key())
-        .bind(i64::from(action.attempts))
-        .bind(opt_nanos(action.not_before)?)
-        .bind(action.last_error.clone())
-        .bind(action.result.clone())
-        .bind(i64::from(action.version))
-        .bind(nanos(action.created_at)?)
-        .bind(nanos(action.updated_at)?);
+        );
+        let (item, repo, number) = subject(&action.on)?;
+        let statement = statement
+            .bind(int(project.get())?)
+            .bind(int(action.id.get())?)
+            .bind(i64::from(read_at))
+            .bind(item)
+            .bind(repo)
+            .bind(number)
+            .bind(action.key.as_ref().map(|key| key.as_str().to_owned()))
+            .bind(action.author.map(|member| int(member.get())).transpose()?)
+            .bind(action.payload.kind().key())
+            .bind(json(&action.payload)?)
+            .bind(action.login.as_ref().map(|login| login.as_str().to_owned()))
+            .bind(action.state.key())
+            .bind(i64::from(action.attempts))
+            .bind(opt_nanos(action.not_before)?)
+            .bind(action.last_error.clone())
+            .bind(action.result.clone())
+            .bind(i64::from(action.version))
+            .bind(nanos(action.created_at)?)
+            .bind(nanos(action.updated_at)?);
         Ok(self.run(statement).await? > 0)
     }
 }

@@ -14,6 +14,10 @@
 //!
 //! What a step reads it reads before it opens the transaction that stores what it found, and
 //! each step stores its own findings: a pass that stops keeps everything its finished steps did.
+//! A read the tracker did not answer is kept by name, beside how the pass ended, until the next
+//! run of the pass ends.
+
+pub(crate) mod cursor;
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -107,9 +111,15 @@ pub(crate) struct PassRun<'a> {
     /// When the pass started.
     pub(crate) started: OffsetDateTime,
     allowance: TokenAllowance,
+    unread: Vec<String>,
 }
 
 impl PassRun<'_> {
+    /// Keeps that the tracker did not answer the read of `what`.
+    pub(crate) fn could_not_read(&mut self, what: String) {
+        self.unread.push(what);
+    }
+
     /// Keeps what an answer said is left of the token's allowance.
     pub(crate) fn spent(&mut self, allowance: Allowance) {
         self.allowance = self.allowance.answered(
@@ -129,6 +139,27 @@ pub(crate) enum PassEnd {
     Ran,
     /// It stopped before its end.
     Stopped(PassStop),
+}
+
+/// How a run ended, as it is kept.
+struct Ending<'a> {
+    /// How it stopped before its end, if it did.
+    stopped: Option<&'a PassStop>,
+    /// What is left of the reader's allowance, once a read said.
+    allowance: Option<&'a TokenAllowance>,
+    /// The reads the tracker did not answer.
+    unread: &'a [String],
+}
+
+/// What one run of a reading pass over every project did.
+#[derive(Debug, Default)]
+pub struct PassesReport {
+    /// How many projects that name a tracker were read.
+    pub projects: usize,
+    /// How many of them stopped before the end of their pass.
+    pub stopped: usize,
+    /// The projects the pass failed in, each with why; the others were read all the same.
+    pub failed: Vec<(ProjectId, AppError)>,
 }
 
 /// Runs reading passes over projects, as the module says.
@@ -152,6 +183,30 @@ impl ReaderPasses {
             ids: deps.ids.clone(),
             notifier: deps.notifier.clone(),
         }
+    }
+
+    /// One run of `job` over every project, each on its own: a project the run fails in is in
+    /// the report, and the others are read all the same.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the projects cannot be listed.
+    pub(crate) async fn run_all(&self, job: &dyn ReadingPass) -> Result<PassesReport, AppError> {
+        let mut report = PassesReport::default();
+        let mut tx = self.store.read().await?;
+        let projects = tx.project_ids().await?;
+        drop(tx);
+        for project in projects {
+            match self.run(job, project).await {
+                Ok(PassEnd::Skipped) => {}
+                Ok(PassEnd::Ran) => report.projects += 1,
+                Ok(PassEnd::Stopped(_)) => {
+                    report.projects += 1;
+                    report.stopped += 1;
+                }
+                Err(error) => report.failed.push((project, error)),
+            }
+        }
+        Ok(report)
     }
 
     /// One run of `job` over `project`.
@@ -203,7 +258,12 @@ impl ReaderPasses {
                 at: now,
                 resume_at,
             };
-            self.end(project, pass, Some(&stop), None, &tracker).await?;
+            let ending = Ending {
+                stopped: Some(&stop),
+                allowance: None,
+                unread: &[],
+            };
+            self.end(project, pass, &ending, &tracker).await?;
             return Ok(PassEnd::Stopped(stop));
         };
         let allowance = self.allowance(project, reader.id).await?;
@@ -215,6 +275,7 @@ impl ReaderPasses {
             token: &token,
             started: now,
             allowance,
+            unread: Vec::new(),
         };
         let steps = job.steps(&tracker);
         let names: Vec<String> = steps.iter().map(|step| step.name()).collect();
@@ -240,16 +301,25 @@ impl ReaderPasses {
             }
         }
         let allowance = run.allowance;
+        let unread = run.unread;
         match outcome {
             Ok(stop) => {
-                self.end(project, pass, stop.as_ref(), Some(&allowance), &tracker)
-                    .await?;
+                let ending = Ending {
+                    stopped: stop.as_ref(),
+                    allowance: Some(&allowance),
+                    unread: &unread,
+                };
+                self.end(project, pass, &ending, &tracker).await?;
                 Ok(stop.map_or(PassEnd::Ran, PassEnd::Stopped))
             }
             Err((error, step)) => {
                 tracing::warn!(error = ?error, step, "a tracker reading step failed");
-                self.end(project, pass, None, Some(&allowance), &tracker)
-                    .await?;
+                let ending = Ending {
+                    stopped: None,
+                    allowance: Some(&allowance),
+                    unread: &unread,
+                };
+                self.end(project, pass, &ending, &tracker).await?;
                 Err(error)
             }
         }
@@ -279,7 +349,8 @@ impl ReaderPasses {
 
     /// What follows when the tracker did not answer a read of `step`: a refused token stops the
     /// pass as having none, and is marked so; a limit pauses the token and stops the pass as out
-    /// of allowance; any other answer is logged, and the next pass starts from the step again.
+    /// of allowance; any other answer is logged and kept as a read not answered, and the next
+    /// pass starts from the step again.
     async fn tracker_fault(
         &self,
         run: &mut PassRun<'_>,
@@ -304,21 +375,23 @@ impl ReaderPasses {
             }
             other => {
                 tracing::warn!(error = %other, step, "the tracker did not answer a reading step");
+                run.could_not_read(step.to_owned());
                 Ok(None)
             }
         }
     }
 
-    /// Ends the run: lets the hold go, keeps how it stopped and what is left of the allowance,
-    /// and tells the reader and the admins when this run starts an outage of the reader's token.
+    /// Ends the run: lets the hold go, keeps how it stopped, what it could not read and what is
+    /// left of the allowance, and tells the reader and the admins when this run starts an outage
+    /// of the reader's token.
     async fn end(
         &self,
         project: ProjectId,
         pass: TrackerPass,
-        stopped: Option<&PassStop>,
-        allowance: Option<&TokenAllowance>,
+        ending: &Ending<'_>,
         tracker: &TrackerSettings,
     ) -> Result<(), AppError> {
+        let stopped = ending.stopped;
         let now = self.clock.now();
         let mut work = Work::begin_unattended(&*self.store, project).await?;
         let outage = stopped.is_some_and(|stop| stop.reason == StopReason::NoReaderToken);
@@ -331,8 +404,9 @@ impl ReaderPasses {
                 .is_some_and(|stop| stop.reason == StopReason::NoReaderToken);
             told |= in_outage;
         }
-        work.end_tracker_pass(project, pass, now, stopped).await?;
-        if let Some(allowance) = allowance {
+        work.end_tracker_pass(project, pass, now, stopped, ending.unread)
+            .await?;
+        if let Some(allowance) = ending.allowance {
             work.put_tracker_allowance(project, allowance).await?;
         }
         if outage && !told {

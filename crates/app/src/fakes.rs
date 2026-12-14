@@ -464,6 +464,8 @@ pub struct Fakes {
     pub boards: Arc<FakeBoardCatalog>,
     /// The stand-in for what the ingest reads from the tracker.
     pub ingest: Arc<FakeIngest>,
+    /// The stand-in for what the forge reads from the tracker.
+    pub forge: Arc<FakeForge>,
     /// The waits between writes under one token, which move the clock.
     pub pacer: Arc<FakePacer>,
 }
@@ -484,6 +486,7 @@ impl Fakes {
             tracker: Arc::new(FakeTracker::default()),
             boards: Arc::new(FakeBoardCatalog::default()),
             ingest: Arc::new(FakeIngest::default()),
+            forge: Arc::new(FakeForge::default()),
         }
     }
 
@@ -507,6 +510,7 @@ impl Fakes {
             tracker: Some(self.tracker.clone()),
             board_catalog: Some(self.boards.clone()),
             tracker_ingest: Some(self.ingest.clone()),
+            tracker_forge: Some(self.forge.clone()),
             pacer: self.pacer.clone(),
         }
     }

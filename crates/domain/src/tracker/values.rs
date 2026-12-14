@@ -36,8 +36,15 @@ pub enum TrackerValueError {
     #[error("an issue number is 1 or more")]
     IssueNumber,
     /// A marker is not one yw writes.
-    #[error("a marker is written '<!-- yw item <id> … -->' on one line")]
+    #[error(
+        "a marker is written '<!-- yw item <id> … -->' or '<!-- yw comment <key> -->' on one line"
+    )]
     Marker,
+    /// A comment's key breaks its shape.
+    #[error(
+        "a comment's key is 1 to 100 letters, digits or the signs '.', '_', ':', '/', '#' and '-'"
+    )]
+    CommentKey,
 }
 
 /// The most characters an owner's name has on GitHub.
@@ -362,12 +369,18 @@ impl CommentMarker {
         Self(format!("<!-- yw item {item} close -->"))
     }
 
+    /// The marker of the comment a member files under the key `key`: `<!-- yw comment <key> -->`.
+    pub fn keyed(key: &CommentKey) -> Self {
+        Self(format!("{KEYED_MARKER_START}{key} -->"))
+    }
+
     /// Reads a stored marker back.
     ///
     /// # Errors
     /// [`TrackerValueError::Marker`] for a text that is not a marker yw writes.
     pub fn parse(text: &str) -> Result<Self, TrackerValueError> {
-        let marked = text.starts_with("<!-- yw item ") && text.ends_with(" -->");
+        let marked = (text.starts_with(ITEM_MARKER_START) || text.starts_with(KEYED_MARKER_START))
+            && text.ends_with(" -->");
         if marked && !has_control(text) {
             Ok(Self(text.to_owned()))
         } else {
@@ -377,3 +390,40 @@ impl CommentMarker {
 }
 
 string_value!(CommentMarker, TrackerValueError);
+
+/// The start of every marker yw writes that names an item.
+pub(crate) const ITEM_MARKER_START: &str = "<!-- yw item ";
+
+/// The start of the marker of a comment a member files under a key.
+pub(crate) const KEYED_MARKER_START: &str = "<!-- yw comment ";
+
+/// The most characters a comment's key has.
+const LONGEST_KEY: usize = 100;
+
+/// The name a member gives a comment they file on an issue or a pull request, unique in their
+/// project, by which a second filing finds the first and a retry finds the comment it posted:
+/// 1 to 100 letters, digits or the signs `.`, `_`, `:`, `/`, `#` and `-`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CommentKey(String);
+
+impl CommentKey {
+    /// Parses a key.
+    ///
+    /// # Errors
+    /// [`TrackerValueError::CommentKey`] for an empty or longer text, or one holding any other
+    /// character.
+    pub fn parse(text: &str) -> Result<Self, TrackerValueError> {
+        let allowed =
+            |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '#' | '-');
+        let ok =
+            !text.is_empty() && text.chars().count() <= LONGEST_KEY && text.chars().all(allowed);
+        if ok {
+            Ok(Self(text.to_owned()))
+        } else {
+            Err(TrackerValueError::CommentKey)
+        }
+    }
+}
+
+string_value!(CommentKey, TrackerValueError);

@@ -329,8 +329,35 @@ call. The reader and every
 admin get one message while it lasts, saying the reader sets a token with `yw tracker token set`; the next pass that
 reads ends it, and another outage sends another message.
 
-`yw tracker status` shows, beside the writes, when the ingest last ended and, when it stopped early, why and where the
-next pass starts; `--json` gives the same as `GET /v1/tracker/status`.
+### The forge
+
+The same project's pull requests are read by the forge, which passes over each project with a `tracker` table every 2
+minutes under the same reader's token, allowance and hold rules. For each repository of the table it takes two steps:
+
+- **`pulls <repo>`** lists the pull requests by their last change, newest first, and stops at the first one changed
+  more than 10 minutes before the newest change the last listing read; that time is kept, by repository, and `yw
+  tracker status` shows it. The first listing of a repository reads only its open pull requests, so years of closed
+  ones are not read.
+- **`reviews <repo>`** reads by itself each pull request a claim in review waits for, and each open one a member
+  wrote, asked again with the tag GitHub gave it so an unchanged one costs nothing. This read says whether it merges
+  cleanly; the answer is recorded when it changed from the one recorded last, and an answer GitHub has not worked out
+  yet changes nothing.
+
+A merge or a close is reported to the claim once, however many passes see it, as `POST /v1/prs/merged` and
+`POST /v1/prs/closed` report it: a merge completes the claim waiting for it or moves it on, and a close sends it back
+to work. A merge carries the paths its pull request changed, at most 3000, a rename by both its paths, and names its
+branch only when that branch is in the pull request's own repository. A read GitHub did not answer is named in the
+status and read again at the next pass.
+
+While a project has a `tracker` table the forge is the only source of these facts: an outside job that reports merges,
+closes, mergeability, statuses or footprints through `POST /v1/prs/merged`, `POST /v1/prs/closed`,
+`POST /v1/prs/state`, `GET /v1/pr-status`, `PUT /v1/items/{id}/footprint` or `POST /v1/slots/{name}/run-finished` is
+answered `409 tracker_owns_forge` and changes nothing, so stop it once the table is in place. A project without the
+table keeps those routes as they were.
+
+`yw tracker status` shows, beside the writes, when the ingest and the forge last ended and, when one stopped early, why
+and where its next pass starts, what it could not read, and how far the forge has read each repository; `--json` gives
+the same as `GET /v1/tracker/status`.
 
 ## Client versions
 

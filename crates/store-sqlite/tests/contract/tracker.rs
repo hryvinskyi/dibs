@@ -4,11 +4,12 @@
 
 use super::*;
 
+use yw_app::ports::{Etag, ForgePull, SeenPull};
 use yw_domain::ids::ActionId;
 use yw_domain::tracker::{
-    Action, ActionPayload, ActionState, BoardFieldName, Close, CloseReason, ColumnName, Comment,
-    CommentBody, CommentMarker, CreateIssue, IssueBody, NewAction, RowProjection, TokenAllowance,
-    TrackerRepo, WrittenRow,
+    Action, ActionOn, ActionPayload, ActionState, ActionTarget, BoardFieldName, Close, CloseReason,
+    ColumnName, Comment, CommentBody, CommentKey, CommentMarker, CreateIssue, IssueBody,
+    IssueNumber, NewAction, PullEnd, RowProjection, TokenAllowance, TrackerRepo, WrittenRow,
 };
 
 contract!(
@@ -21,6 +22,8 @@ contract!(
     writes_are_counted_per_member_from_an_instant_and_the_old_ones_pruned,
     the_row_last_written_for_an_item_is_kept_whole_and_replaced,
     a_cursor_is_kept_per_source_and_replaced,
+    an_action_on_a_pull_request_is_found_by_its_key_and_a_second_of_that_key_is_refused,
+    a_pull_request_seen_is_kept_whole_and_the_open_ones_of_a_repository_are_listed,
 );
 
 fn create() -> ActionPayload {
@@ -40,7 +43,8 @@ fn comment() -> ActionPayload {
 
 fn new(item: ItemId, author: Option<MemberId>, payload: ActionPayload, filed: i64) -> NewAction {
     NewAction {
-        item,
+        on: ActionOn::Item(item),
+        key: None,
         author,
         payload,
         login: None,
@@ -92,7 +96,8 @@ async fn an_action_is_kept_whole_and_numbered_in_the_order_it_was_filed(store: A
         read(&store, A, created).await,
         Action {
             id: created,
-            item: FIRST,
+            on: ActionOn::Item(FIRST),
+            key: None,
             author: Some(ALICE),
             payload: create(),
             login: Some(ExternalLogin::parse("alice-gh").unwrap()),
@@ -348,5 +353,142 @@ async fn a_cursor_is_kept_per_source_and_replaced(store: Arc<dyn Store>) {
     assert_eq!(
         tx.tracker_cursor(B, "issues:acme/widgets").await.unwrap(),
         None
+    );
+}
+
+fn pull_request(number: u64) -> ActionTarget {
+    ActionTarget {
+        repo: TrackerRepo::parse("acme/widgets").unwrap(),
+        number: IssueNumber::new(number).unwrap(),
+    }
+}
+
+fn keyed(target: ActionTarget, key: &str, filed: i64) -> NewAction {
+    let key = CommentKey::parse(key).unwrap();
+    NewAction {
+        on: ActionOn::Target(target),
+        key: Some(key.clone()),
+        author: Some(ALICE),
+        payload: ActionPayload::Comment(Comment {
+            body: CommentBody::parse("Shipped in release 7.").unwrap(),
+            marker: CommentMarker::keyed(&key),
+        }),
+        login: None,
+        held: false,
+        at: at(filed),
+    }
+}
+
+async fn an_action_on_a_pull_request_is_found_by_its_key_and_a_second_of_that_key_is_refused(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let first = keyed(pull_request(7), "release-7", 20);
+    let id = file(&store, A, &first).await;
+    file(&store, A, &keyed(pull_request(8), "release-8", 21)).await;
+    file(&store, A, &new(FIRST, Some(ALICE), comment(), 22)).await;
+
+    let mut tx = store.read().await.unwrap();
+    let found = tx
+        .tracker_action_by_key(A, &CommentKey::parse("release-7").unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(found.id, id);
+    assert_eq!(found.on, ActionOn::Target(pull_request(7)));
+    assert_eq!(found.key, first.key);
+    assert_eq!(found.payload, first.payload);
+    let on_seven: Vec<ActionId> = tx
+        .tracker_actions_on_target(A, &pull_request(7))
+        .await
+        .unwrap()
+        .iter()
+        .map(|action| action.id)
+        .collect();
+    assert_eq!(on_seven, [id]);
+    assert_eq!(
+        tx.tracker_action_by_key(B, &CommentKey::parse("release-7").unwrap())
+            .await
+            .unwrap(),
+        None
+    );
+    drop(tx);
+
+    let mut tx = store.begin().await.unwrap();
+    assert!(
+        matches!(
+            tx.insert_tracker_action(A, &keyed(pull_request(9), "release-7", 30))
+                .await,
+            Err(StoreError::Duplicate)
+        ),
+        "a key names one action of a project"
+    );
+}
+
+fn seen(number: u64, end: Option<PullEnd>, repo: &str) -> SeenPull {
+    SeenPull {
+        pull: ForgePull {
+            repo: TrackerRepo::parse(repo).unwrap(),
+            number: IssueNumber::new(number).unwrap(),
+            end,
+            merged_at: (end == Some(PullEnd::Merged)).then(|| at(40)),
+            updated_at: at(40),
+            author: Some(ExternalLogin::parse("bob-gh").unwrap()),
+            head_ref: "bob/42-refunds".to_owned(),
+            head_repo: Some(TrackerRepo::parse(repo).unwrap()),
+            base_ref: "main".to_owned(),
+        },
+        etag: Some(Etag::parse("W/\"abc\"").unwrap()),
+        reported: end,
+        mergeable_told: Some(false),
+    }
+}
+
+async fn a_pull_request_seen_is_kept_whole_and_the_open_ones_of_a_repository_are_listed(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let open = seen(9, None, "acme/widgets");
+    let mut tx = store.begin().await.unwrap();
+    for pull in [
+        seen(12, None, "acme/widgets"),
+        open.clone(),
+        seen(10, Some(PullEnd::Merged), "acme/widgets"),
+        seen(11, Some(PullEnd::Closed), "acme/widgets"),
+        seen(13, None, "acme/gadgets"),
+    ] {
+        tx.put_forge_pull(A, &pull).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let widgets = TrackerRepo::parse("acme/widgets").unwrap();
+    let mut tx = store.read().await.unwrap();
+    assert_eq!(
+        tx.forge_pull(A, &widgets, IssueNumber::new(9).unwrap())
+            .await
+            .unwrap(),
+        Some(open.clone())
+    );
+    let listed: Vec<u64> = tx
+        .open_forge_pulls(A, &widgets)
+        .await
+        .unwrap()
+        .iter()
+        .map(|seen| seen.pull.number.get())
+        .collect();
+    assert_eq!(listed, [9, 12]);
+    assert_eq!(tx.open_forge_pulls(B, &widgets).await.unwrap(), vec![]);
+    drop(tx);
+
+    let merged = seen(9, Some(PullEnd::Merged), "acme/widgets");
+    let mut tx = store.begin().await.unwrap();
+    tx.put_forge_pull(A, &merged).await.unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = store.read().await.unwrap();
+    assert_eq!(
+        tx.forge_pull(A, &widgets, IssueNumber::new(9).unwrap())
+            .await
+            .unwrap(),
+        Some(merged)
     );
 }

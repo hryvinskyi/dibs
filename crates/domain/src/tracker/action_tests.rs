@@ -3,12 +3,15 @@
 
 use crate::ids::{ActionId, ItemId};
 use crate::testing::{ALICE, at};
-use crate::tracker::{Action, ActionPayload, ActionState, ActionTransitionError, MEMBER_REMOVED};
+use crate::tracker::{
+    Action, ActionOn, ActionPayload, ActionState, ActionTransitionError, MEMBER_REMOVED,
+};
 
 fn action(state: ActionState) -> Action {
     Action {
         id: ActionId(1),
-        item: ItemId(7),
+        on: ActionOn::Item(ItemId(7)),
+        key: None,
         author: Some(ALICE),
         payload: ActionPayload::SetFields,
         login: None,

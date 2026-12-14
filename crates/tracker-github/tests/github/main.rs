@@ -8,6 +8,8 @@ mod board;
 #[cfg(test)]
 mod failures;
 #[cfg(test)]
+mod forge;
+#[cfg(test)]
 mod identity;
 #[cfg(test)]
 mod issues;

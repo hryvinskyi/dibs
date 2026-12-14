@@ -3,21 +3,26 @@
 //! member's stands. The token travels only in the body of `PUT`, as plain text, and is never in an
 //! answer or the log.
 //!
-//! `GET /v1/tracker/status`: where the project's writes to GitHub stand; and
+//! `GET /v1/tracker/status`: where the project's writes to GitHub stand;
+//! `POST /v1/tracker/comments`: a comment a member files on an issue or a pull request under a
+//! key, posted once however often it is filed; and
 //! `POST /v1/admin/tracker/actions/{id}/retry` and `…/cancel`: an admin's say over one of them.
 
+use axum::Json;
 use axum::body::Bytes;
-use axum::extract::rejection::{BytesRejection, PathRejection};
+use axum::extract::rejection::{BytesRejection, JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use yw_app::tracker_token::TrackerToken;
+use yw_app::use_cases::TrackerCommentInput;
+use yw_domain::tracker::{CommentBody, CommentKey, IssueNumber, TrackerRepo};
 
 use crate::auth::Authed;
 use crate::error::ApiError;
-use crate::fields::action_in_path;
+use crate::fields::{action_in_path, parse_required, required};
 use crate::http::AppState;
 use crate::views::reply;
 use crate::views::tracker::{ActionView, TokenLineView, TokenStatusView, TrackerStatusView};
@@ -144,8 +149,9 @@ struct TrackerAnswer {
 }
 
 /// Where the project's writes to GitHub stand: how many are in each state, the tokens GitHub
-/// asked yw to slow down for and until when, when the worker and the ingest last ended a pass,
-/// and the blocked and failed writes with their reasons and items.
+/// asked yw to slow down for and until when, when the worker, the ingest and the forge last
+/// ended a pass with what each could not read and how far the forge read each repository, and
+/// the blocked and failed writes with their reasons and items.
 ///
 /// # Errors
 /// `tracker_off` (`409`) when the project names no tracker.
@@ -165,6 +171,55 @@ pub async fn tracker_status(
 #[derive(Serialize)]
 struct ActionAnswer {
     action: ActionView,
+}
+
+/// A comment a member files.
+#[derive(Deserialize)]
+pub struct CommentBodyFields {
+    repo: Option<String>,
+    number: Option<u64>,
+    body: Option<String>,
+    key: Option<String>,
+}
+
+/// Files the comment on issue or pull request `number` of `repo` under `key`, to be posted in the
+/// caller's name with a marker naming the key: `201` with the write when it is filed now, `200`
+/// with the write filed under that key before, which is posted once however often it is filed.
+///
+/// # Errors
+/// `forbidden` for an integration; `tracker_off` (`409`) when the project names no tracker;
+/// `unknown_repo` (`422`, details: `repo`) for a repository the tracker does not list;
+/// `invalid_request` for a missing or malformed field.
+pub async fn comment(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    body: Result<Json<CommentBodyFields>, JsonRejection>,
+) -> Result<Response, ApiError> {
+    actor.require_person()?;
+    let Json(body) = body?;
+    let input = TrackerCommentInput {
+        repo: parse_required("repo", body.repo.as_deref(), TrackerRepo::parse)?,
+        number: IssueNumber::new(required("number", body.number)?)
+            .map_err(|reason| ApiError::invalid_field("number", &reason))?,
+        key: parse_required("key", body.key.as_deref(), CommentKey::parse)?,
+        body: parse_required("body", body.body.as_deref(), CommentBody::parse)?,
+    };
+    let filed = state
+        .app
+        .file_tracker_comment
+        .execute(&actor, input)
+        .await?;
+    let status = if filed.created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok(reply(
+        status,
+        &ActionAnswer {
+            action: ActionView::of(filed.line),
+        },
+    ))
 }
 
 /// Queues a blocked or failed write again, every attempt back; one blocked because its author

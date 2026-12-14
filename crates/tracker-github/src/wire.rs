@@ -93,6 +93,49 @@ pub(crate) struct WirePull {
     pub merge_commit_sha: Option<String>,
 }
 
+/// A branch end of a pull request: its name, and the repository it lives in, gone when that
+/// repository was deleted.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireBranch {
+    #[serde(rename = "ref")]
+    pub name: String,
+    pub repo: Option<WireRepo>,
+}
+
+/// A repository, as a pull request's branch names it.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireRepo {
+    pub full_name: String,
+}
+
+/// The base a pull request merges into.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireBase {
+    #[serde(rename = "ref")]
+    pub name: String,
+}
+
+/// A pull request, as the pulls interface lists or reads it; `mergeable` only a read of one says.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireForgePull {
+    pub number: u64,
+    pub state: String,
+    pub merged_at: Option<String>,
+    pub updated_at: String,
+    pub user: Option<WireUser>,
+    pub head: WireBranch,
+    pub base: WireBase,
+    #[serde(default)]
+    pub mergeable: Option<bool>,
+}
+
+/// A file a pull request changed, with the path it had before when it was renamed.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireFile {
+    pub filename: String,
+    pub previous_filename: Option<String>,
+}
+
 /// The time `text` names, as GitHub writes it (`2026-12-14T10:00:00Z`).
 ///
 /// # Errors

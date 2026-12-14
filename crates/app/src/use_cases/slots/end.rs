@@ -21,6 +21,7 @@ use crate::use_cases::common::own_session;
 use crate::use_cases::slots::scene::{Notice, Scene};
 use crate::use_cases::slots::take::line_of;
 use crate::use_cases::slots::view::{NamedHold, SlotLine};
+use crate::use_cases::tracker_forge::outside_forge_refused;
 use crate::work::Work;
 
 /// The ports every use case of this module uses.
@@ -271,12 +272,16 @@ impl SlotRunFinished {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for a member who is neither the importer nor an admin;
+    /// [`TrackerRefused::OwnsForge`] while the project's tracker reads its workflow runs itself;
     /// [`AppError::Store`] when the store fails.
+    ///
+    /// [`TrackerRefused::OwnsForge`]: crate::error::TrackerRefused::OwnsForge
     pub async fn execute(&self, actor: &Actor, input: RunFinishedInput) -> Result<bool, AppError> {
         actor.require_import()?;
         let now = self.ports.clock.now();
         let mut work = Work::begin_for(&*self.ports.store, actor).await?;
         let mut scene = Scene::load(&mut work, &self.ports.hot_rules, now).await?;
+        outside_forge_refused(&scene.settings)?;
         let transition = decide_run_finished(
             &scene.board,
             scene.catalog(),
