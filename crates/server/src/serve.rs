@@ -2,8 +2,10 @@
 //! configuration, and the router served until the process is told to stop.
 //!
 //! The outside channels are built first, so a channel that cannot be set up is refused before the
-//! database is touched. A server holds its database file for as long as it runs (see
-//! [`crate::hold`]), so a second server, a restore or a migration refuses that file meanwhile.
+//! database is touched. The embedding model, when one is configured, is loaded before the address
+//! is bound; a model that cannot be loaded leaves items matched by their words. A server holds its
+//! database file for as long as it runs (see [`crate::hold`]), so a second server, a restore or a
+//! migration refuses that file meanwhile.
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
 //! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep
 //! stops, finishing a sweep it is running, the search indexer stops, finishing a pass it is
@@ -33,6 +35,7 @@ use crate::config::Config;
 use crate::hold::{DatabaseHold, HoldError};
 use crate::http::{HttpOptions, router};
 use crate::indexing::{INDEX_EVERY, run_indexer};
+use crate::meaning::meaning;
 use crate::notifier::{NOTIFY_EVERY, run_notifier};
 use crate::notify::{ChannelSetupError, NotifyParts, notify_parts};
 use crate::retention::{RETAIN_EVERY, run_retention};
@@ -137,6 +140,14 @@ pub async fn serve(
             .await
             .map_err(ServeError::Database)?,
     );
+    let embed = config.embed.clone();
+    let meaning = match tokio::task::spawn_blocking(move || meaning(embed.as_ref())).await {
+        Ok(meaning) => meaning,
+        Err(error) => {
+            tracing::error!(error = %error, "matching by meaning is off; loading the embedding model ended abnormally");
+            Meaning::Off
+        }
+    };
     let notifier = Arc::new(BroadcastNotifier::new(WAKEUP_BACKLOG));
     let ref_schemes = Arc::new(RefSchemeRegistry::standard());
     let app = Arc::new(use_cases_with_schemes(
@@ -148,7 +159,7 @@ pub async fn serve(
     let stopping = Shutdown::new();
     let sweeper = tokio::spawn(run_sweeper(app.clone(), SWEEP_EVERY, stopping.signal()));
     let indexer = tokio::spawn(run_indexer(
-        Arc::new(Indexer::new(store.clone(), Meaning::Off)),
+        Arc::new(Indexer::new(store.clone(), meaning)),
         INDEX_EVERY,
         notifier.subscribe(),
         stopping.signal(),

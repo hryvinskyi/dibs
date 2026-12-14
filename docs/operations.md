@@ -3,7 +3,7 @@
 The server is one process on one SQLite file. It speaks plain HTTP on port 8080 and expects a proxy in front of it to
 terminate TLS. This page covers the image, the compose example behind Caddy in both TLS modes, running behind a CDN,
 configuration, notifications through Slack, Telegram and email, members joining and leaving, how long records are kept,
-snapshots and restore, upgrades, upgrading from dibs, the lock file and the GHCR package.
+snapshots and restore, matching by meaning, upgrades, upgrading from dibs, the lock file and the GHCR package.
 
 ## The image
 
@@ -19,6 +19,8 @@ docker run --rm ghcr.io/hryvinskyi/yw:latest restore /snapshots/<snapshot> --to 
 - `/data` holds the database and `/snapshots` the snapshots; both are volumes. A named volume starts out writable by the
   user. A bind-mounted directory is not: hand it over once with `chown 65532:65532 <dir>`.
 - The image sets `YW_DATABASE=/data/yw.db` and `YW_SNAPSHOT_DIR=/snapshots`, so snapshots are on by default.
+- It carries the files of the embedding model in `/models/bge-small-en-v1.5` and sets `YW_EMBED_MODEL_DIR` to that
+  directory, so items are matched by meaning by default. See [Matching by meaning](#matching-by-meaning).
 - It has no shell, so it carries no `HEALTHCHECK`. Probe `GET /health` from your orchestrator or monitor: it answers
   `{"ok":true}` without a token and reads nothing.
 - To run a command in a running container, give the binary's full path:
@@ -146,8 +148,11 @@ variable, or remove it.
 | `YW_SMTP_SECURITY` | `starttls` | `starttls`, `tls` (TLS from the first byte, usually port 465) or `none`. `none` is refused for a host other than `localhost`, `127.0.0.1` or `::1`. |
 | `YW_SMTP_USERNAME`, `YW_SMTP_PASSWORD` | none (no login) | The account the server logs in with; both or neither. |
 | `YW_SMTP_FROM` | none; required with `YW_SMTP_HOST` | The sender of the mails, such as `yw <yw@example.com>`. |
+| `YW_EMBED_MODEL_DIR` | none (matching by meaning off); the image sets it | The directory holding the embedding model's files. See [Matching by meaning](#matching-by-meaning). |
+| `YW_EMBED_THREADS` | half the host's cores, at least 1 | How many threads the embedding model's work takes, a whole number of at least 1. Needs `YW_EMBED_MODEL_DIR`. |
 
-`YW_SNAPSHOT_EVERY` and `YW_SNAPSHOT_KEEP` without `YW_SNAPSHOT_DIR` are refused, and so is a channel without
+`YW_SNAPSHOT_EVERY` and `YW_SNAPSHOT_KEEP` without `YW_SNAPSHOT_DIR` are refused, and so are `YW_EMBED_THREADS`
+without `YW_EMBED_MODEL_DIR` and a channel without
 `YW_PUBLIC_URL` or a variable without the one it comes with. With `X-Forwarded-For` the
 client is the right-most address outside the trusted set; any other header is read as one address. A malformed header
 from a trusted proxy falls back to the proxy's address and logs a warning.
@@ -381,6 +386,35 @@ those older than 30 days too. The newest snapshot is never deleted, however old 
 - Snapshots on the same disk as the database protect against a mistake, not against losing the machine. Copy the
   directory off the host on a schedule. Do not copy the live `yw.db`: it is in write-ahead-log mode, and a file copied
   while the server runs may miss what is still in the `-wal` file.
+
+## Matching by meaning
+
+The server keeps an index of every item's words and of its meaning, so that an item can be found by a phrase that
+shares none of its words. The meaning comes from an embedding model the server runs on its own CPU,
+`bge-small-en-v1.5`, published under the MIT licence. The server sends no text anywhere and fetches nothing.
+
+The model is three files in one directory, which `YW_EMBED_MODEL_DIR` names: `config.json`, `tokenizer.json` and
+`model.safetensors`, about 130 MB in all. The image carries them. To give them to a server you run without the image,
+download them from the model's Hugging Face repository at revision `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`:
+
+```sh
+mkdir -p /srv/yw/models/bge-small-en-v1.5 && cd /srv/yw/models/bge-small-en-v1.5
+for file in config.json tokenizer.json model.safetensors; do
+  curl -fsSL -o "$file" "https://huggingface.co/BAAI/bge-small-en-v1.5/resolve/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/$file"
+done
+sha256sum -c /path/to/yw/deploy/embed-model.sha256
+```
+
+- The server checks each file's SHA-256 when it starts, against the digests in `deploy/embed-model.sha256`. A file
+  that is missing, cannot be read or holds other bytes leaves matching by meaning off: the server still starts, matches
+  items by their words alone, and logs a warning, *matching by meaning is off; the model directory cannot be used*,
+  that names every file at fault. Fetch those files again.
+- Without `YW_EMBED_MODEL_DIR` the server logs that matching by meaning is off, and indexes items by their words.
+- With the model, the server logs *matching by meaning is on* with the model's name and version, and how many threads
+  it takes. The model's work runs on threads of its own, `YW_EMBED_THREADS` of them (half the host's cores by
+  default), so indexing many items at once leaves the other cores to the services beside it.
+- Each item's vector records the model's version, which changes with the files' digests. After an upgrade that
+  changes the model, the server embeds every item again in the background; until then, items are found by their words.
 
 ## Slots
 

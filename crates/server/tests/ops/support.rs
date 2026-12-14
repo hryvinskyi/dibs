@@ -115,6 +115,7 @@ pub struct Server {
     /// The address it listens on.
     pub address: SocketAddr,
     logs: Receiver<Value>,
+    early: Vec<Value>,
 }
 
 impl Server {
@@ -147,14 +148,34 @@ impl Server {
             child,
             address: SocketAddr::from(([127, 0, 0, 1], 0)),
             logs,
+            early: Vec::new(),
         };
-        let listening = server.log("listening", Duration::from_secs(30));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let listening = loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            let entry = server
+                .logs
+                .recv_timeout(left)
+                .unwrap_or_else(|_| panic!("no 'listening' in the log within 30s"));
+            if entry["fields"]["message"] == "listening" {
+                break entry;
+            }
+            server.early.push(entry);
+        };
         server.address = listening["fields"]["address"]
             .as_str()
             .unwrap()
             .parse()
             .unwrap();
         server
+    }
+
+    /// The first entry with this message the server logged before it listened.
+    #[cfg(feature = "embed")]
+    pub fn logged_before_listening(&self, message: &str) -> Option<&Value> {
+        self.early
+            .iter()
+            .find(|entry| entry["fields"]["message"] == message)
     }
 
     /// The next log entry with this message, waiting at most `wait`.

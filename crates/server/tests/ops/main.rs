@@ -13,6 +13,9 @@ mod indexing;
 #[cfg(test)]
 mod logs;
 #[cfg(test)]
+#[cfg(feature = "embed")]
+mod meaning;
+#[cfg(test)]
 mod restore;
 #[cfg(test)]
 mod retention;

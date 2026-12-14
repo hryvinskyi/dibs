@@ -16,8 +16,13 @@ use yw_domain::config_names::Ignored;
 use crate::client_ip::{Cidr, ProxyTrust};
 use crate::versions::ClientVersions;
 
+mod embed;
 mod notify;
 
+#[cfg(test)]
+mod embed_tests;
+
+pub use embed::EmbedConfig;
 pub use notify::{DEFAULT_SMTP_PORT, NotifyConfig, SlackConfig, TelegramConfig};
 
 /// The address the server listens on when `YW_LISTEN` is not set.
@@ -62,6 +67,9 @@ pub struct Config {
     /// The outside channels members are told through, when any is configured
     /// (`YW_PUBLIC_URL`, `YW_SLACK_*`, `YW_TELEGRAM_*`, `YW_SMTP_*`).
     pub notify: Option<NotifyConfig>,
+    /// The local embedding model items are matched by meaning with, when it is configured
+    /// (`YW_EMBED_MODEL_DIR`, `YW_EMBED_THREADS`).
+    pub embed: Option<EmbedConfig>,
 }
 
 /// Where snapshots of the database are written, how often, and how many are kept.
@@ -190,6 +198,7 @@ impl Config {
         let snapshots = parse_snapshots(&get)?;
         let versions = parse_versions(&get)?;
         let notify = notify::parse_notify(&get)?;
+        let embed = embed::parse_embed(&get)?;
         Ok(Self {
             database,
             listen,
@@ -198,6 +207,7 @@ impl Config {
             snapshots,
             versions,
             notify,
+            embed,
         })
     }
 }

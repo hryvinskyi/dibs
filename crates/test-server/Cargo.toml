@@ -17,7 +17,7 @@ yw-app = { path = "../app", features = ["fakes"] }
 yw-domain = { path = "../domain" }
 yw-fake-endpoints = { path = "../fake-endpoints" }
 yw-notify = { path = "../notify" }
-yw-server = { path = "../server" }
+yw-server = { path = "../server", default-features = false }
 yw-store-sqlite = { path = "../store-sqlite" }
 semver = "1.0.28"
 serde_json = "1.0.154"

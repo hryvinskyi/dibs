@@ -16,6 +16,7 @@ pub mod fields;
 pub mod hold;
 pub mod http;
 pub mod indexing;
+pub mod meaning;
 pub mod notifier;
 pub mod notify;
 pub mod rate_limit;
