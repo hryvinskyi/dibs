@@ -505,7 +505,7 @@ async fn the_pr_status_fails_while_a_freezing_slot_is_held_and_passes_after_rele
     };
     let free = read("main").await.unwrap();
     assert!(free.enabled);
-    assert_eq!(free.context, "dibs");
+    assert_eq!(free.context.as_str(), "dibs");
     assert_eq!(free.state, PrState::Success);
     TakeSlot::new(&env.deps)
         .execute(

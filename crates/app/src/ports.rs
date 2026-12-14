@@ -1,18 +1,49 @@
 //! The ports: what the use cases need from the world outside, as traits this crate owns. Adapters
 //! implement them and the composition roots inject them; no use case names an adapter.
 
+mod forge_rows;
+mod ingest_rows;
 mod notify;
+mod outbox;
+mod search;
 mod store;
+mod tracker;
+mod tracker_reads;
+mod tracker_writes;
 
+pub use forge_rows::{
+    ComparedBranch, DefaultBranch, ForgeRows, ResolvedCommit, SeenPull, WrittenStatus,
+};
+pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIngestRows};
 pub use notify::{
     ChannelRegistry, ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, PublicUrl,
     PublicUrlError, SendFailure,
 };
+pub use outbox::{PassRecord, TrackerActionRows, TrackerStateRows};
+pub use search::{
+    EmbedError, Embedder, IndexedText, ItemIndexRows, ItemScope, ItemSimilarity, Meaning, ModelId,
+    ModelIdError, SimilarItem, SimilarTo, SimilarityError, TextRole, Vector, VectorError,
+};
 pub use store::{
     AckRows, AskedGrantRows, ClaimRows, ClaimThreadRows, DeliveryRows, DependencyRows,
-    EscalationRows, EventRows, GrantRows, ItemRows, MemberRows, NotifyRows, ProjectRows, RadarRows,
-    RaisedRows, ReportRows, SessionRows, SettingsRows, SlotRows, Store, StoreError, StoreResult,
-    ThreadRows, TokenRows, Tx, UiSessionRows, WideAskRows, WorktreeRows,
+    EscalationRows, EventRows, GrantRows, ItemAggregateRows, ItemFacts, ItemRows, MemberRows,
+    NotifyRows, ProjectRows, RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows,
+    SlotRows, Store, StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows,
+    WideAskRows, WorktreeRows,
+};
+pub use tracker::{
+    CredentialsError, KeyId, RefusedReason, SealError, SealedToken, StoredTrackerToken, TokenOwner,
+    TokenRefusal, TokenSealer, TokenStamp, TokenTools, TokenVerifier, TrackerCredentials,
+    TrackerOff, TrackerTokenRows, TrackerTokens, UsableToken, Verified, VerifyError,
+};
+pub use tracker_reads::{
+    Allowance, BoardRow, BranchMeasure, Conditional, ConditionalRead, Deployment, DeploymentState,
+    DeploymentStatus, Etag, EtagError, ForgePull, IssueListing, IssueState, ListedState,
+    MOST_PULL_FILES, MOST_RUNS, PullRead, Read, TrackedComment, TrackedIssue, TrackerForge,
+    TrackerIngest,
+};
+pub use tracker_writes::{
+    BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Pacer, Tracker, TrackerError,
 };
 
 use time::OffsetDateTime;

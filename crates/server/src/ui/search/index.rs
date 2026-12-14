@@ -257,7 +257,7 @@ fn claims(corpus: &Corpus<'_>) -> Vec<Entry> {
             ),
             text: claim.text(),
             number: ticket_number(&claim.ticket),
-            here: format!("/ui/claims/{}", claim.id),
+            here: format!("/ui/items/{}", claim.id),
             out: tracker(&claim.ticket),
         })
         .collect()
@@ -362,7 +362,7 @@ fn queue_tickets(corpus: &Corpus<'_>) -> Vec<Entry> {
                     .collect::<Vec<_>>()
                     .join(" "),
                 number: ticket_number(&item.ticket),
-                here: format!("/ui/queue/{}", item.id),
+                here: format!("/ui/items/{}", item.id),
                 out: tracker(&item.ticket),
             }
         })

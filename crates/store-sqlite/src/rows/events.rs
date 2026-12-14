@@ -29,7 +29,7 @@ fn split(kind: &EventKind) -> StoreResult<(String, String)> {
     }
 }
 
-fn event(row: &SqliteRow) -> StoreResult<Event> {
+pub(super) fn event(row: &SqliteRow) -> StoreResult<Event> {
     let f = Fields::of(row, "events");
     let payload: Value = f.json(PAYLOAD)?;
     let mut whole = Map::new();
@@ -54,16 +54,20 @@ impl EventRows for SqliteTx {
         kind: &EventKind,
     ) -> StoreResult<EventId> {
         let (name, payload) = split(kind)?;
+        let project = int(project.get())?;
         let statement = sqlx::query(
-            "INSERT INTO events (project_id, kind, payload, at) VALUES (?1, ?2, ?3, ?4) \
+            "INSERT INTO events (project_id, kind, payload, at, kept) VALUES (?1, ?2, ?3, ?4, ?5) \
              RETURNING id",
         )
-        .bind(int(project.get())?)
+        .bind(project)
         .bind(name)
         .bind(payload)
-        .bind(nanos(at)?);
+        .bind(nanos(at)?)
+        .bind(i64::from(kind.kept()));
         let row = self.one(statement).await?;
-        Ok(EventId(Fields::of(&row, "events").number("id")?))
+        let id = EventId(Fields::of(&row, "events").number("id")?);
+        self.index_event(project, id, kind).await?;
+        Ok(id)
     }
 
     async fn events_after(
@@ -100,7 +104,7 @@ impl EventRows for SqliteTx {
             .one(
                 sqlx::query(
                     "SELECT COUNT(*) AS count, MAX(id) AS through FROM events \
-                     WHERE project_id = ?1 AND at < ?2",
+                     WHERE project_id = ?1 AND kept = 0 AND at < ?2",
                 )
                 .bind(project)
                 .bind(before),
@@ -113,7 +117,16 @@ impl EventRows for SqliteTx {
             return Ok(PrunedEvents { count, through });
         };
         self.run(
-            sqlx::query("DELETE FROM events WHERE project_id = ?1 AND at < ?2")
+            sqlx::query(
+                "DELETE FROM event_items WHERE project_id = ?1 AND event_id IN \
+                 (SELECT id FROM events WHERE project_id = ?1 AND kept = 0 AND at < ?2)",
+            )
+            .bind(project)
+            .bind(before),
+        )
+        .await?;
+        self.run(
+            sqlx::query("DELETE FROM events WHERE project_id = ?1 AND kept = 0 AND at < ?2")
                 .bind(project)
                 .bind(before),
         )
@@ -192,6 +205,36 @@ impl EventRows for SqliteTx {
         .bind(after.map(|id| int(id.get())).transpose()?)
         .bind(i64::try_from(limit).unwrap_or(i64::MAX));
         self.all(statement).await?.iter().map(event).collect()
+    }
+}
+
+impl SqliteTx {
+    /// Records each item an event names, so the item's history finds it.
+    pub(super) async fn index_event(
+        &mut self,
+        project: i64,
+        id: EventId,
+        kind: &EventKind,
+    ) -> StoreResult<()> {
+        let items = kind
+            .items()
+            .iter()
+            .map(|item| int(item.get()))
+            .collect::<StoreResult<Vec<i64>>>()?;
+        if items.is_empty() {
+            return Ok(());
+        }
+        self.run(
+            sqlx::query(
+                "INSERT OR IGNORE INTO event_items (project_id, item_id, event_id) \
+                 SELECT ?1, value, ?2 FROM json_each(?3)",
+            )
+            .bind(project)
+            .bind(int(id.get())?)
+            .bind(json(&items)?),
+        )
+        .await?;
+        Ok(())
     }
 }
 

@@ -1,9 +1,11 @@
-//! An HTTP/1.1 endpoint that records each request and answers from a script.
+//! An HTTP/1.1 endpoint that records each request and answers from a script, or from a function
+//! of the request.
 
 use std::collections::VecDeque;
 use std::io::{self, BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use crate::{base_url, lock};
 
@@ -14,17 +16,51 @@ pub struct HttpAnswer {
     pub status: u16,
     /// The body, sent as `application/json`.
     pub body: String,
+    /// Headers sent beside the content type, length and connection, in order.
+    pub headers: Vec<(String, String)>,
+    /// How long the endpoint waits before it writes the answer.
+    pub delay: Option<Duration>,
+    /// Whether the endpoint closes the connection without writing the answer at all, as when the
+    /// answer to a request that was carried out is lost on its way back.
+    pub unanswered: bool,
 }
 
 impl HttpAnswer {
-    /// An answer of `status` with `body`.
+    /// An answer of `status` with `body`, sent at once with no header of its own.
     pub fn new(status: u16, body: &str) -> Self {
         Self {
             status,
             body: body.to_owned(),
+            headers: Vec::new(),
+            delay: None,
+            unanswered: false,
         }
     }
+
+    /// The same answer with the header `name: value` too.
+    #[must_use]
+    pub fn with_header(mut self, name: &str, value: &str) -> Self {
+        self.headers.push((name.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// The same answer, written only after `delay`.
+    #[must_use]
+    pub fn delayed(mut self, delay: Duration) -> Self {
+        self.delay = Some(delay);
+        self
+    }
+
+    /// The same answer, never written: the connection closes once the request is read.
+    #[must_use]
+    pub const fn unanswered(mut self) -> Self {
+        self.unanswered = true;
+        self
+    }
 }
+
+/// A function that answers a request nothing was queued for.
+pub type Responder = Arc<dyn Fn(&HttpRequest) -> HttpAnswer + Send + Sync>;
 
 /// One request the endpoint received.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,10 +91,10 @@ impl HttpRequest {
     }
 }
 
-/// The answers still to give, then the one given to every later request.
+/// The answers still to give, then what answers every later request.
 struct Script {
     queued: VecDeque<HttpAnswer>,
-    default: HttpAnswer,
+    default: Responder,
 }
 
 /// What the endpoint shares with the threads that serve it.
@@ -68,8 +104,8 @@ struct Shared {
 }
 
 /// An HTTP/1.1 endpoint on an ephemeral port of the loopback address. It records each request
-/// before it answers it, and answers the queued answers in order, then its default one. Every
-/// answer closes its connection.
+/// before it answers it, and answers the queued answers in order, then its default one, or what
+/// its responder makes of the request. Every answer closes its connection.
 pub struct FakeHttp {
     address: SocketAddr,
     shared: Arc<Shared>,
@@ -81,6 +117,16 @@ impl FakeHttp {
     /// # Errors
     /// When no port can be bound.
     pub fn start(default: HttpAnswer) -> io::Result<Self> {
+        Self::responding(Arc::new(move |_: &HttpRequest| default.clone()))
+    }
+
+    /// An endpoint that answers every request nothing was queued for with what `responder` makes
+    /// of it.
+    ///
+    /// # Errors
+    /// When no port can be bound.
+    pub fn responding(responder: Responder) -> io::Result<Self> {
+        let default = responder;
         let listener = TcpListener::bind("127.0.0.1:0")?;
         let address = listener.local_addr()?;
         let shared = Arc::new(Shared {
@@ -126,12 +172,18 @@ fn serve(stream: TcpStream, shared: &Shared) {
     let Ok(Some(request)) = read_request(&mut reader) else {
         return;
     };
-    lock(&shared.requests).push(request);
-    let answer = {
+    lock(&shared.requests).push(request.clone());
+    let (queued, default) = {
         let mut script = lock(&shared.script);
-        let default = script.default.clone();
-        script.queued.pop_front().unwrap_or(default)
+        (script.queued.pop_front(), Arc::clone(&script.default))
     };
+    let answer = queued.unwrap_or_else(|| default(&request));
+    if answer.unanswered {
+        return;
+    }
+    if let Some(delay) = answer.delay {
+        std::thread::sleep(delay);
+    }
     let _ = write_answer(writer, &answer);
 }
 
@@ -175,8 +227,13 @@ fn read_request(reader: &mut impl BufRead) -> io::Result<Option<HttpRequest>> {
 
 /// Writes `answer` as a whole HTTP/1.1 response that closes the connection.
 fn write_answer(mut stream: TcpStream, answer: &HttpAnswer) -> io::Result<()> {
+    let headers: String = answer
+        .headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
     let response = format!(
-        "HTTP/1.1 {} Scripted\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 {} Scripted\r\nContent-Type: application/json\r\nContent-Length: {}\r\n{headers}Connection: close\r\n\r\n{}",
         answer.status,
         answer.body.len(),
         answer.body

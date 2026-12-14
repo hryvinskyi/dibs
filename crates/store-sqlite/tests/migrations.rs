@@ -2369,4 +2369,172 @@ mod migrations {
             "an address its kind refuses is a corrupt row"
         );
     }
+
+    #[tokio::test]
+    async fn forge_keeps_every_action_and_pass_of_before_and_numbers_the_next_action_after_them() {
+        use time::{Duration, OffsetDateTime};
+        use yw_domain::ids::ActionId;
+        use yw_domain::tracker::{
+            ActionOn, ActionPayload, ActionState, ActionTarget, Comment, CommentBody, CommentKey,
+            CommentMarker, IssueNumber, NewAction, StopReason, TrackerPass, TrackerRepo,
+        };
+
+        let rows = format!(
+            "{}\n\
+             INSERT INTO tracker_actions (id, project_id, item_id, author_id, kind, payload, \
+             login, state, attempts, not_before, last_error, result, version, created_at, \
+             updated_at) VALUES (3, 1, 51, 11, 'set_fields', '{{\"kind\": \"set_fields\"}}', \
+             NULL, 'done', 1, NULL, NULL, 'written', 2, 10, 20);\n\
+             INSERT INTO tracker_actions (id, project_id, item_id, author_id, kind, payload, \
+             login, state, attempts, not_before, last_error, result, version, created_at, \
+             updated_at) VALUES (7, 1, 51, NULL, 'set_fields', '{{\"kind\": \"set_fields\"}}', \
+             NULL, 'queued', 0, NULL, NULL, NULL, 1, 30, 30);\n\
+             INSERT INTO tracker_passes (project_id, pass, leased_until, last_ended_at, stopped, \
+             stopped_at, resume_at) VALUES (1, 'ingest', NULL, 40, 'reader_allowance', 40, \
+             'comments acme/widgets');",
+            items_at_first_schema(&["gh:acme/widgets#1"])
+        );
+        let (_dir, path) = database_at(25, &rows).await;
+        let store = open(&path).await.unwrap();
+        let project = ProjectId(1);
+        let nanos = |n: i64| OffsetDateTime::UNIX_EPOCH + Duration::nanoseconds(n);
+        let mut tx = store.begin().await.unwrap();
+        let kept: Vec<(ActionId, ActionOn, ActionState)> = tx
+            .tracker_actions_of(project, ItemId(51))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|action| (action.id, action.on, action.state))
+            .collect();
+        assert_eq!(
+            kept,
+            [
+                (ActionId(3), ActionOn::Item(ItemId(51)), ActionState::Done),
+                (ActionId(7), ActionOn::Item(ItemId(51)), ActionState::Queued),
+            ]
+        );
+        let ingest = tx
+            .tracker_pass(project, TrackerPass::Ingest)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(ingest.last_ended_at, Some(nanos(40)));
+        assert_eq!(
+            ingest.stopped.map(|stop| stop.reason),
+            Some(StopReason::ReaderAllowance)
+        );
+        assert!(ingest.unread.is_empty());
+        let key = CommentKey::parse("release-7").unwrap();
+        let filed = tx
+            .insert_tracker_action(
+                project,
+                &NewAction {
+                    on: ActionOn::Target(ActionTarget {
+                        repo: TrackerRepo::parse("acme/widgets").unwrap(),
+                        number: IssueNumber::new(9).unwrap(),
+                    }),
+                    key: Some(key.clone()),
+                    author: Some(MemberId(11)),
+                    payload: ActionPayload::Comment(Comment {
+                        body: CommentBody::parse("Shipped.").unwrap(),
+                        marker: CommentMarker::keyed(&key),
+                    }),
+                    login: None,
+                    held: false,
+                    at: nanos(50),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(filed, ActionId(8), "numbered after every action of before");
+        tx.end_tracker_pass(
+            project,
+            TrackerPass::Forge,
+            nanos(60),
+            None,
+            &["pulls acme/widgets".to_owned()],
+        )
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        let mut tx = store.read().await.unwrap();
+        assert_eq!(
+            tx.tracker_pass(project, TrackerPass::Forge)
+                .await
+                .unwrap()
+                .map(|record| record.unread),
+            Some(vec!["pulls acme/widgets".to_owned()])
+        );
+        drop(tx);
+        drop(store);
+
+        let pool = SqlitePoolOptions::new()
+            .connect_with(SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+        let indexes: Vec<(String,)> = sqlx::query_as(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tracker_actions' \
+             AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let names: Vec<&str> = indexes.iter().map(|(name,)| name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "tracker_actions_by_author",
+                "tracker_actions_by_item",
+                "tracker_actions_by_key",
+                "tracker_actions_by_state",
+                "tracker_actions_by_target"
+            ],
+            "the rebuilt table keeps its indexes"
+        );
+    }
+
+    #[tokio::test]
+    async fn forge_writes_read_the_pull_requests_again_from_a_first_listing_and_keep_every_other_cursor()
+     {
+        use yw_domain::tracker::{IssueNumber, TrackerRepo};
+
+        let rows = format!(
+            "{}\n\
+             INSERT INTO tracker_forge_pulls (project_id, repo, number, end_state, merged_at, \
+             updated_at, author, head_ref, head_repo, base_ref, etag, reported, mergeable_told) \
+             VALUES (1, 'acme/widgets', 9, NULL, NULL, 10, 'bob-gh', 'bob/9', 'acme/widgets', \
+             'main', 'W/\"1\"', NULL, 1);\n\
+             INSERT INTO tracker_cursors (project_id, source, cursor, updated_at) \
+             VALUES (1, 'pulls acme/widgets', '10 W/\"2\"', 10);\n\
+             INSERT INTO tracker_cursors (project_id, source, cursor, updated_at) \
+             VALUES (1, 'issues acme/widgets', '10', 10);",
+            items_at_first_schema(&["gh:acme/widgets#1"])
+        );
+        let (_dir, path) = database_at(26, &rows).await;
+        let store = open(&path).await.unwrap();
+        let project = ProjectId(1);
+        let widgets = TrackerRepo::parse("acme/widgets").unwrap();
+        let mut tx = store.read().await.unwrap();
+        assert_eq!(
+            tx.forge_pull(project, &widgets, IssueNumber::new(9).unwrap())
+                .await
+                .unwrap(),
+            None,
+            "a pull request kept without its head is read again"
+        );
+        assert_eq!(
+            tx.tracker_cursor(project, "pulls acme/widgets")
+                .await
+                .unwrap(),
+            None,
+            "the listing starts again as a first one"
+        );
+        assert_eq!(
+            tx.tracker_cursor(project, "issues acme/widgets")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("10")
+        );
+    }
 }

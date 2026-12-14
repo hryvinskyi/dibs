@@ -1,5 +1,6 @@
 //! One use case's transaction inside one project: the events it appends go into the same
-//! transaction as its writes, and followers are woken only once the whole of it committed.
+//! transaction as its writes, with the writes to the outside tracker they ask for, and followers
+//! are woken only once the whole of it committed.
 
 use std::ops::{Deref, DerefMut};
 
@@ -7,19 +8,25 @@ use time::OffsetDateTime;
 
 use yw_domain::event::EventKind;
 use yw_domain::hot_rule::HotRuleRegistry;
-use yw_domain::ids::{EventId, MemberId, ProjectId};
+use yw_domain::ids::{EventId, ItemId, MemberId, ProjectId};
+use yw_domain::item::{Fact, Item, stage_after};
+use yw_domain::review::PrRef;
 use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::authority::AdminAuthority;
-use crate::error::AppError;
-use crate::ports::{EventNotifier, Store, Tx};
+use crate::error::{AppError, Missing};
+use crate::outbox;
+use crate::ports::{EventNotifier, Store, StoreError, Tx};
 
-/// A transaction scoped to one project that remembers the newest event it appended.
+/// A transaction scoped to one project that remembers the events it appended and the person, if
+/// any, whose change they record.
 pub(crate) struct Work {
     tx: Box<dyn Tx>,
     project: ProjectId,
     last_event: Option<EventId>,
+    author: Option<MemberId>,
+    recorded: Vec<(OffsetDateTime, EventKind)>,
 }
 
 impl Work {
@@ -32,7 +39,11 @@ impl Work {
     /// [`AppError::Unauthorized`] when the member is no longer in the project;
     /// [`AppError::Store`] when the store fails.
     pub(crate) async fn begin_for(store: &dyn Store, actor: &Actor) -> Result<Self, AppError> {
-        Self::begin_present(store, actor.project, Some(actor.member)).await
+        let mut work = Self::begin_present(store, actor.project, Some(actor.member)).await?;
+        if !actor.role.is_person() {
+            work.author = None;
+        }
+        Ok(work)
     }
 
     /// Opens a transaction that only reads, for a member's request in their project, refusing a
@@ -46,11 +57,7 @@ impl Work {
         store: &dyn Store,
         actor: &Actor,
     ) -> Result<Self, AppError> {
-        let work = Self {
-            tx: store.read().await?,
-            project: actor.project,
-            last_event: None,
-        };
+        let work = Self::over(store.read().await?, actor.project, None);
         work.present(actor.member).await
     }
 
@@ -80,16 +87,27 @@ impl Work {
         Self::begin_present(store, project, None).await
     }
 
+    /// Opens a transaction the service starts to finish a write `author` asked for earlier, or
+    /// that nobody's change asked for: the changes it records are theirs, so the writes to the
+    /// tracker those ask for are made under their token. Whether they are still in the project
+    /// is not checked here; their writes end when they leave.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn begin_finishing(
+        store: &dyn Store,
+        project: ProjectId,
+        author: Option<MemberId>,
+    ) -> Result<Self, AppError> {
+        Ok(Self::over(store.begin().await?, project, author))
+    }
+
     async fn begin_present(
         store: &dyn Store,
         project: ProjectId,
         member: Option<MemberId>,
     ) -> Result<Self, AppError> {
-        let work = Self {
-            tx: store.begin().await?,
-            project,
-            last_event: None,
-        };
+        let work = Self::over(store.begin().await?, project, member);
         match member {
             Some(member) => work.present(member).await,
             None => Ok(work),
@@ -113,10 +131,17 @@ impl Work {
     /// Scopes a transaction opened before its project was known (while authenticating) to that
     /// project.
     pub(crate) fn adopt(tx: Box<dyn Tx>, project: ProjectId) -> Self {
+        Self::over(tx, project, None)
+    }
+
+    /// The unit over `tx`, recording `author`'s changes.
+    fn over(tx: Box<dyn Tx>, project: ProjectId, author: Option<MemberId>) -> Self {
         Self {
             tx,
             project,
             last_event: None,
+            author,
+            recorded: Vec::new(),
         }
     }
 
@@ -125,15 +150,90 @@ impl Work {
         self.project
     }
 
-    /// Appends an event to the project's log inside the transaction.
+    /// Appends an event to the project's log inside the transaction, with what follows from it in
+    /// the same transaction: the item the event is about moves to the stage the event takes it to,
+    /// and the holds a completion, a merge or a member's drop it records meets are lifted. Every
+    /// use case records through here, so no change of an item leaves its stage or its holds behind.
     pub(crate) async fn record(
         &mut self,
         at: OffsetDateTime,
         kind: EventKind,
     ) -> Result<EventId, AppError> {
-        let id = self.tx.append_event(self.project, at, &kind).await?;
-        self.last_event = Some(id);
+        let id = self.append(at, &kind).await?;
+        if let Some(item) = kind.items().first().copied() {
+            self.move_stage(item, &kind).await?;
+        }
+        if let Some(met) = Met::of(&kind) {
+            self.lift_holds(at, &met).await?;
+        }
         Ok(id)
+    }
+
+    async fn append(&mut self, at: OffsetDateTime, kind: &EventKind) -> Result<EventId, AppError> {
+        let id = self.tx.append_event(self.project, at, kind).await?;
+        self.last_event = Some(id);
+        self.recorded.push((at, kind.clone()));
+        Ok(id)
+    }
+
+    /// Stores the stage `kind` takes the item to, when it moves it.
+    async fn move_stage(&mut self, item: ItemId, kind: &EventKind) -> Result<(), AppError> {
+        let Some(stage) = self.tx.item_stage(self.project, item).await? else {
+            return Ok(());
+        };
+        let next = stage_after(stage, kind);
+        if next != stage {
+            self.tx.set_item_stage(self.project, item, next).await?;
+        }
+        Ok(())
+    }
+
+    /// Lifts every hold that waits for the item `met` is about and that it meets.
+    async fn lift_holds(&mut self, at: OffsetDateTime, met: &Met) -> Result<(), AppError> {
+        for held in self.tx.items_waiting_for(self.project, met.item()).await? {
+            let mut item = self.aggregate(held).await?;
+            let lifted = item.apply_fact(&met.fact());
+            if lifted.is_empty() {
+                continue;
+            }
+            self.tx.save_item_state(self.project, item.state()).await?;
+            for event in lifted {
+                self.append(at, &event).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The item of this id as its aggregate, read for a change.
+    ///
+    /// # Errors
+    /// [`AppError::NotFound`] for an id the project has no item of; [`AppError::Store`] when the
+    /// store fails or holds an item whose stage does not go with its claim state.
+    pub(crate) async fn aggregate(&mut self, id: ItemId) -> Result<Item, AppError> {
+        let state = self
+            .tx
+            .item_state(self.project, id)
+            .await?
+            .ok_or(AppError::NotFound(Missing::Item(id)))?;
+        Item::restore(state).map_err(|error| {
+            AppError::Store(StoreError::Corrupt {
+                what: format!("item {id}: {error}"),
+            })
+        })
+    }
+
+    /// Stores the item's state and records the events its change caused, in order.
+    pub(crate) async fn save_item(
+        &mut self,
+        item: &Item,
+        at: OffsetDateTime,
+        events: Vec<EventKind>,
+    ) -> Result<(), AppError> {
+        self.tx.save_item_state(self.project, item.state()).await?;
+        for event in events {
+            self.record(at, event).await?;
+        }
+        Ok(())
     }
 
     /// The project's settings: the stored document, or the defaults when none was ever applied.
@@ -147,18 +247,29 @@ impl Work {
 
     /// Commits a transaction that changes nothing the event log records (members, tokens, sessions,
     /// read marks, heartbeats), so there is nobody to wake.
-    pub(crate) async fn commit_quietly(self) -> Result<(), AppError> {
+    pub(crate) async fn commit_quietly(mut self) -> Result<(), AppError> {
+        self.file_tracker_writes().await?;
         self.tx.commit().await?;
         Ok(())
     }
 
     /// Commits, then wakes the project's followers when events were appended.
-    pub(crate) async fn commit(self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
+    pub(crate) async fn commit(mut self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
+        self.file_tracker_writes().await?;
         self.tx.commit().await?;
         if let Some(last) = self.last_event {
             notifier.notify(self.project, last);
         }
         Ok(())
+    }
+}
+
+impl Work {
+    /// Files the writes to the outside tracker the recorded events ask for, in the transaction, so
+    /// that they commit with the change or not at all.
+    async fn file_tracker_writes(&mut self) -> Result<(), AppError> {
+        let recorded = std::mem::take(&mut self.recorded);
+        outbox::project_changes(&mut *self.tx, self.project, self.author, &recorded).await
     }
 }
 
@@ -173,5 +284,52 @@ impl Deref for Work {
 impl DerefMut for Work {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut *self.tx
+    }
+}
+
+/// What an event records that may lift holds: an item's completion, however its claim was
+/// completed, the merge of one of its pull requests, or a member's drop of it. A drop into an older
+/// item lifts nothing: the work goes on in that item, which takes over what waited for this one.
+enum Met {
+    /// The item was completed.
+    Completed(ItemId),
+    /// A pull request of the item was merged.
+    Merged(ItemId, PrRef),
+    /// A member dropped the item.
+    Dropped(ItemId),
+}
+
+impl Met {
+    /// What `kind` records that may lift holds; other events record nothing.
+    fn of(kind: &EventKind) -> Option<Self> {
+        if let Some((item, _)) = kind.completion() {
+            return Some(Self::Completed(item));
+        }
+        match kind {
+            EventKind::PrMerged(merged) => Some(Self::Merged(merged.item, merged.pr.clone())),
+            EventKind::ItemDropped(dropped) if dropped.into.is_none() => {
+                Some(Self::Dropped(dropped.item))
+            }
+            _ => None,
+        }
+    }
+
+    /// The item it is about.
+    fn item(&self) -> ItemId {
+        match self {
+            Self::Completed(item) | Self::Merged(item, _) | Self::Dropped(item) => *item,
+        }
+    }
+
+    /// It as the fact an item's holds are checked against.
+    fn fact(&self) -> Fact<'static> {
+        match self {
+            Self::Completed(item) => Fact::ItemCompleted { item: *item },
+            Self::Merged(item, pr) => Fact::PrMerged {
+                item: *item,
+                pr: pr.clone(),
+            },
+            Self::Dropped(item) => Fact::ItemDropped { item: *item },
+        }
     }
 }

@@ -24,9 +24,13 @@ mod grants;
 #[cfg(test)]
 mod handover;
 #[cfg(test)]
+mod item_contract;
+#[cfg(test)]
 mod items;
 #[cfg(test)]
 mod notify;
+#[cfg(test)]
+mod older_callers;
 #[cfg(test)]
 mod people;
 #[cfg(test)]
@@ -40,7 +44,11 @@ mod review;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod search;
+#[cfg(test)]
 mod sessions;
+#[cfg(test)]
+mod similar;
 #[cfg(test)]
 mod slots;
 #[cfg(test)]
@@ -49,6 +57,16 @@ mod stream;
 mod tenancy;
 #[cfg(test)]
 mod threads;
+#[cfg(test)]
+mod tracker_forge;
+#[cfg(test)]
+mod tracker_ingest;
+#[cfg(test)]
+mod tracker_publish;
+#[cfg(test)]
+mod tracker_tokens;
+#[cfg(test)]
+mod tracker_worker;
 #[cfg(test)]
 mod transport;
 #[cfg(test)]
@@ -59,6 +77,8 @@ mod ui_areas;
 mod ui_claims;
 #[cfg(test)]
 mod ui_inbox;
+#[cfg(test)]
+mod ui_item;
 #[cfg(test)]
 mod ui_now;
 #[cfg(test)]

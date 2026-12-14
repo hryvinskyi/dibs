@@ -116,19 +116,16 @@ fn without_a_persons_options_a_reset_connection_is_not_tried_again() {
 #[test]
 fn a_request_whose_repeat_would_do_it_twice_is_never_sent_again() {
     let world = World::new();
-    let local = NewItem {
-        external_ref: None,
-        title: "Rounding".parse().unwrap(),
-    };
+    let local = NewItem::new(None, "Rounding".parse().unwrap());
     let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
     let error = run(person_client(&resetting, &world.bob.token).create_item(&local)).unwrap_err();
     assert!(matches!(error, ClientError::Network { .. }), "{error:?}");
     assert_eq!(world.server.requests_to("/v1/items"), 0);
 
-    let named = NewItem {
-        external_ref: Some(ExternalRef::parse("gh:acme/api#4").unwrap()),
-        title: "Rounding".parse().unwrap(),
-    };
+    let named = NewItem::new(
+        Some(ExternalRef::parse("gh:acme/api#4").unwrap()),
+        "Rounding".parse().unwrap(),
+    );
     let resetting = yw_test_server::resetting_first_connection(&world.server.url()).unwrap();
     let error = run(person_client(&resetting, &world.bob.token).create_item(&named)).unwrap_err();
     assert!(
@@ -164,10 +161,7 @@ fn narrowed_areas(world: &World, client: &Client) -> Result<usize, ClientError> 
     let bob = world.client(&world.bob);
     run(async {
         let item = bob
-            .create_item(&NewItem {
-                external_ref: None,
-                title: "Billing".parse().unwrap(),
-            })
+            .create_item(&NewItem::new(None, "Billing".parse().unwrap()))
             .await
             .unwrap()
             .item

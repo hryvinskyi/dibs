@@ -1,4 +1,4 @@
-//! Queue (`/ui/queue`) through the real router: the ready tickets grouped by priority and those that
+//! Queue (`/ui/queue`) through the real router: the ready tickets in queue order and those that
 //! are not ready with their reasons, the cap on a group, the text filter and the narrowings to a
 //! claim's kept-out tickets and to an area, a ticket in the inspector with its command — printed as
 //! it is copied, quoted for a shell — and every reference a link, the claimed tickets that are not
@@ -8,6 +8,9 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 use time::Duration;
 
+use yw_app::use_cases::{HoldAsk, HoldItemInput};
+use yw_domain::ids::ItemId;
+use yw_domain::item::HoldText;
 use yw_domain::member::Role;
 
 use crate::support::{Person, World};
@@ -183,8 +186,17 @@ fn inspector(page: &Page) -> &str {
 }
 
 #[tokio::test]
-async fn the_ready_tickets_are_grouped_by_priority_soonest_first_and_the_waiting_ones_come_last() {
+async fn the_ready_tickets_come_in_queue_order_whatever_their_priority_then_the_waiting_ones() {
     let seeded = Seeded::new().await;
+    let moved = seeded
+        .world
+        .post(
+            &seeded.alice,
+            &format!("/v1/items/{}/move", seeded.bold),
+            json!({"top": true, "reason": "the release needs it first"}),
+        )
+        .await;
+    assert_eq!(moved.status, StatusCode::OK, "{}", moved.body);
     let page = seeded.page("/ui/queue").await;
     assert_eq!(page.status, StatusCode::OK, "{}", page.text);
     assert!(
@@ -203,23 +215,22 @@ async fn the_ready_tickets_are_grouped_by_priority_soonest_first_and_the_waiting
             .find(&format!(r#"<div class="grp">{text}"#))
             .unwrap_or_else(|| panic!("no group {text} in {}", page.text))
     };
-    let first = head(r#"<span class="pri pri--1">P1</span><b>Ready</b><span class="r">1</span>"#);
-    let second = head(r#"<span class="pri pri--2">P2</span><b>Ready</b><span class="r">1</span>"#);
-    let third = head(r#"<span class="pri pri--3">P3</span><b>Ready</b><span class="r">1</span>"#);
+    let ready = head(r#"<b>Ready</b><span class="r">3</span>"#);
     let waiting = head(r#"<b>Not ready</b><span class="r">2</span>"#);
-    assert!(
-        first < second && second < third && third < waiting,
-        "{}",
-        page.text
-    );
+    assert!(ready < waiting, "{}", page.text);
     let at = |id: u64| {
         page.text
             .find(&format!(r#"data-inspect href="/ui/queue/{id}""#))
             .unwrap()
     };
-    assert!(first < at(seeded.search) && at(seeded.search) < second);
-    assert!(second < at(seeded.plain) && at(seeded.plain) < third);
-    assert!(third < at(seeded.bold) && at(seeded.bold) < waiting);
+    assert!(
+        ready < at(seeded.bold)
+            && at(seeded.bold) < at(seeded.search)
+            && at(seeded.search) < at(seeded.plain)
+            && at(seeded.plain) < waiting,
+        "the priority 3 ticket moved to the top comes first: {}",
+        page.text
+    );
     assert!(waiting < at(seeded.touches) && at(seeded.touches) < at(seeded.blocked));
     assert_eq!(rows(&page, &seeded.queued()), seeded.queued());
     assert!(
@@ -291,7 +302,7 @@ async fn a_group_shows_its_first_twenty_five_rows_and_offers_all_of_them() {
     assert_eq!(rows(&page, &ids).len(), 25, "{}", page.text);
     assert!(
         page.text
-            .contains(r#"<span class="pri pri--4">P4</span><b>Ready</b><span class="r">30</span>"#),
+            .contains(r#"<div class="grp"><b>Ready</b><span class="r">30</span>"#),
         "{}",
         page.text
     );
@@ -389,6 +400,21 @@ async fn a_ticket_that_touches_an_area_another_member_holds_says_who_and_for_whi
 #[tokio::test]
 async fn a_ticket_that_waits_for_others_names_them_and_one_with_several_reasons_counts_them() {
     let seeded = Seeded::new().await;
+    seeded
+        .world
+        .app
+        .hold_item
+        .execute(
+            &seeded.alice.actor,
+            HoldItemInput {
+                item: ItemId(seeded.bold),
+                wait: HoldAsk::NeedsPerson,
+                text: HoldText::parse("the customer picks the wording").unwrap(),
+                source_key: None,
+            },
+        )
+        .await
+        .unwrap();
     let page = seeded.page("/ui/queue").await;
     let blocked = row(&page, seeded.blocked);
     assert!(
@@ -397,6 +423,11 @@ async fn a_ticket_that_waits_for_others_names_them_and_one_with_several_reasons_
             seeded.plain
         )),
         "{blocked}"
+    );
+    let held = row(&page, seeded.bold);
+    assert!(
+        held.contains("<span>on hold: the customer picks the wording</span>"),
+        "{held}"
     );
     let more = seeded
         .world
@@ -455,7 +486,10 @@ async fn the_inspector_shows_the_ticket_its_areas_and_the_command_with_every_ref
         "{shown}"
     );
     assert!(
-        shown.contains(r#"<h2 data-inspector-heading tabindex="-1">Touches billing</h2>"#),
+        shown.contains(&format!(
+            r#"<h2 data-inspector-heading tabindex="-1"><a class="lnk" href="/ui/items/{}">Touches billing</a></h2>"#,
+            seeded.touches
+        )),
         "{shown}"
     );
     assert!(

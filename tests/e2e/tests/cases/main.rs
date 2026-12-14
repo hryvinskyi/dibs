@@ -19,6 +19,8 @@ mod handover;
 #[cfg(test)]
 mod hooks;
 #[cfg(test)]
+mod item_answers;
+#[cfg(test)]
 mod people;
 #[cfg(test)]
 mod pilot;
@@ -34,6 +36,8 @@ mod ready;
 mod repositories;
 #[cfg(test)]
 mod review;
+#[cfg(test)]
+mod similar_new;
 #[cfg(test)]
 mod slots;
 #[cfg(test)]

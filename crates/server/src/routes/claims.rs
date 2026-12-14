@@ -8,12 +8,14 @@ use axum::extract::rejection::{JsonRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use yw_app::named::{EndedClaim, NamedClaim};
 use yw_app::use_cases::{
-    Announced, ClaimItemInput, NarrowClaimInput, PendingNote, TakeOverInput, WideInput, WideNote,
+    Announced, ClaimItemInput, CompleteInput, NarrowClaimInput, PendingNote, SimilarClosed,
+    TakeOverInput, WideInput, WideNote,
 };
 use yw_domain::area::QualifiedArea;
 use yw_domain::claim::ClaimOutcome;
@@ -21,6 +23,7 @@ use yw_domain::grant::GrantDecision;
 use yw_domain::handle::Handle;
 use yw_domain::handover::ClaimKind;
 use yw_domain::ids::{ItemId, MessageId, ThreadId};
+use yw_domain::item::Evidence;
 use yw_domain::message::Body;
 use yw_domain::radar::BranchName;
 use yw_domain::wide::WideReason;
@@ -31,6 +34,8 @@ use crate::fields::{
     item_in_path, parse, parse_required, parse_unless_blank, required, session_in_body,
 };
 use crate::http::AppState;
+use crate::views::items::PullRequestView;
+use crate::views::tracker::IssueView;
 use crate::views::{ClaimView, ItemNameView, reply};
 
 /// The body of `POST /v1/items/{id}/claim`.
@@ -130,6 +135,33 @@ struct ClaimAnswer {
     inside_wide: Vec<InsideWideView>,
     /// The areas the claim waits for another member's debt claim to hand over.
     pending: Vec<PendingNoteView>,
+    /// Up to five done or dropped items similar to the one claimed, most similar first.
+    similar_closed: Vec<SimilarClosedView>,
+    /// The issue the claim published the item in, or `pending` while its opening is under way;
+    /// left out when the claim publishes nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issue: Option<IssueView>,
+}
+
+/// A closed item similar to the claimed one.
+#[derive(Serialize)]
+struct SimilarClosedView {
+    item: ItemNameView,
+    /// The pull requests its work was reported in.
+    pull_requests: Vec<PullRequestView>,
+}
+
+impl SimilarClosedView {
+    fn of(similar: SimilarClosed) -> Self {
+        Self {
+            item: ItemNameView::of(similar.item),
+            pull_requests: similar
+                .pull_requests
+                .into_iter()
+                .map(PullRequestView::of)
+                .collect(),
+        }
+    }
 }
 
 /// An area the claim waits for.
@@ -167,6 +199,13 @@ impl PendingNoteView {
 /// repository (its id, `api`, or its remote's path, `acme/api`) to a branch name, names the branch
 /// the claim's work is on there: it replaces a branch learned from a checkout or named before, and
 /// waits while a pull request's head or a pool worktree's branch the claim recorded still holds.
+/// `similar_closed` names up to five done or dropped items similar to the one claimed, with their
+/// pull requests: earlier work to read before starting.
+///
+/// In a project that writes to a tracker, a claim of an item its rule publishes at a claim opens
+/// the item's issue first, under the caller's own GitHub token: `issue` names it
+/// (`{ref, number}`) and `item.ref` is that issue; `issue` is `pending` while another request
+/// opens it. A claim refused after the issue was opened answers its refusal with `details.issue`.
 ///
 /// # Errors
 /// `held`, `stale`, `area_held` or `wide_overlap` (`409`, naming the member in the way; an area
@@ -174,7 +213,10 @@ impl PendingNoteView {
 /// `wide_and_held`, `invalid_wide`, `item_closed`, `unknown_area`, `invalid_area`,
 /// `ambiguous_area`, `unlisted_repository` (naming the repository of `branches` as given),
 /// `not_found`, `forbidden` for an integration; `invalid_request` for a malformed body, a
-/// malformed branch or two names of one repository with two branches (naming `branches`).
+/// malformed branch or two names of one repository with two branches (naming `branches`);
+/// `tracker_token_missing` (`409`) when the item is published and the caller has no usable
+/// GitHub token, or GitHub refused it; `tracker_unavailable` (`503`) when the caller's token is
+/// paused (`details.until`) or the issue could not be opened.
 pub async fn claim(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -217,6 +259,12 @@ pub async fn claim(
             .map(InsideWideView::of)
             .collect(),
         pending: made.pending.into_iter().map(PendingNoteView::of).collect(),
+        similar_closed: made
+            .similar_closed
+            .into_iter()
+            .map(SimilarClosedView::of)
+            .collect(),
+        issue: made.issue.as_ref().map(IssueView::of),
     };
     Ok(reply(StatusCode::OK, &answer))
 }
@@ -402,19 +450,39 @@ pub async fn release(
     Ok(answer_ended(ended))
 }
 
-/// Completes the caller's claim; the item is done.
+/// The body of `POST /v1/items/{id}/done`, which may be left out. `session_id`, which callers
+/// send with every claim action, is accepted and ignored: a completion ends the claim whichever
+/// session sends it. Any other field is refused.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DoneBody {
+    evidence: Option<String>,
+    #[serde(rename = "session_id")]
+    _session: Option<IgnoredAny>,
+}
+
+/// Completes the caller's claim; the item is done. Evidence given with it is kept on the item.
 ///
 /// # Errors
-/// `forbidden` for an integration;
+/// `forbidden` for an integration; `invalid_request` for invalid evidence;
 /// `not_holder` (`403`, naming the holder), `no_claim` (`409`), `not_found`.
 pub async fn done(
     State(state): State<AppState>,
     Authed(actor): Authed,
     path: Result<Path<String>, PathRejection>,
+    body: Result<Option<Json<DoneBody>>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     actor.require_person()?;
     let item = path_item(path)?;
-    let ended = state.app.complete.execute(&actor, item).await?;
+    let evidence = body?
+        .and_then(|Json(body)| body.evidence)
+        .map(|text| parse("evidence", &text, Evidence::parse))
+        .transpose()?;
+    let ended = state
+        .app
+        .complete
+        .execute(&actor, CompleteInput { item, evidence })
+        .await?;
     Ok(answer_ended(ended))
 }
 

@@ -46,12 +46,13 @@ pub struct SqliteStore {
 }
 
 impl SqliteStore {
-    /// Opens the database file at `path`, creating it when it does not exist, and applies every
-    /// migration it has not had yet.
+    /// Opens the database file at `path`, creating it when it does not exist, applies every
+    /// migration it has not had yet, then runs once each step a migration left pending on the
+    /// rows it found.
     ///
     /// # Errors
     /// [`OpenError::Connect`] when the file cannot be opened as a database, [`OpenError::Migrate`]
-    /// when its schema cannot be brought up to date.
+    /// when its schema or its rows cannot be brought up to date.
     pub async fn open(path: &Path) -> Result<Self, OpenError> {
         let options = SqliteConnectOptions::new()
             .filename(path)
@@ -69,7 +70,37 @@ impl SqliteStore {
             .run(&pool)
             .await
             .map_err(|error| OpenError::Migrate(Box::new(error)))?;
-        Ok(Self { pool })
+        let store = Self { pool };
+        store
+            .run_pending_steps()
+            .await
+            .map_err(|error| OpenError::Migrate(Box::new(error)))?;
+        Ok(store)
+    }
+
+    /// Runs every step a migration left pending, each in a transaction of its own that also marks
+    /// it done, so a step that fails is run again at the next open.
+    async fn run_pending_steps(&self) -> StoreResult<()> {
+        let pending = {
+            let mut tx = self.writing().await?;
+            tx.pending_steps().await?
+        };
+        for name in pending {
+            let mut tx = self.writing().await?;
+            tx.run_step(&name).await?;
+            tx.tx.commit().await.map_err(error::store_error)?;
+        }
+        Ok(())
+    }
+
+    /// A transaction that takes the write lock at its start.
+    async fn writing(&self) -> StoreResult<SqliteTx> {
+        let tx = self
+            .pool
+            .begin_with("BEGIN IMMEDIATE")
+            .await
+            .map_err(error::store_error)?;
+        Ok(SqliteTx { tx, reading: false })
     }
 
     /// Waits for every transaction to end, then closes every connection.
@@ -81,12 +112,7 @@ impl SqliteStore {
 #[async_trait]
 impl Store for SqliteStore {
     async fn begin(&self) -> StoreResult<Box<dyn Tx>> {
-        let tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(error::store_error)?;
-        Ok(Box::new(SqliteTx { tx, reading: false }))
+        Ok(Box::new(self.writing().await?))
     }
 
     async fn read(&self) -> StoreResult<Box<dyn Tx>> {

@@ -10,6 +10,7 @@
 use thiserror::Error;
 use time::OffsetDateTime;
 
+use crate::commit::CommitSha;
 use crate::event::{
     EventKind, ForceCause, SlotForceReleased, SlotMember, SlotQueued, SlotReleased,
     SlotStallTakenOver, SlotTaken,
@@ -19,7 +20,7 @@ use crate::ids::{ItemId, MemberId, SessionId, WaiterId};
 use crate::session::HostName;
 use crate::slot::spec::{GroupKey, Purpose, SlotCatalog, SlotName, SlotSpec};
 use crate::slot::state::{
-    CommitSha, EndWord, Liveness, RunExit, STALL_AFTER, SlotBoard, SlotHold, SlotOffer, SlotWaiter,
+    EndWord, Liveness, RunExit, STALL_AFTER, SlotBoard, SlotHold, SlotOffer, SlotWaiter,
     WorkflowName,
 };
 

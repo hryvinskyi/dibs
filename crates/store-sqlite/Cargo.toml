@@ -25,3 +25,4 @@ time = "0.3.55"
 yw-app = { path = "../app", features = ["fakes"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.0", features = ["rt", "rt-multi-thread", "macros", "time"] }
+yw-token-cipher = { path = "../token-cipher" }

@@ -128,12 +128,10 @@ mod use_cases {
         app.create_item
             .execute(
                 actor,
-                CreateItemInput {
-                    external_ref: Some(
-                        ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap(),
-                    ),
-                    title: Title::parse("Contested").unwrap(),
-                },
+                CreateItemInput::new(
+                    Some(ExternalRef::parse(&format!("gh:acme/widgets#{n}")).unwrap()),
+                    Title::parse("Contested").unwrap(),
+                ),
             )
             .await
             .unwrap()
@@ -948,8 +946,9 @@ mod use_cases {
     #[tokio::test]
     async fn footprints_on_the_file_find_one_shared_file_among_thousands_and_tell_it_once() {
         use yw_app::use_cases::{FootprintInput, FootprintRecorded, FromCheckout, OnBranch};
+        use yw_domain::commit::CommitSha;
         use yw_domain::paths::RelPath;
-        use yw_domain::radar::{BranchName, CommitSha, FootprintBase, OverlapKind};
+        use yw_domain::radar::{BranchName, FootprintBase, OverlapKind};
         use yw_domain::repo::RepoId;
 
         let world = World::new().await;
@@ -1364,8 +1363,9 @@ mod use_cases {
         /// committed at the epoch.
         async fn report(&self, n: usize, paths: &[&str]) {
             use yw_app::use_cases::FootprintInput;
+            use yw_domain::commit::CommitSha;
             use yw_domain::paths::RelPath;
-            use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+            use yw_domain::radar::{BranchName, FootprintBase};
 
             self.world
                 .app
@@ -1732,7 +1732,11 @@ mod use_cases {
             .map(|summary| summary.thread.record.subject.to_string())
             .collect();
         assert_eq!(left, ["About the open item"]);
-        assert_eq!(world.event_names(alice.project).await, ["pruned"]);
+        assert_eq!(
+            world.event_names(alice.project).await,
+            ["item_created", "claimed", "pruned"],
+            "the item's events outlive the retention"
+        );
         let behind = app
             .list_events
             .execute(&alice, EventCursor::After(yw_domain::ids::EventId(1)), 10)
@@ -2173,8 +2177,9 @@ mod use_cases {
         use yw_app::ports::Clock;
         use yw_app::use_cases::{FootprintInput, FootprintRecorded, FromCheckout, OnBranch};
         use yw_domain::area::QualifiedArea;
+        use yw_domain::commit::CommitSha;
         use yw_domain::paths::RelPath;
-        use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+        use yw_domain::radar::{BranchName, FootprintBase};
         use yw_domain::repo::RepoId;
 
         let world = World::new().await;

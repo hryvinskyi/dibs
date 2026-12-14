@@ -25,8 +25,12 @@ use crate::mcp::answer;
 use crate::mcp::inputs::{
     AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, FeedbackInput, GrantInput,
     InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput, NotifyInput, ReadInput, ReviewInput,
-    RevokeGrantInput, SendInput, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput,
-    WorktreeReleaseInput, WorktreeTakeInput,
+    RevokeGrantInput, SearchInput, SendInput, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput,
+    TrackerInput, TrackerTokenInput, WorktreeReleaseInput, WorktreeTakeInput,
+};
+use crate::mcp::inputs::{
+    DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
+    NoteInput, PageInput, StageInput,
 };
 use crate::mcp::link::{Link, Registration};
 use crate::mcp::push::{self, Pusher};
@@ -154,15 +158,16 @@ impl Tools {
     }
 
     #[tool(
-        description = "Show the work you can pick up now, soonest first (priority 0 is soonest): open items nobody holds, that nothing unfinished blocks, and whose likely areas no other member holds. Beside it, every other open item with why it waits: blocked_by (the items it waits for), area_held (who holds which area) or claimed. Use it when you start and whenever you look for the next thing to do; a stale_holder means the item's claim went stale: when you need the item, take it over yourself with yw_takeover, without asking your person (a reason is optional).",
+        description = "Show the work you can pick up now, in queue order (the first is the one to do next): open items nobody holds, that hold no hold, that nothing unfinished blocks, and whose likely areas no other member holds. Beside it, the other open items among them with why each waits: held (what each hold says), blocked_by (the items it waits for), area_held (who holds which area) or claimed. It returns a page: limit ready items (20 unless given, at most 100), and next, the cursor to pass for the following page (null on the last). A page never exceeds 16 KiB: it leaves out the last waiting items first (excluded_left_out counts them), then holds fewer ready items and says shrunk: true. Use it when you start and whenever you look for the next thing to do; a stale_holder means the item's claim went stale: when you need the item, take it over yourself with yw_takeover, without asking your person (a reason is optional).",
         annotations(read_only_hint = true)
     )]
-    async fn yw_ready(&self) -> CallToolResult {
-        self.perform(|link| async move { link.ready().await }).await
+    async fn yw_ready(&self, Parameters(input): Parameters<PageInput>) -> CallToolResult {
+        self.perform(|link| async move { link.ready(input).await })
+            .await
     }
 
     #[tool(
-        description = "List work items, optionally only those in one state (open, claimed, done, dropped) or only the ones you hold. Use it to find open work, or to see what you hold.",
+        description = "List work items in queue order, a page at a time, optionally only those in one state (open, claimed, done, dropped), at some stages (open, claimed, in_review, ready_for_qa, closed), held by a member (holder) or by you (mine). Each item carries its stage, severity, module, environment, work type and what its holds say. It returns limit items (20 unless given, at most 100) and next, the cursor to pass for the following page (null on the last); a page never exceeds 16 KiB and says shrunk: true when it holds fewer to stay within it. Use it to find open work, or to see what you hold.",
         annotations(read_only_hint = true)
     )]
     async fn yw_items(&self, Parameters(input): Parameters<ItemsInput>) -> CallToolResult {
@@ -171,7 +176,106 @@ impl Tools {
     }
 
     #[tool(
-        description = "Create the work item a tracker reference names (such as gh:acme/api#42), or return the one that already exists. Use it when the item you are about to work on is not listed yet; then claim it."
+        description = "Find work items by their words and, when the server has a model, by their meaning: up to limit items (5 unless given, at most 10), best match first, each with its id, ref, title, status, stage and summary, in at most 16 KiB (shrunk: true when fewer fit). meaning says on or off: off means words alone matched. Use it before creating an item, and to find earlier work on a subject.",
+        annotations(read_only_hint = true)
+    )]
+    async fn yw_search(&self, Parameters(input): Parameters<SearchInput>) -> CallToolResult {
+        self.perform(|link| async move { link.search(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Read one work item as you work on it: the item and its claim, and its context — stage, severity, module, environment, work type, summary, holds (each with the id yw_lift takes), its pull requests with their state, links to other items, footprints, the start of each piece of evidence, and its newest notes, newest first. The answer never exceeds 8 KiB: it leaves out the oldest notes first, and each list says how many it left out (notes_left_out, …). Read it before you start on an item, and again before you hand it on.",
+        annotations(read_only_hint = true)
+    )]
+    async fn yw_item(&self, Parameters(input): Parameters<KeyInput>) -> CallToolResult {
+        self.perform(|link| async move { link.item(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Change a work item's fields, with a reason in one line: title, priority (0 to 4, lower is sooner), severity (S1 to S4), module, environment and work type (each one of the names the project's settings list; none takes the value away), summary (an empty one takes it away). A name off the project's list is refused with the names allowed, and nothing changes. It returns the item's fields and each field that changed, with its value before and after."
+    )]
+    async fn yw_edit(&self, Parameters(input): Parameters<EditInput>) -> CallToolResult {
+        self.perform(|link| async move { link.edit(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Move a work item in the queue, with a reason in one line: before or after another item, to the top or to the bottom; name exactly one place. The queue's order is the order of the ready list. It returns the item and whether its place changed."
+    )]
+    async fn yw_move(&self, Parameters(input): Parameters<MoveInput>) -> CallToolResult {
+        self.perform(|link| async move { link.move_item(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Hold a work item so that it leaves the ready list until something happens, with a text saying why: until another item (until_item) reaches a point (reaches: merged or deployed:<environment>), until a commit (until_commit as <repo>@<sha>) is deployed to an environment, or until a person decides (needs_person: true). Name exactly one. Waiting until another item is done (reaches: done) is a dependency: it is recorded as one, and the answer says recorded: dependency instead of recorded: hold. A hold returns its id, which yw_lift takes."
+    )]
+    async fn yw_hold(&self, Parameters(input): Parameters<HoldInput>) -> CallToolResult {
+        self.perform(|link| async move { link.hold(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Lift one of a work item's holds, of any kind, with a reason in one line; hold is the id yw_item shows. A hold that needs a person is lifted only this way. It returns the item and the hold lifted."
+    )]
+    async fn yw_lift(&self, Parameters(input): Parameters<LiftInput>) -> CallToolResult {
+        self.perform(|link| async move { link.lift(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Add a note to a work item: what you found, decided or did, so the next person or agent reads it in yw_item rather than in a chat that is gone. Write it on the item instead of in a file or a message. publish: true means it for the item's issue in the tracker too. It returns the note with its id."
+    )]
+    async fn yw_note(&self, Parameters(input): Parameters<NoteInput>) -> CallToolResult {
+        self.perform(|link| async move { link.note(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Move a claimed work item's work to another stage, with a reason in one line: ready_for_qa (the work waits to be checked) or back to claimed (work goes on); in_review comes only from yw_review. With if_stage, the move happens only when the item is at one of those stages, and the answer's from and to are the same when it stayed. It returns the item and the stages from and to."
+    )]
+    async fn yw_stage(&self, Parameters(input): Parameters<StageInput>) -> CallToolResult {
+        self.perform(|link| async move { link.stage(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Drop an open work item nobody will do, with a reason in one line. An item somebody holds is refused: its holder releases it first. It returns the item."
+    )]
+    async fn yw_drop(&self, Parameters(input): Parameters<DropInput>) -> CallToolResult {
+        self.perform(|link| async move { link.drop_item(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Publish a work item in the project's tracker now, whatever the project's rule for publishing says: its issue is opened on GitHub under your own token while you wait. It returns the item, its issue ({ref, number}) and outcome: opened, existing (it had its issue) or pending (another request opens it; the issue follows). Refused with tracker_token_missing when you have no usable GitHub token: store one with yw tracker token set."
+    )]
+    async fn yw_publish(&self, Parameters(input): Parameters<KeyInput>) -> CallToolResult {
+        self.perform(|link| async move { link.publish(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Link a work item to another: same (the same work; the newer of the two is dropped, and the answer names it in dropped), follow_up, sibling (related work beside it), twin (the same work in another repository), found_at (found while working on it) or differs (looks alike, is not the same work). It returns the link, and existing: true when the two were linked so already."
+    )]
+    async fn yw_link(&self, Parameters(input): Parameters<LinkInput>) -> CallToolResult {
+        self.perform(|link| async move { link.link(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Read a work item's history, newest first: every change to it with who made it and why. It returns limit events (20 unless given, at most 100) and next, the cursor to pass for older events (null when there are none); a page never exceeds 16 KiB and says shrunk: true when it holds fewer to stay within it.",
+        annotations(read_only_hint = true)
+    )]
+    async fn yw_history(&self, Parameters(input): Parameters<HistoryInput>) -> CallToolResult {
+        self.perform(|link| async move { link.history(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "Create a work item, or return the one its tracker reference (ref, such as gh:acme/api#42) already names. Without ref the item is local; give its title and, where you know them, summary, severity, module, environment, work_type, priority, repo and publish. A local item is first compared with the open items: when some look like it, nothing is created and the error lists them in details.similar (id, ref, title, summary, status, stage), most alike first. Read each, then call yw_new again with the same fields and answers: one {item, kind} for every item listed, kind same (nothing is created; the answer is that item, outcome same), follow_up, sibling, twin or differs (other work: that pair is never asked about again). Every answer but same is stored as a link of the new item. Use it when the work you are about to do is not listed yet; then claim it."
     )]
     async fn yw_new(&self, Parameters(input): Parameters<NewInput>) -> CallToolResult {
         self.perform(|link| async move { link.new_item(input).await })
@@ -211,9 +315,9 @@ impl Tools {
     }
 
     #[tool(
-        description = "Mark the item you hold as completed, which ends your claim. Use it when the work is finished."
+        description = "Mark the item you hold as completed, which ends your claim. Use it when the work is finished. Give evidence, the proof it is done (what was checked, where and how): it is kept on the item, and yw_item shows its start. On an item done already, evidence is given to it instead, and the answer says recorded: true when it was new."
     )]
-    async fn yw_done(&self, Parameters(input): Parameters<KeyInput>) -> CallToolResult {
+    async fn yw_done(&self, Parameters(input): Parameters<DoneInput>) -> CallToolResult {
         self.perform(|link| async move { link.done(input).await })
             .await
     }
@@ -321,6 +425,25 @@ impl Tools {
     )]
     async fn yw_notify(&self, Parameters(input): Parameters<NotifyInput>) -> CallToolResult {
         self.perform(|link| async move { link.notify(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "See or delete the GitHub token your person stored in yw, which yw acts on GitHub with in their name. action status shows whose it is (its GitHub login), its scopes, when it was set and last used, and its state: usable, refused (GitHub refused it or said it may not do what was asked), set_again (the server's key changed) or none. action clear deletes it. You never store a token: when it is none, refused or set_again, ask your person to run yw tracker token set in their terminal (or yw tracker token set --from-gh), and never ask them to paste a token to you."
+    )]
+    async fn yw_tracker_token(
+        &self,
+        Parameters(input): Parameters<TrackerTokenInput>,
+    ) -> CallToolResult {
+        self.perform(|link| async move { link.tracker_token(input).await })
+            .await
+    }
+
+    #[tool(
+        description = "See where the project's writes to GitHub stand, or, as an admin, act on one. action status returns actions (how many writes are in each state: queued, held, running, waiting_for_token, unknown, done, blocked, failed, cancelled), paused (the members whose token GitHub asked yw to slow down for, and until when), passes (when the worker, the ingest and the forge last ended a pass, what each could not read in unread, and, for the forge, how far it read each repository's pull requests in cursors) and needs_attention (each blocked or failed write with its id, kind, item or, for a comment on a pull request no item names, its target, author, attempts and reason). action retry with id queues a blocked or failed write again with every attempt back; one blocked because its author left the project is then written with your token. action cancel with id drops a write that has not been made. Retry and cancel are for admins; a write waiting_for_token waits for its author to run yw tracker token set, not for a retry."
+    )]
+    async fn yw_tracker(&self, Parameters(input): Parameters<TrackerInput>) -> CallToolResult {
+        self.perform(|link| async move { link.tracker(input).await })
             .await
     }
 
@@ -670,27 +793,41 @@ mod tests {
                 "yw_check",
                 "yw_claim",
                 "yw_done",
+                "yw_drop",
+                "yw_edit",
                 "yw_escalate",
                 "yw_feedback",
                 "yw_grant",
+                "yw_history",
+                "yw_hold",
                 "yw_inbox",
+                "yw_item",
                 "yw_items",
+                "yw_lift",
+                "yw_link",
+                "yw_move",
                 "yw_narrow",
                 "yw_new",
+                "yw_note",
                 "yw_notify",
+                "yw_publish",
                 "yw_read",
                 "yw_ready",
                 "yw_release",
                 "yw_review",
                 "yw_revoke_grant",
+                "yw_search",
                 "yw_send",
                 "yw_slot_leave",
                 "yw_slot_release",
                 "yw_slot_take",
                 "yw_slots",
+                "yw_stage",
                 "yw_status",
                 "yw_takeover",
                 "yw_thread",
+                "yw_tracker",
+                "yw_tracker_token",
                 "yw_worktree_release",
                 "yw_worktree_take",
                 "yw_worktrees",
@@ -821,13 +958,16 @@ mod tests {
             read_only,
             BTreeSet::from([
                 "yw_check",
+                "yw_history",
                 "yw_inbox",
+                "yw_item",
                 "yw_items",
                 "yw_ready",
+                "yw_search",
                 "yw_slots",
                 "yw_status",
                 "yw_thread",
-                "yw_worktrees"
+                "yw_worktrees",
             ])
         );
     }

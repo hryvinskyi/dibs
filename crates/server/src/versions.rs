@@ -24,7 +24,7 @@ use axum::response::{IntoResponse, Response};
 use semver::Version;
 
 use yw_domain::program;
-use yw_domain::settings::{ProjectSettings, SettingsDocument};
+use yw_domain::settings::{ListsDocument, ProjectSettings, SettingsDocument};
 use yw_domain::slot::BranchPattern;
 
 use crate::error::ApiError;
@@ -54,6 +54,15 @@ pub const CLAIM_ENDINGS_SINCE: Version = Version::new(0, 1, 11);
 /// nothing.
 pub const RECIPES_SINCE: Version = Version::new(0, 1, 11);
 
+/// The first client that reads the lists of names an item's fields take (`lists`). An older one
+/// refuses settings that hold them, and then judges nothing.
+pub const LISTS_SINCE: Version = Version::new(0, 3, 0);
+
+/// The first client that reads lists page by page (`next`, `shrunk`). A request of a list that
+/// asks for no page (no `limit`, no `cursor`) from any other caller — an older client, or one that
+/// names no client version — is answered the whole list, in the shape it had before pages.
+pub const PAGES_SINCE: Version = Version::new(0, 3, 0);
+
 /// What the caller's client can read, from the version its `User-Agent` names (see
 /// [`client_version`]): everything for a current client and for any caller that names none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,6 +71,8 @@ pub struct ClientReads {
     branch_patterns: bool,
     claim_endings: bool,
     recipes: bool,
+    lists: bool,
+    pages: bool,
 }
 
 impl ClientReads {
@@ -81,11 +92,15 @@ impl ClientReads {
             branch_patterns: since(&BRANCH_PATTERNS_SINCE),
             claim_endings: since(&CLAIM_ENDINGS_SINCE),
             recipes: since(&RECIPES_SINCE),
+            lists: since(&LISTS_SINCE),
+            pages: release
+                .as_ref()
+                .is_some_and(|client| client >= &PAGES_SINCE),
         }
     }
 
-    /// The settings as this client can read them: for a `yw` client older than
-    /// [`RECIPES_SINCE`], without the hot rules' recipes; older than [`CLAIM_ENDINGS_SINCE`], with
+    /// The settings as this client can read them: for a `yw` client older than [`LISTS_SINCE`],
+    /// without the lists of names an item's fields take; older than [`RECIPES_SINCE`], without the hot rules' recipes; older than [`CLAIM_ENDINGS_SINCE`], with
     /// the settings by which the server ends claims, takes areas from them or grants edits in them
     /// on its own left at their defaults, so the document leaves them out; older than
     /// [`BRANCH_PATTERNS_SINCE`] also without branch patterns, protected or frozen, and older than
@@ -104,7 +119,17 @@ impl ClientReads {
         if !self.protected_tags {
             readable = Cow::Owned(readable.without_protected_tags());
         }
-        readable.to_document()
+        let mut document = readable.to_document();
+        if !self.lists {
+            document.lists = ListsDocument::default();
+        }
+        document
+    }
+
+    /// Whether a list asked for without a page is answered a page: only to a `yw` client at
+    /// [`PAGES_SINCE`] or later, never to a caller that names no client version.
+    pub const fn reads_pages(self) -> bool {
+        self.pages
     }
 
     /// A slot's frozen refs as this client can read them: the branch patterns left out when it

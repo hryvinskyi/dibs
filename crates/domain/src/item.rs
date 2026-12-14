@@ -1,5 +1,13 @@
-//! Work items: how they are keyed, titled and created, and the facts an importer reports about
-//! them.
+//! Work items: how they are keyed, titled and created, the facts an importer reports about
+//! them, and the item aggregate with its fields, order, stage, holds, links and evidence.
+
+mod aggregate;
+mod error;
+mod hold;
+mod link;
+mod rank;
+mod stage;
+mod values;
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -14,6 +22,23 @@ use crate::ref_scheme::{RefSchemeRegistry, shipped_canonical};
 use crate::repo::{RemoteUrl, RepoId};
 use crate::settings::{AreaLookupError, ProjectSettings};
 use crate::text::{has_control, is_slug, string_value};
+
+pub use aggregate::{
+    FieldChange, FieldEdit, Item, ItemChanges, ItemField, ItemState, Note, Queued, placement,
+};
+pub use error::ItemError;
+pub use hold::{
+    DeploymentContents, Fact, Hold, HoldKind, ItemMilestone, LiftReason, Lifts, NeedsPerson,
+    Reaches, UntilCommit, UntilItem, WaitFor, wait_for,
+};
+pub use link::{Link, LinkKind, SimilarAnswer};
+pub use rank::Rank;
+pub use stage::{Stage, moves_stage, stage_after};
+pub use values::{
+    ChangeReason, DropReason, Environment, EnvironmentName, Environments, Evidence, EvidenceDigest,
+    HoldText, Listed, ModuleName, Modules, NameList, NoteText, Severity, Summary, WorkType,
+    WorkTypes,
+};
 
 /// A reference to a work item in an outside tracker, `scheme:value` (`gh:acme/web#12`).
 ///
@@ -94,6 +119,15 @@ impl ExternalRef {
             scheme: scheme.to_owned(),
             value,
         })
+    }
+
+    /// A reference this crate built from parts that already hold its scheme's rules and its
+    /// canonical form, so nothing is checked again.
+    pub(crate) fn assembled(scheme: &str, value: String) -> Self {
+        Self {
+            scheme: scheme.to_owned(),
+            value,
+        }
     }
 
     /// The scheme (`gh`).
@@ -186,6 +220,11 @@ impl Title {
         }
         Ok(Self(value.to_owned()))
     }
+
+    /// `Issue #<number>`: the title of an item made from an issue whose own title gives none.
+    pub(crate) fn of_issue(number: u64) -> Self {
+        Self(format!("Issue #{number}"))
+    }
 }
 
 string_value!(Title, TitleError);
@@ -209,8 +248,8 @@ pub enum ItemStatus {
 pub enum ClaimOpening {
     /// The item is open or claimed: the claim is decided as any other.
     AsItStands,
-    /// The item was completed, but the tracker it is imported from still has it open: the work
-    /// came back, and the claim brings the item back with it.
+    /// The item was completed, but the tracker that reports it has it open: the work came back,
+    /// and the claim brings the item back with it.
     Reopens,
 }
 
@@ -222,23 +261,24 @@ pub struct ItemShut {
     pub status: ItemStatus,
 }
 
-/// Whether an item may be claimed, given where it stands, whether an importer lists it, and
-/// whether its tracker closed it.
+/// Whether an item may be claimed, given where it stands, whether a tracker reports its state
+/// (`tracked`), and whether that tracker closed it.
 ///
-/// A completed item stays completed unless the tracker it is imported from still has it open:
-/// work that went on to be checked and came back is claimed again on the same item. A local item
-/// has no tracker to say so, and a dropped item was given up, so neither comes back.
+/// A completed item stays completed unless the tracker that reports it has it open: work that
+/// went on to be checked and came back, or whose issue was reopened, is claimed again on the same
+/// item, whether the item was made from the issue or the issue from the item. An item no tracker
+/// reports has nothing to say so, and a dropped item was given up, so neither comes back.
 ///
 /// # Errors
 /// [`ItemShut`] when the item is done or dropped and no tracker has it open.
 pub const fn claim_opening(
     status: ItemStatus,
-    imported: bool,
+    tracked: bool,
     closed_in_tracker: bool,
 ) -> Result<ClaimOpening, ItemShut> {
     match status {
         ItemStatus::Open | ItemStatus::Claimed => Ok(ClaimOpening::AsItStands),
-        ItemStatus::Done if imported && !closed_in_tracker => Ok(ClaimOpening::Reopens),
+        ItemStatus::Done if tracked && !closed_in_tracker => Ok(ClaimOpening::Reopens),
         ItemStatus::Done | ItemStatus::Dropped => Err(ItemShut { status }),
     }
 }
@@ -496,6 +536,33 @@ pub enum CreateRefused {
         /// The repository the reference named.
         remote: RemoteUrl,
     },
+    /// The repository asked for is not the one the item's reference names.
+    #[error(
+        "the reference names another repository than {asked}; leave the repository out or name the one the reference names"
+    )]
+    RepositoryDiffers {
+        /// The repository asked for.
+        asked: RepoId,
+    },
+}
+
+impl ItemRepository {
+    /// The repository of an item whose creator asked for `asked`: the one asked for when the
+    /// reference names none, and the reference's own when it names the same one.
+    ///
+    /// # Errors
+    /// [`CreateRefused::RepositoryDiffers`] when the reference names another repository, listed
+    /// or not.
+    pub fn asked(self, asked: Option<RepoId>) -> Result<Self, CreateRefused> {
+        match (self, asked) {
+            (named, None) => Ok(named),
+            (Self::Unnamed, Some(asked)) => Ok(Self::Listed(asked)),
+            (Self::Listed(named), Some(asked)) if named == asked => Ok(Self::Listed(named)),
+            (Self::Listed(_) | Self::Unlisted(_), Some(asked)) => {
+                Err(CreateRefused::RepositoryDiffers { asked })
+            }
+        }
+    }
 }
 
 /// Decides whether `by` may create an item with this reference, and which repository it belongs to.
@@ -527,6 +594,21 @@ pub fn decide_create_item(
         Ok(ItemRepository::Unlisted(remote))
     }
 }
+
+#[cfg(test)]
+mod aggregate_tests;
+#[cfg(test)]
+mod hold_tests;
+#[cfg(test)]
+mod link_tests;
+#[cfg(test)]
+mod rank_tests;
+#[cfg(test)]
+mod repository_tests;
+#[cfg(test)]
+mod stage_tests;
+#[cfg(test)]
+mod values_tests;
 
 #[cfg(test)]
 mod tests {
@@ -775,13 +857,13 @@ mod tests {
 
     #[test]
     fn a_completed_item_stays_shut_once_its_tracker_closed_it_or_when_it_has_none() {
-        for (imported, closed) in [(true, true), (false, false), (false, true)] {
+        for (tracked, closed) in [(true, true), (false, false), (false, true)] {
             assert_eq!(
-                claim_opening(ItemStatus::Done, imported, closed),
+                claim_opening(ItemStatus::Done, tracked, closed),
                 Err(ItemShut {
                     status: ItemStatus::Done
                 }),
-                "imported {imported}, closed {closed}"
+                "tracked {tracked}, closed {closed}"
             );
         }
     }

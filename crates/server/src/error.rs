@@ -11,9 +11,9 @@ use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use yw_app::AppError;
 use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
+use yw_app::{AppError, TrackerRefused, TrackerTokenRefused};
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
 use yw_domain::dependency::DependencyRefused;
@@ -22,13 +22,17 @@ use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::import::BatchRefused;
-use yw_domain::item::CreateRefused;
+use yw_domain::item::{CreateRefused, ItemError};
 use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::AreaLookupError;
 use yw_domain::slot::{BeatRefused, SlotRefused};
+use yw_domain::tracker::BoardMismatch;
 use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
+
+use crate::views::items::SimilarItemView;
+use crate::views::tracker::IssueView;
 
 /// A refusal or failure as the client receives it.
 #[derive(Debug, Clone, PartialEq)]
@@ -273,6 +277,39 @@ pub(crate) fn sentence(text: &str) -> String {
     out
 }
 
+/// The HTTP status of a refusal of an item's value or change: a value the request got wrong is
+/// unprocessable, a hold the item does not have is not found, and a change the item's state does
+/// not allow conflicts with it; a stored item whose stage does not go with its claim state is the
+/// service's failure.
+fn item_status(refused: &ItemError) -> StatusCode {
+    match refused {
+        ItemError::HoldNotFound { .. } => StatusCode::NOT_FOUND,
+        ItemError::ClaimedItemCannotBeDropped
+        | ItemError::ItemNotOpen { .. }
+        | ItemError::InvalidStageMove { .. }
+        | ItemError::EvidenceNotAccepted { .. }
+        | ItemError::HoldAlreadyMet { .. } => StatusCode::CONFLICT,
+        ItemError::StageMismatch { .. } => StatusCode::INTERNAL_SERVER_ERROR,
+        ItemError::Severity
+        | ItemError::NotInList { .. }
+        | ItemError::ListedName
+        | ItemError::Summary
+        | ItemError::Note
+        | ItemError::Reason
+        | ItemError::Evidence
+        | ItemError::EvidenceDigest
+        | ItemError::Environment
+        | ItemError::HoldText
+        | ItemError::Milestone
+        | ItemError::LinkKind
+        | ItemError::SimilarAnswer
+        | ItemError::StageName
+        | ItemError::Rank
+        | ItemError::RanksOutOfOrder { .. }
+        | ItemError::LinkToItself => StatusCode::UNPROCESSABLE_ENTITY,
+    }
+}
+
 /// The HTTP status of each refusal and failure.
 fn status_of(error: &AppError) -> StatusCode {
     match error {
@@ -364,9 +401,11 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::Escalation(EscalationRefused::NoArbiters)
         | AppError::AlreadyEscalated { .. }
         | AppError::Worktree(WorktreeRefused::NotHeld)
+        | AppError::SimilarItems { .. }
         | AppError::ChannelUnavailable
         | AppError::SelfRemoval => StatusCode::CONFLICT,
         AppError::CursorExpired { .. } => StatusCode::GONE,
+        AppError::Item(refused) => item_status(refused),
         AppError::NotARecipient(_)
         | AppError::Claim(Refusal {
             reason: ClaimRefused::UnknownArea { .. } | ClaimRefused::WideAndHeld { .. },
@@ -378,7 +417,9 @@ fn status_of(error: &AppError) -> StatusCode {
         })
         | AppError::Wide(WideScopeError::NoAreas)
         | AppError::Grant(GrantRefused::SelfGrant | GrantRefused::UnknownArea { .. })
-        | AppError::Create(CreateRefused::UnlistedRepository { .. })
+        | AppError::Create(
+            CreateRefused::UnlistedRepository { .. } | CreateRefused::RepositoryDiffers { .. },
+        )
         | AppError::UnlistedRepository { .. }
         | AppError::BranchNamedTwice { .. }
         | AppError::Review(Refusal {
@@ -414,7 +455,109 @@ fn status_of(error: &AppError) -> StatusCode {
         AppError::ImportanceLimited(_) | AppError::CodeTooSoon { .. } => {
             StatusCode::TOO_MANY_REQUESTS
         }
-        AppError::StoredSettings(_) | AppError::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        AppError::TrackerToken(refused) => tracker_token_status(refused),
+        AppError::Tracker(refused) => tracker_status(refused),
+        AppError::PublishedThenRefused { refusal, .. } => status_of(refusal),
+        AppError::StoredSettings(_) | AppError::TokenSeal(_) | AppError::Store(_) => {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+}
+
+/// The HTTP status of a refused tracker token: a server that keeps none, and a login taken or
+/// another than the member's, conflict with the request; a token GitHub refuses or one that lacks
+/// a scope cannot be processed; a GitHub that cannot be reached makes the service unavailable.
+const fn tracker_token_status(refused: &TrackerTokenRefused) -> StatusCode {
+    match refused {
+        TrackerTokenRefused::Off(_)
+        | TrackerTokenRefused::LoginTaken { .. }
+        | TrackerTokenRefused::LoginMismatch { .. } => StatusCode::CONFLICT,
+        TrackerTokenRefused::Refused | TrackerTokenRefused::ScopeMissing { .. } => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        TrackerTokenRefused::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
+/// The HTTP status of a refused publication, tracker table or tracker action: a missing token, a
+/// closed issue, an item yw does not publish, an import into a project its tracker writes, a
+/// forge's report to a project whose tracker reads its pull requests, a project with no tracker,
+/// an action in a state the request does not move it from, and a comment key another filing
+/// holds conflict with the request; a name the board does not offer, a repository the tracker
+/// does not list or the admin's token cannot read, and a reader who is no member, cannot be
+/// processed; a tracker that is paused, unreachable or not
+/// connected makes the service unavailable.
+const fn tracker_status(refused: &TrackerRefused) -> StatusCode {
+    match refused {
+        TrackerRefused::NoToken { .. }
+        | TrackerRefused::TokenRefusedNow { .. }
+        | TrackerRefused::ReaderWithoutToken { .. }
+        | TrackerRefused::NoTracker
+        | TrackerRefused::ItemClosed
+        | TrackerRefused::Untracked { .. }
+        | TrackerRefused::OwnsItems
+        | TrackerRefused::OwnsForge
+        | TrackerRefused::Off
+        | TrackerRefused::NotRetryable { .. }
+        | TrackerRefused::NotCancellable { .. }
+        | TrackerRefused::KeyTaken { .. } => StatusCode::CONFLICT,
+        TrackerRefused::UnknownOption(_)
+        | TrackerRefused::ReaderUnknown { .. }
+        | TrackerRefused::UnknownRepo { .. }
+        | TrackerRefused::RepoUnreadable { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+        TrackerRefused::Paused { .. }
+        | TrackerRefused::CallFailed
+        | TrackerRefused::NoConnection
+        | TrackerRefused::BoardUnreachable => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
+/// What a refused publication or tracker table names that the caller can act on.
+fn tracker_details(refused: &TrackerRefused, details: &mut Details) {
+    match refused {
+        TrackerRefused::NoToken { member }
+        | TrackerRefused::TokenRefusedNow { member }
+        | TrackerRefused::ReaderWithoutToken { member }
+        | TrackerRefused::ReaderUnknown { member } => details.put("member", member),
+        TrackerRefused::Paused { until } => details.time("until", *until),
+        TrackerRefused::UnknownOption(BoardMismatch::Column { column, offered }) => {
+            details.put("kind", "column");
+            details.put("name", column);
+            details.put("options", offered);
+        }
+        TrackerRefused::UnknownOption(BoardMismatch::Field { field, offered }) => {
+            details.put("kind", "field");
+            details.put("name", field);
+            details.put("options", offered);
+        }
+        TrackerRefused::UnknownOption(BoardMismatch::Value {
+            field,
+            value,
+            offered,
+        }) => {
+            details.put("kind", "value");
+            details.put("field", field);
+            details.put("name", value);
+            details.put("options", offered);
+        }
+        TrackerRefused::Untracked { reference } => details.put("ref", reference),
+        TrackerRefused::UnknownRepo { repo } | TrackerRefused::RepoUnreadable { repo } => {
+            details.put("repo", repo);
+        }
+        TrackerRefused::KeyTaken { key } => details.put("key", key),
+        TrackerRefused::NotRetryable { action, state }
+        | TrackerRefused::NotCancellable { action, state } => {
+            details.put("action", action.get());
+            details.put("state", state.key());
+        }
+        TrackerRefused::OwnsItems
+        | TrackerRefused::OwnsForge
+        | TrackerRefused::Off
+        | TrackerRefused::CallFailed
+        | TrackerRefused::NoConnection
+        | TrackerRefused::BoardUnreachable
+        | TrackerRefused::NoTracker
+        | TrackerRefused::ItemClosed => {}
     }
 }
 
@@ -422,6 +565,16 @@ fn status_of(error: &AppError) -> StatusCode {
 fn details_of(error: &AppError) -> Map<String, Value> {
     let mut details = Details::default();
     match error {
+        AppError::PublishedThenRefused { issue, refusal } => {
+            details = Details(details_of(refusal));
+            details.put("issue", IssueView::opened(issue));
+        }
+        AppError::Tracker(refused) => tracker_details(refused, &mut details),
+        AppError::SimilarItems { similar } => {
+            let similar: Vec<SimilarItemView> =
+                similar.iter().cloned().map(SimilarItemView::of).collect();
+            details.put("similar", similar);
+        }
         AppError::Claim(Refusal {
             reason: ClaimRefused::HeldBy {
                 since, last_seen, ..
@@ -503,6 +656,13 @@ fn details_of(error: &AppError) -> Map<String, Value> {
             details.time("frees_at", limited.frees_at);
         }
         AppError::ConfirmWrong { left } => details.put("left", left),
+        AppError::TrackerToken(TrackerTokenRefused::ScopeMissing { missing }) => {
+            details.put("missing", missing);
+        }
+        AppError::TrackerToken(
+            TrackerTokenRefused::LoginTaken { login }
+            | TrackerTokenRefused::LoginMismatch { login, .. },
+        ) => details.put("login", login),
         AppError::CodeTooSoon { retry_at } => details.time("retry_at", *retry_at),
         AppError::Batch(BatchRefused::Duplicate { reference }) => details.put("ref", reference),
         AppError::Batch(BatchRefused::TooMany { max }) => details.put("max", max),
@@ -528,6 +688,9 @@ fn details_of(error: &AppError) -> Map<String, Value> {
         }
         AppError::Create(CreateRefused::UnlistedRepository { remote }) => {
             details.put("remote", remote);
+        }
+        AppError::Create(CreateRefused::RepositoryDiffers { asked }) => {
+            details.put("repo", asked);
         }
         AppError::UnlistedRepository { repo } => details.put("repo", repo),
         AppError::BranchNamedTwice { repo } => {

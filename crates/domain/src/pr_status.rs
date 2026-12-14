@@ -75,6 +75,23 @@ pub enum PrState {
     Failure,
 }
 
+impl PrState {
+    /// The word the tracker files it under, and yw keeps it by: `success` or `failure`.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Success => "success",
+            Self::Failure => "failure",
+        }
+    }
+
+    /// The state kept as `key`, if it names one.
+    pub fn of_key(key: &str) -> Option<Self> {
+        [Self::Success, Self::Failure]
+            .into_iter()
+            .find(|state| state.key() == key)
+    }
+}
+
 /// The hold that freezes a base branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Freeze {

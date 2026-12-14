@@ -80,10 +80,7 @@ mod tenancy {
             .create_item
             .execute(
                 &alice,
-                CreateItemInput {
-                    external_ref: None,
-                    title: Title::parse("Private to widgets").unwrap(),
-                },
+                CreateItemInput::new(None, Title::parse("Private to widgets").unwrap()),
             )
             .await
             .unwrap()

@@ -143,10 +143,10 @@ mod repositories {
                 .create_item
                 .execute(
                     actor,
-                    CreateItemInput {
-                        external_ref: Some(ExternalRef::parse(reference).unwrap()),
-                        title: Title::parse("Work").unwrap(),
-                    },
+                    CreateItemInput::new(
+                        Some(ExternalRef::parse(reference).unwrap()),
+                        Title::parse("Work").unwrap(),
+                    ),
                 )
                 .await
                 .map(|created| created.item.item.id)

@@ -82,6 +82,34 @@ pub struct SettingsDocument {
     /// The handles of the members who settle what agents do not agree on.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arbiters: Vec<String>,
+    /// The names the project allows for its items' modules, environments and work types.
+    #[serde(default, skip_serializing_if = "ListsDocument::is_empty")]
+    pub lists: ListsDocument,
+    /// The outside tracker the project's items are written to, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<TrackerDocument>,
+}
+
+/// The lists of names a project allows for its items' fields, as written (`[lists]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ListsDocument {
+    /// The modules an item may belong to (`billing`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modules: Vec<String>,
+    /// The environments an item's symptom may be reported in (`production`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub environments: Vec<String>,
+    /// The kinds of work an item may be (`code`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub work_types: Vec<String>,
+}
+
+impl ListsDocument {
+    /// Whether no list names anything.
+    pub fn is_empty(&self) -> bool {
+        self.modules.is_empty() && self.environments.is_empty() && self.work_types.is_empty()
+    }
 }
 
 /// One slot as written.
@@ -229,4 +257,137 @@ pub struct HotRuleDocument {
     /// verdict and never run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recipe: Option<String>,
+}
+
+/// The outside tracker a project's items are written to, as written (`[tracker]`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrackerDocument {
+    /// The kind of tracker (`github`).
+    pub kind: String,
+    /// The board items are shown on.
+    pub board: BoardDocument,
+    /// The repositories issues are opened in, each `owner/name`.
+    #[serde(default)]
+    pub repos: Vec<String>,
+    /// The repository an item that names no tracked one gets its issue in.
+    pub default_repo: String,
+    /// The handle of the member whose token reads the tracker and writes what nobody's change
+    /// asked for.
+    pub reader: String,
+    /// When items are published.
+    #[serde(default, skip_serializing_if = "PublishDocument::is_empty")]
+    pub publish: PublishDocument,
+    /// The column of each stage.
+    #[serde(default, skip_serializing_if = "ColumnsDocument::is_empty")]
+    pub columns: ColumnsDocument,
+    /// The board field each item field is written to.
+    #[serde(default, skip_serializing_if = "FieldsDocument::is_empty")]
+    pub fields: FieldsDocument,
+    /// When an issue closes.
+    #[serde(default, skip_serializing_if = "CloseDocument::is_empty")]
+    pub close: CloseDocument,
+}
+
+/// A tracker's board, as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BoardDocument {
+    /// The account that owns it.
+    pub owner: String,
+    /// Its number within that account.
+    pub number: u64,
+    /// Whether that account is an `organization` or a `user`.
+    pub owner_type: String,
+}
+
+/// When a tracker's items are published, as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PublishDocument {
+    /// `claimed_or_severity` (the default) or `always`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+    /// The least severity published before an item is claimed (`S3`, the default).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_severity: Option<String>,
+}
+
+impl PublishDocument {
+    /// Whether it says nothing.
+    pub const fn is_empty(&self) -> bool {
+        self.when.is_none() && self.min_severity.is_none()
+    }
+}
+
+/// The board column of each stage of an item, as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColumnsDocument {
+    /// The column of an open item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published: Option<String>,
+    /// The column of a claimed item.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claimed: Option<String>,
+    /// The column of an item in review.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_review: Option<String>,
+    /// The column of an item ready for QA.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_for_qa: Option<String>,
+}
+
+impl ColumnsDocument {
+    /// Whether it maps no column.
+    pub const fn is_empty(&self) -> bool {
+        self.published.is_none()
+            && self.claimed.is_none()
+            && self.in_review.is_none()
+            && self.ready_for_qa.is_none()
+    }
+}
+
+/// The board field each item field is written to, as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FieldsDocument {
+    /// The field of an item's severity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<String>,
+    /// The field of an item's module.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<String>,
+    /// The field of an item's environment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    /// The field of an item's work type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_type: Option<String>,
+}
+
+impl FieldsDocument {
+    /// Whether it maps no field.
+    pub const fn is_empty(&self) -> bool {
+        self.severity.is_none()
+            && self.module.is_none()
+            && self.environment.is_none()
+            && self.work_type.is_none()
+    }
+}
+
+/// When a tracker's issues close, as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloseDocument {
+    /// `completion` (the default) or `evidence`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on: Option<String>,
+}
+
+impl CloseDocument {
+    /// Whether it says nothing.
+    pub const fn is_empty(&self) -> bool {
+        self.on.is_none()
+    }
 }

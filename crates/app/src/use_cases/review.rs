@@ -11,13 +11,14 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
 use yw_domain::item::ItemStatus;
 use yw_domain::paths::RelPath;
-use yw_domain::pr_status::{PrState, pr_status};
+use yw_domain::pr_status::{PrState, StatusContext, pr_status};
 use yw_domain::radar::{BranchName, BranchSource};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::{
     DropRequest, PrEnd, PrRef, PrSettled, ReviewRequest, decide_drop_pr, decide_pr_end,
     decide_review, merge_counts,
 };
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -30,6 +31,7 @@ use crate::use_cases::handover::Handovers;
 use crate::use_cases::radar::{MergedInto, Radar};
 use crate::use_cases::report_pr_state::ConflictNotice;
 use crate::use_cases::slots::Scene;
+use crate::use_cases::tracker_forge::outside_forge_refused;
 use crate::use_cases::wide_asks::Announcer;
 use crate::work::Work;
 
@@ -268,29 +270,50 @@ impl ReportPr {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for a member who is neither an integration nor an admin;
+    /// [`TrackerRefused::OwnsForge`] while the project's tracker reads its pull requests itself;
     /// [`AppError::Store`] when the store fails.
+    ///
+    /// [`TrackerRefused::OwnsForge`]: crate::error::TrackerRefused::OwnsForge
     pub async fn execute(
         &self,
         actor: &Actor,
         report: PrReport,
     ) -> Result<PrReportOutcome, AppError> {
         actor.require_import()?;
-        let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
+        outside_forge_refused(&settings)?;
+        let outcome = self.apply(&mut work, &settings, report).await?;
+        work.commit(&*self.notifier).await?;
+        Ok(outcome)
+    }
+
+    /// Applies the report in `work`, over a project whose settings are `settings`, leaving the
+    /// commit to the caller.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn apply(
+        &self,
+        work: &mut Work,
+        settings: &ProjectSettings,
+        report: PrReport,
+    ) -> Result<PrReportOutcome, AppError> {
+        let now = self.clock.now();
+        let project = work.project_id();
         let end = match &report.end {
-            ReportedEnd::Merged { base, .. } if merge_counts(&settings, &report.pr, base) => {
+            ReportedEnd::Merged { base, .. } if merge_counts(settings, &report.pr, base) => {
                 PrEnd::Merged
             }
             ReportedEnd::Merged { .. } => PrEnd::MergedElsewhere,
             ReportedEnd::Closed => PrEnd::Closed,
         };
-        let claims = work.claims(actor.project).await?;
+        let claims = work.claims(project).await?;
         let settled = decide_pr_end(&claims, &report.pr, end, now);
         let radar = Radar {
             ids: &*self.ids,
             schemes: &self.ref_schemes,
-            settings: &settings,
+            settings,
             now,
         };
         let mut merged_branch = None;
@@ -310,10 +333,9 @@ impl ReportPr {
                 head: head.as_ref(),
                 author: settled.as_ref().map(|settled| settled.claim().item),
             };
-            merged_branch = radar.merged(&mut work, &merge).await?;
+            merged_branch = radar.merged(work, &merge).await?;
         }
         let Some(settled) = settled else {
-            work.commit(&*self.notifier).await?;
             return Ok(PrReportOutcome::Unmatched);
         };
         let claim = settled.claim().clone();
@@ -339,11 +361,11 @@ impl ReportPr {
         };
         let outcome = match settled {
             PrSettled::StillInReview { claim } => {
-                work.save_claim(actor.project, &claim).await?;
+                work.save_claim(project, &claim).await?;
                 PrReportOutcome::StillInReview(claim.item)
             }
             PrSettled::SetAside { claim } => {
-                work.save_claim(actor.project, &claim).await?;
+                work.save_claim(project, &claim).await?;
                 let waiting = claim
                     .state
                     .review()
@@ -362,7 +384,7 @@ impl ReportPr {
                     )
                 };
                 tell_holder(
-                    &mut work,
+                    work,
                     &*self.ids,
                     &self.ref_schemes,
                     &claim,
@@ -374,7 +396,7 @@ impl ReportPr {
                 PrReportOutcome::SetAside(claim.item)
             }
             PrSettled::Working { claim } => {
-                work.save_claim(actor.project, &claim).await?;
+                work.save_claim(project, &claim).await?;
                 work.record(
                     now,
                     EventKind::ReviewEnded(event::ReviewEnded {
@@ -390,7 +412,7 @@ impl ReportPr {
                         )
                     };
                     tell_holder(
-                        &mut work,
+                        work,
                         &*self.ids,
                         &self.ref_schemes,
                         &claim,
@@ -403,10 +425,10 @@ impl ReportPr {
                 Announcer {
                     ids: &*self.ids,
                     schemes: &self.ref_schemes,
-                    settings: &settings,
+                    settings,
                     now,
                 }
-                .announce_due(&mut work)
+                .announce_due(work)
                 .await?;
                 PrReportOutcome::Working(claim.item)
             }
@@ -419,13 +441,13 @@ impl ReportPr {
                     }),
                 };
                 end_claim(
-                    &mut work,
+                    work,
                     &claim,
                     ending,
                     &Handovers {
                         ids: &*self.ids,
                         schemes: &self.ref_schemes,
-                        settings: &settings,
+                        settings,
                         now,
                     },
                 )
@@ -436,7 +458,7 @@ impl ReportPr {
                     )
                 };
                 tell_holder(
-                    &mut work,
+                    work,
                     &*self.ids,
                     &self.ref_schemes,
                     &claim,
@@ -451,16 +473,15 @@ impl ReportPr {
         Handovers {
             ids: &*self.ids,
             schemes: &self.ref_schemes,
-            settings: &settings,
+            settings,
             now,
         }
-        .settle(&mut work)
+        .settle(work)
         .await?;
         let stays = !matches!(outcome, PrReportOutcome::Completed(_));
         if let Some(repo) = merged_branch.filter(|_| stays) {
-            radar.drop_footprint(&mut work, claim.item, &repo).await?;
+            radar.drop_footprint(work, claim.item, &repo).await?;
         }
-        work.commit(&*self.notifier).await?;
         Ok(outcome)
     }
 }
@@ -636,7 +657,7 @@ pub struct PrStatusView {
     /// Whether the project wants the repository's pull requests to get a status at all.
     pub enabled: bool,
     /// The name the status is filed under.
-    pub context: String,
+    pub context: StatusContext,
     /// Failure while a held slot freezes the base branch, success otherwise.
     pub state: PrState,
     /// The description shown with it.
@@ -680,7 +701,10 @@ impl ReadPrStatus {
     /// # Errors
     /// [`AppError::Forbidden`] for a member who is neither an integration nor an admin;
     /// [`AppError::NotFound`] for a repository the project does not list or a base that is no
-    /// branch; [`AppError::Store`] when the store fails.
+    /// branch; [`TrackerRefused::OwnsForge`] while the project's tracker reads its pull requests
+    /// itself; [`AppError::Store`] when the store fails.
+    ///
+    /// [`TrackerRefused::OwnsForge`]: crate::error::TrackerRefused::OwnsForge
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -690,28 +714,44 @@ impl ReadPrStatus {
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let mut scene = Scene::load(&mut work, &self.hot_rules, now).await?;
+        outside_forge_refused(&scene.settings)?;
         scene.save(&mut work, &*self.ids, now).await?;
+        let view = Self::view(&mut work, &scene, &query.repo, &query.base).await?;
+        work.commit(&*self.notifier).await?;
+        Ok(view)
+    }
+
+    /// The status of the pull requests of `repo` (its id or its remote's path) into `base`, as
+    /// `scene` stands, read in `work`.
+    ///
+    /// # Errors
+    /// [`AppError::NotFound`] for a repository the project does not list or a base that is no
+    /// branch; [`AppError::Store`] when the store fails.
+    pub(crate) async fn view(
+        work: &mut Work,
+        scene: &Scene,
+        repo: &str,
+        base: &str,
+    ) -> Result<PrStatusView, AppError> {
         let repo = scene
             .settings
-            .repo_named(&query.repo)
-            .ok_or_else(|| AppError::NotFound(Missing::Repository(query.repo.clone())))?;
+            .repo_named(repo)
+            .ok_or_else(|| AppError::NotFound(Missing::Repository(repo.to_owned())))?;
         let base = repo
-            .branch(&query.base)
-            .ok_or_else(|| AppError::NotFound(Missing::Branch(query.base.clone())))?;
+            .branch(base)
+            .ok_or_else(|| AppError::NotFound(Missing::Branch(base.to_owned())))?;
         let settings = repo.pr_status.clone();
         let status = pr_status(&base, scene.catalog(), &scene.board);
         let holder = match &status.freeze {
-            Some(freeze) => Some(Names::load(&mut work).await?.handle(freeze.holder)?),
+            Some(freeze) => Some(Names::load(work).await?.handle(freeze.holder)?),
             None => None,
         };
-        let view = PrStatusView {
+        Ok(PrStatusView {
             enabled: settings.enabled,
-            context: settings.context.to_string(),
+            context: settings.context,
             state: status.state,
             description: status.description(settings.describe_holder, holder.as_ref()),
-        };
-        work.commit(&*self.notifier).await?;
-        Ok(view)
+        })
     }
 }
 

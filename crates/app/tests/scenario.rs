@@ -139,10 +139,10 @@ mod scenario {
                 .create_item
                 .execute(
                     &self.alice,
-                    CreateItemInput {
-                        external_ref: Some(ExternalRef::parse(reference).unwrap()),
-                        title: Title::parse(title).unwrap(),
-                    },
+                    CreateItemInput::new(
+                        Some(ExternalRef::parse(reference).unwrap()),
+                        Title::parse(title).unwrap(),
+                    ),
                 )
                 .await
                 .unwrap()

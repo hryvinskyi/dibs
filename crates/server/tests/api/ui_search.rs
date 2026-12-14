@@ -213,7 +213,7 @@ async fn words_of_a_title_find_the_claim_and_a_hash_number_the_ready_ticket_firs
         titles(&page)[0],
         "gh:acme/widgets#11  Refunds reach the ledger"
     );
-    assert_eq!(heres(&page)[0], format!("/ui/claims/{}", seeded.review));
+    assert_eq!(heres(&page)[0], format!("/ui/items/{}", seeded.review));
     assert!(
         results(&page).contains(r#"<div class="u">bob · in review · held "#),
         "{}",
@@ -223,7 +223,7 @@ async fn words_of_a_title_find_the_claim_and_a_hash_number_the_ready_ticket_firs
     let page = seeded.page("/ui/search?q=%2313").await;
     assert_eq!(kinds(&page)[0], "Tickets in the queue", "{}", page.text);
     assert_eq!(titles(&page)[0], "gh:acme/widgets#13  Ledger rates");
-    assert_eq!(heres(&page)[0], format!("/ui/queue/{}", seeded.ready));
+    assert_eq!(heres(&page)[0], format!("/ui/items/{}", seeded.ready));
     assert!(
         results(&page).contains(r#"<div class="u">ready · P"#),
         "{}",

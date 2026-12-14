@@ -1,7 +1,5 @@
 //! `yw login` and `yw whoami`.
 
-use std::io::{self, IsTerminal, Read};
-
 use serde::Serialize;
 
 use yw_client::api::Member;
@@ -12,6 +10,7 @@ use yw_client::{Client, ClientError};
 use yw_domain::project::ProjectSlug;
 use yw_domain::repo::RepoId;
 
+use super::secret_input::{Prompts, StandardInput, TokenInput, read_secret};
 use crate::cli::LoginArgs;
 use crate::context::Context;
 use crate::failure::{Failure, sentence};
@@ -96,95 +95,15 @@ const VISIBLE_PROMPT: &str = "Paste your yw token and press Enter: ";
 /// The warning before a token is read visibly at a terminal.
 const VISIBLE_WARNING: &str = "yw cannot read the token without showing it here, so what you paste will be visible; to keep it off the screen, run yw login < <file holding the token>.";
 
-/// Where `yw login` reads the token from.
-trait TokenInput {
-    /// Whether it is a terminal a person types or pastes at.
-    fn is_terminal(&self) -> bool;
-
-    /// One line typed at the terminal after `prompt`, never echoed.
-    ///
-    /// # Errors
-    /// When it cannot be read without echo: no controlling terminal, or no console to switch the
-    /// echo off on.
-    fn hidden_line(&mut self, prompt: &str) -> io::Result<String>;
-
-    /// One line typed at the terminal after `prompt`, echoed as typed.
-    ///
-    /// # Errors
-    /// When the input cannot be read.
-    fn visible_line(&mut self, prompt: &str) -> io::Result<String>;
-
-    /// Everything that is piped in, up to its end.
-    ///
-    /// # Errors
-    /// When the input cannot be read.
-    fn everything(&mut self) -> io::Result<String>;
-
-    /// Tells the person something before reading.
-    fn warn(&mut self, text: &str);
-}
-
-/// The process's standard input; at a terminal, the line is read from the terminal with echo off,
-/// unless `hides` is false.
-struct StandardInput {
-    /// Whether a line can be read hidden: false in a terminal known to have no console behind it,
-    /// where reading the console would wait forever.
-    hides: bool,
-}
-
-impl StandardInput {
-    /// Standard input under this environment. On Windows, a terminal of the MSYS runtime (Git
-    /// Bash's mintty, say) is a pipe that only looks like a terminal: no console stands behind it
-    /// to read from without echo.
-    fn new(var: &impl Fn(&str) -> Option<String>) -> Self {
-        Self {
-            hides: !(cfg!(windows) && var("MSYSTEM").is_some()),
-        }
-    }
-}
-
-impl TokenInput for StandardInput {
-    fn is_terminal(&self) -> bool {
-        io::stdin().is_terminal()
-    }
-
-    fn hidden_line(&mut self, prompt: &str) -> io::Result<String> {
-        if !self.hides {
-            return Err(io::Error::other("no console to read from without echo"));
-        }
-        rpassword::prompt_password(prompt)
-    }
-
-    fn visible_line(&mut self, prompt: &str) -> io::Result<String> {
-        eprint!("{prompt}");
-        let mut line = String::new();
-        io::stdin().read_line(&mut line)?;
-        Ok(line)
-    }
-
-    fn everything(&mut self) -> io::Result<String> {
-        let mut text = String::new();
-        io::stdin().lock().read_to_string(&mut text)?;
-        Ok(text)
-    }
-
-    fn warn(&mut self, text: &str) {
-        eprintln!("warning: {text}");
-    }
-}
-
 /// The token on `input`: at a terminal one line, not echoed, or — where that cannot be done —
 /// echoed after a warning that says so; all of the input otherwise.
 fn read_token(input: &mut impl TokenInput) -> Result<Token, Failure> {
-    let read = if input.is_terminal() {
-        input.hidden_line(PROMPT).or_else(|_| {
-            input.warn(VISIBLE_WARNING);
-            input.visible_line(VISIBLE_PROMPT)
-        })
-    } else {
-        input.everything()
+    let prompts = Prompts {
+        hidden: PROMPT,
+        visible: VISIBLE_PROMPT,
+        warning: VISIBLE_WARNING,
     };
-    let text = read.map_err(|_| {
+    let text = read_secret(input, &prompts).map_err(|_| {
         Failure::config(
             "no_token",
             "The token could not be read from standard input.",
@@ -244,6 +163,8 @@ pub async fn whoami(ctx: &Context) -> Result<(), Failure> {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+
     use super::*;
 
     const TOKEN: &str = "yw_abcdefgh_0123456789abcdefghijklmnopqrstuv";

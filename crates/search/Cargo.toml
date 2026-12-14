@@ -1,0 +1,26 @@
+[package]
+name = "yw-search"
+description = "Search over the work items of yw: the index, the ranking and the similar items"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+yw-app = { path = "../app" }
+yw-domain = { path = "../domain" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+time = "0.3.55"
+tokio = { version = "1.54.0", features = ["rt", "rt-multi-thread", "macros"] }
+yw-app = { path = "../app", features = ["fakes"] }
+yw-store-sqlite = { path = "../store-sqlite" }

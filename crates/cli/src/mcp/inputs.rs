@@ -8,12 +8,13 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
 use yw_client::api::{
-    ClaimKind, GrantAskRequest, GrantRequest, ItemFilter, NewItem, Recipients, WideRequest,
+    ClaimKind, GrantAskRequest, GrantRequest, ItemsQuery, NewItem, PageRequest, Recipients,
+    WideRequest,
 };
 use yw_domain::escalation::EscalationReason;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{GrantId, ItemId, MessageId, ThreadId};
-use yw_domain::item::{ExternalRef, ItemKey, ItemStatus, Title};
+use yw_domain::item::{ExternalRef, ItemKey, ItemStatus, Priority, Severity, SimilarAnswer, Title};
 use yw_domain::message::{Body, Importance, Subject};
 use yw_domain::radar::BranchName;
 use yw_domain::report::{FeedbackReason, RefusalId};
@@ -27,8 +28,15 @@ use crate::commands::work::branch::NamedBranch;
 use crate::failure::{Failure, sentence};
 
 mod notify;
+mod tracker;
+mod work_items;
 
 pub use notify::{NotifyInput, NotifyRequest};
+pub use tracker::{TrackerInput, TrackerRequest, TrackerTokenInput, TrackerTokenRequest};
+pub use work_items::{
+    DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
+    NoteInput, PageInput, Place, StageInput, Wait,
+};
 
 /// A work item: its local id or its reference.
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -92,18 +100,60 @@ impl From<StatusInput> for ItemStatus {
 pub struct ItemsInput {
     /// Only the items in this state.
     pub status: Option<StatusInput>,
+    /// Only the items at one of these stages: open, claimed, in_review, ready_for_qa, closed.
+    pub stage: Option<Vec<String>>,
     /// Only the items you hold.
     pub mine: Option<bool>,
+    /// Only the items this member holds, by handle.
+    pub holder: Option<String>,
+    /// true: only the items whose issue is published in the project's tracker; false: only the
+    /// others.
+    pub published: Option<bool>,
+    /// How many items the page holds, 1 to 100; 20 unless given.
+    pub limit: Option<usize>,
+    /// The `next` cursor the page before answered; leave it out for the first page.
+    pub cursor: Option<String>,
 }
 
 impl ItemsInput {
-    /// The filter, `me` being the caller's handle.
-    pub fn filter(&self, me: &Handle) -> ItemFilter {
-        ItemFilter {
+    /// The query, `me` being the caller's handle.
+    ///
+    /// # Errors
+    /// A [`Failure`] naming the field at fault.
+    pub fn query(self, me: &Handle) -> Result<ItemsQuery, Failure> {
+        let holder = if self.mine.unwrap_or(false) {
+            Some(me.clone())
+        } else {
+            self.holder
+                .as_deref()
+                .map(|text| {
+                    Handle::parse(text).map_err(|error| invalid("holder", &error.to_string()))
+                })
+                .transpose()?
+        };
+        let stage = self
+            .stage
+            .as_deref()
+            .map(|names| work_items::stages("stage", names))
+            .transpose()?
+            .filter(|stages| !stages.is_empty())
+            .map(|stages| {
+                stages
+                    .iter()
+                    .map(|stage| stage.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            });
+        Ok(ItemsQuery {
             status: self.status.map(Into::into),
-            holder: self.mine.unwrap_or(false).then(|| me.clone()),
-            external_ref: None,
-        }
+            stage,
+            holder,
+            published: self.published,
+            page: PageRequest {
+                limit: self.limit,
+                cursor: self.cursor,
+            },
+        })
     }
 }
 
@@ -111,32 +161,126 @@ impl ItemsInput {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewInput {
-    /// The reference in the outside tracker, `scheme:value` (`gh:acme/api#42`).
-    #[serde(rename = "ref")]
-    pub reference: String,
+    /// The reference in the outside tracker, `scheme:value` (`gh:acme/api#42`); leave it out for
+    /// a local item.
+    #[serde(rename = "ref", default)]
+    pub reference: Option<String>,
     /// The title, up to 200 characters.
     pub title: String,
+    /// What the item is about, in a few sentences (up to 600 characters).
+    #[serde(default)]
+    pub summary: Option<String>,
+    /// The severity, S1 to S4.
+    #[serde(default)]
+    pub severity: Option<String>,
+    /// The module, one the project's settings list.
+    #[serde(default)]
+    pub module: Option<String>,
+    /// The environment, one the project's settings list.
+    #[serde(default)]
+    pub environment: Option<String>,
+    /// The work type, one the project's settings list.
+    #[serde(default)]
+    pub work_type: Option<String>,
+    /// The priority: 0 to 4, lower is sooner.
+    #[serde(default)]
+    pub priority: Option<u8>,
+    /// The repository it belongs to, one the project lists: its id (`api`) or its remote's path
+    /// (`acme/api`).
+    #[serde(default)]
+    pub repo: Option<String>,
+    /// Publish it in the tracker at once.
+    #[serde(default)]
+    pub publish: bool,
+    /// How the new work relates to each open item a first call listed as similar.
+    #[serde(default)]
+    pub answers: Vec<SimilarAnswerInput>,
+}
+
+/// How a new item relates to one open item found similar to it.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SimilarAnswerInput {
+    /// The open item: its local id or its reference.
+    pub item: ItemKeyInput,
+    /// `same` (nothing is created; the answer is that item), `follow_up`, `sibling`, `twin` or
+    /// `differs` (other work; it is not asked about again).
+    pub kind: String,
 }
 
 impl NewInput {
-    /// The item to create.
+    /// The item to create, without the answers, whose items are named by keys.
     ///
     /// # Errors
     /// A [`Failure`] naming the field at fault.
     pub fn item(&self) -> Result<NewItem, Failure> {
-        let reference = ExternalRef::parse(self.reference.trim()).map_err(|error| {
-            invalid(
-                "ref",
-                &format!("'{}' is not a reference ({error}); write it as scheme:value, such as gh:acme/api#42", self.reference),
-            )
-        })?;
+        let reference = self
+            .reference
+            .as_deref()
+            .map(|text| {
+                ExternalRef::parse(text.trim()).map_err(|error| {
+                    invalid(
+                        "ref",
+                        &format!("'{text}' is not a reference ({error}); write it as scheme:value, such as gh:acme/api#42"),
+                    )
+                })
+            })
+            .transpose()?;
         let title = Title::parse(&self.title)
             .map_err(|error| invalid("title", &format!("the title is not valid ({error})")))?;
+        let severity = self
+            .severity
+            .as_deref()
+            .map(|text| {
+                Severity::parse(text.trim())
+                    .map_err(|error| invalid("severity", &error.to_string()))
+            })
+            .transpose()?;
+        let priority = self
+            .priority
+            .map(|number| {
+                Priority::new(number).map_err(|error| invalid("priority", &error.to_string()))
+            })
+            .transpose()?;
         Ok(NewItem {
-            external_ref: Some(reference),
-            title,
+            summary: self.summary.clone(),
+            severity,
+            module: self.module.clone(),
+            environment: self.environment.clone(),
+            work_type: self.work_type.clone(),
+            priority,
+            repo: self.repo.clone(),
+            publish: self.publish,
+            ..NewItem::new(reference, title)
         })
     }
+
+    /// The answers, each with the key of the open item it is about.
+    ///
+    /// # Errors
+    /// A [`Failure`] naming `answers` for an item that is not a key or a kind that is not an
+    /// answer.
+    pub fn answers(&self) -> Result<Vec<(SimilarAnswer, ItemKey)>, Failure> {
+        self.answers
+            .iter()
+            .map(|answer| {
+                let kind = SimilarAnswer::parse(answer.kind.trim())
+                    .map_err(|error| invalid("answers.kind", &error.to_string()))?;
+                Ok((kind, answer.item.key("answers.item")?))
+            })
+            .collect()
+    }
+}
+
+/// `yw_search`.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SearchInput {
+    /// The words to look for.
+    pub q: String,
+    /// How many items to answer, 1 to 10 (5 unless given).
+    #[serde(default)]
+    pub limit: Option<usize>,
 }
 
 /// `yw_claim`.
@@ -326,7 +470,7 @@ impl ReviewInput {
     }
 }
 
-/// `yw_release` and `yw_done`.
+/// `yw_release`, `yw_item` and `yw_publish`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KeyInput {
@@ -1092,25 +1236,34 @@ mod tests {
     }
 
     #[test]
-    fn items_filter_by_state_and_by_the_caller() {
+    fn items_filter_by_state_stages_and_the_caller() {
         let me: Handle = "alice".parse().unwrap();
-        let all = parse::<ItemsInput>(json!({})).filter(&me);
-        assert_eq!((all.status, all.holder), (None, None));
-        let mine = parse::<ItemsInput>(json!({"status": "claimed", "mine": true})).filter(&me);
+        let query = |input| parse::<ItemsInput>(input).query(&me);
+        let all = query(json!({})).unwrap();
+        assert_eq!((all.status, all.holder, all.stage), (None, None, None));
+        let mine = query(json!({"status": "claimed", "mine": true})).unwrap();
         assert_eq!(mine.status, Some(ItemStatus::Claimed));
         assert_eq!(mine.holder, Some(me.clone()));
-        let not_mine = parse::<ItemsInput>(json!({"mine": false})).filter(&me);
+        let not_mine = query(json!({"mine": false})).unwrap();
         assert_eq!(not_mine.holder, None);
         assert!(serde_json::from_value::<ItemsInput>(json!({"status": "finished"})).is_err());
+        let staged = query(json!({"stage": ["open", "ready_for_qa"]})).unwrap();
+        assert_eq!(staged.stage.as_deref(), Some("open,ready_for_qa"));
+        let waiting = query(json!({"stage": ["waiting"]})).unwrap_err();
+        assert!(waiting.message.contains("`stage`"), "{}", waiting.message);
     }
 
     #[test]
-    fn a_new_item_needs_a_reference_and_a_title() {
+    fn a_new_item_needs_a_title_and_a_reference_it_names_is_checked() {
         let item = parse::<NewInput>(json!({"ref": "gh:acme/api#7", "title": " Fix rounding "}))
             .item()
             .unwrap();
         assert_eq!(item.external_ref.unwrap().to_string(), "gh:acme/api#7");
         assert_eq!(item.title.to_string(), "Fix rounding");
+        let local = parse::<NewInput>(json!({"title": "Fix rounding"}))
+            .item()
+            .unwrap();
+        assert_eq!(local.external_ref, None);
         let bad_ref = parse::<NewInput>(json!({"ref": "nonsense", "title": "x"}))
             .item()
             .unwrap_err();

@@ -3,6 +3,8 @@
 mod ack;
 mod acks;
 mod add_dependency;
+mod add_note;
+mod apply_fact;
 mod apply_settings;
 mod ask_grant;
 mod authenticate;
@@ -17,18 +19,25 @@ mod create_item;
 mod create_member;
 mod delete_thread;
 mod deliver;
+mod drop_item;
 mod edit_check;
+mod edit_item;
 mod escalate;
 mod follow_events;
 mod force_release;
 mod get_item;
+mod give_evidence;
 mod give_feedback;
 mod grant;
 mod grant_endings;
 mod handover;
 mod heartbeat;
+mod hold_item;
 mod inbox;
 mod init_project;
+mod item_context;
+mod item_history;
+mod link_items;
 mod list_claims;
 mod list_completed;
 mod list_events;
@@ -38,17 +47,21 @@ mod list_threads;
 mod mark_read;
 mod mark_read_together;
 mod me;
+mod move_item;
 mod no_session;
 mod notify;
 mod on_behalf;
+mod open_queue;
 mod open_ui_session;
 mod operate_project;
 mod post_message;
 mod prune;
+mod publish_item;
 mod radar;
 mod read_stats;
 mod read_thread;
 mod readable;
+mod reader_pass;
 mod ready;
 mod register_session;
 mod release;
@@ -61,6 +74,7 @@ mod revoke_grant;
 mod revoke_token;
 mod rotate_token;
 mod sent_status;
+mod set_stage;
 mod slots;
 mod start_thread;
 mod status;
@@ -68,6 +82,12 @@ mod take_over;
 mod tick_claims;
 mod tick_grants;
 mod tick_overlaps;
+mod tracker_actions;
+mod tracker_comment;
+mod tracker_forge;
+mod tracker_ingest;
+mod tracker_tokens;
+mod tracker_worker;
 mod unacked;
 mod upsert_items;
 mod wide_asks;
@@ -77,44 +97,65 @@ mod writing;
 #[cfg(test)]
 pub(crate) mod testing;
 
+pub use crate::publishing::IssueState;
 pub use ack::{AckMessage, Acknowledged};
 pub use add_dependency::{AddDependency, DependencyChange, DependencyInput};
+pub use add_note::{AddNote, AddNoteInput, NoteMade};
+pub use apply_fact::{ApplyFact, DeploymentFact, FactApplied};
 pub use apply_settings::{AppliedSettings, ApplySettings};
 pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, GrantedByDibs};
 pub use authenticate::Authenticate;
-pub use claim_item::{ClaimItem, ClaimItemInput, ClaimMade, PendingNote, WideInput, WideNote};
+pub use claim_item::{
+    ClaimItem, ClaimItemInput, ClaimMade, MOST_SIMILAR_CLOSED, PendingNote, SimilarClosed,
+    WideInput, WideNote,
+};
 pub use close_ui_session::CloseUiSession;
 pub use common::NewMember;
-pub use complete::Complete;
-pub use create_item::{CreateItem, CreateItemInput, CreatedItem};
+pub use complete::{Complete, CompleteInput};
+pub use create_item::{
+    Answered, CreateItem, CreateItemInput, CreateOutcome, CreatedItem, MOST_ASKED,
+    SimilarCandidate, SimilarityCheck,
+};
 pub use create_member::{CreateMember, CreateMemberInput, CreatedMember};
 pub use delete_thread::{DeleteThread, DeletedThread};
 pub use deliver::{ClaimDelivery, DeliveryAsk};
+pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
+pub use edit_item::{EditItem, EditItemInput, EditedItem};
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
 pub use force_release::ForceRelease;
 pub use get_item::{GetItem, ItemView};
+pub use give_evidence::{EvidenceTaken, GiveEvidence, GiveEvidenceInput};
 pub use give_feedback::{FeedbackAbout, FeedbackInput, GiveFeedback};
 pub use grant::{Grant, GrantInput, GrantResult};
 pub use handover::{
     HandedOver, HandoverSweep, NarrowClaim, NarrowClaimInput, NarrowedClaim, TickHandovers,
 };
 pub use heartbeat::{Heartbeat, HeartbeatOutcome};
+pub use hold_item::{
+    HoldAsk, HoldItem, HoldItemInput, HoldMade, LiftHold, LiftHoldInput, LiftedHold,
+};
 pub use inbox::{
     DELIVERABLE_FOR, DeliverableMessage, Inbox, InboxQuery, InboxView, MAX_DELIVERABLE,
     MAX_GRANT_ASKS, PendingGrantAsk, PendingOffer, UnreadConversations,
 };
 pub use init_project::{InitProject, InitProjectInput, InitializedProject};
+pub use item_context::{
+    EVIDENCE_HEAD, EvidenceExcerpt, GetItemContext, ItemContext, ItemContextInput, NamedNote,
+};
+pub use item_history::{HistoryPage, ItemHistory};
+pub use link_items::{LinkItems, LinkItemsInput, LinkMade};
 pub use list_claims::ListClaims;
 pub use list_completed::{CompletedItem, ListCompleted, MAX_COMPLETED};
 pub use list_events::{EventCursor, EventPage, ListEvents, MAX_PAGE};
-pub use list_items::{ItemQuery, ListItems};
+pub use list_items::{ItemListQuery, ItemQuery, ItemsPage, ListItems, ListedItem};
 pub use list_members::ListMembers;
 pub use list_threads::ListThreads;
 pub use mark_read::MarkRead;
 pub use mark_read_together::{MarkReadTogether, ReadTogether};
 pub use me::{Me, MeView};
+pub use move_item::{MoveItem, MoveItemInput, MoveTo, MovedItem};
 pub use no_session::{AT_WORK_WITHIN, NoSessionAtWork};
 pub use notify::{
     CODE_RESEND_AFTER, ChannelSet, ChannelStanding, ChannelView, ConfirmedChannel, GROUPS_PER_PASS,
@@ -125,12 +166,14 @@ pub use open_ui_session::{OpenUiSession, OpenedUiSession, UI_SESSION_LIFETIME};
 pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
 pub use prune::{NOTIFICATIONS_KEPT, Prune, PruneReport};
+pub use publish_item::{PublishItem, PublishOutcome, PublishedItem};
 pub use radar::{
     FootprintInput, FootprintRecorded, FromCheckout, NamedOverlap, OnBranch, RecordFootprint,
 };
 pub use read_stats::{MAX_STATS_EVENTS, ReadStats, StatsView};
 pub use read_thread::{ReadThread, RecipientAck, ThreadView};
-pub use ready::{ExcludedEntry, NamedNotReady, Ready, ReadyEntry, ReadyView};
+pub use reader_pass::PassesReport;
+pub use ready::{ExcludedEntry, NamedNotReady, Ready, ReadyEntry, ReadyPage, ReadyView};
 pub use register_session::{RegisterSession, RegisterSessionInput};
 pub use release::Release;
 pub use remove_dependency::RemoveDependency;
@@ -145,6 +188,7 @@ pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;
 pub use rotate_token::{RotateToken, RotatedToken};
 pub use sent_status::{RecipientStatus, SentStatus, SentStatusView};
+pub use set_stage::{SetStage, SetStageInput, StageSet};
 pub use slots::{
     EndedHold, ForceReleaseSlot, ForceReleaseSlotInput, ForcedHold, HoldMode, LeaveSlotQueue,
     NamedHold, NamedOffer, NamedWaiter, ReleaseSlot, ReleaseSlotInput, RunFinishedInput, SlotLine,
@@ -157,6 +201,18 @@ pub use take_over::{TakeOver, TakeOverInput, TakenOverClaim};
 pub use tick_claims::{ClaimSweep, TickClaims};
 pub use tick_grants::{GrantSweep, TickGrants};
 pub use tick_overlaps::{OverlapSweep, TickOverlaps};
+pub use tracker_actions::{
+    ActionLine, CancelTrackerAction, PassEnded, RetryTrackerAction, TrackerStatus,
+    TrackerStatusReport,
+};
+pub use tracker_comment::{FileTrackerComment, FiledComment, TrackerCommentInput};
+pub use tracker_forge::TrackerForgePass;
+pub use tracker_ingest::TrackerIngestPass;
+pub use tracker_tokens::{
+    ClearTrackerToken, ListTrackerTokens, ReadTrackerToken, SetTrackerToken, StoredCredentials,
+    TokenLine, TokenState, TokenStatus,
+};
+pub use tracker_worker::{TrackerWorker, WorkerReport};
 pub use unacked::{Unacked, UnackedMessage};
 pub use upsert_items::{UpsertItems, UpsertReport};
 pub use wide_asks::Announced;
@@ -189,8 +245,32 @@ pub struct UseCases {
     pub list_completed: ListCompleted,
     /// See [`GetItem`].
     pub get_item: GetItem,
+    /// See [`GetItemContext`].
+    pub item_context: GetItemContext,
+    /// See [`ItemHistory`].
+    pub item_history: ItemHistory,
     /// See [`UpsertItems`].
     pub upsert_items: UpsertItems,
+    /// See [`EditItem`].
+    pub edit_item: EditItem,
+    /// See [`MoveItem`].
+    pub move_item: MoveItem,
+    /// See [`HoldItem`].
+    pub hold_item: HoldItem,
+    /// See [`LiftHold`].
+    pub lift_hold: LiftHold,
+    /// See [`AddNote`].
+    pub add_note: AddNote,
+    /// See [`LinkItems`].
+    pub link_items: LinkItems,
+    /// See [`DropItem`].
+    pub drop_item: DropItem,
+    /// See [`PublishItem`].
+    pub publish_item: PublishItem,
+    /// See [`SetStage`].
+    pub set_stage: SetStage,
+    /// See [`ApplyFact`].
+    pub apply_fact: ApplyFact,
     /// See [`Ready`].
     pub ready: Ready,
     /// See [`AddDependency`].
@@ -207,6 +287,8 @@ pub struct UseCases {
     pub narrow_claim: NarrowClaim,
     /// See [`Complete`].
     pub complete: Complete,
+    /// See [`GiveEvidence`].
+    pub give_evidence: GiveEvidence,
     /// See [`StartReview`].
     pub start_review: StartReview,
     /// See [`DropPr`].
@@ -275,6 +357,14 @@ pub struct UseCases {
     pub rotate_token: RotateToken,
     /// See [`RemoveMember`].
     pub remove_member: RemoveMember,
+    /// See [`SetTrackerToken`].
+    pub set_tracker_token: SetTrackerToken,
+    /// See [`ClearTrackerToken`].
+    pub clear_tracker_token: ClearTrackerToken,
+    /// See [`ReadTrackerToken`].
+    pub tracker_token_status: ReadTrackerToken,
+    /// See [`ListTrackerTokens`].
+    pub list_tracker_tokens: ListTrackerTokens,
     /// See [`DeleteThread`].
     pub delete_thread: DeleteThread,
     /// See [`Prune`].
@@ -327,6 +417,20 @@ pub struct UseCases {
     pub tick_handovers: TickHandovers,
     /// See [`TickClaims`].
     pub tick_claims: TickClaims,
+    /// See [`TrackerWorker`].
+    pub tracker_worker: TrackerWorker,
+    /// See [`TrackerIngestPass`].
+    pub tracker_ingest: TrackerIngestPass,
+    /// See [`TrackerForgePass`].
+    pub tracker_forge: TrackerForgePass,
+    /// See [`FileTrackerComment`].
+    pub file_tracker_comment: FileTrackerComment,
+    /// See [`TrackerStatus`].
+    pub tracker_status: TrackerStatus,
+    /// See [`RetryTrackerAction`].
+    pub retry_tracker_action: RetryTrackerAction,
+    /// See [`CancelTrackerAction`].
+    pub cancel_tracker_action: CancelTrackerAction,
     /// See [`TickGrants`].
     pub tick_grants: TickGrants,
     /// See [`TickOverlaps`].
@@ -354,7 +458,19 @@ impl UseCases {
             list_items: ListItems::new(deps),
             list_completed: ListCompleted::new(deps),
             get_item: GetItem::new(deps),
+            item_context: GetItemContext::new(deps),
+            item_history: ItemHistory::new(deps),
             upsert_items: UpsertItems::new(deps),
+            edit_item: EditItem::new(deps),
+            move_item: MoveItem::new(deps),
+            hold_item: HoldItem::new(deps),
+            lift_hold: LiftHold::new(deps),
+            add_note: AddNote::new(deps),
+            link_items: LinkItems::new(deps),
+            drop_item: DropItem::new(deps),
+            publish_item: PublishItem::new(deps),
+            set_stage: SetStage::new(deps),
+            apply_fact: ApplyFact::new(deps),
             ready: Ready::new(deps),
             add_dependency: AddDependency::new(deps),
             remove_dependency: RemoveDependency::new(deps),
@@ -363,6 +479,7 @@ impl UseCases {
             release: Release::new(deps),
             narrow_claim: NarrowClaim::new(deps),
             complete: Complete::new(deps),
+            give_evidence: GiveEvidence::new(deps),
             start_review: StartReview::new(deps),
             drop_pr: DropPr::new(deps),
             report_pr: ReportPr::new(deps),
@@ -397,6 +514,10 @@ impl UseCases {
             create_member: CreateMember::new(deps),
             rotate_token: RotateToken::new(deps),
             remove_member: RemoveMember::new(deps),
+            set_tracker_token: SetTrackerToken::new(deps),
+            clear_tracker_token: ClearTrackerToken::new(deps),
+            tracker_token_status: ReadTrackerToken::new(deps),
+            list_tracker_tokens: ListTrackerTokens::new(deps),
             delete_thread: DeleteThread::new(deps),
             prune: Prune::new(deps),
             revoke_token: RevokeToken::new(deps),
@@ -423,6 +544,13 @@ impl UseCases {
             tick_worktrees: TickWorktrees::new(deps),
             tick_handovers: TickHandovers::new(deps),
             tick_claims: TickClaims::new(deps),
+            tracker_worker: TrackerWorker::new(deps),
+            tracker_ingest: TrackerIngestPass::new(deps),
+            tracker_forge: TrackerForgePass::new(deps),
+            file_tracker_comment: FileTrackerComment::new(deps),
+            tracker_status: TrackerStatus::new(deps),
+            retry_tracker_action: RetryTrackerAction::new(deps),
+            cancel_tracker_action: CancelTrackerAction::new(deps),
             tick_grants: TickGrants::new(deps),
             tick_overlaps: TickOverlaps::new(deps),
             manage_channels: ManageChannels::new(deps),
@@ -443,6 +571,7 @@ mod integration_refusals {
     use super::testing::Env;
     use super::*;
     use crate::AppError;
+    use crate::tracker_token::TrackerToken;
 
     #[tokio::test]
     async fn an_integration_is_refused_what_only_a_person_does() {
@@ -521,6 +650,15 @@ mod integration_refusals {
                 .execute(bot, MessageId(9_999))
                 .await
                 .map(|_| ()),
+            app.set_tracker_token
+                .execute(
+                    bot,
+                    TrackerToken::parse("ghp_madeUpToken0000000000000000000000007").unwrap(),
+                )
+                .await
+                .map(|_| ()),
+            app.clear_tracker_token.execute(bot).await.map(|_| ()),
+            app.tracker_token_status.execute(bot).await.map(|_| ()),
         ];
         for (n, refusal) in refusals.into_iter().enumerate() {
             assert_eq!(refusal.unwrap_err().code(), "forbidden", "case {n}");

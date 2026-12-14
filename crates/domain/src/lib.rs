@@ -6,6 +6,7 @@
 
 pub mod area;
 pub mod claim;
+pub mod commit;
 pub mod config_names;
 pub mod delivery;
 pub mod dependency;
@@ -43,8 +44,15 @@ pub mod settings;
 pub mod slot;
 mod text;
 pub mod text_refs;
+pub mod tracker;
 pub mod wide;
 pub mod worktree;
 
 #[cfg(test)]
 mod testing;
+
+#[cfg(test)]
+mod commit_tests;
+
+#[cfg(test)]
+mod retention_tests;

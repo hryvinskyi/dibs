@@ -285,10 +285,10 @@ async fn a_project_whose_settings_do_not_parse_fails_alone() {
     let gadget = CreateItem::new(&env.deps)
         .execute(
             &carol,
-            CreateItemInput {
-                external_ref: Some(ExternalRef::parse("gh:acme/gadgets#1").unwrap()),
-                title: Title::parse("Gadget work").unwrap(),
-            },
+            CreateItemInput::new(
+                Some(ExternalRef::parse("gh:acme/gadgets#1").unwrap()),
+                Title::parse("Gadget work").unwrap(),
+            ),
         )
         .await
         .unwrap()
@@ -585,8 +585,9 @@ async fn a_debt_claims_idle_area_moves_to_the_feature_claim_waiting_for_it() {
 async fn footprint_of(env: &Env, item: ItemId, paths: &[&str]) {
     use crate::use_cases::testing::in_checkout;
     use crate::use_cases::{FootprintInput, FootprintRecorded, Heartbeat, RecordFootprint};
+    use yw_domain::commit::CommitSha;
     use yw_domain::paths::RelPath;
-    use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+    use yw_domain::radar::{BranchName, FootprintBase};
 
     Heartbeat::new(&env.deps)
         .execute(

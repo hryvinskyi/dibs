@@ -31,23 +31,25 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use tokio::runtime::Runtime;
 
-use yw_app::fakes::Fakes;
-use yw_app::ports::{Clock, PublicUrl};
+use yw_app::fakes::{Fakes, ScriptedVerifier};
+use yw_app::ports::{Clock, Meaning, PublicUrl, TokenTools, TrackerOff, TrackerTokens};
 use yw_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
     InitProjectInput, LinkReport, NewMember, NotifySweep, SendReport, StartThreadInput, UseCases,
 };
 use yw_app::{Actor, Dependencies};
+use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::member::{DisplayName, Role};
 use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 use yw_domain::paths::RelPath;
 use yw_domain::project::ProjectSlug;
-use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+use yw_domain::radar::{BranchName, FootprintBase};
 use yw_domain::settings::SettingsDocument;
 use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
+use yw_search::{SearchItems, StoredSimilarity};
 use yw_server::adapters::BroadcastNotifier;
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
@@ -55,6 +57,7 @@ use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
 use yw_server::versions::ClientVersions;
 use yw_store_sqlite::SqliteStore;
+use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
 
 pub use yw_fake_endpoints::Mail;
 
@@ -206,18 +209,21 @@ pub struct TestServer {
     runtime: Runtime,
     fakes: Fakes,
     app: Arc<UseCases>,
+    search: Arc<SearchItems>,
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
     shutdown: Mutex<Arc<Shutdown>>,
     address: SocketAddr,
     traffic: Arc<Traffic>,
     endpoints: Option<Endpoints>,
+    verifier: Option<Arc<ScriptedVerifier>>,
     _dir: TempDir,
 }
 
 /// What one listener serves: the router over the use cases, with its own shutdown.
 struct Listening {
     app: Arc<UseCases>,
+    search: Arc<SearchItems>,
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
     fakes: Fakes,
@@ -242,7 +248,7 @@ impl Listening {
             versions: self.versions,
             ..HttpOptions::default()
         };
-        let service = router(self.app, streams, options)
+        let service = router(self.app, self.search, streams, options)
             .layer(middleware::from_fn_with_state(self.traffic, record))
             .into_make_service_with_connect_info::<SocketAddr>();
         let mut stop = shutdown.signal();
@@ -261,7 +267,7 @@ impl TestServer {
     /// # Errors
     /// When the runtime, the database or the port cannot be set up.
     pub fn start() -> Setup<Self> {
-        Self::serving(ClientVersions::default(), None)
+        Self::serving(ClientVersions::default(), None, None)
     }
 
     /// Starts a server, as [`start`](Self::start) does, whose members can be told through Slack,
@@ -274,7 +280,7 @@ impl TestServer {
     /// # Errors
     /// When a stand-in, the runtime, the database or the port cannot be set up.
     pub fn with_channels() -> Setup<Self> {
-        Self::serving(ClientVersions::default(), Some(Endpoints::start()?))
+        Self::serving(ClientVersions::default(), Some(Endpoints::start()?), None)
     }
 
     /// Starts a server that serves `yw` clients from `min` on and recommends `latest`, each a
@@ -290,11 +296,64 @@ impl TestServer {
         };
         let versions = ClientVersions::new(parse(min)?, parse(latest)?)
             .map_err(failed("the client versions"))?;
-        Self::serving(versions, None)
+        Self::serving(versions, None, None)
     }
 
-    fn serving(versions: ClientVersions, endpoints: Option<Endpoints>) -> Setup<Self> {
+    /// Starts a server, as [`start`](Self::start) does, that keeps its members' tracker tokens,
+    /// encrypted under a key of its own, and checks each with a stand-in for GitHub that refuses
+    /// every token until [`accept_tracker_token`](Self::accept_tracker_token) names it.
+    ///
+    /// # Errors
+    /// When the runtime, the database or the port cannot be set up.
+    pub fn with_tracker() -> Setup<Self> {
+        Self::serving(
+            ClientVersions::default(),
+            None,
+            Some(Arc::new(ScriptedVerifier::default())),
+        )
+    }
+
+    /// Has the stand-in for GitHub accept `token` as signing in as `login` with these `scopes`
+    /// (`None`: it reports none, as for a fine-grained token).
+    ///
+    /// # Errors
+    /// When the server was not started [with a tracker](Self::with_tracker).
+    pub fn accept_tracker_token(
+        &self,
+        token: &str,
+        login: &str,
+        scopes: Option<&[&str]>,
+    ) -> Setup<()> {
+        let verifier = self
+            .verifier
+            .as_ref()
+            .ok_or_else(|| SetupError("this server keeps no tracker tokens".to_owned()))?;
+        verifier.accepts(token, login, scopes);
+        Ok(())
+    }
+
+    /// Has the stand-in for GitHub's writes and boards take `token` as signing in as `login`; it
+    /// refuses every token it was not told about.
+    pub fn tracker_signs_in(&self, token: &str, login: &str) {
+        self.fakes.tracker.signs_in(token, login);
+    }
+
+    fn serving(
+        versions: ClientVersions,
+        endpoints: Option<Endpoints>,
+        verifier: Option<Arc<ScriptedVerifier>>,
+    ) -> Setup<Self> {
         let config = endpoints.as_ref().map(Endpoints::config).transpose()?;
+        let tracker_tokens = match &verifier {
+            Some(verifier) => TrackerTokens::On(TokenTools {
+                sealer: Arc::new(XChaChaSealer::new(
+                    TokenKey::from_bytes(&[42; 32]).map_err(failed("the token key"))?,
+                    Arc::new(OsNonces),
+                )),
+                verifier: verifier.clone(),
+            }),
+            None => TrackerTokens::Off(TrackerOff::NoKey),
+        };
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -305,7 +364,7 @@ impl TestServer {
         let path = dir.path().join("yw.db");
         let traffic = Arc::new(Traffic::default());
         let logged = traffic.clone();
-        let (app, notifier, shutdown, address) = runtime.block_on(async {
+        let (app, search, notifier, shutdown, address) = runtime.block_on(async {
             let result: Setup<_> = async {
                 let store = Arc::new(
                     SqliteStore::open(&path)
@@ -315,12 +374,15 @@ impl TestServer {
                 let notifier = Arc::new(BroadcastNotifier::new(64));
                 let notify =
                     notify_parts(config.as_ref()).map_err(failed("the notification channels"))?;
+                let search = Arc::new(SearchItems::new(store.clone(), Meaning::Off));
                 let deps = Dependencies {
+                    similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
                     store,
                     notifier: notifier.clone(),
                     channels: notify.channels,
                     link_inbox: notify.link_inbox,
                     public_url: notify.public_url,
+                    tracker_tokens,
                     ..fakes.dependencies()
                 };
                 let app = Arc::new(UseCases::new(&deps));
@@ -330,13 +392,14 @@ impl TestServer {
                 let address = listener.local_addr().map_err(failed("the bound address"))?;
                 let shutdown = Listening {
                     app: app.clone(),
+                    search: search.clone(),
                     notifier: notifier.clone(),
                     versions: versions.clone(),
                     fakes: fakes.clone(),
                     traffic: logged,
                 }
                 .serve(listener);
-                Ok((app, notifier, shutdown, address))
+                Ok((app, search, notifier, shutdown, address))
             }
             .await;
             result
@@ -345,12 +408,14 @@ impl TestServer {
             runtime,
             fakes,
             app,
+            search,
             notifier,
             versions,
             shutdown: Mutex::new(shutdown),
             address,
             traffic,
             endpoints,
+            verifier,
             _dir: dir,
         })
     }
@@ -514,6 +579,7 @@ impl TestServer {
         let _entered = self.runtime.enter();
         let shutdown = Listening {
             app: self.app.clone(),
+            search: self.search.clone(),
             notifier: self.notifier.clone(),
             versions: self.versions.clone(),
             fakes: self.fakes.clone(),

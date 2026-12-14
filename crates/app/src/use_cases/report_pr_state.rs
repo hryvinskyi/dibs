@@ -7,12 +7,14 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::radar::{BranchName, BranchSource};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::PrRef;
+use yw_domain::settings::ProjectSettings;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::use_cases::radar::Radar;
+use crate::use_cases::tracker_forge::outside_forge_refused;
 use crate::work::Work;
 
 mod conflict;
@@ -71,20 +73,48 @@ impl ReportPrState {
     /// Records the report; answers whether it appended a `PrStateReported` event.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] for anyone but an admin or the importer; [`AppError::Store`] when the
-    /// store fails.
+    /// [`AppError::Forbidden`] for anyone but an admin or the importer;
+    /// [`TrackerRefused::OwnsForge`] while the project's tracker reads its pull requests itself;
+    /// [`AppError::Store`] when the store fails.
+    ///
+    /// [`TrackerRefused::OwnsForge`]: crate::error::TrackerRefused::OwnsForge
     pub async fn execute(&self, actor: &Actor, report: PrStateReport) -> Result<bool, AppError> {
         actor.require_import()?;
+        let mut work = Work::begin_for(&*self.store, actor).await?;
+        let settings = match work.project_settings(&self.hot_rules).await {
+            Ok(settings) => Some(settings),
+            Err(AppError::StoredSettings(_)) => None,
+            Err(error) => return Err(error),
+        };
+        if let Some(settings) = &settings {
+            outside_forge_refused(settings)?;
+        }
+        let told = self.apply(&mut work, settings.as_ref(), report).await?;
+        work.commit(&*self.notifier).await?;
+        Ok(told)
+    }
+
+    /// Records the report in `work`, over a project whose settings are `settings` (`None` while
+    /// its stored settings do not parse), leaving the commit to the caller; answers whether it
+    /// appended a `PrStateReported` event.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn apply(
+        &self,
+        work: &mut Work,
+        settings: Option<&ProjectSettings>,
+        report: PrStateReport,
+    ) -> Result<bool, AppError> {
         let now = self.clock.now();
+        let project = work.project_id();
         let PrStateReport {
             pr,
             mergeable,
             head,
         } = report;
-        let mut work = Work::begin_for(&*self.store, actor).await?;
-        let kept = work.pr_mergeable(actor.project, &pr).await?;
-        work.save_pr_mergeable(actor.project, &pr, mergeable, now)
-            .await?;
+        let kept = work.pr_mergeable(project, &pr).await?;
+        work.save_pr_mergeable(project, &pr, mergeable, now).await?;
         let told = kept != Some(mergeable) && (!mergeable || kept == Some(false));
         if told {
             work.record(
@@ -98,25 +128,14 @@ impl ReportPrState {
         }
         let conflict = told && !mergeable;
         let claims = if head.is_some() || conflict {
-            work.claims(actor.project).await?
+            work.claims(project).await?
         } else {
             Vec::new()
         };
         let recording = claims.iter().find(|claim| claim.state.records(&pr));
-        let settings = if head.is_some() || (conflict && recording.is_some()) {
-            match work.project_settings(&self.hot_rules).await {
-                Ok(settings) => Some(settings),
-                Err(AppError::StoredSettings(_)) => None,
-                Err(error) => return Err(error),
-            }
-        } else {
-            None
-        };
-        let repo = settings
-            .as_ref()
-            .and_then(|settings| settings.repo_of_pr(&pr));
+        let repo = settings.and_then(|settings| settings.repo_of_pr(&pr));
         if let (Some(head), Some(settings), Some(repo), Some(claim)) =
-            (&head, &settings, repo, recording)
+            (&head, settings, repo, recording)
         {
             Radar {
                 ids: &*self.ids,
@@ -125,7 +144,7 @@ impl ReportPrState {
                 now,
             }
             .record_branch(
-                &mut work,
+                work,
                 claim,
                 &repo.id,
                 head,
@@ -139,10 +158,9 @@ impl ReportPrState {
                 schemes: &self.ref_schemes,
                 now,
             }
-            .tell(&mut work, claim, &pr, repo)
+            .tell(work, claim, &pr, repo)
             .await?;
         }
-        work.commit(&*self.notifier).await?;
         Ok(told)
     }
 }

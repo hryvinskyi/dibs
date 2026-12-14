@@ -16,9 +16,23 @@ use yw_domain::config_names::Ignored;
 use crate::client_ip::{Cidr, ProxyTrust};
 use crate::versions::ClientVersions;
 
+mod embed;
 mod notify;
 
+#[cfg(test)]
+mod embed_tests;
+
+#[cfg(test)]
+mod github_tests;
+
+#[cfg(test)]
+mod token_key_tests;
+
+pub use embed::EmbedConfig;
 pub use notify::{DEFAULT_SMTP_PORT, NotifyConfig, SlackConfig, TelegramConfig};
+
+/// The base address of GitHub's API when `YW_GITHUB_API_URL` is not set.
+pub const DEFAULT_GITHUB_API: &str = "https://api.github.com";
 
 /// The address the server listens on when `YW_LISTEN` is not set.
 pub const DEFAULT_LISTEN: &str = "0.0.0.0:8080";
@@ -62,6 +76,14 @@ pub struct Config {
     /// The outside channels members are told through, when any is configured
     /// (`YW_PUBLIC_URL`, `YW_SLACK_*`, `YW_TELEGRAM_*`, `YW_SMTP_*`).
     pub notify: Option<NotifyConfig>,
+    /// The local embedding model items are matched by meaning with, when it is configured
+    /// (`YW_EMBED_MODEL_DIR`, `YW_EMBED_THREADS`).
+    pub embed: Option<EmbedConfig>,
+    /// The file of the key members' tracker tokens are encrypted under, when the server keeps
+    /// them (`YW_TOKEN_KEY_FILE`).
+    pub token_key: Option<PathBuf>,
+    /// The base address of GitHub's API, without a trailing slash (`YW_GITHUB_API_URL`).
+    pub github_api: String,
 }
 
 /// Where snapshots of the database are written, how often, and how many are kept.
@@ -190,6 +212,9 @@ impl Config {
         let snapshots = parse_snapshots(&get)?;
         let versions = parse_versions(&get)?;
         let notify = notify::parse_notify(&get)?;
+        let embed = embed::parse_embed(&get)?;
+        let token_key = get("YW_TOKEN_KEY_FILE").map(|text| PathBuf::from(text.trim()));
+        let github_api = parse_github_api(get("YW_GITHUB_API_URL"))?;
         Ok(Self {
             database,
             listen,
@@ -198,6 +223,31 @@ impl Config {
             snapshots,
             versions,
             notify,
+            embed,
+            token_key,
+            github_api,
+        })
+    }
+}
+
+/// The base address of GitHub's API: `text` without the blanks around it and its trailing
+/// slash, or GitHub's public API when it is not set.
+fn parse_github_api(text: Option<String>) -> Result<String, ConfigError> {
+    let Some(text) = text else {
+        return Ok(DEFAULT_GITHUB_API.to_owned());
+    };
+    let api = text.trim().trim_end_matches('/');
+    let uri = api.parse::<axum::http::Uri>().ok();
+    let web = uri.as_ref().is_some_and(|uri| {
+        matches!(uri.scheme_str(), Some("http" | "https")) && uri.authority().is_some()
+    });
+    if web {
+        Ok(api.to_owned())
+    } else {
+        Err(ConfigError::Invalid {
+            var: "YW_GITHUB_API_URL",
+            reason: "it is the http:// or https:// address of GitHub's API, such as https://api.github.com"
+                .to_owned(),
         })
     }
 }

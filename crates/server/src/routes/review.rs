@@ -368,7 +368,7 @@ pub async fn status(
         StatusCode::OK,
         &PrStatusAnswer {
             enabled: view.enabled,
-            context: view.context,
+            context: view.context.to_string(),
             state: view.state,
             description: view.description,
         },

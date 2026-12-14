@@ -20,9 +20,11 @@ hand unless they ask.
 ## Choosing what to do next
 
 When you need new work, take it from the ready list (`yw_ready`, or `yw ready`), soonest first: open items nobody
-holds, that nothing unfinished blocks, and whose likely areas no other member holds. Every other open item is listed
-with why it waits — blocked by which items, or which area is held by whom — so you can tell your person what is in the
-way rather than starting it anyway. An item whose claim went stale is ready too: when you need it, take it over yourself
+holds, that hold no hold, that nothing unfinished blocks, and whose likely areas no other member holds. Every other open
+item among them is listed with why it waits — held and why, blocked by which items, or which area is held by whom — so
+you can tell your person what is in the way rather than starting it anyway. The list comes 20 items at a time; `next`
+in the answer (or the `More:` line) is the cursor of the next page (`yw_ready` with `cursor`, or
+`yw ready --cursor <cursor>`). `yw_items` and `yw items` page the same way. An item whose claim went stale is ready too: when you need it, take it over yourself
 (see [Taking over](#taking-over)).
 
 A claim on an item that waits for unfinished work is made all the same, and yw names what it waits for: say so to
@@ -30,11 +32,64 @@ your person, and check with whoever works on those items before you build on the
 depends on another, record it (`yw dep add <item> --blocked-by <other>`), and remove it when it no longer holds
 (`yw dep rm`). yw refuses a dependency that would make two items wait for each other.
 
+## Read the item before you start
+
+Read the item before you work on it, and again before you hand it on: `yw_item` (or `yw item <item>`) gives its
+fields, summary, claim, holds, pull requests, links, the start of its evidence and its newest notes, within 8 KiB. When
+a list is cut short, its `…_left_out` count says so; `yw history <item>` shows every change, newest first.
+
+- **Write what you learn on the item.** Found the cause, decided an approach, hit a dead end: add a note (`yw_note`, or
+  `yw note <item> "<text>"`), so the next person or agent reads it in `yw_item` rather than in a chat that is gone. Keep
+  it on the item, not in a file or a message.
+- **Every change gives a reason.** Editing fields (`yw_edit`: severity, module, summary, …), moving the item in the
+  queue (`yw_move`), moving its stage (`yw_stage`), dropping it (`yw_drop`) and lifting a hold (`yw_lift`) each take
+  a reason in one line. Say why, not what: the history keeps the what. A module, environment or work type off the
+  project's lists is refused with the names allowed.
+- **Hold an item that cannot go on.** When it waits for something, hold it (`yw_hold`, or `yw hold <item> --text
+  "<why>"` with one of `--needs-person`, `--until-item <other> --reaches merged|deployed:<env>`, or
+  `--until-commit <repo>@<sha> --env <env>`), so it leaves the ready list until then. Waiting until another item is
+  *done* is a dependency, and yw records it as one. A hold that needs a person is lifted by a member with
+  `yw_lift`; the others lift themselves when what they wait for happens.
+- **Link what relates.** When you find that an item follows from, repeats or sits beside another, say so on the item
+  (`yw_link`, or `yw link <item> <other> <kind>`): `same` (the newer item is dropped into the older),
+  `follow_up`, `sibling`, `twin` (the same work in another repository), `found_at` or `differs` (other work that looks
+  alike). A pair is linked once for each kind.
+- **Say where the work stands.** A claimed item is at the stage `claimed`, `in_review` or `ready_for_qa`, and its
+  board row follows it. Move it to `ready_for_qa` when the work waits to be checked, or back to `claimed` when work
+  goes on (`yw_stage`, or `yw stage <item> <stage> --reason "<why>"`;
+  `if_stage`/`--if-stage` makes the move only from the stages you name, so a stale idea of where the item is does
+  nothing). A pull request you record with `yw_review` moves the item to `in_review` on its own, and moving it to
+  `ready_for_qa` hands every area of the claim on while the claim keeps the item.
+- **Drop an item nobody will do.** `yw_drop` with a reason. A claimed item is refused until its holder releases it, and
+  an item with an issue has its issue closed as not planned.
+- **Give evidence when you finish.** `yw_done` with `evidence` (or `yw done <item> --evidence <file>`): what you
+  checked, where and how. On an item done already, the same call adds the evidence. In a project that writes to GitHub,
+  the evidence is posted on the item's issue, and what closes the issue is the project's rule: by default completing the
+  claim does; a project can ask for evidence, and then `yw_done` without it leaves the issue open.
+
 ## Claim before the first edit
 
-- Find or create the work item (`yw_items`, `yw_new`), then claim it with the areas you expect to change
-  (`yw_claim`, or `yw claim <item> --area <area>`).
+- Find or create the work item (`yw_search` or `yw search "<words>"`, `yw_items`, `yw_new`), then claim it with the
+  areas you expect to change (`yw_claim`, or `yw claim <item> --area <area>`).
+- A new item without a tracker reference (`yw_new` with a `title`, or `yw new "<title>"`) is compared with the open
+  items first. When some look like it, nothing is created: the answer lists them (`details.similar` for `yw_new`),
+  and you say how your work relates to each — `same` (it exists already: nothing is created and you get that item),
+  `follow_up`, `sibling`, `twin` or `differs` (other work; yw never asks about that pair again). Read each one, then
+  send the same call again with `answers` (one `{item, kind}` for each), or run the command `yw new` prints
+  (`--same <item>`, `--follow-up <item>`, `--sibling <item>`, `--twin <item>`, `--differs <item>`). Every answer
+  but `same` is stored as a link of the new item.
+- A claim's answer lists, in `similar_closed`, done or dropped items like the one you claimed, with their pull
+  requests. Read them before you start: the work may have been done, or tried, before.
 - Claiming again renews your claim; it does not take a second one.
+- In a project that writes its items to GitHub, claiming an item that has no issue yet opens it first, under your own
+  GitHub token: the claim's answer names it in `issue`. Without a usable token the claim is refused with
+  `tracker_token_missing`; store one with `yw tracker token set` and claim again. While GitHub cannot be reached the
+  claim is refused with `tracker_unavailable`, and nothing is claimed: try again later. To publish an item without
+  claiming it, so others see it on the board, run `yw_publish` (or `yw publish <item>`): it answers the issue, or
+  `pending` while another request opens it. The rest of what your work writes to GitHub (the board row, published
+  notes, the evidence and close of a done item) is made shortly after, in the background; `yw_tracker` with action
+  `status` (or `yw tracker status`) says where those writes stand. A write `waiting_for_token` waits for your person
+  to run `yw tracker token set`; tell them, and never ask for the token.
 - Name the branch your work will be on when you claim: `yw_claim` with `branch`, or
   `yw claim <item> --branch <branch>`. Write it as `<repo>:<branch>` for another repository than your checkout's
   (`web:bob/42-refund-rounding`, the repository by its id or its remote's path); repeat `--branch` for each repository
@@ -273,10 +328,11 @@ overlaps that still stand, each with which claim lands first. Your own claims ne
 ## Release and done
 
 - `yw_release` when you stop working on an item without finishing it, so the item and its areas are free again.
-- `yw_done` when the work shipped without a pull request; a merge of the pull request you recorded completes the claim
-  for you.
+- `yw_done` when the work shipped without a pull request, with the evidence it is done; a merge of the pull request
+  you recorded completes the claim for you.
 - Work handed on to be checked is not done yet: give its areas up (`yw_narrow`) and keep the claim, so the files are
-  free and the work is still yours when it comes back. A project can let its tracker do this: when the next import
+  free and the work is still yours when it comes back. `yw_stage` with `ready_for_qa` does the same in one step: it
+  gives up every area the claim holds or waits for and keeps the claim and the item. A project can let its tracker do this: when the next import
   moves your ticket into a state the settings' `free_areas_at` lists (`Ready for QA`, say), yw gives up every area
   your claim holds or waits for, keeps the claim and the item, and tells you in that claim's conversation ("Handed on:
   …"), whether the claim is worked on or in review. Declare an area again (`yw_claim`, or
@@ -286,6 +342,10 @@ overlaps that still stand, each with which claim lands first. Your own claims ne
   claim; once the tracker reopens it, you can claim it again. A ticket that belongs to no importer's source, such as one
   only ever seen as another tracker's blocker, keeps your claim. A done item whose tracker still has it open can be
   claimed again, and the claim brings it back; one the tracker closed, or a local item, stays done.
+
+In a project that writes its items to GitHub, yw reads GitHub itself: the pull requests you recorded and the issue of an
+item are followed there, so a merge completes your claim, and an issue closed on GitHub completes it too, within a few
+minutes and with no importer or outside job.
 
 A claim stays live while its own work shows: an edit made under it (the server checks it, or the hooks report it with
 the next heartbeat they send in the background), a push of its branch, claiming it again, or a pull request it waits

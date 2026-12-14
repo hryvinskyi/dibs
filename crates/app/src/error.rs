@@ -9,21 +9,24 @@ use yw_domain::edit::EditCheckRefused;
 use yw_domain::escalation::EscalationRefused;
 use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
-use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
+use yw_domain::ids::{ActionId, EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{CreateRefused, ItemStatus};
+use yw_domain::item::{CreateRefused, ExternalRef, ItemError, ItemStatus};
+use yw_domain::member::ExternalLogin;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::{AreaLookupError, SettingsError};
 use yw_domain::slot::{BeatRefused, SlotRefused};
+use yw_domain::tracker::{ActionState, BoardMismatch, CommentKey, TrackerRepo};
 use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
 
 use crate::named::Refusal;
-use crate::ports::StoreError;
+use crate::ports::{SealError, SimilarityError, StoreError, TrackerOff};
 use crate::token::TokenPrefix;
+use crate::use_cases::SimilarCandidate;
 use yw_domain::project::ProjectSlug;
 
 /// What a request named that does not exist in the caller's project. A record of another project is
@@ -60,6 +63,9 @@ pub enum Missing {
     /// No branch of that name.
     #[error("'{0}' is not a branch")]
     Branch(String),
+    /// No write to the tracker of that id in the project.
+    #[error("there is no tracker action {0}")]
+    Action(ActionId),
 }
 
 /// A record that would duplicate one that exists.
@@ -71,6 +77,268 @@ pub enum Duplicate {
     /// A member of that handle exists in the project.
     #[error("the handle '{0}' is taken in this project")]
     Handle(Handle),
+}
+
+/// Why a member's token for the outside tracker was not stored, or cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TrackerTokenRefused {
+    /// The server keeps no tokens.
+    #[error(transparent)]
+    Off(#[from] TrackerOff),
+    /// GitHub refused the token.
+    #[error(
+        "GitHub refused this token, so nothing was stored; make a new one, or sign in again with gh auth login, and set it again"
+    )]
+    Refused,
+    /// GitHub could not be asked about the token.
+    #[error(
+        "yw could not reach GitHub to check this token, so nothing was stored; try again in a minute"
+    )]
+    Unavailable,
+    /// The token reports its scopes and lacks some yw needs.
+    #[error(
+        "this token lacks the {} yw needs, so nothing was stored; add {} with gh auth refresh -s {} and set the token again",
+        scopes_named(missing),
+        if missing.len() == 1 { "it" } else { "them" },
+        missing.join(",")
+    )]
+    ScopeMissing {
+        /// The scopes it lacks.
+        missing: Vec<&'static str>,
+    },
+    /// Another member of the project stores a token of the same login.
+    #[error(
+        "another member of this project stores a token that signs in to GitHub as {login}; each member stores a token of their own"
+    )]
+    LoginTaken {
+        /// The login.
+        login: ExternalLogin,
+    },
+    /// The token signs in as another login than the one the member is known by.
+    #[error(
+        "this token signs in to GitHub as {login}, but you are known here as {recorded}; set a token of {recorded}"
+    )]
+    LoginMismatch {
+        /// The login the token signs in as.
+        login: ExternalLogin,
+        /// The login the member is known by.
+        recorded: ExternalLogin,
+    },
+}
+
+impl TrackerTokenRefused {
+    /// The cause in a stable `snake_case` form.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Off(_) => "tracker_off",
+            Self::Refused => "token_refused",
+            Self::Unavailable => "tracker_unavailable",
+            Self::ScopeMissing { .. } => "token_scope_missing",
+            Self::LoginTaken { .. } => "token_login_taken",
+            Self::LoginMismatch { .. } => "token_login_mismatch",
+        }
+    }
+}
+
+/// Why an item was not published in the outside tracker, or tracker settings were not applied.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TrackerRefused {
+    /// The member whose token the write needs has no token yw can use.
+    #[error(
+        "this project writes to GitHub under each member's own token, and yw has no token of yours it can use, so nothing changed; store one with yw tracker token set"
+    )]
+    NoToken {
+        /// The member.
+        member: Handle,
+    },
+    /// GitHub refused the member's token as yw used it.
+    #[error(
+        "GitHub refused your token, so nothing changed; make a new one, or sign in again with gh auth login, and store it with yw tracker token set"
+    )]
+    TokenRefusedNow {
+        /// The member.
+        member: Handle,
+    },
+    /// The member the settings name to read the board has no token yw can use.
+    #[error(
+        "the reader {member} has no GitHub token yw can use, so the settings were not saved; {member} stores one with yw tracker token set, or the settings name another reader"
+    )]
+    ReaderWithoutToken {
+        /// The reader.
+        member: Handle,
+    },
+    /// The member the settings name to read the board is not a member of the project.
+    #[error(
+        "the reader {member} is not a member of this project, so the settings were not saved; name a member as the reader"
+    )]
+    ReaderUnknown {
+        /// The handle the settings name.
+        member: Handle,
+    },
+    /// GitHub asked yw to slow down for the member's token.
+    #[error(
+        "GitHub asked yw to slow down for your token, so nothing changed; try again after {}",
+        utc_time(*until)
+    )]
+    Paused {
+        /// When yw uses the token again.
+        until: time::OffsetDateTime,
+    },
+    /// The item's issue could not be opened.
+    #[error(
+        "yw could not open the item's issue on GitHub, so nothing changed; try again in a minute"
+    )]
+    CallFailed,
+    /// This server has no connection that writes to the tracker or reads its boards.
+    #[error(
+        "this server cannot write to GitHub or read its boards, so a project's tracker cannot be turned on; its operator connects it to GitHub first"
+    )]
+    NoConnection,
+    /// The board, or a repository the settings list, could not be read.
+    #[error(
+        "yw could not read the GitHub board or a repository the settings list, so the settings were not saved; try again in a minute"
+    )]
+    BoardUnreachable,
+    /// The settings list a repository the applying admin's own token cannot read.
+    #[error(
+        "your GitHub token cannot read {repo}, so the settings were not saved; yw reads a tracked repository under a member's token only when the admin who lists it can read it too"
+    )]
+    RepoUnreadable {
+        /// The repository.
+        repo: TrackerRepo,
+    },
+    /// The comment key names another filing: another member's, or one on another issue or pull
+    /// request.
+    #[error(
+        "the key {key} names another comment of this project, so nothing was filed; file this comment under a key of its own"
+    )]
+    KeyTaken {
+        /// The key.
+        key: CommentKey,
+    },
+    /// The settings name a column, a field or a value the board does not offer.
+    #[error("{}", mismatch_sentence(.0))]
+    UnknownOption(BoardMismatch),
+    /// The project writes to no tracker.
+    #[error("this project writes its items to no tracker, so the item cannot be published")]
+    NoTracker,
+    /// The item is closed.
+    #[error("this work item is closed, so it is not published")]
+    ItemClosed,
+    /// The item's reference names something yw does not write to.
+    #[error(
+        "this item's reference {reference} names no issue of a repository the tracker settings list, so yw does not publish it"
+    )]
+    Untracked {
+        /// The reference.
+        reference: ExternalRef,
+    },
+    /// The project's tracker writes its items, so an import would write them twice.
+    #[error(
+        "this project's items are kept in step with its GitHub tracker, so the import changed nothing; create or edit items in yw instead"
+    )]
+    OwnsItems,
+    /// The project's tracker reads its pull requests from GitHub itself, so a report of them from
+    /// outside would be heard twice.
+    #[error(
+        "this project reads its pull requests, their merges and their checks from GitHub itself, so the report changed nothing; nothing outside yw needs to send it"
+    )]
+    OwnsForge,
+    /// The repository is not one the tracker settings list.
+    #[error(
+        "yw writes only to the repositories this project's tracker settings list, and {repo} is not one of them, so nothing was filed"
+    )]
+    UnknownRepo {
+        /// The repository named.
+        repo: TrackerRepo,
+    },
+    /// The project names no tracker, so there is nothing of one to show or change.
+    #[error("this project writes its items to no tracker, so there is nothing to show or change")]
+    Off,
+    /// The action is in a state it is not tried again from.
+    #[error(
+        "tracker action {action} is {}, so it is not tried again; only a blocked or failed action is",
+        state.key()
+    )]
+    NotRetryable {
+        /// The action.
+        action: ActionId,
+        /// Its state.
+        state: ActionState,
+    },
+    /// The action is in a state it is not cancelled from.
+    #[error(
+        "tracker action {action} is {}, so it is not cancelled; only an action that waits, is blocked or failed is",
+        state.key()
+    )]
+    NotCancellable {
+        /// The action.
+        action: ActionId,
+        /// Its state.
+        state: ActionState,
+    },
+}
+
+impl TrackerRefused {
+    /// The cause in a stable `snake_case` form.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::NoToken { .. }
+            | Self::TokenRefusedNow { .. }
+            | Self::ReaderWithoutToken { .. } => "tracker_token_missing",
+            Self::Paused { .. }
+            | Self::CallFailed
+            | Self::NoConnection
+            | Self::BoardUnreachable => "tracker_unavailable",
+            Self::UnknownOption(_) => "unknown_board_option",
+            Self::ReaderUnknown { .. } => "invalid_settings",
+            Self::NoTracker | Self::ItemClosed | Self::Untracked { .. } => "not_publishable",
+            Self::OwnsItems => "tracker_owns_items",
+            Self::OwnsForge => "tracker_owns_forge",
+            Self::UnknownRepo { .. } => "unknown_repo",
+            Self::RepoUnreadable { .. } => "repo_unreadable",
+            Self::KeyTaken { .. } => "comment_key_taken",
+            Self::Off => "tracker_off",
+            Self::NotRetryable { .. } | Self::NotCancellable { .. } => "tracker_action_state",
+        }
+    }
+}
+
+/// The sentence of a name the board does not offer, with what it offers.
+fn mismatch_sentence(mismatch: &BoardMismatch) -> String {
+    let listed = |offered: &[String]| {
+        if offered.is_empty() {
+            "none".to_owned()
+        } else {
+            offered.join(", ")
+        }
+    };
+    match mismatch {
+        BoardMismatch::Column { column, offered } => format!(
+            "the board has no column '{column}', so the settings were not saved; its columns are {}",
+            listed(offered)
+        ),
+        BoardMismatch::Field { field, offered } => format!(
+            "the board has no field '{field}', so the settings were not saved; its fields are {}",
+            listed(offered)
+        ),
+        BoardMismatch::Value {
+            field,
+            value,
+            offered,
+        } => format!(
+            "the board's field '{field}' has no option for '{value}', so the settings were not saved; its options are {}",
+            listed(offered)
+        ),
+    }
+}
+
+/// The scopes as a sentence names them: `the project scope`, `the repo and project scopes`.
+fn scopes_named(missing: &[&str]) -> String {
+    match missing {
+        [one] => format!("the {one} scope"),
+        more => format!("the {} scopes", more.join(" and ")),
+    }
 }
 
 /// Why a use case refused or failed. [`AppError::code`] names each cause in a stable form; the
@@ -155,14 +423,24 @@ pub enum AppError {
     /// The item may not be created.
     #[error(transparent)]
     Create(#[from] CreateRefused),
+    /// Open items are similar to the new one, and the request does not say how it relates to
+    /// these.
+    #[error("{}", similar_sentence(similar.len()))]
+    SimilarItems {
+        /// The similar open items not answered, most similar first.
+        similar: Vec<SimilarCandidate>,
+    },
     /// The dependency may not be added.
     #[error(transparent)]
     Dependency(#[from] DependencyRefused),
+    /// A value of an item is invalid, or the change asked of it is refused.
+    #[error(transparent)]
+    Item(#[from] ItemError),
     /// The import batch is refused as a whole.
     #[error(transparent)]
     Batch(#[from] BatchRefused),
-    /// A branch was named in a repository the project does not list.
-    #[error("this project lists no repository '{repo}'; name a branch in one it lists")]
+    /// A request named a repository the project does not list.
+    #[error("this project lists no repository '{repo}'; name one it lists")]
     UnlistedRepository {
         /// The repository as the request named it.
         repo: String,
@@ -249,6 +527,23 @@ pub enum AppError {
     /// The stored settings no longer parse with the rule kinds this deployment knows.
     #[error("the service could not complete the request; an admin needs to check the settings")]
     StoredSettings(#[source] SettingsError),
+    /// A member's token for the outside tracker was refused, or the server keeps none.
+    #[error(transparent)]
+    TrackerToken(#[from] TrackerTokenRefused),
+    /// The item was not published in the tracker, or the tracker settings were not applied.
+    #[error(transparent)]
+    Tracker(#[from] TrackerRefused),
+    /// The item's issue was opened and stored, and then the request was refused for `refusal`.
+    #[error("{refusal}; the item's issue {issue} was opened all the same")]
+    PublishedThenRefused {
+        /// The issue.
+        issue: ExternalRef,
+        /// Why the request was refused.
+        refusal: Box<AppError>,
+    },
+    /// A token could not be encrypted for the store.
+    #[error("the service could not complete the request; try again")]
+    TokenSeal(#[source] SealError),
     /// The store failed.
     #[error("the service could not complete the request; try again")]
     Store(#[from] StoreError),
@@ -347,11 +642,14 @@ impl AppError {
             Self::AskGrant(AskRefused::NoLiveClaim) => "grantee_has_no_claim",
             Self::Create(CreateRefused::UnlistedRepository { .. })
             | Self::UnlistedRepository { .. } => "unlisted_repository",
+            Self::Create(CreateRefused::RepositoryDiffers { .. }) => "repository_differs_from_ref",
+            Self::SimilarItems { .. } => "similar_items_need_answers",
             Self::BranchNamedTwice { .. } => "invalid_request",
             Self::Dependency(refused) => match refused {
                 DependencyRefused::SelfDependency => "self_dependency",
                 DependencyRefused::Cycle => "dependency_cycle",
             },
+            Self::Item(refused) => refused.code(),
             Self::Batch(refused) => match refused {
                 BatchRefused::TooMany { .. } => "batch_too_large",
                 BatchRefused::CompleteWithoutSource => "invalid_batch",
@@ -378,7 +676,10 @@ impl AppError {
             Self::ConfirmExhausted => "confirm_exhausted",
             Self::NothingToConfirm => "nothing_to_confirm",
             Self::CodeTooSoon { .. } => "code_too_soon",
-            Self::StoredSettings(_) | Self::Store(_) => "internal",
+            Self::TrackerToken(refused) => refused.code(),
+            Self::Tracker(refused) => refused.code(),
+            Self::PublishedThenRefused { refusal, .. } => refusal.code(),
+            Self::StoredSettings(_) | Self::TokenSeal(_) | Self::Store(_) => "internal",
         }
     }
 }
@@ -403,6 +704,26 @@ fn utc_time(at: time::OffsetDateTime) -> String {
 fn utc_clock(at: time::OffsetDateTime) -> String {
     let at = at.to_offset(time::UtcOffset::UTC);
     format!("{:02}:{:02} UTC", at.hour(), at.minute())
+}
+
+impl From<SimilarityError> for AppError {
+    fn from(error: SimilarityError) -> Self {
+        match error {
+            SimilarityError::Store(error) => Self::Store(error),
+        }
+    }
+}
+
+/// The sentence of a creation refused until `count` similar open items are answered.
+fn similar_sentence(count: usize) -> String {
+    let items = if count == 1 {
+        "1 open item looks like this one".to_owned()
+    } else {
+        format!("{count} open items look like this one")
+    };
+    format!(
+        "{items}; say how the new work relates to each (same, follow_up, sibling, twin or differs) and send it again"
+    )
 }
 
 #[cfg(test)]

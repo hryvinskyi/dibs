@@ -6,11 +6,15 @@
 //! what they were sent.
 
 mod store;
+mod tracker;
+mod tracker_reads;
 
 pub use store::MemoryStore;
+pub use tracker::{FakeBoardCatalog, FakeIssue, FakeTracker, Gate, Scripted, TrackerCall};
+pub use tracker_reads::{FakeForge, FakeIngest, ReadCall};
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
@@ -19,15 +23,19 @@ use time::{Duration, OffsetDateTime};
 
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{EventId, ProjectId};
+use yw_domain::member::ExternalLogin;
 use yw_domain::notify::{ChannelAddress, ChannelKind, ConfirmCode};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::dependencies::Dependencies;
 use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, EventNotifier, IdGen, LinkInbox, LinkUpdate, Outgoing,
-    SendFailure, TokenGenerator, TokenHasher,
+    ChannelRegistry, ChannelSender, Clock, EmbedError, Embedder, EventNotifier, IdGen, ItemScope,
+    ItemSimilarity, LinkInbox, LinkUpdate, ModelId, Outgoing, Pacer, SendFailure, SimilarItem,
+    SimilarTo, SimilarityError, TextRole, TokenGenerator, TokenHasher, TokenVerifier, TrackerOff,
+    TrackerTokens, Vector, Verified, VerifyError,
 };
 use crate::token::{SecretToken, TokenHash};
+use crate::tracker_token::TrackerToken;
 
 /// A clock that stands still until moved.
 #[derive(Debug)]
@@ -58,6 +66,42 @@ impl FixedClock {
 impl Clock for FixedClock {
     fn now(&self) -> OffsetDateTime {
         *self.now.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A pacer that waits by moving `clock` forward, at once, and keeps every wait it was asked for.
+#[derive(Debug)]
+pub struct FakePacer {
+    clock: Arc<FixedClock>,
+    waits: Mutex<Vec<Duration>>,
+}
+
+impl FakePacer {
+    /// A pacer moving `clock`.
+    pub fn new(clock: Arc<FixedClock>) -> Self {
+        Self {
+            clock,
+            waits: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Every wait asked for, in order.
+    pub fn waits(&self) -> Vec<Duration> {
+        self.waits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait]
+impl Pacer for FakePacer {
+    async fn wait(&self, wait: Duration) {
+        self.waits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(wait);
+        self.clock.advance(wait);
     }
 }
 
@@ -261,6 +305,141 @@ impl LinkInbox for ScriptedInbox {
     }
 }
 
+/// A model whose vectors a test chooses: a text lies on the axis of the first group of phrases it
+/// holds (compared without case), and at the origin, close to no text, when it holds none; so texts
+/// sharing no word lie together when the test puts their phrases in one group. It remembers every
+/// text it embedded and the role it was given.
+#[derive(Debug)]
+pub struct KeywordEmbedder {
+    model: ModelId,
+    axes: Vec<Vec<String>>,
+    embedded: Mutex<Vec<(String, TextRole)>>,
+}
+
+impl KeywordEmbedder {
+    /// A model of this id over these groups of phrases, one axis per group.
+    pub fn new(model: ModelId, axes: &[&[&str]]) -> Self {
+        Self {
+            model,
+            axes: axes
+                .iter()
+                .map(|phrases| phrases.iter().map(|phrase| phrase.to_lowercase()).collect())
+                .collect(),
+            embedded: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Every text embedded so far, oldest first.
+    pub fn embedded(&self) -> Vec<String> {
+        self.calls().into_iter().map(|(text, _)| text).collect()
+    }
+
+    /// Every text embedded so far with the role it was given, oldest first.
+    pub fn calls(&self) -> Vec<(String, TextRole)> {
+        self.embedded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn place(&self, text: &str) -> Result<Vector, EmbedError> {
+        let text = text.to_lowercase();
+        let axis = self
+            .axes
+            .iter()
+            .position(|phrases| phrases.iter().any(|phrase| text.contains(phrase.as_str())));
+        let mut values = vec![0.0; self.axes.len()];
+        if let Some(value) = axis.and_then(|axis| values.get_mut(axis)) {
+            *value = 1.0;
+        }
+        Vector::new(values).map_err(|error| EmbedError::Failed(Box::new(error)))
+    }
+}
+
+#[async_trait]
+impl Embedder for KeywordEmbedder {
+    fn model(&self) -> ModelId {
+        self.model.clone()
+    }
+
+    async fn embed(&self, texts: &[String], role: TextRole) -> Result<Vec<Vector>, EmbedError> {
+        self.embedded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .extend(texts.iter().map(|text| (text.clone(), role)));
+        texts.iter().map(|text| self.place(text)).collect()
+    }
+}
+
+/// One question a [`ScriptedSimilarity`] was asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimilarityAsk {
+    /// The project.
+    pub project: ProjectId,
+    /// What similar items were looked for to.
+    pub to: SimilarTo,
+    /// Which items were looked at.
+    pub scope: ItemScope,
+    /// How many were wanted at most.
+    pub limit: usize,
+}
+
+/// Similar items as a test scripted them: every question is answered with the scripted items in
+/// the scope asked, up to the limit asked, and remembered.
+#[derive(Debug, Default)]
+pub struct ScriptedSimilarity {
+    answers: Mutex<Vec<(ItemScope, SimilarItem)>>,
+    asked: Mutex<Vec<SimilarityAsk>>,
+}
+
+impl ScriptedSimilarity {
+    /// Answers `item` with `score` to every question that looks at `scope`.
+    pub fn answer(&self, scope: ItemScope, item: SimilarItem) {
+        self.answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((scope, item));
+    }
+
+    /// Every question asked so far, oldest first.
+    pub fn asked(&self) -> Vec<SimilarityAsk> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+#[async_trait]
+impl ItemSimilarity for ScriptedSimilarity {
+    async fn similar(
+        &self,
+        project: ProjectId,
+        to: &SimilarTo,
+        scope: ItemScope,
+        limit: usize,
+    ) -> Result<Vec<SimilarItem>, SimilarityError> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(SimilarityAsk {
+                project,
+                to: to.clone(),
+                scope,
+                limit,
+            });
+        Ok(self
+            .answers
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(answered, _)| *answered == scope)
+            .map(|(_, item)| *item)
+            .take(limit)
+            .collect())
+    }
+}
+
 /// One fake of every port, kept so a test can move the clock, read the store and see the
 /// notifications after driving the use cases built from [`Fakes::dependencies`].
 #[derive(Clone)]
@@ -277,26 +456,46 @@ pub struct Fakes {
     pub hasher: Arc<ReversingHasher>,
     /// The notifier.
     pub notifier: Arc<RecordingNotifier>,
+    /// The similar items, as the test scripts them; none until it does.
+    pub similarity: Arc<ScriptedSimilarity>,
+    /// The tracker's writes.
+    pub tracker: Arc<FakeTracker>,
+    /// The tracker's boards.
+    pub boards: Arc<FakeBoardCatalog>,
+    /// The stand-in for what the ingest reads from the tracker.
+    pub ingest: Arc<FakeIngest>,
+    /// The stand-in for what the forge reads from the tracker.
+    pub forge: Arc<FakeForge>,
+    /// The waits between writes under one token, which move the clock.
+    pub pacer: Arc<FakePacer>,
 }
 
 impl Fakes {
     /// Fresh fakes with the clock at `at`.
     pub fn new(at: OffsetDateTime) -> Self {
+        let clock = Arc::new(FixedClock::new(at));
         Self {
             store: Arc::new(MemoryStore::default()),
-            clock: Arc::new(FixedClock::new(at)),
+            pacer: Arc::new(FakePacer::new(clock.clone())),
+            clock,
             ids: Arc::new(SequentialIds::default()),
             tokens: Arc::new(CountingTokens::default()),
             hasher: Arc::new(ReversingHasher),
             notifier: Arc::new(RecordingNotifier::default()),
+            similarity: Arc::new(ScriptedSimilarity::default()),
+            tracker: Arc::new(FakeTracker::default()),
+            boards: Arc::new(FakeBoardCatalog::default()),
+            ingest: Arc::new(FakeIngest::default()),
+            forge: Arc::new(FakeForge::default()),
         }
     }
 
     /// The fakes as the use cases take them, with the standard hot-rule kinds and reference
-    /// schemes.
+    /// schemes, the stand-ins for the tracker's writes and boards, and no tracker tokens kept.
     pub fn dependencies(&self) -> Dependencies {
         Dependencies {
             store: self.store.clone(),
+            similarity: self.similarity.clone(),
             clock: self.clock.clone(),
             ids: self.ids.clone(),
             tokens: self.tokens.clone(),
@@ -307,7 +506,74 @@ impl Fakes {
             channels: Arc::new(ChannelRegistry::default()),
             link_inbox: None,
             public_url: None,
+            tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
+            tracker: Some(self.tracker.clone()),
+            board_catalog: Some(self.boards.clone()),
+            tracker_ingest: Some(self.ingest.clone()),
+            tracker_forge: Some(self.forge.clone()),
+            pacer: self.pacer.clone(),
         }
+    }
+}
+
+/// A stand-in for the tracker that knows the tokens the test names and refuses every other; or,
+/// once [`unreachable`](Self::unreachable), cannot be reached at all.
+#[derive(Debug, Default)]
+pub struct ScriptedVerifier {
+    known: Mutex<Vec<KnownToken>>,
+    unreachable: AtomicBool,
+}
+
+/// A token the stand-in for the tracker takes, and its answer.
+#[derive(Debug, Clone)]
+struct KnownToken {
+    token: String,
+    login: String,
+    scopes: Option<Vec<String>>,
+}
+
+impl ScriptedVerifier {
+    /// Takes `token` as signing in as `login`, with `scopes` (`None`: it reports none). A token
+    /// named again takes its latest answer. A login that is not a valid one is answered as a
+    /// tracker that cannot be reached.
+    pub fn accepts(&self, token: &str, login: &str, scopes: Option<&[&str]>) {
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        known.retain(|known| known.token != token);
+        known.push(KnownToken {
+            token: token.to_owned(),
+            login: login.to_owned(),
+            scopes: scopes.map(|scopes| scopes.iter().map(|scope| (*scope).to_owned()).collect()),
+        });
+    }
+
+    /// From now on it cannot be reached.
+    pub fn unreachable(&self) {
+        self.unreachable.store(true, Ordering::SeqCst);
+    }
+}
+
+#[async_trait]
+impl TokenVerifier for ScriptedVerifier {
+    async fn whoami(&self, token: &TrackerToken) -> Result<Verified, VerifyError> {
+        let unreachable =
+            |why: &str| VerifyError::Unreachable(Box::new(std::io::Error::other(why.to_owned())));
+        if self.unreachable.load(Ordering::SeqCst) {
+            return Err(unreachable("the stand-in for the tracker is unreachable"));
+        }
+        let known = self
+            .known
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|known| known.token == token.expose())
+            .cloned()
+            .ok_or(VerifyError::Refused)?;
+        let login = ExternalLogin::parse(&known.login)
+            .map_err(|_| unreachable("the stand-in was scripted with a login that is not valid"))?;
+        Ok(Verified {
+            login,
+            scopes: known.scopes,
+        })
     }
 }
 

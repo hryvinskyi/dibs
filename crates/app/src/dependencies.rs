@@ -6,15 +6,20 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
-    ChannelRegistry, Clock, EventNotifier, IdGen, LinkInbox, PublicUrl, Store, TokenGenerator,
-    TokenHasher,
+    BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Pacer,
+    PublicUrl, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerForge,
+    TrackerIngest, TrackerTokens,
 };
+use crate::use_cases::StoredCredentials;
 
 /// Everything a use case may be built from. Each use case keeps only the parts it uses.
 #[derive(Clone)]
 pub struct Dependencies {
     /// The store.
     pub store: Arc<dyn Store>,
+    /// Finds the items similar to an item or a text, which creation and the claim ask before
+    /// their transaction opens.
+    pub similarity: Arc<dyn ItemSimilarity>,
     /// The clock.
     pub clock: Arc<dyn Clock>,
     /// The id generator.
@@ -37,4 +42,28 @@ pub struct Dependencies {
     /// The address members open yw at, which every notice links below; `None` when no channel
     /// is configured.
     pub public_url: Option<PublicUrl>,
+    /// Whether members' tokens for the outside tracker are kept, and the cipher and tracker they
+    /// are kept with.
+    pub tracker_tokens: TrackerTokens,
+    /// The outside tracker yw writes items to; `None` when the server cannot write to one, so no
+    /// project may turn its tracker on.
+    pub tracker: Option<Arc<dyn Tracker>>,
+    /// Reads the outside tracker's boards, to check a project's tracker settings against its
+    /// board; `None` when the server cannot read one.
+    pub board_catalog: Option<Arc<dyn BoardCatalog>>,
+    /// Reads what changed in the outside tracker, for the ingest that brings it into yw; `None`
+    /// when the server cannot read one, so nothing is read.
+    pub tracker_ingest: Option<Arc<dyn TrackerIngest>>,
+    /// Reads the outside tracker's pull requests, for the forge that brings them into yw; `None`
+    /// when the server cannot read one, so nothing is read.
+    pub tracker_forge: Option<Arc<dyn TrackerForge>>,
+    /// Waits between two writes under one token, for the worker that writes to the tracker.
+    pub pacer: Arc<dyn Pacer>,
+}
+
+impl Dependencies {
+    /// The members' tokens for the outside tracker, as the rest of yw reads and marks them.
+    pub fn credentials(&self) -> Arc<dyn TrackerCredentials> {
+        Arc::new(StoredCredentials::new(self))
+    }
 }

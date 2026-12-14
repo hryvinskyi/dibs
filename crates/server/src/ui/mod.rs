@@ -1,8 +1,8 @@
 //! The browser pages for people: sign-in with a token; the frame every screen is drawn in — a rail
 //! with the screens, the people, the slots and the worktrees held — around the five screens (Now,
-//! Claims, Queue, Areas, Inbox), each of the last four with an inspector of the object selected, and
-//! the search; the forms a page posts; the event stream over the session cookie; and the static
-//! bundle.
+//! Claims, Queue, Areas, Inbox), each of the last four with an inspector of the object selected,
+//! the search and the page of one item; the forms a page posts; the event stream over the session
+//! cookie; and the static bundle.
 //!
 //! The routes:
 //!
@@ -11,6 +11,7 @@
 //!   `GET /ui/queue`, `GET /ui/queue/{item}`, `GET /ui/areas`, `GET /ui/areas/{repo}:{area}`,
 //!   `GET /ui/inbox`, `GET /ui/inbox/{thread}` and `GET /ui/search`: the screens, and the object
 //!   each selects in its inspector;
+//! - `GET /ui/items/{item}`: one item, read-only, with its history;
 //! - `POST /ui/threads/{thread}/messages` and `POST /ui/threads/{thread}/messages/{message}/ack`:
 //!   a reply to a conversation and an acknowledgement of one of its messages;
 //! - `POST /ui/items/{item}/takeover`: taking over a silent claim;
@@ -33,6 +34,7 @@ mod claims;
 mod conversation;
 mod cookies;
 mod inbox;
+mod item;
 mod links;
 mod live;
 mod matching;
@@ -80,6 +82,7 @@ pub fn routes() -> Router<AppState> {
         .route("/ui/", get(now::page))
         .route("/ui/claims", get(claims::list))
         .route("/ui/claims/{item}", get(claims::inspect))
+        .route("/ui/items/{id}", get(item::page))
         .route("/ui/queue", get(queue::list))
         .route("/ui/queue/{item}", get(queue::inspect))
         .route("/ui/areas", get(areas::list))

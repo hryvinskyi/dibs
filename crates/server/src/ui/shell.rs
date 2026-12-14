@@ -43,7 +43,8 @@ const PROJECT_CHANGES: &str = "item_created item_updated dependency_added depend
      slot_stall_taken_over escalated acked thread_started member_removed overlap_found \
      overlap_ordered footprint_changed yield_requested area_handed_over wait_withdrawn \
      claim_narrowed item_reopened worktree_taken worktree_released released_stale \
-     areas_returned areas_handed_on";
+     areas_returned areas_handed_on item_changed item_moved hold_set hold_lifted note_added \
+     linked item_dropped stage_changed evidence_given item_published";
 
 /// The kinds of event that change the conversations: one started, written in, acknowledged,
 /// deleted by an admin, or removed by the daily retention.
@@ -64,6 +65,8 @@ pub enum Screen {
     Inbox,
     /// The search over everything.
     Search,
+    /// One item, read-only.
+    Item,
 }
 
 impl Screen {
@@ -76,10 +79,11 @@ impl Screen {
             Self::Areas => "areas",
             Self::Inbox => "inbox",
             Self::Search => "search",
+            Self::Item => "item",
         }
     }
 
-    /// The address of the screen.
+    /// The address of the screen; an item's page is this address and the item's id.
     pub const fn path(self) -> &'static str {
         match self {
             Self::Now => "/ui/",
@@ -88,6 +92,7 @@ impl Screen {
             Self::Areas => "/ui/areas",
             Self::Inbox => "/ui/inbox",
             Self::Search => "/ui/search",
+            Self::Item => "/ui/items",
         }
     }
 
@@ -100,12 +105,13 @@ impl Screen {
             Self::Areas => "Areas",
             Self::Inbox => "Inbox",
             Self::Search => "Search",
+            Self::Item => "Item",
         }
     }
 
     /// Whether the screen shows a selected object beside its list.
     pub const fn has_inspector(self) -> bool {
-        !matches!(self, Self::Now | Self::Search)
+        !matches!(self, Self::Now | Self::Search | Self::Item)
     }
 }
 
@@ -530,13 +536,14 @@ mod tests {
             .collect()
     }
 
-    const ALL: [Screen; 6] = [
+    const ALL: [Screen; 7] = [
         Screen::Now,
         Screen::Claims,
         Screen::Queue,
         Screen::Areas,
         Screen::Inbox,
         Screen::Search,
+        Screen::Item,
     ];
 
     /// The kinds that change nothing a screen or the rail shows.

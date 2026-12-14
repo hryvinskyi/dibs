@@ -10,6 +10,11 @@ ignore = [
     # chrono04 feature; no rmcp release (3.11.0 and earlier) builds without it. Accepted on
     # 2026-11-23 until rmcp drops chrono: remove this entry then.
     { id = "RUSTSEC-2026-0543", reason = "unmaintained chrono comes only through rmcp, with no release that drops it" },
+    # paste is a proc-macro that runs only while compiling: candle-core 0.11.1 always pulls it
+    # through its matrix kernels (gemm 0.19, pulp 0.22), and tokenizers 0.23 needs it directly. None
+    # of its code reaches the binary, and no release of those crates drops it. Accepted on
+    # 2026-12-14: remove this entry when they do.
+    { id = "RUSTSEC-2024-0436", reason = "paste is a build-time proc-macro that candle's matrix kernels and tokenizers need; none of its code reaches the binary and no release drops it" },
 ]
 
 [licenses]

@@ -1,12 +1,21 @@
 //! The composition root: the store, the adapters and the use cases built once from the
 //! configuration, and the router served until the process is told to stop.
 //!
-//! The outside channels are built first, so a channel that cannot be set up is refused before the
-//! database is touched. A server holds its database file for as long as it runs (see
-//! [`crate::hold`]), so a second server, a restore or a migration refuses that file meanwhile.
+//! The outside channels are built first, the key members' tracker tokens are encrypted under is
+//! read next, and the connection to GitHub (at `YW_GITHUB_API_URL`) after it, so a channel that
+//! cannot be set up, a key file that breaks its rules or a GitHub address that is no URL is refused
+//! before the database is touched. That one connection checks every token stored, writes to the
+//! tracker and reads its boards, each call under the token of the member it is made for. The
+//! embedding model, when one is configured, is loaded before the address is bound; a model that
+//! cannot be loaded leaves items matched by their words. A server holds its
+//! database file for as long as it runs (see [`crate::hold`]), so a second server, a restore or a
+//! migration refuses that file meanwhile.
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
 //! event streams end; the requests in flight are given [`SHUTDOWN_GRACE`] to finish; the sweep
-//! stops, finishing a sweep it is running, the notifier stops, finishing a pass it is running and
+//! stops, finishing a sweep it is running, the tracker worker stops, finishing a pass it is
+//! running, the tracker ingest and the forge stop, each finishing a pass it is running, the
+//! search indexer stops, finishing a pass it is
+//! running, the notifier stops, finishing a pass it is running and
 //! recording what it sent, the retention stops, finishing a pass it is running, and the snapshot
 //! schedule stops, finishing a snapshot it is writing; the write-ahead log is checkpointed into
 //! the database; the store closes.
@@ -19,22 +28,32 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 
 use yw_app::Dependencies;
+use yw_app::ports::{Meaning, TrackerOff, TrackerTokens};
 use yw_app::use_cases::UseCases;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_store_sqlite::SqliteStore;
+use yw_tracker_github::{GitHubError, GitHubSettings, GitHubTracker};
 
-use crate::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds};
+use crate::adapters::{
+    BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds, TimerPacer,
+};
 use crate::client_ip::ClientIpPolicy;
 use crate::config::Config;
 use crate::hold::{DatabaseHold, HoldError};
 use crate::http::{HttpOptions, router};
+use crate::indexing::{INDEX_EVERY, run_indexer};
+use crate::meaning::meaning;
 use crate::notifier::{NOTIFY_EVERY, run_notifier};
 use crate::notify::{ChannelSetupError, NotifyParts, notify_parts};
 use crate::retention::{RETAIN_EVERY, run_retention};
 use crate::snapshot::{Snapshots, run_schedule};
 use crate::stream::{EventStreams, Shutdown, StreamOptions};
 use crate::sweep::{SWEEP_EVERY, run_sweeper};
+use crate::token_key::{TokenKeyError, load, tracker_tokens};
+use crate::tracker_reading::{FORGE_EVERY, INGEST_EVERY, run_tracker_reading};
+use crate::tracker_worker::{WRITE_EVERY, run_tracker_worker};
 
 /// How many wake-ups a slow follower of the event log may fall behind before it misses some.
 const WAKEUP_BACKLOG: usize = 1024;
@@ -48,6 +67,12 @@ pub enum ServeError {
     /// A configured notification channel could not be set up.
     #[error(transparent)]
     Channel(ChannelSetupError),
+    /// The key file members' tracker tokens are encrypted under cannot be used.
+    #[error(transparent)]
+    TokenKey(TokenKeyError),
+    /// The connection to GitHub could not be set up.
+    #[error("the connection to GitHub named by YW_GITHUB_API_URL could not be set up: {0}")]
+    GitHub(GitHubError),
     /// Another process holds the database file.
     #[error("another server, a restore or a migration holds the database named by YW_DATABASE")]
     Held(#[source] HoldError),
@@ -66,26 +91,37 @@ pub enum ServeError {
 }
 
 /// The use cases over a store, with the production adapters of every other port and the reference
-/// schemes this crate ships, sending on no outside channel.
+/// schemes this crate ships, sending on no outside channel, finding similar items by their
+/// words alone, keeping no tracker tokens and with no connection to the tracker, so a project's
+/// tracker settings are refused.
 pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> UseCases {
     use_cases_with_schemes(
         store,
         notifier,
         Arc::new(RefSchemeRegistry::standard()),
         NotifyParts::default(),
+        Meaning::Off,
+        TrackerTokens::Off(TrackerOff::NoKey),
+        None,
     )
 }
 
 /// The use cases over a store, with the production adapters of every other port, reading
-/// references through `ref_schemes` and telling members through the channels of `notify`, which
-/// [`notify_parts`] builds.
+/// references through `ref_schemes`, telling members through the channels of `notify`, which
+/// [`notify_parts`] builds, finding similar items through the index by `meaning`, keeping
+/// members' tracker tokens as `tracker` says, and writing to the tracker and reading its boards
+/// through `github`; without it, a project's tracker settings are refused.
 pub fn use_cases_with_schemes(
     store: Arc<SqliteStore>,
     notifier: Arc<BroadcastNotifier>,
     ref_schemes: Arc<RefSchemeRegistry>,
     notify: NotifyParts,
+    meaning: Meaning,
+    tracker: TrackerTokens,
+    github: Option<Arc<GitHubTracker>>,
 ) -> UseCases {
     let deps = Dependencies {
+        similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
         store,
         clock: Arc::new(SystemClock),
         ids: Arc::new(TimeIds::default()),
@@ -97,6 +133,18 @@ pub fn use_cases_with_schemes(
         channels: notify.channels,
         link_inbox: notify.link_inbox,
         public_url: notify.public_url,
+        tracker_tokens: tracker,
+        tracker: github
+            .clone()
+            .map(|github| -> Arc<dyn yw_app::ports::Tracker> { github }),
+        board_catalog: github
+            .clone()
+            .map(|github| -> Arc<dyn yw_app::ports::BoardCatalog> { github }),
+        tracker_ingest: github
+            .clone()
+            .map(|github| -> Arc<dyn yw_app::ports::TrackerIngest> { github }),
+        tracker_forge: github.map(|github| -> Arc<dyn yw_app::ports::TrackerForge> { github }),
+        pacer: Arc::new(TimerPacer),
     };
     UseCases::new(&deps)
 }
@@ -124,6 +172,20 @@ pub async fn serve(
             "no notification channel is configured; members are told only in their sessions"
         );
     }
+    let key = config
+        .token_key
+        .as_deref()
+        .map(load)
+        .transpose()
+        .map_err(ServeError::TokenKey)?;
+    let github = Arc::new(
+        GitHubTracker::new(
+            GitHubSettings::new(&config.github_api),
+            Arc::new(SystemClock),
+        )
+        .map_err(ServeError::GitHub)?,
+    );
+    let tracker = tracker_tokens(key, Some(github.clone()));
     let hold = DatabaseHold::take(&config.database).map_err(|error| match error {
         HoldError::Held { .. } => ServeError::Held(error),
         HoldError::Io { .. } => ServeError::Lock(error),
@@ -133,6 +195,14 @@ pub async fn serve(
             .await
             .map_err(ServeError::Database)?,
     );
+    let embed = config.embed.clone();
+    let meaning = match tokio::task::spawn_blocking(move || meaning(embed.as_ref())).await {
+        Ok(meaning) => meaning,
+        Err(error) => {
+            tracing::error!(error = %error, "matching by meaning is off; loading the embedding model ended abnormally");
+            Meaning::Off
+        }
+    };
     let notifier = Arc::new(BroadcastNotifier::new(WAKEUP_BACKLOG));
     let ref_schemes = Arc::new(RefSchemeRegistry::standard());
     let app = Arc::new(use_cases_with_schemes(
@@ -140,9 +210,44 @@ pub async fn serve(
         notifier.clone(),
         ref_schemes.clone(),
         notify,
+        meaning.clone(),
+        tracker,
+        Some(github),
     ));
+    let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
     let stopping = Shutdown::new();
     let sweeper = tokio::spawn(run_sweeper(app.clone(), SWEEP_EVERY, stopping.signal()));
+    let writer = tokio::spawn(run_tracker_worker(
+        app.clone(),
+        WRITE_EVERY,
+        stopping.signal(),
+    ));
+    let ingest_app = app.clone();
+    let reader = tokio::spawn(run_tracker_reading(
+        "ingest",
+        INGEST_EVERY,
+        stopping.signal(),
+        move || {
+            let app = ingest_app.clone();
+            async move { app.tracker_ingest.execute().await }
+        },
+    ));
+    let forge_app = app.clone();
+    let forge = tokio::spawn(run_tracker_reading(
+        "forge",
+        FORGE_EVERY,
+        stopping.signal(),
+        move || {
+            let app = forge_app.clone();
+            async move { app.tracker_forge.execute().await }
+        },
+    ));
+    let indexer = tokio::spawn(run_indexer(
+        Arc::new(Indexer::new(store.clone(), meaning)),
+        INDEX_EVERY,
+        notifier.subscribe(),
+        stopping.signal(),
+    ));
     let sender =
         telling.then(|| tokio::spawn(run_notifier(app.clone(), NOTIFY_EVERY, stopping.signal())));
     let retention = tokio::spawn(run_retention(app.clone(), RETAIN_EVERY, stopping.signal()));
@@ -177,7 +282,8 @@ pub async fn serve(
         .map_err(ServeError::Bind)?;
     let address = listener.local_addr().map_err(ServeError::Bind)?;
     tracing::info!(address = %address, "listening");
-    let service = router(app, streams, options).into_make_service_with_connect_info::<SocketAddr>();
+    let service =
+        router(app, search, streams, options).into_make_service_with_connect_info::<SocketAddr>();
     let mut began = stopping.signal();
     let serving = axum::serve(listener, service)
         .with_graceful_shutdown(async move { began.stopped().await })
@@ -200,6 +306,18 @@ pub async fn serve(
     stopping.stop();
     if let Err(error) = sweeper.await {
         tracing::error!(error = %error, "the sweep ended abnormally");
+    }
+    if let Err(error) = writer.await {
+        tracing::error!(error = %error, "the tracker worker ended abnormally");
+    }
+    if let Err(error) = reader.await {
+        tracing::error!(error = %error, "the tracker ingest ended abnormally");
+    }
+    if let Err(error) = forge.await {
+        tracing::error!(error = %error, "the forge ended abnormally");
+    }
+    if let Err(error) = indexer.await {
+        tracing::error!(error = %error, "the search indexer ended abnormally");
     }
     if let Some(sender) = sender
         && let Err(error) = sender.await

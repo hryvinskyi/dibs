@@ -22,6 +22,7 @@ mod contract {
     use yw_app::token::{TokenHash, TokenPrefix};
     use yw_domain::area::QualifiedArea;
     use yw_domain::claim::{Claim, ClaimAreas, ClaimInstance};
+    use yw_domain::commit::CommitSha;
     use yw_domain::delivery::{Delivery, DeliverySubject};
     use yw_domain::dependency::{Dependency, DependencySource};
     use yw_domain::event::{
@@ -44,8 +45,8 @@ mod contract {
     use yw_domain::paths::{RelPath, RepoPath};
     use yw_domain::project::ProjectSlug;
     use yw_domain::radar::{
-        BranchName, BranchSource, CommitSha, Footprint, FootprintBase, FootprintDigest, MergeMark,
-        Overlap, OverlapKind, RecordedBranch, WorktreeRef,
+        BranchName, BranchSource, Footprint, FootprintBase, FootprintDigest, MergeMark, Overlap,
+        OverlapKind, RecordedBranch, WorktreeRef,
     };
     use yw_domain::repo::{RemoteUrl, RepoId};
     use yw_domain::reservation::SharedPath;
@@ -205,6 +206,12 @@ mod contract {
         settled_notifications_go_with_their_sends_before_a_time_and_pending_ones_stay,
         a_notify_row_naming_a_missing_record_fails_the_commit,
     );
+
+    mod item_index;
+    mod item_reads;
+    mod tracker;
+    mod tracker_tokens;
+    mod work_items;
 
     const A: ProjectId = ProjectId(1);
     const B: ProjectId = ProjectId(2);
@@ -2311,6 +2318,7 @@ mod contract {
                 external_ref: Some(ExternalRef::parse("gh:acme/widgets#1").unwrap()),
                 title: Title::parse("Fix the invoice totals").unwrap(),
                 by: ALICE,
+                similar_unchecked: None,
             }),
             EventKind::Claimed(Claimed {
                 item: FIRST,
@@ -3693,7 +3701,8 @@ mod contract {
     }
 
     async fn slot_boards_are_replaced_whole_ordered_and_scoped(store: Arc<dyn Store>) {
-        use yw_domain::slot::{CommitSha, Liveness, SlotBoard, SlotOffer, WorkflowName};
+        use yw_domain::commit::CommitSha;
+        use yw_domain::slot::{Liveness, SlotBoard, SlotOffer, WorkflowName};
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
         assert!(tx.slot_board(A).await.unwrap().is_empty());

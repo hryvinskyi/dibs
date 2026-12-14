@@ -15,12 +15,13 @@ use yw_client::api::{
     TakeOverSlotRequest, TakeSlotRequest, Took,
 };
 use yw_client::{Client, ClientError};
+use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::MemberId;
 use yw_domain::settings::{ProjectSettings, SettingsDocument};
 use yw_domain::slot::{
-    CommandVerdict, CommitSha, SlotBoard, SlotName, WorkflowName, command_verdict, push_targets,
+    CommandVerdict, SlotBoard, SlotName, WorkflowName, command_verdict, push_targets,
     split_commands,
 };
 

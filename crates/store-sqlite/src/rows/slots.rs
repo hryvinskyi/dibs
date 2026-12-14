@@ -4,11 +4,11 @@ use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
 
 use yw_app::ports::{SlotRows, StoreResult};
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, MemberId, ProjectId, RunId, SessionId, WaiterId};
 use yw_domain::session::HostName;
 use yw_domain::slot::{
-    CommitSha, Liveness, Purpose, SlotBoard, SlotHold, SlotName, SlotOffer, SlotWaiter,
-    WorkflowName,
+    Liveness, Purpose, SlotBoard, SlotHold, SlotName, SlotOffer, SlotWaiter, WorkflowName,
 };
 
 use crate::SqliteTx;

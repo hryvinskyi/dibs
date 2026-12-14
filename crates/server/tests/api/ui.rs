@@ -446,7 +446,12 @@ async fn a_page_whose_cursor_the_retention_passed_learns_where_to_follow_from() 
     let browser = sign_in(&world, &alice).await;
     let first = world.get(&alice, "/v1/events?limit=1").await;
     let early = first.body["next"].as_u64().unwrap();
-    world.item(&alice, None, "Old work").await;
+    world
+        .settings(
+            &alice,
+            json!({"areas": [{"name": "billing", "paths": ["src/**"]}]}),
+        )
+        .await;
     assert_eq!(
         browser
             .get(&world, &format!("/ui/session?after={early}"))
@@ -524,6 +529,7 @@ async fn every_page_answer_carries_the_security_headers() {
         "/ui/".to_owned(),
         "/ui/claims".to_owned(),
         format!("/ui/claims/{silent}"),
+        format!("/ui/items/{silent}"),
         "/ui/queue".to_owned(),
         "/ui/areas".to_owned(),
         "/ui/inbox".to_owned(),

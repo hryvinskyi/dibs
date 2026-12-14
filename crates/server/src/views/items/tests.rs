@@ -1,0 +1,170 @@
+use std::collections::BTreeSet;
+
+use time::macros::datetime;
+
+use yw_domain::handle::Handle;
+use yw_domain::ids::{ItemId, NoteId};
+use yw_domain::item::{ItemStatus, Priority, Stage, Summary, Title};
+
+use super::*;
+use crate::views::{ExcludedItemView, ItemView, ReadyItemView};
+
+fn handle(text: &str) -> Handle {
+    Handle::parse(text).unwrap()
+}
+
+fn item() -> ItemView {
+    ItemView {
+        id: ItemId(7),
+        external_ref: None,
+        title: Title::parse("Invoice totals are off").unwrap(),
+        status: ItemStatus::Open,
+        repo: None,
+        unlisted_remote: None,
+        priority: Priority::default(),
+        areas_hint: BTreeSet::new(),
+        source_status: None,
+        closed: false,
+        source: None,
+        created_by: handle("alice"),
+        tracker_author: None,
+        created_at: datetime!(2026-03-02 09:00:00 UTC),
+    }
+}
+
+/// Notes `newest..=1`, newest first, each `len` characters long.
+fn notes(newest: u64, len: usize) -> Vec<NoteView> {
+    (1..=newest)
+        .rev()
+        .map(|n| NoteView {
+            id: NoteId(n),
+            author: handle("bob"),
+            at: datetime!(2026-03-02 09:00:00 UTC),
+            text: "n".repeat(len),
+            published: false,
+            tracker_author: None,
+        })
+        .collect()
+}
+
+/// Evidence `1..=count`, oldest first, each with a head of `len` bytes.
+fn evidence(count: usize, len: usize) -> Vec<EvidenceView> {
+    (1..=count)
+        .map(|n| EvidenceView {
+            by: handle("bob"),
+            at: datetime!(2026-03-02 09:00:00 UTC),
+            head: format!("{n:03}{}", "e".repeat(len)),
+            size: len + 3,
+        })
+        .collect()
+}
+
+fn answer(notes: Vec<NoteView>, evidence: Vec<EvidenceView>) -> ItemAnswer {
+    ItemAnswer {
+        item: item(),
+        claim: None,
+        context: ContextView {
+            stage: Stage::Open,
+            severity: None,
+            module: None,
+            environment: None,
+            work_type: None,
+            summary: Summary::default(),
+            link: None,
+            holds: Vec::new(),
+            holds_left_out: 0,
+            pull_requests: Vec::new(),
+            pull_requests_left_out: 0,
+            links: Vec::new(),
+            links_left_out: 0,
+            footprints: Vec::new(),
+            footprints_left_out: 0,
+            evidence,
+            evidence_left_out: 0,
+            notes,
+            notes_left_out: 0,
+        },
+    }
+}
+
+fn size(answer: &ItemAnswer) -> usize {
+    serde_json::to_vec(answer).unwrap().len()
+}
+
+#[test]
+fn an_item_answer_leaves_out_its_oldest_notes_and_only_as_many_as_it_must() {
+    let mut fitted = answer(notes(30, 1_000), evidence(1, 100));
+    fitted.fit(ITEM_ANSWER_LIMIT);
+    assert!(size(&fitted) <= ITEM_ANSWER_LIMIT, "{}", size(&fitted));
+    let shown: Vec<u64> = fitted.context.notes.iter().map(|n| n.id.get()).collect();
+    let newest: Vec<u64> = (1..=30).rev().take(shown.len()).collect();
+    assert_eq!(shown, newest, "the newest notes stay");
+    assert_eq!(fitted.context.notes_left_out, 30 - shown.len());
+    assert_eq!(fitted.context.evidence.len(), 1, "notes go before evidence");
+
+    let mut one_more = fitted;
+    let next = notes(30, 1_000).remove(shown.len());
+    one_more.context.notes.push(next);
+    one_more.context.notes_left_out -= 1;
+    assert!(
+        size(&one_more) > ITEM_ANSWER_LIMIT,
+        "no note was left out that fits"
+    );
+}
+
+#[test]
+fn with_no_note_left_to_leave_out_the_oldest_evidence_goes_next() {
+    let mut fitted = answer(notes(2, 1_000), evidence(12, 1_000));
+    fitted.fit(ITEM_ANSWER_LIMIT);
+    assert!(size(&fitted) <= ITEM_ANSWER_LIMIT, "{}", size(&fitted));
+    assert!(fitted.context.notes.is_empty());
+    assert_eq!(fitted.context.notes_left_out, 2);
+    let kept: Vec<&str> = fitted
+        .context
+        .evidence
+        .iter()
+        .map(|given| &given.head[..3])
+        .collect();
+    let left_out = fitted.context.evidence_left_out;
+    assert!(left_out > 0 && !kept.is_empty(), "{left_out} {kept:?}");
+    let newest: Vec<String> = (left_out + 1..=12).map(|n| format!("{n:03}")).collect();
+    assert_eq!(kept, newest, "the newest evidence stays");
+}
+
+#[test]
+fn a_ready_page_leaves_out_the_last_waiting_items_before_its_ready_ones() {
+    let waiting = |n: usize| ExcludedItemView {
+        item: ItemView {
+            id: ItemId(u64::try_from(n).unwrap()),
+            title: Title::parse(&"w".repeat(200)).unwrap(),
+            ..item()
+        },
+        link: None,
+        reasons: Vec::new(),
+    };
+    let mut page = ReadyPageView {
+        ready: vec![ReadyItemView {
+            item: item(),
+            link: None,
+            stale_holder: None,
+        }],
+        excluded: (1..=100).map(waiting).collect(),
+        excluded_left_out: 0,
+        next: None,
+        shrunk: false,
+    };
+    page.trim(LIST_ANSWER_LIMIT);
+    let bytes = serde_json::to_vec(&page).unwrap().len();
+    assert!(bytes <= LIST_ANSWER_LIMIT, "{bytes}");
+    assert_eq!(page.ready.len(), 1, "the ready items stay");
+    let kept: Vec<u64> = page
+        .excluded
+        .iter()
+        .map(|entry| entry.item.id.get())
+        .collect();
+    assert_eq!(
+        kept,
+        (1..=u64::try_from(kept.len()).unwrap()).collect::<Vec<_>>()
+    );
+    assert_eq!(page.excluded_left_out, 100 - kept.len());
+}

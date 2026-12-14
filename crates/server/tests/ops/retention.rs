@@ -13,7 +13,7 @@ use tracing::instrument::WithSubscriber;
 use yw_app::Dependencies;
 use yw_app::actor::Actor;
 use yw_app::fakes::FixedClock;
-use yw_app::ports::Store;
+use yw_app::ports::{Meaning, Store, TrackerOff, TrackerTokens};
 use yw_app::use_cases::{
     Addressees, InitProject, InitProjectInput, NewMember, StartThread, StartThreadInput, UseCases,
 };
@@ -26,7 +26,8 @@ use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 use yw_domain::project::ProjectSlug;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::settings::SettingsDocument;
-use yw_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds};
+use yw_search::StoredSimilarity;
+use yw_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds, TimerPacer};
 use yw_server::notify::notify_parts;
 use yw_server::retention::run_retention;
 use yw_server::stream::Shutdown;
@@ -52,6 +53,7 @@ impl Served {
         let clock = Arc::new(FixedClock::new(start));
         let notify = notify_parts(None).unwrap();
         let deps = Dependencies {
+            similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
             store: store.clone(),
             clock: clock.clone(),
             ids: Arc::new(TimeIds::default()),
@@ -63,6 +65,12 @@ impl Served {
             channels: notify.channels,
             link_inbox: notify.link_inbox,
             public_url: notify.public_url,
+            tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
+            tracker: None,
+            board_catalog: None,
+            tracker_ingest: None,
+            tracker_forge: None,
+            pacer: Arc::new(TimerPacer),
         };
         let created = InitProject::new(&deps)
             .execute(InitProjectInput {

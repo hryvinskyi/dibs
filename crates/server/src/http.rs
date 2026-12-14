@@ -30,6 +30,7 @@ use yw_app::ports::{Clock, TokenGenerator};
 use yw_app::use_cases::UseCases;
 use yw_domain::forge::ForgeRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_search::SearchItems;
 
 use crate::adapters::{OsTokens, SystemClock};
 use crate::client_ip::ClientIpPolicy;
@@ -106,6 +107,8 @@ impl fmt::Debug for HttpOptions {
 pub struct AppState {
     /// The use cases.
     pub(crate) app: Arc<UseCases>,
+    /// The search of a project's items.
+    pub(crate) search: Arc<SearchItems>,
     /// The failed sign-ins per address.
     pub(crate) limiter: Arc<AuthLimiter>,
     /// How the client's address is told.
@@ -124,11 +127,18 @@ pub struct AppState {
     pub(crate) forges: Arc<ForgeRegistry>,
 }
 
-/// The router over these use cases, its event streams woken and ended through `streams`.
-pub fn router(app: Arc<UseCases>, streams: EventStreams, options: HttpOptions) -> Router {
+/// The router over these use cases and this search, its event streams woken and ended through
+/// `streams`.
+pub fn router(
+    app: Arc<UseCases>,
+    search: Arc<SearchItems>,
+    streams: EventStreams,
+    options: HttpOptions,
+) -> Router {
     let versions = Arc::new(options.versions);
     let state = AppState {
         app,
+        search,
         limiter: Arc::new(AuthLimiter::new(options.limits)),
         client_ip: Arc::new(options.client_ip),
         streams,
@@ -148,6 +158,18 @@ pub fn router(app: Arc<UseCases>, streams: EventStreams, options: HttpOptions) -
             "/v1/me/notify/{kind}",
             put(routes::notify::set).delete(routes::notify::remove),
         )
+        .route(
+            "/v1/tracker/token",
+            get(routes::tracker::status)
+                .delete(routes::tracker::clear)
+                .merge(
+                    put(routes::tracker::set)
+                        .layer(DefaultBodyLimit::max(routes::tracker::TOKEN_BODY_LIMIT)),
+                ),
+        )
+        .route("/v1/tracker/tokens", get(routes::tracker::list))
+        .route("/v1/tracker/status", get(routes::tracker::tracker_status))
+        .route("/v1/tracker/comments", post(routes::tracker::comment))
         .route("/v1/members", get(routes::members::list))
         .route("/v1/sessions", post(routes::sessions::register))
         .route("/v1/sessions/{id}/end", post(routes::sessions::end))
@@ -159,7 +181,24 @@ pub fn router(app: Arc<UseCases>, streams: EventStreams, options: HttpOptions) -
                 .merge(put(routes::items::upsert).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT))),
         )
         .route("/v1/ready", get(routes::ready::list))
-        .route("/v1/items/{id}", get(routes::items::get))
+        .route("/v1/search", get(routes::search::search))
+        .route(
+            "/v1/items/{id}",
+            get(routes::items::get).patch(routes::item_work::edit),
+        )
+        .route("/v1/items/{id}/move", post(routes::item_work::move_item))
+        .route("/v1/items/{id}/holds", post(routes::item_work::hold))
+        .route(
+            "/v1/items/{id}/holds/{hold}",
+            delete(routes::item_work::lift),
+        )
+        .route("/v1/items/{id}/notes", post(routes::item_work::note))
+        .route("/v1/items/{id}/stage", post(routes::item_work::stage))
+        .route("/v1/items/{id}/drop", post(routes::item_work::drop))
+        .route("/v1/items/{id}/publish", post(routes::item_work::publish))
+        .route("/v1/items/{id}/evidence", post(routes::item_work::evidence))
+        .route("/v1/items/{id}/links", post(routes::item_work::link))
+        .route("/v1/items/{id}/history", get(routes::item_work::history))
         .route(
             "/v1/items/{id}/dependencies",
             post(routes::dependencies::add).delete(routes::dependencies::remove),
@@ -246,6 +285,14 @@ pub fn router(app: Arc<UseCases>, streams: EventStreams, options: HttpOptions) -
             delete(routes::admin::revoke_token),
         )
         .route("/v1/admin/settings", put(routes::admin::apply_settings))
+        .route(
+            "/v1/admin/tracker/actions/{id}/retry",
+            post(routes::tracker::retry),
+        )
+        .route(
+            "/v1/admin/tracker/actions/{id}/cancel",
+            post(routes::tracker::cancel),
+        )
         .route(
             "/v1/admin/items/{id}/force-release",
             post(routes::admin::force_release),

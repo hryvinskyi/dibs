@@ -10,12 +10,14 @@ use yw_domain::item::ItemStatus;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::slot::{RemovedFromSlots, SlotName, decide_member_removed};
+use yw_domain::tracker::MEMBER_REMOVED;
 use yw_domain::worktree::decide_member_removed as worktrees_member_removed;
 
 use crate::authority::AdminAuthority;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{ItemName, Names};
+use crate::outbox;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::{MemberRecord, NotificationState};
 use crate::use_cases::claim_ending::{Ending, end_claim};
@@ -46,7 +48,8 @@ pub struct RemovedMember {
 /// Removes a member from a project, for an admin of it — never the admin themself — or for the
 /// operator of the service, in one transaction: they are marked removed first, so whatever the
 /// rest of the removal tells other members already treats them as gone; every token of theirs is
-/// revoked and every browser session ended; their outside channels go and every notification
+/// revoked and every browser session ended; the token they stored for the outside tracker is
+/// deleted, so nothing is done there in their name; their outside channels go and every notification
 /// still to be sent to them is withdrawn, so nothing more reaches them there; each of their claims is released, its item open again
 /// (`force_released`); their holds on slots end and their places in queues and the offers to them
 /// go, the freed slots offered on (`slot_force_released`); every hold of their worktree pools ends
@@ -106,6 +109,8 @@ impl RemoveMember {
         }
         let ui_sessions_ended = work.delete_ui_sessions_of(project, member.id).await?;
         work.delete_channels_of(project, member.id).await?;
+        work.delete_tracker_token(project, member.id).await?;
+        outbox::block_unfinished(&mut *work, project, member.id, now, MEMBER_REMOVED).await?;
         for notification in work.pending_notifications(project).await? {
             if notification.member == member.id {
                 work.set_notification_state(
@@ -584,12 +589,10 @@ mod tests {
             let item = CreateItem::new(&env.deps)
                 .execute(
                     &env.alice.actor,
-                    CreateItemInput {
-                        external_ref: Some(
-                            ExternalRef::parse(&format!("gh:acme/widgets#{}", 1000 + n)).unwrap(),
-                        ),
-                        title: Title::parse(&title).unwrap(),
-                    },
+                    CreateItemInput::new(
+                        Some(ExternalRef::parse(&format!("gh:acme/widgets#{}", 1000 + n)).unwrap()),
+                        Title::parse(&title).unwrap(),
+                    ),
                 )
                 .await
                 .unwrap()

@@ -1,0 +1,22 @@
+[package]
+name = "yw-token-cipher"
+description = "Encryption at rest of the tracker tokens members store in yw"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+chacha20poly1305 = { version = "0.11.0", features = ["zeroize"] }
+sha2 = "0.11.3"
+thiserror = "2.0.21"
+yw-app = { path = "../app" }
+zeroize = "1.9.2"
+
+[dev-dependencies]
+yw-domain = { path = "../domain" }

@@ -5,7 +5,9 @@ Yardwright's command is `yw`, and its server is `yw-server`; the rest of this pa
 yw is a small coordination service for teams in which people and AI coding agents work on the same repositories.
 Members claim the files and areas they are about to change, so that overlapping edits are caught before they are
 written instead of at merge time. Agents and people also talk through threaded messages, from a web UI, a command
-line, an MCP server and a guard that hooks into the agent hosts.
+line, an MCP server and a guard that hooks into the agent hosts. The team's work items live in yw too: each carries its
+severity, module, summary, holds, links, notes and evidence, agents read and change them with commands and MCP tools, and
+a project can have yw write them to a GitHub board and read the board back.
 
 > Status: early development. The interfaces may still change before a first stable release.
 
@@ -142,10 +144,25 @@ revokes their tokens and releases everything they held at once. With the Claude 
   belongs to one member of one project and sees nothing outside it.
 - **Member.** A person with a handle (`alice`) and a role: `admin` (also manages members, tokens and settings),
   `member`, or `importer`, a bot that feeds items in from an outside tracker and takes part in nothing else.
-- **Work item.** A unit of work, usually named by a reference into an outside tracker, written `scheme:value`
-  (`gh:acme/widgets#42`), with a title and a status: `open`, `claimed`, `done` or `dropped`. A `gh` reference is kept in
-  lower case, so every spelling of one ticket names one item. An importer also reports a priority (0 is soonest, 4
-  latest), the areas the work will probably touch, the tracker's own state, and whether the tracker closed it.
+- **Work item.** A unit of work: a title, a summary, a priority (0 is soonest, 4 latest), a severity (`S1` to `S4`),
+  and a module, an environment and a work type from the lists the project's settings name. It is named by its local id
+  (`12`) or, when it has one, a reference into an outside tracker, written `scheme:value` (`gh:acme/widgets#42`; a `gh`
+  reference is kept in lower case, so every spelling of one ticket names one item). Its **status** is `open`, `claimed`,
+  `done` or `dropped`, and its **stage** is finer: `open`, `claimed`, `in_review`, `ready_for_qa` or `closed`. Its place
+  in the queue is its **order**, which a member changes with `yw move`. Around it:
+  **holds** keep it waiting (for a person's decision, for another item to be done, merged or deployed, or for a commit
+  to reach an environment) and lift when what they wait for happens; **links** say how it relates to another item (`same`,
+  `follow_up`, `sibling`, `twin`, `found_at`, `differs`); **notes** are what members wrote on it, and **evidence** is the
+  text that shows the work is done. A member drops an item nobody claimed. An item's history, every change with who
+  made it and why, is kept for good. An importer reports an item's priority, the areas the work will probably
+  touch, the tracker's own state, and whether the tracker closed it.
+- **Tracker.** When the project's settings hold a `[tracker]` table, yw writes the items to a GitHub board and reads the
+  board back, with each member's own GitHub token: an item is **published** as an issue, its stage moves its row, its
+  fields, notes and evidence follow, and a merged pull request completes its claim. A project without the table never
+  calls GitHub. See [docs/operations.md](docs/operations.md#turning-the-tracker-on).
+- **Search.** `yw search` finds items by their words and, when the server holds the embedding model, by their meaning
+  (the image carries one). `yw new` runs the same search first and lists the open items like the new one, so that the
+  agent says how the new work relates to each before it is created.
 - **Dependency.** "This item is blocked by that one", recorded by a person (`yw dep add`) or reported by the importer.
   An item is *blocked* while one of its blockers is neither done nor closed. A cycle is refused. An import replaces only
   the edges it reported, never a person's.
@@ -251,7 +268,9 @@ revokes their tokens and releases everything they held at once. With the Claude 
   the edits its machine's hooks let through without asking, which keep the claims they were made under live.
 - **Event.** Everything above appends to the project's log, which the web pages and clients follow live.
 - **Retention.** A conversation is kept 180 days after its last message (as long as its work item is open, if it is
-  about one), an event 90 days, a snapshot 30 days; see [operations](docs/operations.md#how-long-records-are-kept).
+  about one), an event 90 days unless it belongs to an item's history, which is kept for good, a snapshot 30 days; see
+  [operations](docs/operations.md#how-long-records-are-kept). Because that history is kept, the database is the store of
+  record: copy its snapshots off the host ([operations](docs/operations.md#copying-snapshots-off-the-host)).
 
 ## Running the server
 
@@ -272,6 +291,9 @@ older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#config
 | `YW_PUBLIC_URL` | none; required with a channel | The address members open yw at; notifications link below it. |
 | `YW_SLACK_BOT_TOKEN` | off | The Slack bot members are told through. |
 | `YW_TELEGRAM_BOT_TOKEN`, `YW_TELEGRAM_BOT_NAME` | off | The Telegram bot members are told through; it must have no webhook. |
+| `YW_EMBED_MODEL_DIR`, `YW_EMBED_THREADS` | none (the image sets the first); half the cores | The embedding model's files, and the threads its work takes, for matching items by meaning. |
+| `YW_TOKEN_KEY_FILE` | none (no GitHub tokens kept) | The key members' GitHub tokens are encrypted under: a file of exactly 32 bytes, readable by its owner alone. |
+| `YW_GITHUB_API_URL` | `https://api.github.com` | The address of GitHub's API, for the tracker. |
 | `YW_SMTP_HOST`, `YW_SMTP_PORT`, `YW_SMTP_SECURITY`, `YW_SMTP_USERNAME`, `YW_SMTP_PASSWORD`, `YW_SMTP_FROM` | off; `587`; `starttls` | The mail account members are told through. |
 
 The commands: `yw-server serve` (the default), `admin init | member add | token rotate | snapshot`,
@@ -695,10 +717,24 @@ limits (a hook's calls 2 seconds; the others 2 seconds to connect and 5 in all) 
 yw login [--server <url>] [--keychain]          # sign in; the token comes from standard input
 yw whoami                                       # who the stored token signs in as, and where
 yw status                                       # live and stale claims, the areas held, the wide claims
-yw items [--mine] [--status open|claimed|done|dropped]
+yw items [--mine] [--holder bob] [--status open|claimed|done|dropped] [--stage open,claimed] [--published|--unpublished] [--limit 20] [--cursor C]
+yw item 12                                      # one item as an agent reads it: fields, summary, claim, holds, links, evidence, newest notes
+yw edit 12 --reason "triage" --severity S2 --module billing [--title … --priority 1 --environment production --work-type code --summary …]   # `none` takes a severity, module, environment or work type away
+yw move 12 --reason "the audit needs it first" --top   # or --bottom, --before 40, --after 40
+yw hold 12 --text "Finance decides the rule" --needs-person   # or --until-item 40 [--reaches done|merged|deployed:<env>], --until-commit <repo>@<sha> --env <env>
+yw lift 12 <hold id> --reason "Finance decided"      # take a hold off
+yw note 12 "The rounding runs per line, not per order." [--publish]   # --publish posts it on the item's issue too
+yw link 12 40 follow_up                         # 12 is a follow_up of 40; same, sibling, twin, found_at and differs also
+yw stage 12 in_review --reason "PR is up" [--if-stage claimed]   # move a claimed item between claimed, in_review and ready_for_qa
+yw drop 12 --reason "the customer withdrew it"  # give up an item nobody claimed
+yw publish 12                                   # open its issue in the project's tracker at once
+yw history 12 [--limit 20] [--cursor C]         # every change, who made it and why, newest first
 yw ready                                        # what you can pick up now, soonest first, and why the rest waits
 yw dep add gh:acme/widgets#42 --blocked-by gh:acme/widgets#40   # record a dependency; dep rm removes it
 yw new gh:acme/widgets#42 --title "Refund rounding"      # create an item, or show the one that exists
+yw new "Refund rounding" --summary "…" [--repo api] [--publish]   # a local item; it first lists the open items like it
+yw new "Refund rounding" --differs 40 --follow-up 41     # say how it relates to each: --same, --follow-up, --sibling, --twin, --differs
+yw search "refund rounding" [--limit 10]               # items by their words and, with a model, their meaning
 yw claim gh:acme/widgets#42 --area billing --area search # claim, or renew your claim
 yw claim gh:acme/widgets#50 --wide billing,search --reason "Upgrade the HTTP client"   # a wide claim
 yw claim gh:acme/widgets#42 --branch bob/42-refund-rounding   # the branch the work is on; <repo>:<branch> for another
@@ -708,7 +744,7 @@ yw claim gh:acme/widgets#7 --area billing --debt    # debt work: a feature claim
 yw claim narrow gh:acme/widgets#7 --area billing    # give an area up; a feature claim waiting for it gets it
 yw takeover 12 [--reason "alice is out; I am picking this up"] --area billing [--debt|--feature]   # without a reason, yw writes one
 yw release 12                                   # give the item back
-yw done 12                                      # the item is finished
+yw done 12 [--evidence proof.txt]               # the item is finished; the file's text is kept as the proof
 yw check packages/billing/a.rs                  # may I edit these paths?
 yw check --git-range origin/main..HEAD [--author me]   # warn about what a range of commits changed
 yw check --push --remote "$1" --url "$2"       # git's pre-push hook: refuse a push to a protected branch or tag, or one a held slot freezes
@@ -744,6 +780,11 @@ yw self-update [--version 1.2.3]                # install a newer release, check
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
+yw tracker token set [--from-gh]                # store your GitHub token (read from standard input), or the one gh holds
+yw tracker token status [--all]                 # whether it works; --all is the admins' view of every member
+yw tracker token clear                          # delete it
+yw tracker status                               # the writes to GitHub by state, the passes, your token's writes this hour
+yw tracker retry 17                             # admins: queue a blocked or failed write again; `cancel 17` drops it
 yw admin member add bob --name "Bob Example" [--github bob-gh] [--role admin|member|importer]
 yw admin member remove bob                      # revoke bob's tokens, release his claims and slots; his messages stay
 yw admin token rotate bob                       # revoke bob's tokens and print a new one (alone, into a pipe)
@@ -753,7 +794,10 @@ yw admin force-release 12                       # end anyone's claim on item 12
 yw admin slot force-release deploy:prod --reason "the release is cancelled"
 ```
 
-An item is named by its local id (`12`) or its reference (`gh:acme/widgets#42`).
+An item is named by its local id (`12`) or its reference (`gh:acme/widgets#42`). The same operations are the MCP tools
+`yw_item`, `yw_edit`, `yw_move`, `yw_hold`, `yw_lift`, `yw_note`, `yw_link`, `yw_stage`, `yw_drop`, `yw_publish`,
+`yw_history`, `yw_search`, `yw_new` and `yw_tracker`. Setting a GitHub token is the person's own command and has no tool:
+`yw_tracker_token` only reports and clears it.
 
 `yw slot run` passes `SIGTERM` and `SIGHUP` to the command, waits for it, and records the signal as the release's
 exit; it exits with the command's status. Ctrl-C reaches the command from the terminal: the wrapper does not send it
@@ -773,7 +817,8 @@ requests (`POST /v1/prs/merged`, `POST /v1/prs/closed`), lists the claims in rev
 the status to set on pull requests (`GET /v1/pr-status`), lists the live claims and their branches
 (`GET /v1/claims`), and reports what each claim's branch changes (`PUT /v1/items/{id}/footprint`); each report may
 be sent again. When no integration has called for 15 minutes while claims wait in review or pull requests get a
-status, the status, the brief and the Now screen say so.
+status, the status, the brief and the Now screen say so. A project whose settings hold a `[tracker]` table reads GitHub
+itself, so it refuses what an importer and an outside pull-request job send (`tracker_owns_items`, `tracker_owns_forge`).
 
 ## Web UI
 
@@ -796,11 +841,15 @@ The server also serves pages for people at `/ui`, where you sign in with your to
   shows the ticket, the holder, the pull request and the branch, the areas held and the tickets that will touch them,
   the overlaps with other claims, the conversations about it, and, for another member's silent claim, a form to take
   it over, with an optional reason its holder is sent.
-- **Queue** (`/ui/queue`): the tickets that wait to be claimed, the ready ones by priority, then those that are not and
-  why (a blocker, or an area someone holds). The inspector shows the areas a ticket will probably touch, who holds
-  them, and the `yw claim` command to copy, its words quoted for the shell wherever a reference holds anything a
-  shell would read. A Claims or Areas inspector's count of tickets leads to the queue narrowed to exactly those
-  tickets: the ones a claim keeps out (`?kept_by=<item>`) or the ones that will touch an area (`?area=<repo:area>`).
+- **Item** (`/ui/items/{id}`): one work item, read-only: its fields and stage, its issue, the claim that holds it, its
+  summary, holds, links, pull requests, branches, evidence and notes, and its history a page at a time. The title in a
+  claim's, a ticket's or a search hit's inspector opens it.
+- **Queue** (`/ui/queue`): the tickets that wait to be claimed, the ready ones in queue order (the order `yw ready`
+  lists, each row with its priority), then those that are not and why (a blocker, or an area someone holds). The
+  inspector shows the areas a ticket will probably touch, who holds them, and the `yw claim` command to copy, its words
+  quoted for the shell wherever a reference holds anything a shell would read. A Claims or Areas inspector's count of
+  tickets leads to the queue narrowed to exactly those tickets: the ones a claim keeps out (`?kept_by=<item>`) or the
+  ones that will touch an area (`?area=<repo:area>`).
 - **Areas** (`/ui/areas`): the project's areas as a map by repository, the held ones first, each marked with its
   holder, and set apart when it is held for a finished ticket or for more than a week. The inspector shows an area's
   paths, the claims that hold it and the tickets that will probably touch it.
@@ -840,6 +889,9 @@ data, to open from a checkout; the server's pages are the source of truth.
   token over through a password manager, never chat or email. Rotate on events (a token leaks, a laptop is lost) with
   `yw admin token rotate`; when someone leaves, `yw admin member remove` revokes every token of theirs and releases
   what they held. A token has no expiry.
+- **Members' GitHub tokens.** A member who lets yw act on GitHub in their name stores their own GitHub token. The server
+  encrypts it under a key file only its operator holds (`YW_TOKEN_KEY_FILE`) and never prints it; a snapshot holds only
+  the ciphertext. A GitHub App is not supported. See [operations](docs/operations.md#github-tokens-of-members).
 - **Tenancy.** A token belongs to one member of one project, and every query is scoped to that project: a record of
   another project is reported as missing, the same as one that does not exist. A conversation is visible to its
   participants only. Roles are `admin`, `member` and `importer`; an importer takes part in no conversation and holds

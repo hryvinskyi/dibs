@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, RunId, SessionId, WaiterId};
 use yw_domain::slot::{
-    CommitSha, Liveness, Purpose, SlotName, TakeAnswer, TakeRequest, WorkflowName, decide_take,
+    Liveness, Purpose, SlotName, TakeAnswer, TakeRequest, WorkflowName, decide_take,
 };
 
 use crate::actor::Actor;

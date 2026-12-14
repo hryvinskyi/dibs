@@ -169,6 +169,35 @@ mod binary {
     }
 
     #[test]
+    fn a_token_key_file_of_another_length_exits_2_naming_it_before_the_database_is_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("yw.db");
+        let key = dir.path().join("token.key");
+        std::fs::write(&key, [7u8; 16]).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o400)).unwrap();
+        }
+        let server = Running(
+            Command::new(BINARY)
+                .env_clear()
+                .env("YW_DATABASE", &database)
+                .env("YW_LISTEN", "127.0.0.1:0")
+                .env("YW_TOKEN_KEY_FILE", &key)
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let (status, stderr) = stopped(server);
+        assert_eq!(status, Some(2), "{stderr}");
+        assert!(stderr.contains(&key.display().to_string()), "{stderr}");
+        assert!(stderr.contains("32 bytes"), "{stderr}");
+        assert!(!database.exists());
+    }
+
+    #[test]
     fn the_older_name_of_the_database_is_read_and_named_in_the_log() {
         let dir = tempfile::tempdir().unwrap();
         let database = dir.path().join("x.db");
@@ -220,5 +249,103 @@ mod binary {
             "{stderr}"
         );
         assert!(!new.exists() && !old.exists());
+    }
+
+    /// Sends `PUT path` with `body` as `bearer`, and answers the whole response.
+    fn put(address: SocketAddr, path: &str, bearer: &str, body: &str) -> String {
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        write!(
+            stream,
+            "PUT {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {bearer}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    /// Sends `GET path` as `bearer`, and answers the whole response.
+    fn get_as(address: SocketAddr, path: &str, bearer: &str) -> String {
+        let mut stream = TcpStream::connect(address).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        write!(
+            stream,
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {bearer}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    #[test]
+    fn a_stored_token_is_checked_with_the_github_its_variable_names() {
+        let github = yw_fake_endpoints::FakeGitHub::start().unwrap();
+        let token = "ghp_binaryMadeUpToken0000000000000000000";
+        github.user(token, "alice", Some("repo, project"));
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("yw.db");
+        let key = dir.path().join("token.key");
+        std::fs::write(&key, [7u8; 32]).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let init = Command::new(BINARY)
+            .env_clear()
+            .env("YW_DATABASE", &database)
+            .args([
+                "admin",
+                "init",
+                "--project",
+                "widgets",
+                "--admin",
+                "alice",
+                "--name",
+                "Alice",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            init.status.success(),
+            "{}",
+            String::from_utf8_lossy(&init.stderr)
+        );
+        let member = String::from_utf8(init.stdout).unwrap().trim().to_owned();
+        let child = Command::new(BINARY)
+            .env_clear()
+            .env("YW_DATABASE", &database)
+            .env("YW_LISTEN", "127.0.0.1:0")
+            .env("YW_TOKEN_KEY_FILE", &key)
+            .env("YW_GITHUB_API_URL", github.url())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut running = Running(child);
+        let address = listening_address(&mut running.0);
+        let stored = put(address, "/v1/tracker/token", &member, token);
+        assert!(stored.starts_with("HTTP/1.1 200"), "{stored}");
+        assert!(stored.contains(r#""login":"alice""#), "{stored}");
+        let asked: Vec<_> = github
+            .requests()
+            .into_iter()
+            .filter(|request| request.method == "GET" && request.path == "/user")
+            .collect();
+        assert_eq!(asked.len(), 1);
+        assert_eq!(
+            asked[0].header("authorization"),
+            Some(format!("Bearer {token}").as_str())
+        );
+        let status = get_as(address, "/v1/tracker/status", &member);
+        assert!(status.starts_with("HTTP/1.1 409"), "{status}");
+        assert!(status.contains(r#""code":"tracker_off""#), "{status}");
     }
 }

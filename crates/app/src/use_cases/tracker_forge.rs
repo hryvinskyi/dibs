@@ -1,0 +1,160 @@
+//! The forge: the pull requests of the tracker's repositories reaching yw, one pass over each
+//! project that names a tracker, as the service runs it on a schedule.
+//!
+//! For each repository the pass first lists the pull requests changed since the last listing,
+//! the most recently changed first and back to ten minutes before where the last one left off, so
+//! nothing changed while it read is missed; the very first listing reads only the open ones. Each
+//! one listed is handled oldest first, in a unit of its own that also moves the listing's place,
+//! so a pass that stops keeps what it handled. Then it reads, alone and with the version tag of
+//! the last answer, each pull request a claim in review waits for and each open one a member
+//! opened.
+//!
+//! A merge or a close yw has not recorded is recorded as an outside forge's report records it:
+//! once, however many passes see it, and however long ago it happened; a merge carries the files
+//! it changed, read first, and names its branch only when the branch lives in the pull request's
+//! own repository. Whether an open pull request merges cleanly is recorded when it changed; an
+//! answer GitHub is still working out is read again at the next pass. Every read is made under
+//! the reader's token, within what is left of its allowance, before the unit that stores it.
+//!
+//! Then the pass writes, on the head of each open pull request a member opened, the commit status
+//! the server decides for the repository and its base, where the repository wants one: once per
+//! change of its state or description, under the reader's token. A status the server no longer
+//! stands behind — the repository stopped wanting one, its context changed, the author left — is
+//! taken back with one success, and a success is only forgotten. A pass writes at most
+//! [`MOST_STATUSES_A_PASS`] statuses over every repository, and none once the reader's token
+//! made [`MOST_WRITES_AN_HOUR`] writes in the last hour, whatever made them; every status written
+//! counts in that token's write ledger.
+//!
+//! It measures each branch of a live claim against its base — the base of the open pull request
+//! from the repository's own branch of that name, else the repository's default branch — asked
+//! with the tag of the last comparison, and records what changed as the claim's footprint; an
+//! unchanged comparison records nothing. And it ends each slot hold that waits for a workflow run
+//! once the latest run of that workflow for the hold's commit completed, as an outside forge's
+//! report of the run ends it.
+//!
+//! While a project's tracker reads its pull requests, the routes an outside forge reports them
+//! through refuse its reports, so nothing is heard twice.
+//!
+//! [`MOST_STATUSES_A_PASS`]: yw_domain::tracker::MOST_STATUSES_A_PASS
+//! [`MOST_WRITES_AN_HOUR`]: yw_domain::tracker::MOST_WRITES_AN_HOUR
+
+mod footprints;
+mod holds;
+mod pulls;
+mod record;
+mod reviews;
+mod statuses;
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+
+use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::settings::{ProjectSettings, TrackerSettings};
+use yw_domain::tracker::{TrackerPass, TrackerRepo};
+
+use self::footprints::FootprintsStep;
+use self::holds::HoldsStep;
+use self::pulls::PullsStep;
+use self::reviews::ReviewsStep;
+use self::statuses::StatusesStep;
+use crate::dependencies::Dependencies;
+use crate::error::{AppError, TrackerRefused};
+use crate::ports::{Clock, EventNotifier, IdGen, Store, TrackerForge};
+use crate::use_cases::radar::RecordFootprint;
+use crate::use_cases::reader_pass::{PassStep, PassesReport, ReaderPasses, ReadingPass};
+use crate::use_cases::report_pr_state::ReportPrState;
+use crate::use_cases::review::ReportPr;
+use crate::use_cases::slots::SlotRunFinished;
+
+/// Refuses an outside forge's report to a project whose tracker reads its pull requests itself.
+///
+/// # Errors
+/// [`TrackerRefused::OwnsForge`] when `settings` name a tracker.
+pub(crate) fn outside_forge_refused(settings: &ProjectSettings) -> Result<(), AppError> {
+    if settings.tracker().is_some() {
+        return Err(TrackerRefused::OwnsForge.into());
+    }
+    Ok(())
+}
+
+/// The name the place of the listing of `repo`'s pull requests is kept under.
+pub(crate) fn listing_source(repo: &TrackerRepo) -> String {
+    format!("pulls {repo}")
+}
+
+/// What every step of the forge works with.
+pub(crate) struct Forge {
+    store: Arc<dyn Store>,
+    clock: Arc<dyn Clock>,
+    ids: Arc<dyn IdGen>,
+    notifier: Arc<dyn EventNotifier>,
+    hot_rules: Arc<HotRuleRegistry>,
+    reads: Arc<dyn TrackerForge>,
+    merges: ReportPr,
+    states: ReportPrState,
+    footprints: RecordFootprint,
+    runs: SlotRunFinished,
+}
+
+impl ReadingPass for Forge {
+    fn pass(&self) -> TrackerPass {
+        TrackerPass::Forge
+    }
+
+    fn steps(&self, tracker: &TrackerSettings) -> Vec<Box<dyn PassStep + '_>> {
+        let mut steps: Vec<Box<dyn PassStep + '_>> = Vec::new();
+        let statuses_written = Arc::new(AtomicUsize::new(0));
+        for tracked in tracker.repos() {
+            steps.push(Box::new(PullsStep::new(self, tracked.repo.clone())));
+            steps.push(Box::new(ReviewsStep::new(self, tracked.repo.clone())));
+            steps.push(Box::new(StatusesStep::new(
+                self,
+                tracked.clone(),
+                statuses_written.clone(),
+            )));
+            steps.push(Box::new(FootprintsStep::new(self, tracked.clone())));
+            steps.push(Box::new(HoldsStep::new(self, tracked.repo.clone())));
+        }
+        steps
+    }
+}
+
+/// Brings the pull requests of the tracker's repositories into yw, as the module says.
+pub struct TrackerForgePass {
+    passes: ReaderPasses,
+    forge: Option<Forge>,
+}
+
+impl TrackerForgePass {
+    /// Builds the use case.
+    pub fn new(deps: &Dependencies) -> Self {
+        Self {
+            passes: ReaderPasses::new(deps),
+            forge: deps.tracker_forge.clone().map(|reads| Forge {
+                store: deps.store.clone(),
+                clock: deps.clock.clone(),
+                ids: deps.ids.clone(),
+                notifier: deps.notifier.clone(),
+                hot_rules: deps.hot_rules.clone(),
+                reads,
+                merges: ReportPr::new(deps),
+                states: ReportPrState::new(deps),
+                footprints: RecordFootprint::new(deps),
+                runs: SlotRunFinished::new(deps),
+            }),
+        }
+    }
+
+    /// Reads every project that names a tracker once. A server that cannot read the tracker
+    /// reads none.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the projects cannot be listed; a project the pass fails in is in
+    /// the report instead.
+    pub async fn execute(&self) -> Result<PassesReport, AppError> {
+        match &self.forge {
+            Some(forge) => self.passes.run_all(forge).await,
+            None => Ok(PassesReport::default()),
+        }
+    }
+}

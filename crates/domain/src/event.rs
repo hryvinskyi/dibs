@@ -13,8 +13,13 @@ use crate::area::QualifiedArea;
 use crate::escalation::EscalationSubject;
 use crate::grant::GrantDecision;
 use crate::handover::WithdrawReason;
-use crate::ids::{EventId, GrantId, ItemId, MemberId, MessageId, ProjectId, SessionId, ThreadId};
-use crate::item::{ExternalRef, SourceStatus, Title};
+use crate::ids::{
+    EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, ProjectId, SessionId, ThreadId,
+};
+use crate::item::{
+    ChangeReason, DropReason, EvidenceDigest, ExternalRef, FieldChange, HoldKind, HoldText,
+    LiftReason, LinkKind, Rank, SourceStatus, Stage, Title,
+};
 use crate::paths::RepoPath;
 use crate::radar::{BranchName, BranchSourceKind, Overlap, OverlapKind, OverlapOrder};
 use crate::repo::RepoId;
@@ -181,6 +186,26 @@ pub enum EventKind {
     WorktreeTaken(WorktreeTaken),
     /// A worktree hold ended. Seen by every member, as every member's board shows the hold.
     WorktreeReleased(WorktreeReleased),
+    /// An item's fields changed, each with its value before and after.
+    ItemChanged(ItemChanged),
+    /// An item moved in the queue.
+    ItemMoved(ItemMoved),
+    /// A member held an item.
+    HoldSet(HoldSet),
+    /// A hold on an item was lifted.
+    HoldLifted(HoldLifted),
+    /// A note was written on an item.
+    NoteAdded(NoteAdded),
+    /// A member linked one item to another.
+    Linked(Linked),
+    /// An item was dropped.
+    ItemDropped(ItemDropped),
+    /// A member moved a claimed item's stage.
+    StageChanged(StageChanged),
+    /// Evidence was given on an item.
+    EvidenceGiven(EvidenceGiven),
+    /// An item got an issue in the tracker.
+    ItemPublished(ItemPublished),
 }
 
 impl EventKind {
@@ -247,6 +272,185 @@ impl EventKind {
             Self::PrStateReported(_) => "pr_state_reported",
             Self::WorktreeTaken(_) => "worktree_taken",
             Self::WorktreeReleased(_) => "worktree_released",
+            Self::ItemChanged(_) => "item_changed",
+            Self::ItemMoved(_) => "item_moved",
+            Self::HoldSet(_) => "hold_set",
+            Self::HoldLifted(_) => "hold_lifted",
+            Self::NoteAdded(_) => "note_added",
+            Self::Linked(_) => "linked",
+            Self::ItemDropped(_) => "item_dropped",
+            Self::StageChanged(_) => "stage_changed",
+            Self::EvidenceGiven(_) => "evidence_given",
+            Self::ItemPublished(_) => "item_published",
+        }
+    }
+
+    /// The items whose history the event belongs to: the item it is about, and the second item
+    /// of a link, a dependency, a drop into another item, a collision or an area passing between
+    /// two claims. Each item once, the one it is about first.
+    pub fn items(&self) -> Vec<ItemId> {
+        let named: Vec<ItemId> = match self {
+            Self::ItemCreated(ItemCreated { item, .. })
+            | Self::Claimed(Claimed { item, .. })
+            | Self::Renewed(Renewed { item, .. })
+            | Self::TakenOver(TakenOver { item, .. })
+            | Self::Released(Released { item, .. })
+            | Self::Completed(Completed { item, .. })
+            | Self::ItemReopened(ItemReopened { item, .. })
+            | Self::ForceReleased(ForceReleased { item, .. })
+            | Self::ReleasedStale(ReleasedStale { item, .. })
+            | Self::AreasReturned(AreasReturned { item, .. })
+            | Self::AreasHandedOn(AreasHandedOn { item, .. })
+            | Self::Reserved(Reserved { item, .. })
+            | Self::Granted(Granted { item, .. })
+            | Self::GrantRevoked(GrantRevoked { item, .. })
+            | Self::ItemUpdated(ItemUpdated { item, .. })
+            | Self::WideClaimed(WideClaimed { item, .. })
+            | Self::WideGrantedByAck(WideGrantedByAck { item, .. })
+            | Self::ReviewStarted(ReviewStarted { item, .. })
+            | Self::PrMerged(PrReported { item, .. })
+            | Self::PrClosed(PrReported { item, .. })
+            | Self::PrDropped(PrReported { item, .. })
+            | Self::ReviewEnded(ReviewEnded { item, .. })
+            | Self::CompletedByMerge(CompletedByMerge { item, .. })
+            | Self::CompletedByClose(CompletedByClose { item, .. })
+            | Self::BranchRecorded(BranchRecorded { item, .. })
+            | Self::FootprintChanged(FootprintChanged { item, .. })
+            | Self::ClaimNarrowed(ClaimNarrowed { item, .. })
+            | Self::ItemChanged(ItemChanged { item, .. })
+            | Self::ItemMoved(ItemMoved { item, .. })
+            | Self::HoldSet(HoldSet { item, .. })
+            | Self::HoldLifted(HoldLifted { item, .. })
+            | Self::NoteAdded(NoteAdded { item, .. })
+            | Self::StageChanged(StageChanged { item, .. })
+            | Self::EvidenceGiven(EvidenceGiven { item, .. })
+            | Self::ItemPublished(ItemPublished { item, .. }) => vec![*item],
+            Self::ThreadStarted(e) => e.item.into_iter().collect(),
+            Self::Escalated(e) => e.subject.item().into_iter().collect(),
+            Self::DependencyAdded(DependencyAdded {
+                item, blocked_by, ..
+            })
+            | Self::DependencyRemoved(DependencyRemoved {
+                item, blocked_by, ..
+            }) => vec![*item, *blocked_by],
+            Self::Linked(e) => vec![e.from, e.to],
+            Self::ItemDropped(e) => [Some(e.item), e.into].into_iter().flatten().collect(),
+            Self::OverlapFound(OverlapFound { items, .. })
+            | Self::OverlapOrdered(OverlapOrdered { items, .. }) => items.iter().copied().collect(),
+            Self::YieldRequested(AreaPassing { from, to, .. })
+            | Self::AreaHandedOver(AreaPassing { from, to, .. })
+            | Self::WaitWithdrawn(WaitWithdrawn { from, to, .. })
+            | Self::YieldUnescalated(YieldUnescalated { from, to, .. }) => vec![*to, *from],
+            Self::MessagePosted(_)
+            | Self::SettingsChanged(_)
+            | Self::Acked(_)
+            | Self::SlotTaken(_)
+            | Self::SlotRenewed(_)
+            | Self::SlotQueued(_)
+            | Self::SlotLeft(_)
+            | Self::SlotOffered(_)
+            | Self::SlotOfferLapsed(_)
+            | Self::SlotReleased(_)
+            | Self::SlotExpired(_)
+            | Self::SlotForceReleased(_)
+            | Self::SlotStalled(_)
+            | Self::SlotResumed(_)
+            | Self::SlotStallTakenOver(_)
+            | Self::MemberRemoved(_)
+            | Self::Pruned(_)
+            | Self::ThreadDeleted(_)
+            | Self::HookReported(_)
+            | Self::FeedbackGiven(_)
+            | Self::PrStateReported(_)
+            | Self::WorktreeTaken(_)
+            | Self::WorktreeReleased(_) => Vec::new(),
+        };
+        let mut items = Vec::with_capacity(named.len());
+        for item in named {
+            if !items.contains(&item) {
+                items.push(item);
+            }
+        }
+        items
+    }
+
+    /// Whether the event is kept for good rather than pruned with the rest of the log: an item's
+    /// history is — its creation and field changes, its order, holds, notes, links, drop, stage
+    /// moves, evidence, publication and dependencies, the lifecycle of the claims on it, and every
+    /// event its pull requests are read from, so that a pull request reads the same after the
+    /// retention as before. Heartbeat-like kinds (a renewal, slots, footprints, reports) are not.
+    pub const fn kept(&self) -> bool {
+        match self {
+            Self::ItemCreated(_)
+            | Self::ItemUpdated(_)
+            | Self::ItemChanged(_)
+            | Self::ItemMoved(_)
+            | Self::HoldSet(_)
+            | Self::HoldLifted(_)
+            | Self::NoteAdded(_)
+            | Self::Linked(_)
+            | Self::ItemDropped(_)
+            | Self::StageChanged(_)
+            | Self::EvidenceGiven(_)
+            | Self::ItemPublished(_)
+            | Self::DependencyAdded(_)
+            | Self::DependencyRemoved(_)
+            | Self::Claimed(_)
+            | Self::Released(_)
+            | Self::Completed(_)
+            | Self::CompletedByMerge(_)
+            | Self::CompletedByClose(_)
+            | Self::ReviewStarted(_)
+            | Self::ReviewEnded(_)
+            | Self::PrMerged(_)
+            | Self::PrClosed(_)
+            | Self::PrDropped(_)
+            | Self::ItemReopened(_)
+            | Self::TakenOver(_)
+            | Self::ForceReleased(_)
+            | Self::ReleasedStale(_)
+            | Self::AreasHandedOn(_) => true,
+            Self::Renewed(_)
+            | Self::AreasReturned(_)
+            | Self::Reserved(_)
+            | Self::Granted(_)
+            | Self::GrantRevoked(_)
+            | Self::ThreadStarted(_)
+            | Self::MessagePosted(_)
+            | Self::SettingsChanged(_)
+            | Self::Acked(_)
+            | Self::WideClaimed(_)
+            | Self::WideGrantedByAck(_)
+            | Self::SlotTaken(_)
+            | Self::SlotRenewed(_)
+            | Self::SlotQueued(_)
+            | Self::SlotLeft(_)
+            | Self::SlotOffered(_)
+            | Self::SlotOfferLapsed(_)
+            | Self::SlotReleased(_)
+            | Self::SlotExpired(_)
+            | Self::SlotForceReleased(_)
+            | Self::SlotStalled(_)
+            | Self::SlotResumed(_)
+            | Self::SlotStallTakenOver(_)
+            | Self::Escalated(_)
+            | Self::MemberRemoved(_)
+            | Self::Pruned(_)
+            | Self::ThreadDeleted(_)
+            | Self::BranchRecorded(_)
+            | Self::FootprintChanged(_)
+            | Self::OverlapFound(_)
+            | Self::OverlapOrdered(_)
+            | Self::YieldRequested(_)
+            | Self::AreaHandedOver(_)
+            | Self::ClaimNarrowed(_)
+            | Self::WaitWithdrawn(_)
+            | Self::YieldUnescalated(_)
+            | Self::HookReported(_)
+            | Self::FeedbackGiven(_)
+            | Self::PrStateReported(_)
+            | Self::WorktreeTaken(_)
+            | Self::WorktreeReleased(_) => false,
         }
     }
 
@@ -326,6 +530,16 @@ impl EventKind {
             Self::FeedbackGiven(e) => vec![Some(e.member)],
             Self::WorktreeTaken(e) => vec![Some(e.member)],
             Self::WorktreeReleased(e) => vec![Some(e.member), e.by],
+            Self::ItemChanged(e) => vec![Some(e.by)],
+            Self::ItemMoved(e) => vec![Some(e.by)],
+            Self::HoldSet(e) => vec![Some(e.by)],
+            Self::HoldLifted(e) => vec![e.by],
+            Self::NoteAdded(e) => vec![Some(e.by)],
+            Self::Linked(e) => vec![Some(e.by)],
+            Self::ItemDropped(e) => vec![Some(e.by)],
+            Self::StageChanged(e) => vec![Some(e.by)],
+            Self::EvidenceGiven(e) => vec![Some(e.by)],
+            Self::ItemPublished(_) => Vec::new(),
         };
         named.into_iter().flatten().collect()
     }
@@ -392,7 +606,17 @@ impl EventKind {
             | Self::FeedbackGiven(_)
             | Self::PrStateReported(_)
             | Self::WorktreeTaken(_)
-            | Self::WorktreeReleased(_) => None,
+            | Self::WorktreeReleased(_)
+            | Self::ItemChanged(_)
+            | Self::ItemMoved(_)
+            | Self::HoldSet(_)
+            | Self::HoldLifted(_)
+            | Self::NoteAdded(_)
+            | Self::Linked(_)
+            | Self::ItemDropped(_)
+            | Self::StageChanged(_)
+            | Self::EvidenceGiven(_)
+            | Self::ItemPublished(_) => None,
         }
     }
 
@@ -464,7 +688,17 @@ impl EventKind {
             | Self::FeedbackGiven(_)
             | Self::PrStateReported(_)
             | Self::WorktreeTaken(_)
-            | Self::WorktreeReleased(_) => None,
+            | Self::WorktreeReleased(_)
+            | Self::ItemChanged(_)
+            | Self::ItemMoved(_)
+            | Self::HoldSet(_)
+            | Self::HoldLifted(_)
+            | Self::NoteAdded(_)
+            | Self::Linked(_)
+            | Self::ItemDropped(_)
+            | Self::StageChanged(_)
+            | Self::EvidenceGiven(_)
+            | Self::ItemPublished(_) => None,
         }
     }
 
@@ -550,7 +784,17 @@ impl EventKind {
             | Self::ClaimNarrowed(_)
             | Self::WaitWithdrawn(_)
             | Self::YieldUnescalated(_)
-            | Self::PrStateReported(_) => None,
+            | Self::PrStateReported(_)
+            | Self::ItemChanged(_)
+            | Self::ItemMoved(_)
+            | Self::HoldSet(_)
+            | Self::HoldLifted(_)
+            | Self::NoteAdded(_)
+            | Self::Linked(_)
+            | Self::ItemDropped(_)
+            | Self::StageChanged(_)
+            | Self::EvidenceGiven(_)
+            | Self::ItemPublished(_) => None,
         }
     }
 }
@@ -566,6 +810,11 @@ pub struct ItemCreated {
     pub title: Title,
     /// Who created it.
     pub by: MemberId,
+    /// Why an admin created it without asking about the open items similar to it; `None` when
+    /// they were asked about, or when the creation asks about none. A creation stored before
+    /// creations could skip the question reads as one that asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub similar_unchecked: Option<ChangeReason>,
 }
 
 /// A member claimed a free item.
@@ -1267,6 +1516,145 @@ pub struct ThreadDeleted {
     pub by: Option<MemberId>,
 }
 
+/// An item's fields changed. Carries each changed field's value before and after, so the history
+/// reads without the item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemChanged {
+    /// The item.
+    pub item: ItemId,
+    /// Who changed it.
+    pub by: MemberId,
+    /// Why.
+    pub reason: ChangeReason,
+    /// Each changed field, in a fixed field order.
+    pub changes: Vec<FieldChange>,
+}
+
+/// An item moved in the queue.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemMoved {
+    /// The item.
+    pub item: ItemId,
+    /// Who moved it.
+    pub by: MemberId,
+    /// Why.
+    pub reason: ChangeReason,
+    /// Its rank before.
+    pub before: Rank,
+    /// Its rank after.
+    pub after: Rank,
+}
+
+/// A member held an item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldSet {
+    /// The item held.
+    pub item: ItemId,
+    /// The hold.
+    pub hold: HoldId,
+    /// What it waits for.
+    pub kind: HoldKind,
+    /// What it says.
+    pub text: HoldText,
+    /// Who set it.
+    pub by: MemberId,
+}
+
+/// A hold on an item was lifted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldLifted {
+    /// The item.
+    pub item: ItemId,
+    /// The hold.
+    pub hold: HoldId,
+    /// The member who lifted it; `None` when a fact met it.
+    pub by: Option<MemberId>,
+    /// Why: the member's reason, or the fact.
+    pub reason: LiftReason,
+}
+
+/// A note was written on an item. Carries the ids only; the note is read for its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NoteAdded {
+    /// The item.
+    pub item: ItemId,
+    /// The note.
+    pub note: NoteId,
+    /// Its author.
+    pub by: MemberId,
+    /// Whether it is also posted on the item's issue in the tracker.
+    pub publish: bool,
+}
+
+/// A member linked one item to another.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Linked {
+    /// The item the link was recorded on.
+    pub from: ItemId,
+    /// The item it points to.
+    pub to: ItemId,
+    /// How they relate.
+    pub kind: LinkKind,
+    /// Who linked them.
+    pub by: MemberId,
+}
+
+/// An item was dropped: by a member with a reason, or into the older item it is the same work
+/// as.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemDropped {
+    /// The item dropped.
+    pub item: ItemId,
+    /// Who dropped it.
+    pub by: MemberId,
+    /// The item it is the same work as, for a drop by a `same` link.
+    pub into: Option<ItemId>,
+    /// The member's reason, for a drop asked for on its own.
+    pub reason: Option<DropReason>,
+}
+
+/// A member moved a claimed item's stage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StageChanged {
+    /// The item.
+    pub item: ItemId,
+    /// Who moved it.
+    pub by: MemberId,
+    /// Why.
+    pub reason: ChangeReason,
+    /// The stage it was at.
+    pub from: Stage,
+    /// The stage it is at now.
+    pub to: Stage,
+}
+
+/// Evidence was given on an item. Carries its digest; the evidence is read for its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceGiven {
+    /// The item.
+    pub item: ItemId,
+    /// Who gave it.
+    pub by: MemberId,
+    /// The digest the evidence is known by.
+    pub digest: EvidenceDigest,
+}
+
+/// An item got an issue in the tracker.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemPublished {
+    /// The item.
+    pub item: ItemId,
+    /// The issue.
+    pub reference: ExternalRef,
+}
+
+#[cfg(test)]
+mod created_tests;
+#[cfg(test)]
+mod history_tests;
+#[cfg(test)]
+pub(crate) mod samples;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1283,6 +1671,7 @@ mod tests {
                 external_ref: Some(ExternalRef::parse("gh:acme/web#12").unwrap()),
                 title: Title::parse("Rounding in invoices").unwrap(),
                 by: ALICE,
+                similar_unchecked: None,
             }),
             EventKind::Claimed(Claimed {
                 item,
@@ -1396,6 +1785,7 @@ mod tests {
                     threads: 2,
                     messages: 5,
                     events: 40,
+                    ..PruneCounts::default()
                 },
             }),
             EventKind::ThreadDeleted(ThreadDeleted {
@@ -2232,7 +2622,8 @@ mod tests {
         let pruned = serde_json::to_value(&every_kind()[22]).unwrap();
         assert_eq!(
             pruned["payload"],
-            serde_json::json!({"counts": {"threads": 2, "messages": 5, "events": 40}})
+            serde_json::json!({"counts": {"threads": 2, "messages": 5, "events": 40,
+                                          "tracker_writes": 0, "forge_statuses": 0}})
         );
         let escalated = serde_json::to_value(&every_kind()[19]).unwrap();
         assert_eq!(

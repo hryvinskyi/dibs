@@ -16,22 +16,28 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use tower::ServiceExt;
 
-use yw_app::fakes::Fakes;
-use yw_app::ports::{PublicUrl, TokenGenerator};
+use yw_app::fakes::{Fakes, ScriptedVerifier};
+use yw_app::ports::{
+    ItemSimilarity, Meaning, PublicUrl, TokenGenerator, TokenTools, TrackerCredentials, TrackerOff,
+    TrackerTokens,
+};
 use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
 use yw_app::{Actor, Dependencies};
 use yw_domain::handle::Handle;
 use yw_domain::member::{DisplayName, Role};
 use yw_domain::project::ProjectSlug;
 use yw_domain::settings::SettingsDocument;
-use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
+use yw_fake_endpoints::{FakeGitHub, FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
+use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_server::adapters::BroadcastNotifier;
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
 use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
 use yw_store_sqlite::SqliteStore;
+use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
+use yw_tracker_github::{GitHubSettings, GitHubTracker};
 
 /// When every test starts.
 pub const START: OffsetDateTime = datetime!(2026-03-02 09:00:00 UTC);
@@ -180,7 +186,24 @@ pub struct World {
     pub router: Router,
     /// Ends the router's event streams.
     pub shutdown: Arc<Shutdown>,
-    _dir: TempDir,
+    /// Whether items are matched by meaning, and by which model.
+    pub meaning: Meaning,
+    /// The tracker tokens the use cases read.
+    pub credentials: Arc<dyn TrackerCredentials>,
+    notifier: Arc<BroadcastNotifier>,
+    _dir: Arc<TempDir>,
+}
+
+/// The tracker tokens of a server that encrypts them under a key of 32 bytes `key` and checks
+/// them with `verifier`.
+pub fn tracker(key: u8, verifier: &Arc<ScriptedVerifier>) -> TrackerTokens {
+    TrackerTokens::On(TokenTools {
+        sealer: Arc::new(XChaChaSealer::new(
+            TokenKey::from_bytes(&[key; 32]).unwrap(),
+            Arc::new(OsNonces),
+        )),
+        verifier: verifier.clone(),
+    })
 }
 
 /// An answer: status, headers and JSON body (`Null` when the body is empty).
@@ -204,6 +227,107 @@ impl World {
     /// A world with these network and stream options.
     pub async fn with(options: HttpOptions, stream: StreamOptions) -> Self {
         Self::composed(options, stream, None).await
+    }
+
+    /// A world whose items are matched by meaning as `meaning` says.
+    pub async fn with_meaning(meaning: Meaning) -> Self {
+        Self::built(
+            HttpOptions::default(),
+            StreamOptions::default(),
+            None,
+            None,
+            meaning,
+            TrackerTokens::Off(TrackerOff::NoKey),
+        )
+        .await
+    }
+
+    /// A world whose server keeps members' tracker tokens as `tracker` says.
+    pub async fn with_tracker(tracker: TrackerTokens) -> Self {
+        Self::built(
+            HttpOptions::default(),
+            StreamOptions::default(),
+            None,
+            None,
+            Meaning::Off,
+            tracker,
+        )
+        .await
+    }
+
+    /// A world whose server keeps members' tracker tokens as `tracker` says and has no connection
+    /// to the tracker itself, as a server built before it can write to one.
+    pub async fn unconnected(tracker: TrackerTokens) -> Self {
+        let mut world = Self::with_tracker(tracker.clone()).await;
+        let (app, credentials, router) = world.wiring(&tracker, false).wire();
+        world.app = app;
+        world.credentials = credentials;
+        world.router = router;
+        world
+    }
+
+    /// A world whose server reaches GitHub at `github`, as the production server does: the
+    /// adapter checks stored tokens, writes to the tracker and reads its boards there, and the
+    /// tokens are kept under a key of its own.
+    pub async fn on_github(github: &FakeGitHub) -> Self {
+        let mut world = Self::new().await;
+        let adapter = Arc::new(
+            GitHubTracker::new(
+                GitHubSettings::new(&github.url()),
+                world.fakes.clock.clone(),
+            )
+            .unwrap(),
+        );
+        let tracker = TrackerTokens::On(TokenTools {
+            sealer: Arc::new(XChaChaSealer::new(
+                TokenKey::from_bytes(&[3; 32]).unwrap(),
+                Arc::new(OsNonces),
+            )),
+            verifier: adapter.clone(),
+        });
+        let mut wiring = world.wiring(&tracker, true);
+        wiring.github = Some(adapter);
+        let (app, credentials, router) = wiring.wire();
+        world.app = app;
+        world.credentials = credentials;
+        world.router = router;
+        world
+    }
+
+    /// The same database, clock and ids, wired again with the tracker tokens `tracker` says: a
+    /// server restarted with another key, say.
+    pub fn rewired(&self, tracker: TrackerTokens) -> Self {
+        let (app, credentials, router) = self.wiring(&tracker, true).wire();
+        Self {
+            fakes: self.fakes.clone(),
+            store: self.store.clone(),
+            app,
+            router,
+            shutdown: self.shutdown.clone(),
+            meaning: self.meaning.clone(),
+            credentials,
+            notifier: self.notifier.clone(),
+            _dir: self._dir.clone(),
+        }
+    }
+
+    /// The wiring of this world's database, clock and ids with the tracker tokens `tracker` says,
+    /// connected to the stand-in for the tracker or to none.
+    fn wiring<'a>(&'a self, tracker: &'a TrackerTokens, connected: bool) -> Wiring<'a> {
+        Wiring {
+            fakes: &self.fakes,
+            store: &self.store,
+            notifier: &self.notifier,
+            shutdown: &self.shutdown,
+            options: HttpOptions::default(),
+            stream: StreamOptions::default(),
+            notify: None,
+            tokens: self.fakes.tokens.clone(),
+            meaning: self.meaning.clone(),
+            tracker,
+            connected,
+            github: None,
+        }
     }
 
     /// A world whose Slack, Telegram and mail channels are the endpoints answered beside it.
@@ -230,6 +354,8 @@ impl World {
             StreamOptions::default(),
             None,
             Some(tokens),
+            Meaning::Off,
+            TrackerTokens::Off(TrackerOff::NoKey),
         )
         .await
     }
@@ -239,7 +365,15 @@ impl World {
         stream: StreamOptions,
         notify: Option<&NotifyConfig>,
     ) -> Self {
-        Self::built(options, stream, notify, None).await
+        Self::built(
+            options,
+            stream,
+            notify,
+            None,
+            Meaning::Off,
+            TrackerTokens::Off(TrackerOff::NoKey),
+        )
+        .await
     }
 
     async fn built(
@@ -247,39 +381,50 @@ impl World {
         stream: StreamOptions,
         notify: Option<&NotifyConfig>,
         tokens: Option<Arc<dyn TokenGenerator>>,
+        meaning: Meaning,
+        tracker: TrackerTokens,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let fakes = Fakes::new(START);
         let tokens: Arc<dyn TokenGenerator> = tokens.unwrap_or_else(|| fakes.tokens.clone());
-        let options = HttpOptions {
-            clock: fakes.clock.clone(),
-            tokens: tokens.clone(),
-            ..options
-        };
         let store = Arc::new(SqliteStore::open(&dir.path().join("yw.db")).await.unwrap());
         let notifier = Arc::new(BroadcastNotifier::new(64));
-        let notify = notify_parts(notify).unwrap();
-        let deps = Dependencies {
-            store: store.clone(),
-            notifier: notifier.clone(),
-            channels: notify.channels,
-            link_inbox: notify.link_inbox,
-            public_url: notify.public_url,
-            tokens,
-            ..fakes.dependencies()
-        };
-        let app = Arc::new(UseCases::new(&deps));
         let shutdown = Arc::new(Shutdown::new());
-        let streams = EventStreams::new(notifier, shutdown.signal(), stream);
-        let router = router(app.clone(), streams, options);
+        let (app, credentials, router) = Wiring {
+            fakes: &fakes,
+            store: &store,
+            notifier: &notifier,
+            shutdown: &shutdown,
+            options,
+            stream,
+            notify,
+            tokens,
+            meaning: meaning.clone(),
+            tracker: &tracker,
+            connected: true,
+            github: None,
+        }
+        .wire();
         Self {
             fakes,
             store,
             app,
             router,
             shutdown,
-            _dir: dir,
+            meaning,
+            credentials,
+            notifier,
+            _dir: Arc::new(dir),
         }
+    }
+
+    /// Runs one pass of the search indexer, as the server runs it after writes.
+    pub async fn index(&self) {
+        let report = Indexer::new(self.store.clone(), self.meaning.clone())
+            .execute()
+            .await
+            .unwrap();
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
     }
 
     /// A new project with its admin.
@@ -323,7 +468,8 @@ impl World {
             .unwrap();
     }
 
-    async fn sign_in(&self, token: &str) -> Person {
+    /// Signs in with a member's token.
+    pub async fn sign_in(&self, token: &str) -> Person {
         let actor = self.app.authenticate.execute(token).await.unwrap();
         Person {
             token: token.to_owned(),
@@ -358,6 +504,18 @@ impl World {
     pub async fn put(&self, who: &Person, path: &str, body: Value) -> Answer {
         self.call(Method::PUT, path, Some(&who.token), Some(body))
             .await
+    }
+
+    /// `PUT` with a plain-text body as `who`.
+    pub async fn put_text(&self, who: &Person, path: &str, body: &str) -> Answer {
+        let request = Request::builder()
+            .method(Method::PUT)
+            .uri(path)
+            .header(header::AUTHORIZATION, format!("Bearer {}", who.token))
+            .header(header::CONTENT_TYPE, "text/plain")
+            .body(Body::from(body.to_owned()))
+            .unwrap();
+        self.send(request, PEER).await
     }
 
     /// `DELETE` as `who`.
@@ -450,6 +608,76 @@ impl World {
         let answer = self.post(who, "/v1/items", body).await;
         assert!(answer.status.is_success(), "{}", answer.body);
         answer.body["item"]["id"].as_u64().unwrap()
+    }
+}
+
+/// What a world's router is wired from.
+struct Wiring<'a> {
+    fakes: &'a Fakes,
+    store: &'a Arc<SqliteStore>,
+    notifier: &'a Arc<BroadcastNotifier>,
+    shutdown: &'a Shutdown,
+    options: HttpOptions,
+    stream: StreamOptions,
+    notify: Option<&'a NotifyConfig>,
+    tokens: Arc<dyn TokenGenerator>,
+    meaning: Meaning,
+    tracker: &'a TrackerTokens,
+    connected: bool,
+    github: Option<Arc<GitHubTracker>>,
+}
+
+impl Wiring<'_> {
+    /// The use cases, the tracker tokens they read and the router over the store, the fakes
+    /// behind the clock, ids, secrets and the tracker (none when the world is not connected to
+    /// one).
+    fn wire(self) -> (Arc<UseCases>, Arc<dyn TrackerCredentials>, Router) {
+        let options = HttpOptions {
+            clock: self.fakes.clock.clone(),
+            tokens: self.tokens.clone(),
+            ..self.options
+        };
+        let notify = notify_parts(self.notify).unwrap();
+        let similarity: Arc<dyn ItemSimilarity> = Arc::new(StoredSimilarity::new(
+            self.store.clone(),
+            self.meaning.clone(),
+        ));
+        let deps = Dependencies {
+            store: self.store.clone(),
+            similarity,
+            notifier: self.notifier.clone(),
+            channels: notify.channels,
+            link_inbox: notify.link_inbox,
+            public_url: notify.public_url,
+            tokens: self.tokens,
+            tracker_tokens: self.tracker.clone(),
+            ..self.fakes.dependencies()
+        };
+        let deps = if let Some(github) = self.github {
+            Dependencies {
+                tracker: Some(github.clone()),
+                board_catalog: Some(github.clone()),
+                tracker_ingest: Some(github.clone()),
+                tracker_forge: Some(github),
+                ..deps
+            }
+        } else if self.connected {
+            deps
+        } else {
+            Dependencies {
+                tracker: None,
+                board_catalog: None,
+                tracker_ingest: None,
+                tracker_forge: None,
+                ..deps
+            }
+        };
+        let credentials = deps.credentials();
+        let app = Arc::new(UseCases::new(&deps));
+        let streams = EventStreams::new(self.notifier.clone(), self.shutdown.signal(), self.stream);
+        let search = Arc::new(SearchItems::new(self.store.clone(), self.meaning));
+        let router = router(app.clone(), search, streams, options);
+        (app, credentials, router)
     }
 }
 

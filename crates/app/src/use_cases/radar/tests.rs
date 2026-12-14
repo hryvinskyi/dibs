@@ -5,6 +5,7 @@
 
 use std::collections::BTreeSet;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::event::EventKind;
 use yw_domain::ids::{ItemId, ThreadId};
 use yw_domain::item::Priority;
@@ -12,7 +13,7 @@ use yw_domain::member::Role;
 use yw_domain::message::Importance;
 use yw_domain::paths::{RelPath, RepoPath};
 use yw_domain::radar::{
-    BranchName, BranchSource, CommitSha, FootprintBase, MergeMark, NotStored, OverlapKind,
+    BranchName, BranchSource, FootprintBase, MergeMark, NotStored, OverlapKind,
 };
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;

@@ -95,6 +95,13 @@ impl ExternalLogin {
             Err(ExternalLoginError::Malformed)
         }
     }
+
+    /// Whether `other` is the same account: forges tell logins apart by their letters, never by
+    /// their ASCII case.
+    #[must_use]
+    pub fn is_same_as(&self, other: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(&other.0)
+    }
 }
 
 string_value!(ExternalLogin, ExternalLoginError);
@@ -144,5 +151,19 @@ mod tests {
             ExternalLogin::parse("a\u{0}"),
             Err(ExternalLoginError::Malformed)
         );
+    }
+
+    #[test]
+    fn logins_are_the_same_whatever_their_ascii_case() {
+        let login = |text: &str| ExternalLogin::parse(text).unwrap();
+        for (one, other, same) in [
+            ("alice-gh", "alice-gh", true),
+            ("Alice-GH", "alice-gh", true),
+            ("alice-gh", "alice-g", false),
+            ("alice-gh", "bob-gh", false),
+        ] {
+            assert_eq!(login(one).is_same_as(&login(other)), same, "{one} {other}");
+            assert_eq!(login(other).is_same_as(&login(one)), same, "{other} {one}");
+        }
     }
 }

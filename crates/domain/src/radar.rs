@@ -20,7 +20,7 @@ pub use footprint::{
     Footprint, FootprintBase, FootprintDigest, FootprintEntry, FootprintOutcome, FootprintReport,
     NotStored, decide_footprint,
 };
-pub use names::{BranchName, BranchNameError, CommitSha, CommitShaError};
+pub use names::{BranchName, BranchNameError};
 pub use order::{Contender, Landing, OrderError, OrderRule, OverlapOrder, order};
 pub use overlap::{
     BASE_MOVED_TOLD_EVERY, Merge, MergeMark, Overlap, OverlapChanges, OverlapError, OverlapKey,

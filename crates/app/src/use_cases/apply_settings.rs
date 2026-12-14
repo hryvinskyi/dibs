@@ -3,17 +3,32 @@
 use std::sync::Arc;
 
 use yw_domain::event::{EventKind, SettingsChanged};
+use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
+use yw_domain::ids::MemberId;
+use yw_domain::item::Stage;
 use yw_domain::ref_scheme::RefSchemeRegistry;
-use yw_domain::settings::{ProjectSettings, SettingsDocument};
+use yw_domain::settings::{ProjectSettings, SettingsDocument, TrackerSettings};
 use yw_domain::slot::decide_slots_removed;
+use yw_domain::tracker::{
+    OfferedField, Publication, PublishCase, PublishDecision, board_mismatch, decide_publish,
+};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
-use crate::error::AppError;
-use crate::ports::{Clock, EventNotifier, IdGen, Store};
+use crate::error::{AppError, TrackerRefused};
+use crate::outbox;
+use crate::ports::{
+    BoardCatalog, Clock, EventNotifier, IdGen, Store, StoreError, TokenStamp, TrackerCredentials,
+    TrackerError, UsableToken,
+};
+use crate::publishing::from_credentials;
+use crate::records::{PublishedFilter, QueueFilter, QueuePosition};
 use crate::use_cases::radar::Radar;
 use crate::work::Work;
+
+/// How many items one read of the queue takes while the items to publish are filed.
+const PAGE: usize = 200;
 
 /// The settings now in force.
 #[derive(Debug, Clone)]
@@ -31,6 +46,17 @@ pub struct AppliedSettings {
 /// transaction, each recorded as ended by the admin. The contract and same-file overlaps are
 /// derived again under the new areas, contracts, area dependencies and hot-file rules: those no
 /// longer found end, and those that are new are announced.
+///
+/// A tracker table that is new or changed is checked against the tracker before anything is
+/// saved, with the applying admin's own token: the reader it names must be a member with a usable
+/// token, the board must offer every column it names, every field it maps, and every value each
+/// mapped field may carry, matched as the tracker's writes match them, and the admin's token must
+/// read every repository it tracks, so that no admin aims another member's token at a repository
+/// the admin cannot read themself. A server with no
+/// connection to the tracker refuses a tracker table at all. When the tracker is turned on, or
+/// its rule for publishing changes, the opening of every open, unpublished item the new rule
+/// publishes is filed for the worker in the same transaction; switching the rule back opens and
+/// closes nothing.
 pub struct ApplySettings {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -38,6 +64,9 @@ pub struct ApplySettings {
     notifier: Arc<dyn EventNotifier>,
     hot_rules: Arc<HotRuleRegistry>,
     ref_schemes: Arc<RefSchemeRegistry>,
+    credentials: Arc<dyn TrackerCredentials>,
+    boards: Option<Arc<dyn BoardCatalog>>,
+    connected: bool,
 }
 
 impl ApplySettings {
@@ -50,6 +79,9 @@ impl ApplySettings {
             notifier: deps.notifier.clone(),
             hot_rules: deps.hot_rules.clone(),
             ref_schemes: deps.ref_schemes.clone(),
+            credentials: deps.credentials(),
+            boards: deps.board_catalog.clone(),
+            connected: deps.tracker.is_some(),
         }
     }
 
@@ -57,7 +89,8 @@ impl ApplySettings {
     ///
     /// # Errors
     /// [`AppError::Forbidden`] unless the caller is an admin; [`AppError::Settings`] naming the
-    /// first setting at fault; [`AppError::Store`] when the store fails.
+    /// first setting at fault; [`TrackerRefused`] when a new or changed tracker table does not
+    /// hold against the tracker, or cannot be checked; [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -66,11 +99,28 @@ impl ApplySettings {
         actor.require_admin()?;
         let settings = ProjectSettings::parse(&document, &self.hot_rules)?;
         let normal = settings.to_document();
+        if let Some(tracker) = settings.tracker() {
+            let mut read = Work::begin_reading_for(&*self.store, actor).await?;
+            let stored = self.stored_tracker(&mut read).await?;
+            drop(read);
+            if stored.as_ref() != Some(tracker) {
+                self.check_board(actor, &settings, tracker).await?;
+            }
+        }
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let before = work.settings(actor.project).await?;
         let changed = before.as_ref() != Some(&normal);
         if changed {
             let now = self.clock.now();
+            let stored = self.stored_tracker(&mut work).await?;
+            if let Some(tracker) = settings.tracker() {
+                let rule_changed = stored
+                    .as_ref()
+                    .is_none_or(|stored| stored.publish() != tracker.publish());
+                if rule_changed {
+                    publish_waiting(&mut work, actor, tracker, now).await?;
+                }
+            }
             work.put_settings(actor.project, &normal).await?;
             work.record(
                 now,
@@ -97,6 +147,198 @@ impl ApplySettings {
         work.commit(&*self.notifier).await?;
         Ok(AppliedSettings { settings, changed })
     }
+
+    /// The tracker table of the settings stored in `work`; `None` when there is none, or the
+    /// stored settings no longer parse.
+    async fn stored_tracker(&self, work: &mut Work) -> Result<Option<TrackerSettings>, AppError> {
+        let project = work.project_id();
+        Ok(work
+            .settings(project)
+            .await?
+            .and_then(|document| ProjectSettings::parse(&document, &self.hot_rules).ok())
+            .and_then(|stored| stored.tracker().cloned()))
+    }
+
+    /// Checks `tracker` against the tracker with the admin's token, outside any transaction: the
+    /// board first, then each tracked repository in the order listed.
+    ///
+    /// # Errors
+    /// [`TrackerRefused`] for the first thing that does not hold; [`AppError::Store`] when the
+    /// store fails.
+    async fn check_board(
+        &self,
+        actor: &Actor,
+        settings: &ProjectSettings,
+        tracker: &TrackerSettings,
+    ) -> Result<(), AppError> {
+        let Some(boards) = self.boards.as_ref().filter(|_| self.connected) else {
+            return Err(TrackerRefused::NoConnection.into());
+        };
+        let project = actor.project;
+        let mut read = Work::begin_reading_for(&*self.store, actor).await?;
+        let admin = read
+            .member(project, actor.member)
+            .await?
+            .ok_or_else(|| {
+                AppError::Store(StoreError::Corrupt {
+                    what: format!("member {} of a live session is gone", actor.member),
+                })
+            })?
+            .handle;
+        let reader = read.member_by_handle(project, tracker.reader()).await?;
+        drop(read);
+        let UsableToken { token, stamp } =
+            self.usable_token(actor, actor.member)
+                .await?
+                .ok_or(TrackerRefused::NoToken {
+                    member: admin.clone(),
+                })?;
+        let reader = reader.ok_or_else(|| TrackerRefused::ReaderUnknown {
+            member: tracker.reader().clone(),
+        })?;
+        if self.usable_token(actor, reader.id).await?.is_none() {
+            return Err(TrackerRefused::ReaderWithoutToken {
+                member: tracker.reader().clone(),
+            }
+            .into());
+        }
+        let shape = match boards.board(&token, tracker.board()).await {
+            Ok(shape) => shape,
+            Err(error) => return Err(self.unread(actor, admin, &stamp, error).await),
+        };
+        let fields: Vec<OfferedField<'_>> = shape
+            .fields
+            .iter()
+            .map(|field| OfferedField {
+                name: &field.name,
+                options: &field.options,
+            })
+            .collect();
+        if let Some(mismatch) = board_mismatch(tracker, settings.lists(), &fields) {
+            return Err(TrackerRefused::UnknownOption(mismatch).into());
+        }
+        for tracked in tracker.repos() {
+            match boards.can_read(&token, &tracked.repo).await {
+                Ok(true) => {}
+                Ok(false) | Err(TrackerError::Refused { .. }) => {
+                    return Err(TrackerRefused::RepoUnreadable {
+                        repo: tracked.repo.clone(),
+                    }
+                    .into());
+                }
+                Err(error) => return Err(self.unread(actor, admin, &stamp, error).await),
+            }
+        }
+        Ok(())
+    }
+
+    /// The refusal of settings whose check could not read the tracker with the admin's token,
+    /// `admin`, the stored token `used` stamps: a token the tracker refused is marked so, unless
+    /// the admin stored another since; anything else leaves the tracker unreachable for now.
+    async fn unread(
+        &self,
+        actor: &Actor,
+        admin: Handle,
+        used: &TokenStamp,
+        error: TrackerError,
+    ) -> AppError {
+        if let TrackerError::TokenRefused(reason) = error {
+            if let Err(error) = self
+                .credentials
+                .mark_token_refused(actor.project, actor.member, used, self.clock.now(), reason)
+                .await
+            {
+                return from_credentials(error);
+            }
+            return TrackerRefused::TokenRefusedNow { member: admin }.into();
+        }
+        tracing::warn!(error = ?error, "the tracker could not be read to check the settings");
+        TrackerRefused::BoardUnreachable.into()
+    }
+
+    /// The member's usable token, with which stored token it is.
+    async fn usable_token(
+        &self,
+        actor: &Actor,
+        member: MemberId,
+    ) -> Result<Option<UsableToken>, AppError> {
+        self.credentials
+            .usable_token(actor.project, member)
+            .await
+            .map_err(from_credentials)
+    }
+}
+
+/// Files, in `work`, the opening of every open, unpublished item that `tracker`'s rule publishes,
+/// authored by the admin whose settings ask for it; an item whose opening is filed already keeps
+/// that one.
+///
+/// # Errors
+/// [`AppError::Store`] when the store fails.
+async fn publish_waiting(
+    work: &mut Work,
+    actor: &Actor,
+    tracker: &TrackerSettings,
+    now: time::OffsetDateTime,
+) -> Result<(), AppError> {
+    let project = actor.project;
+    let filter = QueueFilter {
+        stages: Stage::ALL
+            .into_iter()
+            .filter(|stage| *stage != Stage::Closed)
+            .collect(),
+        published: Some(PublishedFilter {
+            published: false,
+            prefixes: tracker
+                .repos()
+                .iter()
+                .map(|tracked| tracked.repo.reference_prefix())
+                .collect(),
+        }),
+        ..QueueFilter::default()
+    };
+    let mut after: Option<QueuePosition> = None;
+    loop {
+        let page = work
+            .items_in_queue(project, &filter, after.as_ref(), PAGE)
+            .await?;
+        let Some(last) = page.last() else {
+            break;
+        };
+        after = Some(QueuePosition {
+            rank: last.rank.clone(),
+            id: last.id,
+        });
+        for item in &page {
+            let publication = tracker.publication(item.external_ref.as_ref());
+            if publication != Publication::Unpublished {
+                continue;
+            }
+            let case = PublishCase {
+                publication: &publication,
+                stage: item.stage,
+                claiming: false,
+                severity: item.severity,
+                asked: false,
+                repository: &item.repository,
+            };
+            if let PublishDecision::Now(repo) = decide_publish(&case, tracker) {
+                outbox::open_later(
+                    &mut **work,
+                    project,
+                    item.id,
+                    outbox::opening_of(item, repo),
+                    Some(actor.member),
+                    now,
+                )
+                .await?;
+            }
+        }
+        if page.len() < PAGE {
+            break;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

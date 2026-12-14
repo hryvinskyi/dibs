@@ -8,11 +8,12 @@ use sqlx::sqlite::SqliteRow;
 
 use yw_app::ports::{RadarRows, StoreResult};
 use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, ProjectId};
 use yw_domain::paths::{RelPath, RepoPath};
 use yw_domain::radar::{
-    BranchName, CommitSha, Footprint, FootprintBase, FootprintDigest, FootprintEntry, MergeMark,
-    Overlap, OverlapKey, OverlapKind, OverlapOrder,
+    BranchName, Footprint, FootprintBase, FootprintDigest, FootprintEntry, MergeMark, Overlap,
+    OverlapKey, OverlapKind, OverlapOrder,
 };
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
@@ -108,6 +109,24 @@ fn overlap(row: &SqliteRow) -> StoreResult<Overlap> {
         .map_err(|error| f.bad("items", error))?
         .with_order(order)
         .map_err(|error| f.bad("order_first", error))
+}
+
+impl SqliteTx {
+    /// The footprints of an item's claim, by repository.
+    pub(super) async fn footprints_of(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<Vec<Footprint>> {
+        let statement = sqlx::query(concat!(
+            "SELECT ",
+            footprint_columns!(),
+            " FROM footprints WHERE project_id = ?1 AND item_id = ?2 ORDER BY repo"
+        ))
+        .bind(int(project.get())?)
+        .bind(int(item.get())?);
+        self.all(statement).await?.iter().map(footprint).collect()
+    }
 }
 
 #[async_trait]

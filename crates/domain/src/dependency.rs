@@ -78,10 +78,10 @@ fn waits_for(graph: &[Dependency], from: ItemId, target: ItemId) -> bool {
     false
 }
 
-/// Whether an item no longer blocks the items that wait for it: it is done, or its tracker closed
-/// it.
+/// Whether an item no longer blocks the items that wait for it: it is done, it was dropped and so
+/// will never be done, or its tracker closed it.
 pub fn stops_blocking(status: ItemStatus, closed: bool) -> bool {
-    status == ItemStatus::Done || closed
+    matches!(status, ItemStatus::Done | ItemStatus::Dropped) || closed
 }
 
 /// The items `item` waits for that still block it, in id order. `state` gives an item's status and
@@ -100,6 +100,46 @@ where
         })
         .collect();
     waiting.into_iter().collect()
+}
+
+/// An edge that a drop into another item takes away, and the edge that takes its place, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HandedOver {
+    /// The edge on which an item waited for the dropped item.
+    pub removed: Dependency,
+    /// The person's edge on which it now waits for the item the dropped one went into.
+    pub added: Option<Dependency>,
+}
+
+/// What dropping `dropped` into `into`, the item that carries its work on, does to `graph`: every
+/// edge on which an item waits for `dropped` goes, and in its place the item waits for `into`, as
+/// an edge of the person whose link dropped it, so that no import takes it away. An edge that
+/// would make an item wait for itself, repeat an edge the graph has, or close a cycle is not
+/// added. The edges `dropped` itself waits on are left as they are. In the order of `graph`.
+pub fn hand_over(graph: &[Dependency], dropped: ItemId, into: ItemId) -> Vec<HandedOver> {
+    let mut after: Vec<Dependency> = graph
+        .iter()
+        .filter(|edge| edge.blocked_by != dropped)
+        .copied()
+        .collect();
+    let mut handed = Vec::new();
+    for removed in graph.iter().filter(|edge| edge.blocked_by == dropped) {
+        let candidate = Dependency {
+            item: removed.item,
+            blocked_by: into,
+            source: DependencySource::Manual,
+        };
+        let repeated = after
+            .iter()
+            .any(|edge| edge.item == candidate.item && edge.blocked_by == into);
+        let added = (!repeated && add_dependency(&after, &candidate).is_ok()).then_some(candidate);
+        after.extend(added);
+        handed.push(HandedOver {
+            removed: *removed,
+            added,
+        });
+    }
+    handed
 }
 
 #[cfg(test)]
@@ -186,7 +226,7 @@ mod tests {
     }
 
     #[test]
-    fn an_item_is_blocked_while_a_blocker_is_neither_done_nor_closed() {
+    fn an_item_is_blocked_while_a_blocker_is_neither_done_nor_dropped_nor_closed() {
         let graph = [
             manual(1, 2),
             imported(1, 3),
@@ -201,11 +241,36 @@ mod tests {
             (ItemId(5), (ItemStatus::Dropped, false)),
         ]);
         let state = |id: ItemId| states.get(&id).copied();
-        assert_eq!(blockers(ItemId(1), &graph, state), [ItemId(2), ItemId(5)]);
+        assert_eq!(blockers(ItemId(1), &graph, state), [ItemId(2)]);
         assert_eq!(blockers(ItemId(2), &graph, state), []);
         assert_eq!(blockers(ItemId(9), &graph, state), []);
         assert!(stops_blocking(ItemStatus::Done, false));
         assert!(stops_blocking(ItemStatus::Open, true));
         assert!(!stops_blocking(ItemStatus::Claimed, false));
+    }
+
+    #[test]
+    fn a_drop_into_another_item_hands_it_every_wait_that_would_not_wait_for_itself_twice_or_in_a_circle()
+     {
+        let graph = [
+            manual(1, 2),
+            manual(1, 5),
+            manual(2, 6),
+            imported(3, 2),
+            manual(4, 1),
+            manual(4, 2),
+            manual(5, 2),
+            manual(7, 8),
+        ];
+        let moved = |removed: Dependency, added: Option<Dependency>| HandedOver { removed, added };
+        assert_eq!(
+            hand_over(&graph, ItemId(2), ItemId(1)),
+            [
+                moved(manual(1, 2), None),
+                moved(imported(3, 2), Some(manual(3, 1))),
+                moved(manual(4, 2), None),
+                moved(manual(5, 2), None),
+            ]
+        );
     }
 }

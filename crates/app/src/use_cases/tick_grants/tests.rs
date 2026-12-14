@@ -137,8 +137,9 @@ async fn review(env: &Env, who: &Person, item: ItemId) {
 /// `who`'s claim on `item` working on `branch` in the checkout `digit`, and the footprint of that
 /// branch an integration reports, with `paths` as the paths it changes.
 async fn footprint_of(env: &Env, who: &Person, item: ItemId, branch: &str, paths: &[&str]) {
+    use yw_domain::commit::CommitSha;
     use yw_domain::paths::RelPath;
-    use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+    use yw_domain::radar::{BranchName, FootprintBase};
 
     Heartbeat::new(&env.deps)
         .execute(

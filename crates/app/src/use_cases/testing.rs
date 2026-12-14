@@ -143,10 +143,10 @@ impl Env {
         CreateItem::new(&self.deps)
             .execute(
                 &self.alice.actor,
-                CreateItemInput {
-                    external_ref: Some(ExternalRef::parse(reference).unwrap()),
-                    title: Title::parse(&format!("Work on {reference}")).unwrap(),
-                },
+                CreateItemInput::new(
+                    Some(ExternalRef::parse(reference).unwrap()),
+                    Title::parse(&format!("Work on {reference}")).unwrap(),
+                ),
             )
             .await
             .unwrap()

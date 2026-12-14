@@ -8,13 +8,19 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::escalation::{EscalationReason, EscalationSubject};
 use yw_domain::event::EventKind;
 use yw_domain::grant::GrantDecision;
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::{HotRuleRegistry, Note, Recipe};
-use yw_domain::ids::{EventId, GrantId, ItemId, MemberId, MessageId, SessionId, ThreadId};
-use yw_domain::item::{ExternalRef, ItemStatus, Priority, SourceId, SourceStatus, Title};
+use yw_domain::ids::{
+    EventId, GrantId, HoldId, ItemId, MemberId, MessageId, NoteId, SessionId, ThreadId,
+};
+use yw_domain::item::{
+    Environment, ExternalRef, FieldChange, HoldKind, ItemStatus, LinkKind, Priority, Severity,
+    SimilarAnswer, SourceId, SourceStatus, Stage, Title,
+};
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 use yw_domain::paths::{RelPath, RepoPath};
@@ -32,6 +38,7 @@ use crate::token::Token;
 
 mod notify;
 mod slots;
+mod tracker;
 mod worktrees;
 
 pub use notify::{
@@ -41,6 +48,12 @@ pub use slots::{
     ForceReleaseSlotRequest, HoldMode, PendingOffer, ReleaseSlotRequest, Slot, SlotAnswer,
     SlotForced, SlotHold, SlotOffer, SlotReleased, SlotTakenOver, SlotWaiter, Slots, TakeOutcome,
     TakeOverSlotRequest, TakeSlotRequest, Took,
+};
+pub use tracker::{
+    PausedToken, TokenWrites, TrackerAction, TrackerActionAnswer, TrackerActionItem,
+    TrackerActionTarget, TrackerCommentRequest, TrackerPass, TrackerPassStop, TrackerSecret,
+    TrackerStatus, TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokenLine,
+    TrackerTokenStatus, TrackerTokens, WrittenStatus,
 };
 pub use worktrees::{
     BeatWorktreesRequest, BeatenWorktree, BoardWorktreeHold, ForceReleaseWorktreeRequest,
@@ -196,6 +209,10 @@ pub struct Item {
     pub source: Option<SourceId>,
     /// Who created it.
     pub created_by: Handle,
+    /// The tracker login its issue was opened under, when it was made from an issue someone who
+    /// is no member opened; its creator is then the project's tracker reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker_author: Option<String>,
     /// When.
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
@@ -247,6 +264,11 @@ pub enum NotReady {
         /// The holder.
         holder: Handle,
     },
+    /// It is held until something happens or someone decides.
+    Held {
+        /// What each hold says, in the order they were set.
+        holds: Vec<String>,
+    },
     /// Items it waits for are neither done nor closed.
     BlockedBy {
         /// Those items.
@@ -278,13 +300,43 @@ pub struct ExcludedItem {
     pub reasons: Vec<NotReady>,
 }
 
-/// `GET /v1/ready`: the ready list and the open items left out of it.
+/// `GET /v1/ready`: a page of the ready list and the open items left out of it among its items.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadyList {
     /// The items the caller can pick up, soonest first.
     pub ready: Vec<ReadyItem>,
     /// The open items that are not ready.
     pub excluded: Vec<ExcludedItem>,
+    /// How many of the last open items that are not ready the page left out to fit its limit.
+    #[serde(default)]
+    pub excluded_left_out: usize,
+    /// The cursor of the next page; `None` on the last one.
+    #[serde(default)]
+    pub next: Option<String>,
+    /// Whether the page holds fewer ready items than were asked for, to fit its limit.
+    #[serde(default)]
+    pub shrunk: bool,
+}
+
+/// How many entries a page holds when the caller names no number.
+pub const PAGE_SIZE: usize = 20;
+
+/// Which page of a list to read: `limit` entries ([`PAGE_SIZE`] when `None`) after `cursor` (from
+/// the start when `None`). The limit is always sent, so the server answers a page whatever
+/// version it takes the client for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct PageRequest {
+    /// How many entries the page holds, 1 to 100.
+    #[serde(serialize_with = "page_size")]
+    pub limit: Option<usize>,
+    /// The cursor the page before gave.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<String>,
+}
+
+/// A page's limit as it is sent: the one asked for, else [`PAGE_SIZE`].
+fn page_size<S: serde::Serializer>(limit: &Option<usize>, out: S) -> Result<S::Ok, S::Error> {
+    out.serialize_u64(u64::try_from(limit.unwrap_or(PAGE_SIZE)).unwrap_or(u64::MAX))
 }
 
 /// `POST /v1/items/{id}/dependencies`.
@@ -322,8 +374,61 @@ pub struct ItemFilter {
 /// `GET /v1/items`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Items {
-    /// The items, ordered by id.
+    /// The items.
     pub items: Vec<Item>,
+}
+
+/// The filters and the page of `GET /v1/items` read page by page; every filter given must match.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ItemsQuery {
+    /// Only items in this claim state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<ItemStatus>,
+    /// Only items at one of these stages, comma-separated.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    /// Only items this member holds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub holder: Option<Handle>,
+    /// Only items whose issue is published in the project's tracker (`true`), or only the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub published: Option<bool>,
+    /// The page.
+    #[serde(flatten)]
+    pub page: PageRequest,
+}
+
+/// An item as a list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedItem {
+    /// The item.
+    #[serde(flatten)]
+    pub item: Item,
+    /// How far its work got.
+    pub stage: Stage,
+    /// How severe the problem is.
+    pub severity: Option<Severity>,
+    /// Its module.
+    pub module: Option<String>,
+    /// Where its symptom was reported.
+    pub environment: Option<String>,
+    /// The kind of work it is.
+    pub work_type: Option<String>,
+    /// What each of its holds says.
+    pub holds: Vec<String>,
+    /// The tracker's page for it.
+    pub link: Option<String>,
+}
+
+/// A page of `GET /v1/items`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemsPage {
+    /// The items, in queue order.
+    pub items: Vec<ListedItem>,
+    /// The cursor of the next page; `None` on the last one.
+    pub next: Option<String>,
+    /// Whether the page holds fewer items than were asked for, to fit its limit.
+    pub shrunk: bool,
 }
 
 /// `POST /v1/items`.
@@ -334,6 +439,73 @@ pub struct NewItem {
     pub external_ref: Option<ExternalRef>,
     /// Its title.
     pub title: Title,
+    /// What it is about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// How severe the problem is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Severity>,
+    /// Its module, one the project's settings list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module: Option<String>,
+    /// Where its symptom was reported, one the project's settings list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    /// The kind of work it is, one the project's settings list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_type: Option<String>,
+    /// How soon it should be done.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Priority>,
+    /// The listed repository it belongs to: an id (`api`) or a remote's path (`acme/api`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// Whether to publish it in the tracker at once.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub publish: bool,
+    /// How it relates to each open item found similar to it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<SimilarAnswerRequest>,
+}
+
+impl NewItem {
+    /// An item with this reference and title and nothing else said of it.
+    pub fn new(external_ref: Option<ExternalRef>, title: Title) -> Self {
+        Self {
+            external_ref,
+            title,
+            summary: None,
+            severity: None,
+            module: None,
+            environment: None,
+            work_type: None,
+            priority: None,
+            repo: None,
+            publish: false,
+            answers: Vec::new(),
+        }
+    }
+}
+
+/// How a new item relates to one open item found similar to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SimilarAnswerRequest {
+    /// The open item.
+    pub item: ItemId,
+    /// `same`, `follow_up`, `sibling`, `twin` or `differs`.
+    pub kind: SimilarAnswer,
+}
+
+/// What a creation did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CreateOutcome {
+    /// It created the item.
+    Created,
+    /// Its reference already named an item, which it answers.
+    Existing,
+    /// An open item was answered the same work; it answers that item and created nothing.
+    Same,
 }
 
 /// `POST /v1/items`'s answer: the item, and whether this call created it.
@@ -343,6 +515,113 @@ pub struct CreatedItem {
     pub item: Item,
     /// `false` when the reference already named it.
     pub created: bool,
+    /// What the creation did; absent from a server that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<CreateOutcome>,
+    /// The issue the creation published the item in, or pending; absent when it published none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<Issue>,
+}
+
+/// An item's issue in the project's tracker, as an answer names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Issue {
+    /// The issue.
+    Opened {
+        /// Its reference, which the item carries.
+        #[serde(rename = "ref")]
+        reference: ExternalRef,
+        /// Its number.
+        #[serde(default)]
+        number: Option<u64>,
+    },
+    /// Its opening is under way; the issue follows.
+    Pending(IssuePending),
+}
+
+/// The word an issue under way is answered with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssuePending {
+    /// `pending`.
+    Pending,
+}
+
+/// What publishing an item did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublishOutcome {
+    /// It opened the item's issue.
+    Opened,
+    /// The item had its issue.
+    Existing,
+    /// Another request opens it; it follows.
+    Pending,
+}
+
+/// `POST /v1/items/{id}/publish`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Published {
+    /// The item as it is now.
+    pub item: Item,
+    /// Its issue.
+    pub issue: Issue,
+    /// What publishing it did.
+    pub outcome: PublishOutcome,
+}
+
+/// An open item similar to a new one, which a creation waits for an answer about, or an item a
+/// search found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundItem {
+    /// Its local id.
+    pub id: ItemId,
+    /// Its reference in an outside tracker.
+    #[serde(rename = "ref")]
+    pub external_ref: Option<ExternalRef>,
+    /// Its title.
+    pub title: Title,
+    /// What it is about; empty for nothing.
+    #[serde(default)]
+    pub summary: String,
+    /// Where it stands.
+    pub status: ItemStatus,
+    /// How far its work got.
+    pub stage: Stage,
+}
+
+/// `GET /v1/search`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SearchRequest {
+    /// The words to look for.
+    pub q: String,
+    /// How many items to answer, 1 to 10.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<usize>,
+}
+
+/// `GET /v1/search`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchFound {
+    /// The items found, best match first.
+    pub items: Vec<FoundItem>,
+    /// `on` when they were matched by meaning as well as by words, `off` when the server has no
+    /// model.
+    pub meaning: String,
+    /// Whether the answer holds fewer items than were found, to fit its limit.
+    #[serde(default)]
+    pub shrunk: bool,
+}
+
+/// A closed item similar to a claimed one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimilarClosed {
+    /// The item.
+    pub item: ItemName,
+    /// The pull requests its work was reported in.
+    #[serde(default)]
+    pub pull_requests: Vec<ItemPullRequest>,
 }
 
 /// A claim.
@@ -519,13 +798,429 @@ pub struct WideScope {
     pub reason: String,
 }
 
-/// `GET /v1/items/{id}`: an item and its claim, live or stale.
+/// `GET /v1/items/{id}`: an item and its claim, live or stale, and its context.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemDetail {
     /// The item.
     pub item: Item,
     /// Its claim.
     pub claim: Option<Claim>,
+    /// What an agent reads to work on it; `None` from a server older than the item's context.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ItemContext>,
+}
+
+/// An item as an agent reads it to work on it, within the size of one answer: each list says how
+/// many of its entries the answer left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemContext {
+    /// How far its work got.
+    pub stage: Stage,
+    /// How severe the problem is.
+    pub severity: Option<Severity>,
+    /// Its module.
+    pub module: Option<String>,
+    /// Where its symptom was reported.
+    pub environment: Option<String>,
+    /// The kind of work it is.
+    pub work_type: Option<String>,
+    /// What it is about; empty when nobody wrote it.
+    pub summary: String,
+    /// The tracker's page for it.
+    pub link: Option<String>,
+    /// Why it is not ready.
+    pub holds: Vec<ItemHold>,
+    /// How many holds the answer left out.
+    pub holds_left_out: usize,
+    /// Its pull requests and their state.
+    pub pull_requests: Vec<ItemPullRequest>,
+    /// How many of its first pull requests the answer left out.
+    pub pull_requests_left_out: usize,
+    /// Its links to other items.
+    pub links: Vec<ItemLink>,
+    /// How many links the answer left out.
+    pub links_left_out: usize,
+    /// What its claim's branches change.
+    pub footprints: Vec<ItemFootprint>,
+    /// How many footprints the answer left out.
+    pub footprints_left_out: usize,
+    /// The start of each piece of evidence given on it, oldest first.
+    pub evidence: Vec<ItemEvidence>,
+    /// How many of the oldest pieces of evidence the answer left out.
+    pub evidence_left_out: usize,
+    /// Its newest notes, newest first.
+    pub notes: Vec<ItemNote>,
+    /// How many older notes the answer left out.
+    pub notes_left_out: usize,
+}
+
+/// A hold of an item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemHold {
+    /// Its id, which lifting it names.
+    pub id: HoldId,
+    /// What it waits for: `kind` and that kind's fields.
+    #[serde(flatten)]
+    pub kind: HoldKind,
+    /// What it says.
+    pub text: String,
+    /// When it was set.
+    #[serde(with = "time::serde::rfc3339")]
+    pub set_at: OffsetDateTime,
+}
+
+/// A pull request of an item and its state: `open`, `merged` or `closed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemPullRequest {
+    /// The pull request.
+    pub pr: PrRef,
+    /// Its state as last reported.
+    pub state: String,
+    /// The commit it was merged as, once the tracker said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_commit: Option<String>,
+    /// The environments that commit reached, by name; empty when none did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deployed_to: Vec<String>,
+}
+
+/// A link between two items.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemLink {
+    /// The item it was recorded on.
+    pub from: ItemId,
+    /// The item it points to.
+    pub to: ItemId,
+    /// How they relate.
+    pub kind: LinkKind,
+    /// When it was recorded.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+}
+
+/// What a branch of an item's claim changes, counted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemFootprint {
+    /// The repository.
+    pub repo: RepoId,
+    /// The branch.
+    pub branch: BranchName,
+    /// How many paths it changes.
+    pub path_count: usize,
+    /// Whether the forge gave fewer paths than the branch changes.
+    pub truncated: bool,
+}
+
+/// The start of a piece of evidence and its whole size.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemEvidence {
+    /// Who gave it.
+    pub by: Handle,
+    /// When.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// Its first bytes.
+    pub head: String,
+    /// Its whole size in bytes.
+    pub size: usize,
+}
+
+/// A note of an item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemNote {
+    /// Its id.
+    pub id: NoteId,
+    /// Who wrote it.
+    pub author: Handle,
+    /// When.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// What it says.
+    pub text: String,
+    /// Whether it is also posted on the item's issue in the tracker.
+    pub published: bool,
+    /// The tracker login it was written under, when its writer there is no member; its author is
+    /// then the project's tracker reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker_author: Option<String>,
+}
+
+/// `PATCH /v1/items/{id}`: the fields to change, and why. A field left `None` is not touched; a
+/// listed field given as `Some(None)` loses its value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct EditRequest {
+    /// The title.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<Title>,
+    /// The priority.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Priority>,
+    /// The severity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Option<Severity>>,
+    /// The module.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module: Option<Option<String>>,
+    /// The environment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<Option<String>>,
+    /// The work type.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_type: Option<Option<String>>,
+    /// The summary; an empty one takes it away.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// Why.
+    pub reason: String,
+}
+
+/// An item's fields after an edit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EditedFields {
+    /// Its local id.
+    pub id: ItemId,
+    /// Its title.
+    pub title: Title,
+    /// Its priority.
+    pub priority: Priority,
+    /// How far its work got.
+    pub stage: Stage,
+    /// How severe the problem is.
+    pub severity: Option<Severity>,
+    /// Its module.
+    pub module: Option<String>,
+    /// Where its symptom was reported.
+    pub environment: Option<String>,
+    /// The kind of work it is.
+    pub work_type: Option<String>,
+    /// What it is about.
+    pub summary: String,
+}
+
+/// The answer of `PATCH /v1/items/{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Edited {
+    /// The item's fields now.
+    pub item: EditedFields,
+    /// Each field that changed, with its value before and after.
+    pub changes: Vec<FieldChange>,
+}
+
+/// `POST /v1/items/{id}/move`: one place, and why.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct MoveRequest {
+    /// Just before this item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<ItemId>,
+    /// Just after this item.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub after: Option<ItemId>,
+    /// Before every item.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub top: bool,
+    /// After every item.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bottom: bool,
+    /// Why.
+    pub reason: String,
+}
+
+/// The answer of a move.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Moved {
+    /// The item.
+    pub item: ItemId,
+    /// Whether its place changed.
+    pub moved: bool,
+}
+
+/// `POST /v1/items/{id}/holds`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HoldRequest {
+    /// What it waits for.
+    pub until: HoldUntil,
+    /// What it says.
+    pub text: String,
+}
+
+/// What a hold asked for waits for, tagged by `kind`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum HoldUntil {
+    /// Another item reaching a point: `done` (a dependency), `merged` or
+    /// `deployed:<environment>`.
+    UntilItem {
+        /// The item waited for.
+        item: ItemId,
+        /// How far its work gets.
+        reaches: String,
+    },
+    /// A commit of a repository deployed to an environment.
+    UntilCommit {
+        /// The repository.
+        repo: RepoId,
+        /// The commit.
+        commit: CommitSha,
+        /// The environment.
+        environment: Environment,
+    },
+    /// A person's decision.
+    NeedsPerson {},
+}
+
+/// The answer of a hold: the hold, or the dependency waiting until another item is done means.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "recorded", rename_all = "snake_case")]
+pub enum HoldRecorded {
+    /// The item holds a hold.
+    Hold {
+        /// The hold.
+        hold: ItemHold,
+        /// Whether it was made before, under the key the request gave.
+        existing: bool,
+    },
+    /// The item is blocked by the other.
+    Dependency {
+        /// The change of the work graph.
+        dependency: Box<DependencyChange>,
+    },
+}
+
+/// The answer of lifting a hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lifted {
+    /// The item.
+    pub item: ItemId,
+    /// The hold lifted.
+    pub hold: HoldId,
+}
+
+/// `POST /v1/items/{id}/notes`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteRequest {
+    /// What it says.
+    pub text: String,
+    /// Whether it is also meant for the item's issue in the tracker.
+    pub publish: bool,
+}
+
+/// A note as its route answers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MadeNote {
+    /// Its id.
+    pub id: NoteId,
+    /// When it was written.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// What it says.
+    pub text: String,
+    /// Whether it is also meant for the item's issue in the tracker.
+    pub published: bool,
+}
+
+/// The answer of adding a note.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Noted {
+    /// The note.
+    pub note: MadeNote,
+    /// Whether it was made before, under the key the request gave.
+    pub existing: bool,
+}
+
+/// `POST /v1/items/{id}/stage`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StageRequest {
+    /// The stage to move to.
+    pub stage: Stage,
+    /// Why.
+    pub reason: String,
+    /// Only from one of these stages; the item stays where it is otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub only_from: Option<Vec<Stage>>,
+}
+
+/// The answer of a stage move; `from` and `to` are the same when the item stayed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Staged {
+    /// The item.
+    pub item: ItemId,
+    /// The stage it was at.
+    pub from: Stage,
+    /// The stage it is at.
+    pub to: Stage,
+}
+
+/// The reason of a change that takes nothing else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReasonRequest {
+    /// Why.
+    pub reason: String,
+}
+
+/// The answer naming the item a change was made to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dropped {
+    /// The item.
+    pub item: ItemId,
+}
+
+/// A body carrying evidence: of `POST /v1/items/{id}/done`, which may be sent without it, and of
+/// `POST /v1/items/{id}/evidence`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EvidenceRequest {
+    /// The evidence.
+    pub evidence: String,
+}
+
+/// What finishing an item with evidence did: completed the caller's claim, or gave the evidence
+/// to the item done already. Written as the answer of the call that did it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Finished {
+    /// The claim was completed.
+    Completed(Box<Ended>),
+    /// The item was done already and took the evidence.
+    EvidenceGiven(EvidenceGiven),
+}
+
+/// The answer of giving evidence to a completed item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvidenceGiven {
+    /// The item.
+    pub item: ItemId,
+    /// Whether the evidence was new to it.
+    pub recorded: bool,
+}
+
+/// `POST /v1/items/{id}/links`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkRequest {
+    /// The item linked to.
+    pub to: ItemId,
+    /// How they relate.
+    pub kind: LinkKind,
+}
+
+/// The answer of a link.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Linked {
+    /// The link.
+    pub link: ItemLink,
+    /// The item a `same` link dropped.
+    pub dropped: Option<ItemId>,
+    /// Whether the two were linked so already.
+    pub existing: bool,
+}
+
+/// A page of `GET /v1/items/{id}/history`, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct History {
+    /// The events.
+    pub events: Vec<Event>,
+    /// The cursor of the page of older events; `None` when there are none.
+    pub next: Option<String>,
+    /// Whether the page holds fewer events than were asked for, to fit its limit.
+    pub shrunk: bool,
 }
 
 /// `POST /v1/items/{id}/claim`.
@@ -631,6 +1326,12 @@ pub struct Claimed {
     /// The areas the claim waits for another member's debt claim to hand over.
     #[serde(default)]
     pub pending: Vec<PendingNote>,
+    /// Done or dropped items similar to the claimed one, most similar first.
+    #[serde(default)]
+    pub similar_closed: Vec<SimilarClosed>,
+    /// The issue the claim published the item in, or pending; absent when it published none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<Issue>,
 }
 
 /// An area a claim waits for, with the debt claim that holds it.

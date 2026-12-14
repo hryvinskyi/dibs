@@ -15,13 +15,13 @@ use yw_domain::import::{
     Closure, HandedOn, ImportBatch, ImportContext, ItemChange, PlannedItem, RefusedEdge,
     plan_import,
 };
-use yw_domain::item::{ItemMeta, ItemStatus, SourceId, SourceStatus};
+use yw_domain::item::{ItemMeta, ItemStatus, Rank, SourceId, SourceStatus};
 use yw_domain::message::Importance;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
-use crate::error::AppError;
+use crate::error::{AppError, Missing, TrackerRefused};
 use crate::named::ItemName;
 use crate::ports::{Clock, EventNotifier, IdGen, Store, StoreError};
 use crate::records::{ItemFilter, ItemRecord};
@@ -29,6 +29,7 @@ use crate::use_cases::claim_ending::{Ending, end_claim, tell_holder};
 use crate::use_cases::claim_notice::ClaimNotice;
 use crate::use_cases::common::existing_item;
 use crate::use_cases::handover::{Handovers, give_areas_up};
+use crate::use_cases::open_queue::OpenQueue;
 use crate::use_cases::writing::titled_body;
 use crate::work::Work;
 
@@ -48,7 +49,9 @@ pub struct UpsertReport {
 }
 
 /// Creates and updates the items an importer reports, keyed by their reference, and replaces each
-/// listed item's imported dependencies, all in one transaction.
+/// listed item's imported dependencies, all in one transaction. A new item is placed in the queue
+/// after the last open item of the same or a higher priority, so the new items of one batch keep
+/// the batch's order among equals; an item the batch updates keeps its place.
 ///
 /// The domain plans the batch; this use case writes what the plan changes and appends an event per
 /// change only. An edge refused for a cycle or an unknown blocker is reported on its own and the
@@ -73,7 +76,9 @@ pub struct UpsertReport {
 /// is left as it is. So is one on an item the batch carries only as a closed blocker while it
 /// belongs to another source or to none, or reports closed without naming a source: that report
 /// only marks the item closed. A batch equal to what is stored, with no claim on an item it finds
-/// closed, writes nothing and appends nothing. Only an admin and the importer may send one.
+/// closed, writes nothing and appends nothing. Only an admin and the importer may send one, and
+/// a project whose tracker writes its items takes none: what the tracker holds reaches yw
+/// through yw's own reading of it, never through a batch.
 pub struct UpsertItems {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -96,9 +101,10 @@ impl UpsertItems {
         }
     }
 
-    /// Applies the batch.
+    /// Applies the batch, unless the project's tracker writes its items: then nothing changes.
     ///
     /// # Errors
+    /// [`TrackerRefused::OwnsItems`] when the project names a tracker;
     /// [`AppError::Forbidden`] for a member who is neither an admin nor the importer;
     /// [`AppError::Store`] when the store fails.
     pub async fn execute(
@@ -111,6 +117,9 @@ impl UpsertItems {
         let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
+        if settings.tracker().is_some() {
+            return Err(TrackerRefused::OwnsItems.into());
+        }
         let records = work.items(project, &ItemFilter::default()).await?;
         let graph = work.dependencies(project).await?;
         let known: Vec<_> = records.iter().map(ItemRecord::known).collect();
@@ -124,6 +133,7 @@ impl UpsertItems {
         let plan = plan_import(&batch, &context, &mut || ItemId(self.ids.next()));
         let mut stored: BTreeMap<ItemId, ItemRecord> =
             records.into_iter().map(|item| (item.id, item)).collect();
+        let mut queue = OpenQueue::load(&mut work).await?;
         let mut writer = Writer {
             work: &mut work,
             actor,
@@ -147,7 +157,8 @@ impl UpsertItems {
                     );
                     record.set_meta(meta.clone());
                     record.source.clone_from(source);
-                    writer.create(&record).await?;
+                    let rank = queue.place(record.priority)?;
+                    writer.create(&record, rank).await?;
                 }
                 ItemChange::Update { id, meta, source } => {
                     let record = stored_item(&mut stored, *id)?;
@@ -314,14 +325,23 @@ struct Writer<'a> {
 }
 
 impl Writer<'_> {
-    async fn create(&mut self, record: &ItemRecord) -> Result<(), AppError> {
+    /// Stores a new item at its place in the queue and records its creation.
+    async fn create(&mut self, record: &ItemRecord, rank: Rank) -> Result<(), AppError> {
         let project = self.work.project_id();
         self.work.insert_item(project, record).await?;
+        let mut state = self
+            .work
+            .item_state(project, record.id)
+            .await?
+            .ok_or(AppError::NotFound(Missing::Item(record.id)))?;
+        state.rank = rank;
+        self.work.save_item_state(project, &state).await?;
         self.record(EventKind::ItemCreated(ItemCreated {
             item: record.id,
             external_ref: record.external_ref.clone(),
             title: record.title.clone(),
             by: self.actor.member,
+            similar_unchecked: None,
         }))
         .await
     }

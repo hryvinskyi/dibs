@@ -16,10 +16,11 @@ use yw_app::use_cases::{
     DeliveryAsk, ForceReleaseSlotInput, HoldMode, ReleaseSlotInput, RunFinishedInput,
     TakeOverSlotInput, TakeSlotInput, TookKind,
 };
+use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{RunId, ThreadId};
 use yw_domain::message::Body;
-use yw_domain::slot::{CommitSha, EndWord, Purpose, RunExit, SlotName, WorkflowName};
+use yw_domain::slot::{EndWord, Purpose, RunExit, SlotName, WorkflowName};
 
 use crate::auth::Authed;
 use crate::error::ApiError;

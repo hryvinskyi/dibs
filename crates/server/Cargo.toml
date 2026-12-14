@@ -15,6 +15,12 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+[features]
+default = ["embed"]
+# The local embedding model. The clients' tests run this crate in-process and never embed, so
+# they build it without the model.
+embed = ["dep:yw-embed-candle"]
+
 [dependencies]
 askama = { version = "0.16.1", default-features = false, features = ["derive", "std", "urlencode"] }
 axum = "0.8.9"
@@ -37,6 +43,12 @@ tower = { version = "0.5.3", features = ["timeout", "util"] }
 tower-http = { version = "0.7.1", features = ["trace", "set-header", "catch-panic"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json", "fmt"] }
+yw-search = { path = "../search" }
+yw-embed-candle = { path = "../embed-candle", optional = true }
+yw-token-cipher = { version = "0.3.0", path = "../token-cipher" }
+zeroize = "1.9.2"
+yw-tracker-github = { version = "0.3.0", path = "../tracker-github" }
+async-trait = "0.1.92"
 
 [dev-dependencies]
 yw-app = { path = "../app", features = ["fakes"] }

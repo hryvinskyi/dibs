@@ -46,6 +46,14 @@ id_type!(
     ItemId
 );
 id_type!(
+    /// A hold on a work item: a reason it is not ready.
+    HoldId
+);
+id_type!(
+    /// A note on a work item.
+    NoteId
+);
+id_type!(
     /// A conversation.
     ThreadId
 );
@@ -76,6 +84,11 @@ id_type!(
 id_type!(
     /// One message sent to a member's channel, which may tell about several notifications.
     BatchId
+);
+id_type!(
+    /// One write waiting to be made, or made, in the outside tracker, numbered in the order it
+    /// was filed.
+    ActionId
 );
 
 #[cfg(test)]

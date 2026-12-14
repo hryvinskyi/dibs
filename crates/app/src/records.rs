@@ -16,14 +16,16 @@ use yw_domain::ids::{
 };
 use yw_domain::import::KnownItem;
 use yw_domain::item::{
-    ClaimOpening, ExternalRef, ItemMeta, ItemRepository, ItemShut, ItemStatus, Priority, SourceId,
-    SourceStatus, Title, claim_opening,
+    ClaimOpening, Evidence, EvidenceDigest, ExternalRef, Hold, ItemMeta, ItemRepository, ItemShut,
+    ItemStatus, ModuleName, Priority, Rank, Severity, SourceId, SourceStatus, Stage, Title,
+    claim_opening,
 };
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Body, Importance, Recipients, SessionLabel, Subject};
 use yw_domain::notify::{ChannelAddress, ChannelKind, NotifySubject};
 use yw_domain::ready::Candidate;
 use yw_domain::session::HostName;
+use yw_domain::settings::TrackerSettings;
 use yw_domain::wide::WideAsk;
 
 use crate::token::{TokenHash, TokenPrefix};
@@ -31,6 +33,76 @@ use yw_domain::member::DisplayName;
 use yw_domain::member::ExternalLogin;
 use yw_domain::project::ProjectSlug;
 use yw_domain::session::AgentLabel;
+
+pub use crate::source_key::{SourceKey, SourceKeyError};
+
+/// A place in a project's queue: items are read by rank, then by id, so an item sharing a rank
+/// with another still has a place of its own.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct QueuePosition {
+    /// The rank.
+    pub rank: Rank,
+    /// The item.
+    pub id: ItemId,
+}
+
+/// Which items to read in queue order. Every filter given must match; an empty set of stages
+/// matches every stage.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct QueueFilter {
+    /// Only items at one of these stages.
+    pub stages: BTreeSet<Stage>,
+    /// Only items of this module.
+    pub module: Option<ModuleName>,
+    /// Only items of this severity.
+    pub severity: Option<Severity>,
+    /// Only items this member holds a claim on, live or stale.
+    pub holder: Option<MemberId>,
+    /// Only items that hold a hold (`true`) or hold none (`false`).
+    pub held: Option<bool>,
+    /// Only items whose reference names an issue yw writes to, or only the others.
+    pub published: Option<PublishedFilter>,
+}
+
+/// Items told apart by whether their reference names an issue of a repository the project
+/// tracks: one that starts with one of `prefixes`, compared as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PublishedFilter {
+    /// Only items whose reference starts with one of the prefixes (`true`), or only the others,
+    /// items with no reference among them (`false`).
+    pub published: bool,
+    /// The text every reference to an issue of a tracked repository starts with
+    /// (`gh:acme/widgets#`).
+    pub prefixes: BTreeSet<String>,
+}
+
+/// Evidence given on an item, as it is kept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GivenEvidence {
+    /// The item.
+    pub item: ItemId,
+    /// Who gave it.
+    pub by: MemberId,
+    /// When.
+    pub at: OffsetDateTime,
+    /// What it says.
+    pub text: Evidence,
+    /// The digest it is known by: the same text given again is the same evidence.
+    pub digest: EvidenceDigest,
+}
+
+/// An item's place in its project's queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueuedItem {
+    /// The item.
+    pub id: ItemId,
+    /// Its place.
+    pub rank: Rank,
+    /// How soon it should be done.
+    pub priority: Priority,
+    /// Its claim state.
+    pub status: ItemStatus,
+}
 
 /// A record found without knowing its project beforehand, together with the project it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +239,9 @@ pub struct ItemRecord {
     pub source: Option<SourceId>,
     /// Who created it.
     pub created_by: MemberId,
+    /// The login its issue was opened under on the tracker, when it was made from an issue that
+    /// someone who is no member opened: it is then created by the tracker's reader.
+    pub tracker_author: Option<ExternalLogin>,
     /// When it was created.
     pub created_at: OffsetDateTime,
 }
@@ -200,6 +275,7 @@ impl ItemRecord {
             closed: false,
             source: None,
             created_by,
+            tracker_author: None,
             created_at,
         }
     }
@@ -209,12 +285,23 @@ impl ItemRecord {
         matches!(self.status, ItemStatus::Done | ItemStatus::Dropped)
     }
 
-    /// How a claim may be made on the item, given where it stands and what its tracker says.
+    /// How a claim may be made on the item, given where it stands and what its tracker says. A
+    /// tracker reports the item's state when an importer lists it, or when its reference names an
+    /// issue of a repository `tracker` reads, whoever opened that issue.
     ///
     /// # Errors
     /// [`ItemShut`] when the item is done or dropped and no tracker has it open.
-    pub const fn claim_opening(&self) -> Result<ClaimOpening, ItemShut> {
-        claim_opening(self.status, self.source.is_some(), self.closed)
+    pub fn claim_opening(
+        &self,
+        tracker: Option<&TrackerSettings>,
+    ) -> Result<ClaimOpening, ItemShut> {
+        let read = tracker.is_some_and(|tracker| {
+            tracker
+                .publication(self.external_ref.as_ref())
+                .issue()
+                .is_some()
+        });
+        claim_opening(self.status, self.source.is_some() || read, self.closed)
     }
 
     /// The facts an importer supplies about the item.
@@ -249,8 +336,8 @@ impl ItemRecord {
         }
     }
 
-    /// The item as the ready list weighs it.
-    pub fn candidate(&self) -> Candidate<'_> {
+    /// The item as the ready list weighs it, at its place in the queue and with its holds.
+    pub fn candidate<'a>(&'a self, rank: &'a Rank, holds: &'a [Hold]) -> Candidate<'a> {
         Candidate {
             id: self.id,
             status: self.status,
@@ -258,6 +345,8 @@ impl ItemRecord {
             priority: self.priority,
             areas_hint: &self.areas_hint,
             created_at: self.created_at,
+            rank,
+            holds,
         }
     }
 }
@@ -658,6 +747,58 @@ mod tests {
             last_seen: OffsetDateTime::UNIX_EPOCH,
             ended_at: None,
         }
+    }
+
+    fn done_item(reference: &str) -> ItemRecord {
+        let mut item = ItemRecord::new(
+            ItemId(4),
+            Some(ExternalRef::parse(reference).unwrap()),
+            Title::parse("Refund rounding").unwrap(),
+            ItemRepository::Unnamed,
+            MemberId(11),
+            OffsetDateTime::UNIX_EPOCH,
+        );
+        item.status = ItemStatus::Done;
+        item
+    }
+
+    #[test]
+    fn a_done_item_comes_back_only_when_a_repository_the_tracker_reads_holds_its_open_issue() {
+        let document: yw_domain::settings::SettingsDocument = serde_json::from_str(
+            r#"{
+                "repos": [{"id": "widgets", "remote": "https://github.com/acme/widgets"}],
+                "tracker": {"kind": "github",
+                            "board": {"owner": "acme", "number": 3, "owner_type": "organization"},
+                            "repos": ["acme/widgets"], "default_repo": "acme/widgets",
+                            "reader": "alice"}
+            }"#,
+        )
+        .unwrap();
+        let settings = yw_domain::settings::ProjectSettings::parse(
+            &document,
+            &yw_domain::hot_rule::HotRuleRegistry::standard(),
+        )
+        .unwrap();
+        let tracker = settings.tracker();
+        let shut = Err(ItemShut {
+            status: ItemStatus::Done,
+        });
+        let rows = [
+            ("gh:acme/widgets#7", tracker, Ok(ClaimOpening::Reopens)),
+            ("gh:acme/gadgets#7", tracker, shut),
+            ("gh:acme/widgets#7", None, shut),
+        ];
+        for (reference, tracker, expected) in rows {
+            assert_eq!(
+                done_item(reference).claim_opening(tracker),
+                expected,
+                "{reference}, tracker {}",
+                tracker.is_some()
+            );
+        }
+        let mut closed = done_item("gh:acme/widgets#7");
+        closed.closed = true;
+        assert_eq!(closed.claim_opening(tracker), shut);
     }
 
     #[test]

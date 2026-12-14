@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::{Duration, OffsetDateTime};
 
+use crate::commit::CommitSha;
 use crate::ids::{ItemId, MemberId, RunId, SessionId, WaiterId};
 use crate::session::HostName;
 use crate::slot::spec::{GroupKey, Purpose, SlotCatalog, SlotName};
@@ -45,39 +46,6 @@ impl WorkflowName {
 }
 
 string_value!(WorkflowName, WorkflowNameError);
-
-/// A commit id: 7 to 64 lowercase hexadecimal digits.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct CommitSha(String);
-
-/// Why a text is not a commit id.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum CommitShaError {
-    /// The text breaks the rules above.
-    #[error("a commit is named by 7 to 64 lowercase hexadecimal digits")]
-    Malformed,
-}
-
-impl CommitSha {
-    /// Parses a commit id.
-    ///
-    /// # Errors
-    /// [`CommitShaError::Malformed`] when the text breaks the rules above.
-    pub fn parse(value: &str) -> Result<Self, CommitShaError> {
-        let ok = (7..=64).contains(&value.len())
-            && value
-                .chars()
-                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c));
-        if ok {
-            Ok(Self(value.to_owned()))
-        } else {
-            Err(CommitShaError::Malformed)
-        }
-    }
-}
-
-string_value!(CommitSha, CommitShaError);
 
 /// A short word naming how something ended: a signal (`SIGTERM`, `ctrl-c`) or a workflow run's
 /// conclusion (`success`): 1 to 32 ASCII letters, digits, `-` and `_`.
@@ -356,9 +324,6 @@ mod tests {
         assert!(WorkflowName::parse("deploy.yml").is_ok());
         assert!(WorkflowName::parse("deploy yml").is_err());
         assert!(WorkflowName::parse("").is_err());
-        assert!(CommitSha::parse("abc1234").is_ok());
-        assert!(CommitSha::parse("ABC1234").is_err());
-        assert!(CommitSha::parse("abc12").is_err());
         assert!(EndWord::parse("SIGTERM").is_ok());
         assert!(EndWord::parse("ctrl-break").is_ok());
         assert!(EndWord::parse("a b").is_err());
