@@ -56,8 +56,21 @@ a list is cut short, its `…_left_out` count says so; `yw history <item>` shows
   `--until-commit <repo>@<sha> --env <env>`), so it leaves the ready list until then. Waiting until another item is
   *done* is a dependency, and yw records it as one. A hold that needs a person is lifted by a member with
   `yw_lift`; the others lift themselves when what they wait for happens.
+- **Link what relates.** When you find that an item follows from, repeats or sits beside another, say so on the item
+  (`yw_link`, or `yw link <item> <other> <kind>`): `same` (the newer item is dropped into the older),
+  `follow_up`, `sibling`, `twin` (the same work in another repository), `found_at` or `differs` (other work that looks
+  alike). A pair is linked once for each kind.
+- **Say where the work stands.** A claimed item is at the stage `claimed`, `in_review` or `ready_for_qa`, and its
+  board row follows it. Move it when the work moves (`yw_stage`, or `yw stage <item> <stage> --reason "<why>"`;
+  `if_stage`/`--if-stage` makes the move only from the stages you name, so a stale idea of where the item is does
+  nothing). A pull request you record with `yw_review` moves the item to `in_review` on its own, and moving it to
+  `ready_for_qa` hands every area of the claim on while the claim keeps the item.
+- **Drop an item nobody will do.** `yw_drop` with a reason. A claimed item is refused until its holder releases it, and
+  an item with an issue has its issue closed as not planned.
 - **Give evidence when you finish.** `yw_done` with `evidence` (or `yw done <item> --evidence <file>`): what you
-  checked, where and how. On an item done already, the same call adds the evidence.
+  checked, where and how. On an item done already, the same call adds the evidence. In a project that writes to GitHub,
+  the evidence is posted on the item's issue, and what closes the issue is the project's rule: by default completing the
+  claim does; a project can ask for evidence, and then `yw_done` without it leaves the issue open.
 
 ## Claim before the first edit
 
@@ -323,7 +336,8 @@ overlaps that still stand, each with which claim lands first. Your own claims ne
 - `yw_done` when the work shipped without a pull request, with the evidence it is done; a merge of the pull request
   you recorded completes the claim for you.
 - Work handed on to be checked is not done yet: give its areas up (`yw_narrow`) and keep the claim, so the files are
-  free and the work is still yours when it comes back. A project can let its tracker do this: when the next import
+  free and the work is still yours when it comes back. `yw_stage` with `ready_for_qa` does the same in one step: it
+  gives up every area the claim holds or waits for and keeps the claim and the item. A project can let its tracker do this: when the next import
   moves your ticket into a state the settings' `free_areas_at` lists (`Ready for QA`, say), yw gives up every area
   your claim holds or waits for, keeps the claim and the item, and tells you in that claim's conversation ("Handed on:
   …"), whether the claim is worked on or in review. Declare an area again (`yw_claim`, or
@@ -333,6 +347,10 @@ overlaps that still stand, each with which claim lands first. Your own claims ne
   claim; once the tracker reopens it, you can claim it again. A ticket that belongs to no importer's source, such as one
   only ever seen as another tracker's blocker, keeps your claim. A done item whose tracker still has it open can be
   claimed again, and the claim brings it back; one the tracker closed, or a local item, stays done.
+
+In a project that writes its items to GitHub, yw reads GitHub itself: the pull requests you recorded and the issue of an
+item are followed there, so a merge completes your claim, and an issue closed on GitHub completes it too, within a few
+minutes and with no importer or outside job.
 
 A claim stays live while its own work shows: an edit made under it (the server checks it, or the hooks report it with
 the next heartbeat they send in the background), a push of its branch, claiming it again, or a pull request it waits

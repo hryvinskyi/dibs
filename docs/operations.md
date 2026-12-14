@@ -2,8 +2,9 @@
 
 The server is one process on one SQLite file. It speaks plain HTTP on port 8080 and expects a proxy in front of it to
 terminate TLS. This page covers the image, the compose example behind Caddy in both TLS modes, running behind a CDN,
-configuration, notifications through Slack, Telegram and email, members joining and leaving, how long records are kept,
-snapshots and restore, matching by meaning, upgrades, upgrading from dibs, the lock file and the GHCR package.
+configuration, notifications through Slack, Telegram and email, the GitHub tokens of members, turning the tracker on and
+what it writes and reads, members joining and leaving, how long records are kept, snapshots and restore, matching by
+meaning, upgrades, upgrading from dibs, the lock file and the GHCR package.
 
 ## The image
 
@@ -222,31 +223,227 @@ between sending it and recording that it did.
 
 ## GitHub tokens of members
 
-yw acts on GitHub in a member's name with the member's own token, which they store with `yw tracker token set`. The
-server keeps the tokens in its database, each encrypted (XChaCha20-Poly1305) under the key in `YW_TOKEN_KEY_FILE` and
-bound to its project and member, so a row copied to another member does not open. Without the variable the server
-keeps no token, and the token routes answer `tracker_off`, saying so.
+yw acts on GitHub in a member's own name, with the token the member stores with `yw tracker token set`. The server
+keeps the tokens in its database, each encrypted (XChaCha20-Poly1305) under the key in `YW_TOKEN_KEY_FILE` and bound
+to its project and member, so a row copied to another member does not open. Without the variable the server keeps no
+token, and the token routes answer `409 tracker_off`, saying so. A GitHub App is not supported as an identity: every
+token is a person's.
 
 A token is checked with GitHub when it is stored, at the address in `YW_GITHUB_API_URL`, and every call yw makes in a
 member's name goes there with that member's token. A GitHub address that is not an `http://` or `https://` URL is
-refused at start, and the server exits `2` naming `YW_GITHUB_API_URL`. yw follows no redirect and no next page on
-another host, and reads what is left of a token's allowance off each answer rather than asking GitHub's rate-limit
-endpoint.
+refused at start, and the server exits `2` naming `YW_GITHUB_API_URL`. yw follows no redirect. Each token has its own
+pacing and its own limits (see [Writing to GitHub](#writing-to-github) and [Reading from GitHub](#reading-from-github)).
 
-Make the key once, and keep it beside your backups of the database, but never inside a snapshot directory:
+### Whose token makes a call
+
+What yw writes to GitHub appears under the member whose change caused it: the issue opened by the member who claimed
+an item, the comment and the close of the member who gave its evidence, the board row of the member whose change moved
+it. Three kinds of call have no such member and use the token of the project's `reader`, the member the `[tracker]`
+table names: every read, the commit statuses the forge writes, and the writes no member's change caused (a stale claim
+the server released, a claim a merge completed, a board row put back after someone moved it by hand).
+
+A member with no usable token is never covered by the reader's: their writes wait as `waiting_for_token` until they
+store one. A reader with no usable token stops the ingest and the forge (see [Reading from GitHub](#reading-from-github)).
+
+A token belongs to one member. `yw tracker token set` is refused with `token_login_taken` when another member of the
+project stores a token of the same GitHub login or is recorded with it (the refusal names the login; a login is recorded with `--github` when a member is added), and with `token_login_mismatch` when the token's login differs
+from the login recorded for the member (`yw admin member add <handle> --name <name> --github <login>` records one; a member
+with none recorded gets the token's login).
+
+### What a token needs
+
+| Kind | What it needs |
+|---|---|
+| A classic token | The `repo` and `project` scopes. `read:project` is not `project`. `yw tracker token set` reads the scopes GitHub reports and refuses a token that lacks either, naming it and `gh auth refresh -s project`. |
+| A fine-grained token | On each tracked repository: Issues read and write, Pull requests read, Contents read, Deployments read, Actions read, Commit statuses read and write, and Metadata read; on the organisation that owns the board: Projects read and write. |
+
+GitHub reports no scopes for a fine-grained token, so yw cannot check one when it is stored: a missing permission shows
+when GitHub refuses a call (below). `yw tracker token set --from-gh` takes the token the GitHub command line is signed in
+with (`gh auth token`). That sign-in carries `repo` and not `project`, so the first `set --from-gh` is refused until
+the member runs `gh auth refresh -s project`.
+
+When GitHub refuses a stored token (`401`), or answers that the token is not accessible for what yw asked (a missing
+permission), yw marks the token refused, tells its member once, in a `high` message, to store it again, and does
+nothing more in that member's name: their writes wait as `waiting_for_token`, spending no attempt, until they store a
+new token. `yw tracker token status --all` (admins) shows where every member's token stands, and a member sees their own
+with `yw tracker token status`. Removing a member deletes their token; their writes still waiting end `blocked`
+(`member_removed`), and an admin's `yw tracker retry` makes one under the admin's own token.
+
+### The key file
+
+Make the key once, on the host the server runs on, in a directory that is neither the data directory nor the snapshot
+directory. With the compose example, run this in the directory of `compose.yml`:
 
 ```sh
-head -c 32 /dev/urandom > /srv/yw/token.key
-chmod 600 /srv/yw/token.key
+mkdir -p secrets
+head -c 32 /dev/urandom > secrets/token.key
+chmod 400 secrets/token.key
 ```
 
-The server refuses to start, and exits `2` naming the file, when the file cannot be read, holds another number of
-bytes than 32, or can be read by its group or by others. When it keeps tokens it logs at start the key's id (the
-first 8 bytes of its SHA-256, in hex), never the key; every stored token carries the id of the key it was sealed with.
+The key is exactly 32 random bytes, and the server refuses to start, with status 2 and a sentence naming the file, when
+the file cannot be read, holds another number of bytes, or can be read or written by its group or by others (mode
+`0400` and `0600` pass):
 
-A token sealed under another key, after the key file changed or was lost, cannot be read. yw then does nothing in
-that member's name, tells them once to set their token again, and `yw tracker token status` says `set_again`; nothing
-else fails. A database restored with its own key file reads its tokens as before.
+```
+yw-server: the token key file /run/secrets/yw-token.key named by YW_TOKEN_KEY_FILE holds 31 bytes; a token key is exactly 32 bytes, such as head -c 32 /dev/urandom writes.
+```
+
+A snapshot holds the tokens only as ciphertext, so the key stays off every repository, off every snapshot and off every
+copy made of the data directory or the snapshots: a key beside the backup opens it. Keep a copy where you keep the
+host's other secrets. When the server keeps tokens it logs at start `members' GitHub tokens are kept` with the key's id
+(the first 8 bytes of its SHA-256, in hex), never the key; every stored token carries the id of the key it was sealed
+with.
+
+With the compose example, make the file belong to the user the container runs as, which is the only one `0400` lets
+read it, mount it into the `yw` service, and name the mounted path in `.env`, which the service reads:
+
+```sh
+sudo chown 65532:65532 secrets/token.key
+```
+
+```yaml
+    volumes:
+      - ./data:/data
+      - ./snapshots:/snapshots
+      - ./secrets/token.key:/run/secrets/yw-token.key:ro
+```
+
+```
+YW_TOKEN_KEY_FILE=/run/secrets/yw-token.key
+```
+
+A token sealed under another key, after the key file changed or was lost, cannot be read. yw then does nothing in that
+member's name, tells them once to set their token again, and `yw tracker token status` says `set_again`; nothing else
+fails. A new key therefore means that every member stores their token again. A database restored with its own key file
+reads its tokens as before.
+
+## Turning the tracker on
+
+A project whose settings hold a `[tracker]` table writes its items to a GitHub board and reads GitHub back; a project
+without the table writes nothing, reads nothing and publishes nothing, whatever else is set up. The settings are an
+admin's, applied with `yw admin settings apply`. Before applying them:
+
+1. The server has its key file, and the admin and the member named as the `reader` have stored their tokens
+   (`yw tracker token status --all` shows each `usable`). Applying the table reads the board with the admin's own
+   token and checks the reader's: without them the settings are refused with `tracker_token_missing`, naming the member.
+2. The settings list the project's repositories under `[[repos]]`, each with its GitHub `remote`: `[tracker]` names
+   repositories by the ones the project lists.
+3. The board exists, in the columns and fields the table names.
+
+An example over the repository `acme/widgets`, whose board is the organisation's board 1:
+
+```toml
+[[repos]]
+id = "widgets"
+remote = "https://github.com/acme/widgets.git"
+
+[[repos.areas]]
+name = "billing"
+paths = ["packages/billing/**"]
+
+[lists]
+modules = ["billing", "search"]
+environments = ["production", "staging"]
+work_types = ["code", "infra"]
+
+[tracker]
+kind = "github"
+repos = ["acme/widgets"]
+default_repo = "acme/widgets"
+reader = "alice"
+
+[tracker.board]
+owner = "acme"
+number = 1
+owner_type = "organization"
+
+[tracker.publish]
+when = "claimed_or_severity"
+min_severity = "S3"
+
+[tracker.columns]
+published = "Todo"
+claimed = "In progress"
+in_review = "Code review"
+ready_for_qa = "Ready for QA"
+
+[tracker.fields]
+severity = "Severity"
+module = "Module"
+environment = "Environment"
+work_type = "Work type"
+
+[tracker.close]
+on = "completion"
+```
+
+Run it as an admin, in your own shell, in a checkout of the project (`.yw.toml` names the server and the project; every `yw` command below runs the same way):
+
+```sh
+yw admin settings apply settings.toml
+```
+
+yw answers `The settings are applied.`
+
+The keys, their types and defaults are in the API reference ([Settings](api.md#settings)). What they decide:
+
+- **`[tracker]`** names the board (`[tracker.board]`: its owner, its number and whether the owner is an `organization`
+  or a `user`), the repositories issues are opened in (`repos`, and `default_repo` for an item that names none of them)
+  and the `reader`.
+- **`[tracker.publish]`** decides when an item gets its issue. With `claimed_or_severity` an item is published when it is
+  claimed or is at a claimed stage, and when it has a severity of `min_severity` or worse (`S3` unless given; `S1` is the worst);
+  with `always` every item is published as it is created. A member may also publish one item at once (`yw publish`,
+  `yw new --publish`). Saving a table for the first time, or one that changes `[tracker.publish]`, files the issue of
+  each item that is not closed and has no reference, when the new rule publishes it, in the name of the admin who applied it; changing the
+  rule back unpublishes nothing.
+- **`[tracker.columns]`** maps the stages `published` (an open, published item), `claimed`, `in_review` and
+  `ready_for_qa` to the names of the board's Status column. A stage left out leaves the row where it is. No column is
+  `Done`: yw never writes it, and the board's own automation moves a closed issue's row there.
+- **`[tracker.fields]`** maps an item's `severity`, `module`, `environment` and `work_type` to the board's fields of the
+  names you give. A field left out is not written.
+- **`[tracker.close]`** decides when an issue closes. With `completion` an item's issue closes when its claim completes,
+  and when evidence is given; with `evidence` only evidence closes it, so a project whose merges complete claims before
+  anyone has checked the work keeps each issue open until its evidence comes. Dropping an item closes its issue as not
+  planned under either.
+- **`[lists]`**, a table of the settings' own and not of `[tracker]`, names what an item's `module`, `environment` and
+  `work_type` may be: each name 1 to 40 lowercase letters, digits or dashes, once in its list. A list left out means
+  that field cannot be set. Each name of a list a `[tracker.fields]` entry maps must be an option of that board field.
+
+Before it saves a changed `[tracker]` table, yw reads the board and refuses the settings, saving nothing, when the board
+lacks what the table names. The refusal names it:
+
+```
+yw: The board has no field 'Environment', so the settings were not saved; its fields are Status, Severity, Module.
+```
+
+Applying the same table again reads no board. When the settings are saved, the ingest's first pass
+adopts every row of the board as it stands, writing none of them back, and the worker publishes the items the rule says
+to publish, a pass at a time (see [Writing to GitHub](#writing-to-github)). `yw tracker status` shows where it stands:
+
+```
+Writes to GitHub, by state:
+  done: 7
+  queued: 1
+The forge pass has not run yet.
+The ingest pass last ended at 2026-12-14 10:58:43.662888 +00:00:00.
+The worker pass last ended at 2026-12-14 10:58:49.698248 +00:00:00.
+alice's token wrote to GitHub 7 times in the last hour, of the 400 it may.
+```
+
+### Moving a project from an importer to the tracker
+
+A project fed by an importer (a job that sends its tracker's issues to `PUT /v1/items`, with a token of the `importer`
+role) switches in the order below. Its items keep their references and their claims: the ingest finds an item by its
+reference, so an issue the importer already brought in is not made twice.
+
+1. Have every member store their token, and check them: `yw tracker token status --all`.
+2. Apply the `[tracker]` table. From then on `PUT /v1/items` is refused with `409 tracker_owns_items`, and the routes an
+   outside forge job reports pull requests through with `409 tracker_owns_forge` (see [The forge](#the-forge)), each
+   changing nothing. Stop both jobs.
+3. Wait for the first ingest pass; `yw tracker status` says `The ingest pass last ended at …` when it is over. It reads every open issue and those closed in the last 30 days, completes the items of
+   the closed ones, makes an item of each open issue yw has none for, and adopts each board row as it stands.
+4. Remove the importer's member (`yw admin member remove <handle>`). A member of the role `importer` that stops calling
+   makes the brief and the Now screen report a silent integration.
 
 ## Writing to GitHub
 
@@ -271,6 +468,20 @@ A pass holds its project for 15 minutes at most, recorded in the database, so a 
 passes over it at once; a hold that lapses (the server stopped mid-pass) is taken by the next pass. A write the server
 was making when it stopped is looked for on GitHub, by the marker yw puts in each issue and comment, before it is made
 again, so a restart opens no second issue and posts no second comment.
+
+Each write is in one of nine states, which `yw tracker status` counts:
+
+| State | Meaning |
+|---|---|
+| `queued` | Waits for the worker. |
+| `held` | A member's own request is making the write while it waits (opening an issue at a claim). |
+| `running` | The worker is making it. |
+| `waiting_for_token` | Its author has no token GitHub takes; it runs once they store one. |
+| `unknown` | It may or may not have landed; the worker looks for it on GitHub before it writes again. |
+| `done` | Made. |
+| `blocked` | Never to be made: GitHub refused it for good (an option the board lacks, a number that names a pull request), or its author left the project. An admin retries or cancels it. |
+| `failed` | Given up after its fifth attempt. An admin retries or cancels it. |
+| `cancelled` | Never to be made: a later write took its place, or an admin cancelled it. |
 
 `yw tracker status` (any member) shows how many writes are in each state, the tokens resting and until when, when the
 last passes ended, and each blocked or failed write with its id and reason; `--json` gives the same as
@@ -508,7 +719,8 @@ checkpointed.
 | Record | Kept |
 |---|---|
 | A conversation and its messages | 180 days after its last message; while it is about a work item that is still open (not done, not dropped), as long as the item is; while it carries an escalation no arbiter has settled, until one does. The link from a claim to its conversation goes with its conversation |
-| An event of the log | 90 days |
+| An event of an item's history, kept for good: `item_created`, `item_updated`, `item_changed`, `item_moved`, `hold_set`, `hold_lifted`, `note_added`, `linked`, `item_dropped`, `stage_changed`, `evidence_given`, `item_published`, `dependency_added`, `dependency_removed`, and of a claim `claimed`, `taken_over`, `released`, `released_stale`, `force_released`, `completed`, `completed_by_merge`, `completed_by_close`, `review_started`, `review_ended`, `item_reopened`, `areas_handed_on` | for good |
+| Any other event of the log (a renewal, a grant, a slot, a message, a footprint, a worktree, a report) | 90 days |
 | A day's report of a member's machine | as long as the events of that day (90 days) |
 | What an integration last said of a pull request | 90 days after it last reported the pull request |
 | That a session works in a checkout | an hour after the session last reported it, as long as the report counts; until the session ends, when it ends first |
@@ -520,11 +732,12 @@ checkpointed.
 | A notification and its sends | 30 days after it was sent, given up or withdrawn |
 | A channel waiting for its code | until its code expires |
 
-Each pass that removed anything appends one `pruned` event with the counts (`threads`, `messages`, `events`,
-`tracker_writes`, `forge_statuses`) to the project's log; a `pruned` event logged by an earlier release has no
+An item's history is the store of record: it is never pruned, so the database grows with the work and its snapshots are
+the only copy of it (see [Snapshots](#snapshots)). Each pass that removed anything appends one `pruned` event with the
+counts (`threads`, `messages`, `events`, `tracker_writes`, `forge_statuses`) to the project's log; a `pruned` event logged before 0.3.0 has no
 `tracker_writes` or `forge_statuses`, and reads as 0 for both. A reader whose cursor is behind the events removed — an integration that was off for longer than the log
-keeps — is answered `410 cursor_expired` (`details.pruned_through`): it reads the state again, then follows the log from
-the start (`after=0`). An admin deletes a conversation at once with `yw admin thread delete <id>` (a secret pasted by
+keeps — is answered `410 cursor_expired` (`details.pruned_through`, the newest event any pass deleted): it reads the state again, then follows the log from the start
+(`after=0`). An admin deletes a conversation at once with `yw admin thread delete <id>` (a secret pasted by
 mistake): its messages go, and the log keeps a `thread_deleted` event with its id alone.
 
 When a project's stored settings no longer parse (a rule kind this build does not know, after a rollback for example),
@@ -552,6 +765,25 @@ those older than 30 days too. The newest snapshot is never deleted, however old 
 - Snapshots on the same disk as the database protect against a mistake, not against losing the machine. Copy the
   directory off the host on a schedule. Do not copy the live `yw.db`: it is in write-ahead-log mode, and a file copied
   while the server runs may miss what is still in the `-wal` file.
+
+### Copying snapshots off the host
+
+The database is the store of record for the work items: their history is kept for good (see
+[How long records are kept](#how-long-records-are-kept)), and nothing else holds it, so a host lost without an off-host
+copy loses it. Any copy of the newest file of `YW_SNAPSHOT_DIR` is a backup. This job, run on the host as a user who
+may read the snapshot directory (in the compose example, `snapshots/` in the directory of `compose.yml`, written
+`<compose_dir>/snapshots` below), copies the newest snapshot to another machine over SSH; `<compose_dir>`,
+`backup.example.com`, the user and the target directory are yours to set:
+
+```sh
+newest="$(ls -1 <compose_dir>/snapshots/yw-*.db | sort | tail -n 1)"
+rsync --archive "$newest" backup@backup.example.com:/backups/yw/
+```
+
+A snapshot is named `yw-<UTC timestamp>.db`, so the newest sorts last. Run the job from cron or a systemd timer a little more
+often than `YW_SNAPSHOT_EVERY` (every 6 hours unless set), and keep the copies a restore needs (see
+[Restoring](#restoring)). Keep them away from the key file: the snapshot holds the GitHub tokens only as ciphertext
+(see [The key file](#the-key-file)).
 
 ## Matching by meaning
 
@@ -581,6 +813,9 @@ sha256sum -c /path/to/yw/deploy/embed-model.sha256
   default), so indexing many items at once leaves the other cores to the services beside it.
 - Each item's vector records the model's version, which changes with the files' digests. After an upgrade that
   changes the model, the server embeds every item again in the background; until then, items are found by their words.
+- An item matches by meaning when the cosine between its vector and the phrase's is at least 0.55. `yw new` and a claim
+  use the same bar to find similar items, so a phrase that shares no word with an item (`night theme` against `Dark
+  mode`) still brings it up. The bar is part of the server and is not set.
 
 ## Slots
 
@@ -1198,10 +1433,36 @@ row that exists changes) and serves `GET /v1/me/notify`, `PUT` and `DELETE /v1/m
 client ahead of its server answers *the yw server at … is older than this client and does not serve this request*.
 The plugin's `min_binary` stays 0.1.11: an agent sets a channel only when its person asks for one.
 
+**0.3.0, work items, search and the tracker.** A server of 0.3.0 migrates the database (migrations 20 to 27, in
+`0020_work_items.sql` to `0027_forge_writes.sql`: the fields, order, holds, notes, links and evidence of an item, its
+search index, members' GitHub tokens, the writes to GitHub and what the passes read) and, once, on its first start after
+the migrations, gives each item the place in the queue the ready list gave it, marks the events kept for good (see
+[How long records are kept](#how-long-records-are-kept)) and indexes them by the items they name. Every setting
+stored by 0.2.x stays valid, and every item, claim and conversation stays as it was. On deploy:
+
+1. Take the snapshot, as for every release: migrations only go forward, and a 0.2.x server refuses the migrated database.
+2. Upgrade the server. The image carries the embedding model, so items are found by their meaning as well as their
+   words from the first start (see [Matching by meaning](#matching-by-meaning)); the index fills in the background, and
+   until it has, items are found by their words.
+3. The tracker is off: nothing is written to GitHub, read from it or published until a `[tracker]` table is applied. To
+   turn it on, give the server a key file (`YW_TOKEN_KEY_FILE`), have the members store their tokens, then follow
+   [Turning the tracker on](#turning-the-tracker-on). `YW_TOKEN_KEY_FILE`, `YW_GITHUB_API_URL`, `YW_EMBED_MODEL_DIR`
+   and `YW_EMBED_THREADS` are new and optional.
+4. Once the 0.3.0 client binaries are published, set `YW_LATEST_CLIENT` to 0.3.0 (see [Client versions](#client-versions)).
+   Until a client updates it has none of the item commands.
+
+The plugin of 0.3.0 names 0.3.0 as its `min_binary`, because its workflow tells agents to read, edit, hold, link, search
+and publish items with commands and tools an older binary lacks. A plugin that updated ahead of its binary says so once
+per session; update the binary with `yw self-update`.
+
+An item's history is kept for good from 0.3.0 on, where earlier releases removed every event after 90 days; events
+removed before the upgrade are gone. Going back to 0.2.x means restoring the snapshot taken before the upgrade onto the
+older release: the items, settings, tokens and writes made since are not in it.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
-Migrations only go forward: a server refuses a database that a newer release has migrated, and this release migrates
-the schema (migrations 15 to 18). Going back from it therefore means restoring the snapshot taken before the upgrade
-onto the older release; the settings changed after the upgrade are not in that snapshot.
+Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
+that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
+after the upgrade is not in that snapshot.
 `yw-server migrate` migrates a database file without serving, offline.
 
 ### Two spellings of one ticket
@@ -1365,6 +1626,13 @@ the repository.
 | A client reports a `429` with `too_many_attempts` | Ten failed sign-ins from one address within a minute. If every client shares one address, the proxy's, `YW_TRUST_PROXY` and `YW_TRUSTED_PROXIES` are not set as above. |
 | A client reports `503` with `too_many_streams` | A member holds 8 event streams open, or the server 128. |
 | Now shows an *Integration* card, *The pull request integration has been silent since …* | Claims wait in review, or pull requests get a status, and no `importer` token has called for 15 minutes: the worker is down, its token was revoked, or it cannot reach the server. Merges complete no claims until it calls again. |
-| An integration reports `410` with `cursor_expired` | It was off for longer than the log keeps events (90 days); it reads the state again and follows the log from `after=0`. |
+| An integration reports `410` with `cursor_expired` | It was off for longer than the log keeps most events (90 days; an item's history stays); it reads the state again and follows the log from `after=0`. |
 | The web pages cannot sign in | The session cookie is `Secure`: use the pages over HTTPS (or `localhost`). |
 | A session opted into pushes hears a message only at its next tool call | Its host did not load the push for the session (see [hosts.md](hosts.md#waking-a-session-that-waits-for-its-person)), or the member holds 8 event streams already and the tool server falls back to reading the inbox every five minutes. |
+| The server exits at start with *the token key file … holds N bytes* or *… may be read or written by others* | `YW_TOKEN_KEY_FILE` names a file that is not 32 bytes, or that its group or others can read or write. Make it again (see [The key file](#the-key-file)) and `chmod 400` it; a new key means every member stores their token again. |
+| A token route answers `409 tracker_off` | The server has no `YW_TOKEN_KEY_FILE`, or this build cannot check a token with GitHub; the message says which. |
+| `yw tracker token set` is refused with `token_scope_missing`, `token_login_taken` or `token_login_mismatch` | The token lacks `repo` or `project` (`gh auth refresh -s project`), another member stores a token of that GitHub login or is recorded with it, or the login differs from the one recorded for the member (see [Whose token makes a call](#whose-token-makes-a-call)). |
+| Settings with a `[tracker]` table are refused | The sentence names what is wrong: `tracker_token_missing` names the admin or the reader who has no usable token, *The board has no field …* names what the board lacks (see [Turning the tracker on](#turning-the-tracker-on)). |
+| Writes stay `waiting_for_token` in `yw tracker status` | Their author has no token GitHub takes. They store one with `yw tracker token set`; the writes then run at the next pass. |
+| `yw tracker status` says the ingest or the forge stopped because the reader has no usable token | The member the `[tracker]` table names as `reader` stores a token with `yw tracker token set`; the next pass reads again. |
+| An importer or an outside forge job is answered `409 tracker_owns_items` or `409 tracker_owns_forge` | The project writes to a tracker, so yw reads the tracker itself. Stop the job (see [Moving a project from an importer to the tracker](#moving-a-project-from-an-importer-to-the-tracker)). |

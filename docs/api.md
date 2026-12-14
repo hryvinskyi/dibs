@@ -110,14 +110,14 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere) |
+| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value) |
+| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself`, `repository_differs_from_ref` (`repo`), `invalid_severity`, `invalid_name`, `invalid_summary`, `invalid_note`, `invalid_reason`, `invalid_evidence`, `invalid_environment`, `invalid_hold_text`, `invalid_milestone`, `invalid_link_kind`, `invalid_answer`, `invalid_stage`, `invalid_rank`, `ranks_out_of_order`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value) |
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
-| `500` | `internal` |
+| `500` | `internal`, `stage_mismatch` (an item whose stage and status disagree in the store) |
 | `503` | `timeout`, `too_many_streams`, `tracker_unavailable` (`until` while the caller's token is paused) |
 
 ## Routes
@@ -1945,9 +1945,10 @@ Every change appends an event to the project's log. `GET /v1/events?after=<id>&l
 ```
 
 `after` is the id of the last event the client has, or `0` (the default) for the start of the log; `limit` is 1 to 500
-(500 by default). Events are kept 90 days (see [operations](operations.md#how-long-records-are-kept)): a cursor behind
-events the retention removed is refused with `410 cursor_expired`, `details.pruned_through` naming the newest removed;
-the reader reads the state again and follows the log from `after=0`. `next` is the cursor for the next page, `null` while the log is empty. `members` maps the ids in the
+(500 by default). The events that make up an item's history are kept for good, and any other event is kept 90 days (see
+[operations](operations.md#how-long-records-are-kept) for which are which). A cursor behind events the retention removed is refused with
+`410 cursor_expired`, `details.pruned_through` naming the newest removed; the reader reads the state again and follows
+the log from `after=0`. `next` is the cursor for the next page, `null` while the log is empty. `members` maps the ids in the
 payload to handles. An event carries ids and handles, never a subject or the text of a message.
 
 | `kind` | `payload` |
@@ -1968,13 +1969,23 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `message_posted` | `thread`, `message`, `author` (`null` for yw) |
 | `settings_changed` | `by` |
 | `item_updated` | `item`, `by` |
+| `item_changed` | `item`, `by`, `reason`, `changes` (each changed field as `{ "field", "before", "after" }`, in the order title, priority, severity, module, environment, work type, summary, areas hint) |
+| `item_moved` | `item`, `by`, `reason`, `before`, `after` (the item's place in the queue, as the rank strings of `GET /v1/items`) |
+| `hold_set` | `item`, `hold`, `kind` (`{ "kind": "needs_person" }`, `{ "kind": "until_item", … }` or `{ "kind": "until_commit", … }`), `text`, `by` |
+| `hold_lifted` | `item`, `hold`, `by` (`null` when a fact met the hold), `reason`, tagged by `cause`: `{ "cause": "member", "reason": "…" }`, or, when the thing the hold waited for happened, `{ "cause": "item_completed", "item" }`, `{ "cause": "pr_merged", "item", "pr" }` or `{ "cause": "deployed", "repo", "environment", "commit" }` |
+| `note_added` | `item`, `note`, `by`, `publish` (`true` when the note is also posted on the item's issue) |
+| `linked` | `from`, `to`, `kind`, `by` |
+| `item_dropped` | `item`, `by`, `into` (the older item a `same` link dropped it into; else `null`), `reason` (a member's own drop; else `null`) |
+| `stage_changed` | `item`, `by`, `reason`, `from`, `to` |
+| `evidence_given` | `item`, `by`, `digest` |
+| `item_published` | `item`, `reference` (the issue the item got) |
 | `dependency_added`, `dependency_removed` | `item`, `blocked_by`, `by` |
 | `acked` | `thread`, `message`, `by` |
 | `wide_claimed` | `item`, `member`, `areas` (every area the wide scope names now) |
 | `wide_granted_by_ack` | `grant`, `item`, `area`, `by` (the holder who acknowledged, or on whose behalf yw did), `to` (the wide claim's member), `decided` (`holder`, or why yw acknowledged on the holder's behalf: `untouched`, `in_review`, `idle`, `waited`; absent from an event stored before, which was the holder's) |
 | `escalated` | `subject` (`{"item": id}`, `{"slot": name}` or `{"thread": id}`), `by` (the member who escalated; for one yw raised on its own, the member it is recorded for), `by_dibs` (`true` when yw raised it on its own, nobody having asked; absent from an event stored before, which was asked for) |
 | `member_removed` | `member`, `by` (the admin; `null` for the operator) |
-| `pruned` | `counts`: `{ threads, messages, events, tracker_writes, forge_statuses }` (the last two 0 in an event logged by an earlier release) |
+| `pruned` | `counts`: `{ threads, messages, events, tracker_writes, forge_statuses }` (the last two 0 in an event logged before 0.3.0) |
 | `thread_deleted` | `thread`, `by` (the admin; `null` for the operator) |
 | `review_started` | `item`, `member`, `prs` (every pull request the claim records now) |
 | `pr_merged`, `pr_closed`, `pr_dropped` | `item`, `member`, `pr` (`pr_dropped`: its holder removed it) |
@@ -2193,26 +2204,23 @@ overlaps (see [Branches and overlaps](#branches-and-overlaps)). Refusals name th
 at fault.
 
 **The tracker.** A `tracker` table makes yw write the project's items to a GitHub board (see
-[Publishing to the tracker](#publishing-to-the-tracker)). In the TOML `yw admin settings apply` reads:
+[Publishing to the tracker](#publishing-to-the-tracker)); a worked example in the TOML `yw admin settings apply` reads
+is in the [operations guide](operations.md#turning-the-tracker-on). The table's keys:
 
-```toml
-[lists]
-modules = ["billing", "search"]
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `kind` | string | required | `github`, the only tracker yw writes to. |
+| `repos` | list of strings, at least one | required | The repositories issues open in, each a repository the settings list under `repos`, named by its GitHub remote (`acme/widgets`). |
+| `default_repo` | string | required | Where an item of no tracked repository gets its issue; one of `repos`. |
+| `reader` | handle | required | The member whose token reads the board, the commit statuses and every call no member caused. |
+| `board` | table `{ owner, number, owner_type }` | required | The board: its owner, its number (1 or more) and whether the owner is an `organization` or a `user`. |
+| `publish` | table `{ when, min_severity }` | `claimed_or_severity`, `S3` | When an item gets its issue: `claimed_or_severity` or `always`; `min_severity` is `S1` to `S4`. |
+| `columns` | table `{ published, claimed, in_review, ready_for_qa }` | none | The board's Status column for each stage; a stage left out leaves the row where it is. A column is never `Done`: GitHub moves a closed issue there itself. |
+| `fields` | table `{ severity, module, environment, work_type }` | none | The board's field for each item field; one left out is not written. |
+| `close` | table `{ on }` | `completion` | `completion` closes an item's issue when its claim completes and when evidence is given; `evidence` only when evidence is given. A drop closes it as not planned under either. |
 
-[tracker]
-kind = "github"
-board = { owner = "acme", number = 1, owner_type = "organization" }
-repos = ["acme/widgets"]          # each a repository the settings list, by its GitHub remote
-default_repo = "acme/widgets"     # where an item of no tracked repository gets its issue
-reader = "alice"                  # the member whose token reads the board
-publish = { when = "claimed_or_severity", min_severity = "S3" }
-columns = { published = "Todo", claimed = "In progress", in_review = "Code review", ready_for_qa = "Ready for QA" }
-fields = { severity = "Severity", module = "Module" }
-close = { on = "completion" }     # or "evidence": an issue closes once its item has evidence
-```
-
-`kind` is `github`. `when` is `claimed_or_severity` (the default) or `always`. A column is never `Done`: GitHub moves a
-closed issue there itself. A column or field left out is not written.
+The table's keys are written as `[tracker]` with `[tracker.board]`, `[tracker.publish]`, `[tracker.columns]`,
+`[tracker.fields]` and `[tracker.close]` beneath it, or as inline tables; a key outside the table above is refused.
 
 Before a changed `tracker` table is saved, yw reads the board with the admin's own token and checks that it offers
 every column and field the table names, and, for a field with options, every severity (`S1` to `S4`) and every name of
@@ -2426,6 +2434,7 @@ holding the screen's list and, on four screens, an inspector for the object the 
 | `GET /ui/claims/{item}` | Claims, with the claim on that work item in the inspector: among what it shows, the conversations about the item that hold a member's message, and how many messages yw wrote about it and how many of those are unread. |
 | `GET /ui/queue` | Queue: the tickets that wait to be claimed. |
 | `GET /ui/queue/{item}` | Queue, with that ticket in the inspector. |
+| `GET /ui/items/{id}` | One work item, read-only: its fields and stage, whether it is published, the claim that holds it, its summary, holds, links, pull requests, branches, evidence and notes, and its history, newest first, a page at a time (`?cursor=`, the cursor the history route answers). Reached from the title in the inspector of a claim, a ticket and a search hit. An address that names no item of the project answers `404` with the whole page saying so. |
 | `GET /ui/areas` | Areas: the project's areas by repository. |
 | `GET /ui/areas/{repo}:{area}` | Areas, with that area, written as yw writes it (`api:billing`), in the inspector. |
 | `GET /ui/inbox` | Inbox: the conversations. People lists those from people: holding a message a member wrote, or one waiting for your acknowledgement; Grants, the grant requests waiting for your decision; From yw, every other one, one row per item with how many messages yw wrote and how many are unread. People's count and the rail's are the conversations with unread messages from people. |
