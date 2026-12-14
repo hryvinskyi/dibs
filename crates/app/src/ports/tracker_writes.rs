@@ -52,8 +52,12 @@ pub enum TrackerError {
     /// The tracker asked yw to slow down.
     #[error("the tracker asked yw to slow down")]
     RateLimited {
-        /// How long it asked yw to wait, when it said.
+        /// How long it asked yw to wait, when it said: until the allowance starts again when it
+        /// was spent, the wait it named otherwise.
         retry_after: Option<Duration>,
+        /// Whether its limit on bursts of calls refused the call, rather than its allowance for
+        /// the hour being spent; that limit names no time at which it ends.
+        secondary: bool,
     },
     /// The tracker failed in a way a later attempt may not.
     #[error("the tracker failed for now: {reason}")]

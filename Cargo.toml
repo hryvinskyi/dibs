@@ -5,6 +5,7 @@ members = [
     "crates/app",
     "crates/store-sqlite",
     "crates/token-cipher",
+    "crates/tracker-github",
     "crates/search",
     "crates/embed-candle",
     "crates/server",

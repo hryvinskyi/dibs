@@ -151,6 +151,7 @@ variable, or remove it.
 | `YW_EMBED_MODEL_DIR` | none (matching by meaning off); the image sets it | The directory holding the embedding model's files. See [Matching by meaning](#matching-by-meaning). |
 | `YW_EMBED_THREADS` | half the host's cores, at least 1 | How many threads the embedding model's work takes, a whole number of at least 1. Needs `YW_EMBED_MODEL_DIR`. |
 | `YW_TOKEN_KEY_FILE` | none (no GitHub tokens kept) | The file of the key members' GitHub tokens are encrypted under: exactly 32 bytes, readable by its owner alone. See [GitHub tokens of members](#github-tokens-of-members). |
+| `YW_GITHUB_API_URL` | `https://api.github.com` | The base address of GitHub's API, without `/graphql`: an `http://` or `https://` address, a trailing `/` dropped. The server checks members' tokens, writes to the tracker and reads its boards there. See [GitHub tokens of members](#github-tokens-of-members). |
 
 `YW_SNAPSHOT_EVERY` and `YW_SNAPSHOT_KEEP` without `YW_SNAPSHOT_DIR` are refused, and so are `YW_EMBED_THREADS`
 without `YW_EMBED_MODEL_DIR` and a channel without
@@ -158,10 +159,10 @@ without `YW_EMBED_MODEL_DIR` and a channel without
 client is the right-most address outside the trusted set; any other header is read as one address. A malformed header
 from a trusted proxy falls back to the proxy's address and logs a warning.
 
-The server logs JSON lines to standard output. The request log names the method and the path, never a header, so a
-token in `Authorization` or a cookie is not written anywhere. Every command other than `serve` writes its answer to
-standard output and its log to standard error. The HTTP, TLS and mail libraries the server sends notifications with are
-logged only from `warn` up, whatever `YW_LOG` says: at `debug` they describe the requests they make, and the address
+The server logs JSON lines to standard output. The request log gives each answer's status and how long it took; it
+names no method, no path and no header, so a token in `Authorization` or a cookie is not written anywhere. Every command other than `serve` writes its answer to
+standard output and its log to standard error. The HTTP, TLS and mail libraries the server sends notifications and calls GitHub with
+are logged only from `warn` up, whatever `YW_LOG` says: at `debug` they describe the requests they make, and the address
 of a request to a Telegram bot holds its token. No log line and no refusal at start quotes a token or a password.
 
 ## Notifications
@@ -224,8 +225,13 @@ between sending it and recording that it did.
 yw acts on GitHub in a member's name with the member's own token, which they store with `yw tracker token set`. The
 server keeps the tokens in its database, each encrypted (XChaCha20-Poly1305) under the key in `YW_TOKEN_KEY_FILE` and
 bound to its project and member, so a row copied to another member does not open. Without the variable the server
-keeps no token, and the token routes answer `tracker_off`, saying so. The same holds, with a warning at start, for a
-server that has the key but cannot check a token with GitHub.
+keeps no token, and the token routes answer `tracker_off`, saying so.
+
+A token is checked with GitHub when it is stored, at the address in `YW_GITHUB_API_URL`, and every call yw makes in a
+member's name goes there with that member's token. A GitHub address that is not an `http://` or `https://` URL is
+refused at start, and the server exits `2` naming `YW_GITHUB_API_URL`. yw follows no redirect and no next page on
+another host, and reads what is left of a token's allowance off each answer rather than asking GitHub's rate-limit
+endpoint.
 
 Make the key once, and keep it beside your backups of the database, but never inside a snapshot directory:
 

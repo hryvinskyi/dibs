@@ -44,8 +44,14 @@ impl Logged {
 struct Log(Arc<Mutex<Vec<Logged>>>);
 
 impl Log {
+    /// Starts the capture. A call site another thread first reached while no subscriber listened
+    /// is cached as uninteresting for every thread; rebuilding the cache once the capture listens
+    /// makes it log here.
     fn capture(&self) -> DefaultGuard {
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(self.clone()))
+        let guard =
+            tracing::subscriber::set_default(tracing_subscriber::registry().with(self.clone()));
+        tracing::callsite::rebuild_interest_cache();
+        guard
     }
 
     fn events(&self) -> Vec<Logged> {

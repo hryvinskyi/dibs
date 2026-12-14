@@ -47,6 +47,7 @@ yw-search = { path = "../search" }
 yw-embed-candle = { path = "../embed-candle", optional = true }
 yw-token-cipher = { version = "0.2.0", path = "../token-cipher" }
 zeroize = "1.9.2"
+yw-tracker-github = { version = "0.2.0", path = "../tracker-github" }
 
 [dev-dependencies]
 yw-app = { path = "../app", features = ["fakes"] }

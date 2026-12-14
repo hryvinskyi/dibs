@@ -6,6 +6,7 @@ mod outbox;
 mod search;
 mod store;
 mod tracker;
+mod tracker_reads;
 mod tracker_writes;
 
 pub use notify::{
@@ -28,6 +29,11 @@ pub use tracker::{
     CredentialsError, KeyId, RefusedReason, SealError, SealedToken, StoredTrackerToken, TokenOwner,
     TokenRefusal, TokenSealer, TokenTools, TokenVerifier, TrackerCredentials, TrackerOff,
     TrackerTokenRows, TrackerTokens, Verified, VerifyError,
+};
+pub use tracker_reads::{
+    Allowance, BoardRow, Conditional, ConditionalRead, Deployment, DeploymentState,
+    DeploymentStatus, Etag, EtagError, IssueListing, IssueState, ListedState, Read, TrackedComment,
+    TrackedIssue, TrackerForge, TrackerIngest,
 };
 pub use tracker_writes::{
     BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Tracker, TrackerError,

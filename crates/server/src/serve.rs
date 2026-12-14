@@ -1,10 +1,13 @@
 //! The composition root: the store, the adapters and the use cases built once from the
 //! configuration, and the router served until the process is told to stop.
 //!
-//! The outside channels are built first, and the key members' tracker tokens are encrypted under
-//! is read next, so a channel that cannot be set up or a key file that breaks its rules is refused
-//! before the database is touched. The embedding model, when one is configured, is loaded before the address
-//! is bound; a model that cannot be loaded leaves items matched by their words. A server holds its
+//! The outside channels are built first, the key members' tracker tokens are encrypted under is
+//! read next, and the connection to GitHub (at `YW_GITHUB_API_URL`) after it, so a channel that
+//! cannot be set up, a key file that breaks its rules or a GitHub address that is no URL is refused
+//! before the database is touched. That one connection checks every token stored, writes to the
+//! tracker and reads its boards, each call under the token of the member it is made for. The
+//! embedding model, when one is configured, is loaded before the address is bound; a model that
+//! cannot be loaded leaves items matched by their words. A server holds its
 //! database file for as long as it runs (see [`crate::hold`]), so a second server, a restore or a
 //! migration refuses that file meanwhile.
 //! Stopping goes in this order: the listener closes, so no connection is accepted any more; the
@@ -29,6 +32,7 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_store_sqlite::SqliteStore;
+use yw_tracker_github::{GitHubError, GitHubSettings, GitHubTracker};
 
 use crate::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds};
 use crate::client_ip::ClientIpPolicy;
@@ -60,6 +64,9 @@ pub enum ServeError {
     /// The key file members' tracker tokens are encrypted under cannot be used.
     #[error(transparent)]
     TokenKey(TokenKeyError),
+    /// The connection to GitHub could not be set up.
+    #[error("the connection to GitHub named by YW_GITHUB_API_URL could not be set up: {0}")]
+    GitHub(GitHubError),
     /// Another process holds the database file.
     #[error("another server, a restore or a migration holds the database named by YW_DATABASE")]
     Held(#[source] HoldError),
@@ -79,7 +86,8 @@ pub enum ServeError {
 
 /// The use cases over a store, with the production adapters of every other port and the reference
 /// schemes this crate ships, sending on no outside channel, finding similar items by their
-/// words alone and keeping no tracker tokens.
+/// words alone, keeping no tracker tokens and with no connection to the tracker, so a project's
+/// tracker settings are refused.
 pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> UseCases {
     use_cases_with_schemes(
         store,
@@ -88,14 +96,15 @@ pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> U
         NotifyParts::default(),
         Meaning::Off,
         TrackerTokens::Off(TrackerOff::NoKey),
+        None,
     )
 }
 
 /// The use cases over a store, with the production adapters of every other port, reading
 /// references through `ref_schemes`, telling members through the channels of `notify`, which
-/// [`notify_parts`] builds, finding similar items through the index by `meaning`, and keeping
-/// members' tracker tokens as `tracker` says. It has no connection that writes to the tracker or
-/// reads its boards, so a project's tracker settings are refused.
+/// [`notify_parts`] builds, finding similar items through the index by `meaning`, keeping
+/// members' tracker tokens as `tracker` says, and writing to the tracker and reading its boards
+/// through `github`; without it, a project's tracker settings are refused.
 pub fn use_cases_with_schemes(
     store: Arc<SqliteStore>,
     notifier: Arc<BroadcastNotifier>,
@@ -103,6 +112,7 @@ pub fn use_cases_with_schemes(
     notify: NotifyParts,
     meaning: Meaning,
     tracker: TrackerTokens,
+    github: Option<Arc<GitHubTracker>>,
 ) -> UseCases {
     let deps = Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
@@ -118,8 +128,10 @@ pub fn use_cases_with_schemes(
         link_inbox: notify.link_inbox,
         public_url: notify.public_url,
         tracker_tokens: tracker,
-        tracker: None,
-        board_catalog: None,
+        tracker: github
+            .clone()
+            .map(|github| -> Arc<dyn yw_app::ports::Tracker> { github }),
+        board_catalog: github.map(|github| -> Arc<dyn yw_app::ports::BoardCatalog> { github }),
     };
     UseCases::new(&deps)
 }
@@ -153,7 +165,14 @@ pub async fn serve(
         .map(load)
         .transpose()
         .map_err(ServeError::TokenKey)?;
-    let tracker = tracker_tokens(key, None);
+    let github = Arc::new(
+        GitHubTracker::new(
+            GitHubSettings::new(&config.github_api),
+            Arc::new(SystemClock),
+        )
+        .map_err(ServeError::GitHub)?,
+    );
+    let tracker = tracker_tokens(key, Some(github.clone()));
     let hold = DatabaseHold::take(&config.database).map_err(|error| match error {
         HoldError::Held { .. } => ServeError::Held(error),
         HoldError::Io { .. } => ServeError::Lock(error),
@@ -180,6 +199,7 @@ pub async fn serve(
         notify,
         meaning.clone(),
         tracker,
+        Some(github),
     ));
     let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
     let stopping = Shutdown::new();

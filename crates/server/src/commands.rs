@@ -144,7 +144,9 @@ async fn serve_until_stopped(config: Config, notices: &Notices) -> Result<(), Fa
     serve(config, shutdown_signal())
         .await
         .map_err(|error| match error {
-            ServeError::Channel(_) | ServeError::TokenKey(_) => Failed::Config(error.to_string()),
+            ServeError::Channel(_) | ServeError::TokenKey(_) | ServeError::GitHub(_) => {
+                Failed::Config(error.to_string())
+            }
             _ => {
                 tracing::error!(error = ?error, "the server stopped");
                 Failed::Refused(error.to_string())

@@ -1,0 +1,554 @@
+//! A stand-in for GitHub's API: the signed-in user, and the issues and comments of repositories,
+//! kept as GitHub keeps them and answered as its REST interface answers them; its graph interface
+//! answers what the test queued for it.
+
+use std::collections::VecDeque;
+use std::io;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::http::{FakeHttp, HttpAnswer, HttpRequest};
+use crate::lock;
+
+/// How many entries a page holds when the request names no size, as GitHub's default.
+const DEFAULT_PAGE: usize = 30;
+
+/// The most entries a page holds, whatever the request asks.
+const LARGEST_PAGE: usize = 100;
+
+/// The time every record is made at until the test sets another.
+const START: &str = "2026-12-14T10:00:00Z";
+
+/// What the stand-in says is left of every token's allowance.
+const REMAINING: &str = "4999";
+
+/// When the stand-in says every allowance starts again, in seconds since the epoch.
+const RESET: &str = "1797328800";
+
+/// An issue or a pull request, as the stand-in keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitHubIssue {
+    /// Its repository, `owner/name` in lower case.
+    pub repo: String,
+    /// Its number there.
+    pub number: u64,
+    /// Its title.
+    pub title: String,
+    /// Its body.
+    pub body: String,
+    /// The login that opened it.
+    pub author: String,
+    /// `open` or `closed`.
+    pub state: String,
+    /// Why it was closed, as GitHub names it, once it was.
+    pub state_reason: Option<String>,
+    /// When it was opened, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub created_at: String,
+    /// When it last changed, in the same form.
+    pub updated_at: String,
+    /// Whether it is a pull request.
+    pub pull_request: bool,
+}
+
+/// A comment, as the stand-in keeps it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitHubComment {
+    /// Its id.
+    pub id: u64,
+    /// The repository of its issue.
+    pub repo: String,
+    /// The number of its issue.
+    pub number: u64,
+    /// Its text.
+    pub body: String,
+    /// The login that wrote it.
+    pub author: String,
+    /// When it was written.
+    pub created_at: String,
+}
+
+/// A token the stand-in takes.
+#[derive(Debug, Clone)]
+struct User {
+    token: String,
+    login: String,
+    scopes: Option<String>,
+}
+
+/// Everything the stand-in keeps.
+#[derive(Debug)]
+struct State {
+    users: Vec<User>,
+    issues: Vec<GitHubIssue>,
+    comments: Vec<GitHubComment>,
+    now: String,
+    next_id: u64,
+    stall_next_write: Option<Duration>,
+    graphql: VecDeque<HttpAnswer>,
+    base: String,
+}
+
+/// A stand-in for GitHub on an ephemeral port of the loopback address. It takes the tokens the
+/// test names and refuses any other with a 401, opens and closes issues, posts and lists
+/// comments, lists a repository's issues by creator, state and time with GitHub's paging, and
+/// answers its graph interface from a queue. Every answer says what is left of the allowance. An
+/// answer queued with [`FakeGitHub::then_answer`] is given to the next request, whatever it asks.
+pub struct FakeGitHub {
+    http: FakeHttp,
+    state: Arc<Mutex<State>>,
+}
+
+impl FakeGitHub {
+    /// A stand-in that knows no token, no issue and no comment yet.
+    ///
+    /// # Errors
+    /// When no port can be bound.
+    pub fn start() -> io::Result<Self> {
+        let state = Arc::new(Mutex::new(State {
+            users: Vec::new(),
+            issues: Vec::new(),
+            comments: Vec::new(),
+            now: START.to_owned(),
+            next_id: 1000,
+            stall_next_write: None,
+            graphql: VecDeque::new(),
+            base: String::new(),
+        }));
+        let serving = Arc::clone(&state);
+        let http = FakeHttp::responding(Arc::new(move |request: &HttpRequest| {
+            answer(&mut lock(&serving), request)
+        }))?;
+        lock(&state).base = http.url();
+        Ok(Self { http, state })
+    }
+
+    /// Its base URL, `http://127.0.0.1:<port>`, with no trailing slash.
+    pub fn url(&self) -> String {
+        self.http.url()
+    }
+
+    /// Takes `token` as signing in as `login`; `scopes` is the `X-OAuth-Scopes` header as GitHub
+    /// writes it for a classic token (`repo, project`), and `None` sends no such header, as for a
+    /// fine-grained token.
+    pub fn user(&self, token: &str, login: &str, scopes: Option<&str>) {
+        lock(&self.state).users.push(User {
+            token: token.to_owned(),
+            login: login.to_owned(),
+            scopes: scopes.map(str::to_owned),
+        });
+    }
+
+    /// The time the next records are made at, `YYYY-MM-DDTHH:MM:SSZ`.
+    pub fn set_now(&self, now: &str) {
+        lock(&self.state).now = now.to_owned();
+    }
+
+    /// Opens an issue of `repo` by `author`, now, and answers its number.
+    pub fn open_issue(&self, repo: &str, author: &str, title: &str, body: &str) -> u64 {
+        open(&mut lock(&self.state), repo, author, title, body, false)
+    }
+
+    /// Opens a pull request of `repo` by `author`, now, and answers its number.
+    pub fn open_pull_request(&self, repo: &str, author: &str, title: &str) -> u64 {
+        open(&mut lock(&self.state), repo, author, title, "", true)
+    }
+
+    /// Closes issue `number` of `repo` as completed.
+    pub fn close_issue(&self, repo: &str, number: u64) {
+        let mut state = lock(&self.state);
+        let now = state.now.clone();
+        if let Some(issue) = find(&mut state.issues, repo, number) {
+            issue.state = "closed".to_owned();
+            issue.state_reason = Some("completed".to_owned());
+            issue.updated_at = now;
+        }
+    }
+
+    /// The issues and pull requests of `repo`, oldest first.
+    pub fn issues(&self, repo: &str) -> Vec<GitHubIssue> {
+        let repo = repo.to_ascii_lowercase();
+        lock(&self.state)
+            .issues
+            .iter()
+            .filter(|issue| issue.repo == repo)
+            .cloned()
+            .collect()
+    }
+
+    /// The comments of issue `number` of `repo`, oldest first.
+    pub fn comments(&self, repo: &str, number: u64) -> Vec<GitHubComment> {
+        let repo = repo.to_ascii_lowercase();
+        lock(&self.state)
+            .comments
+            .iter()
+            .filter(|comment| comment.repo == repo && comment.number == number)
+            .cloned()
+            .collect()
+    }
+
+    /// The next write (a `POST` or a `PATCH` of the REST interface) is made, and its answer is
+    /// written only after `delay`, as when the answer of a write that landed is lost.
+    pub fn stall_next_write(&self, delay: Duration) {
+        lock(&self.state).stall_next_write = Some(delay);
+    }
+
+    /// Queues `answer` for the next request, whatever it asks.
+    pub fn then_answer(&self, answer: HttpAnswer) {
+        self.http.then_answer(answer);
+    }
+
+    /// Queues `answer` for the next request to the graph interface.
+    pub fn then_graphql(&self, answer: HttpAnswer) {
+        lock(&self.state).graphql.push_back(answer);
+    }
+
+    /// Every request received so far, in the order they arrived.
+    pub fn requests(&self) -> Vec<HttpRequest> {
+        self.http.requests()
+    }
+}
+
+/// Opens an issue or a pull request and answers its number.
+fn open(
+    state: &mut State,
+    repo: &str,
+    author: &str,
+    title: &str,
+    body: &str,
+    pull_request: bool,
+) -> u64 {
+    let repo = repo.to_ascii_lowercase();
+    let number = state
+        .issues
+        .iter()
+        .filter(|issue| issue.repo == repo)
+        .map(|issue| issue.number)
+        .max()
+        .unwrap_or(0)
+        + 1;
+    state.issues.push(GitHubIssue {
+        repo,
+        number,
+        title: title.to_owned(),
+        body: body.to_owned(),
+        author: author.to_owned(),
+        state: "open".to_owned(),
+        state_reason: None,
+        created_at: state.now.clone(),
+        updated_at: state.now.clone(),
+        pull_request,
+    });
+    number
+}
+
+fn find<'a>(issues: &'a mut [GitHubIssue], repo: &str, number: u64) -> Option<&'a mut GitHubIssue> {
+    let repo = repo.to_ascii_lowercase();
+    issues
+        .iter_mut()
+        .find(|issue| issue.repo == repo && issue.number == number)
+}
+
+/// The answer to `request`.
+fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
+    let (path, query) = request
+        .path
+        .split_once('?')
+        .unwrap_or((request.path.as_str(), ""));
+    let query = parse_query(query);
+    if request.method == "POST" && path == "/graphql" {
+        if signed_in(state, request).is_none() {
+            return refused_token();
+        }
+        return state.graphql.pop_front().unwrap_or_else(|| {
+            HttpAnswer::new(
+                200,
+                r#"{"data":null,"errors":[{"message":"nothing queued"}]}"#,
+            )
+        });
+    }
+    let Some(user) = signed_in(state, request) else {
+        return refused_token();
+    };
+    let segments: Vec<&str> = path.trim_start_matches('/').split('/').collect();
+    let mut answer = match (request.method.as_str(), segments.as_slice()) {
+        ("GET", ["user"]) => {
+            let mut answer = json_answer(200, &json!({ "login": user.login }));
+            if let Some(scopes) = &user.scopes {
+                answer = answer.with_header("x-oauth-scopes", scopes);
+            }
+            answer
+        }
+        ("POST", ["repos", owner, name, "issues"]) => {
+            let body = parse_body(request);
+            let title = text_of(&body, "title");
+            let text = text_of(&body, "body");
+            let repo = format!("{owner}/{name}");
+            let number = open(state, &repo, &user.login, &title, &text, false);
+            let issue = state
+                .issues
+                .iter()
+                .find(|issue| issue.repo == repo.to_ascii_lowercase() && issue.number == number)
+                .map(|issue| issue_json(state, issue));
+            stalled(state, json_answer(201, &issue.unwrap_or(Value::Null)))
+        }
+        ("GET", ["repos", owner, name, "issues"]) => {
+            list_issues(state, &format!("{owner}/{name}"), path, &query)
+        }
+        ("GET", ["repos", owner, name, "issues", number]) => {
+            let repo = format!("{owner}/{name}");
+            let number = number.parse().unwrap_or(0);
+            match find(&mut state.issues, &repo, number).map(|issue| issue.clone()) {
+                Some(issue) => json_answer(200, &issue_json(state, &issue)),
+                None => not_found(),
+            }
+        }
+        ("PATCH", ["repos", owner, name, "issues", number]) => {
+            let body = parse_body(request);
+            let repo = format!("{owner}/{name}");
+            let number = number.parse().unwrap_or(0);
+            let now = state.now.clone();
+            let patched = find(&mut state.issues, &repo, number).map(|issue| {
+                if let Some(wanted) = body.get("state").and_then(Value::as_str) {
+                    issue.state = wanted.to_owned();
+                }
+                if let Some(reason) = body.get("state_reason").and_then(Value::as_str) {
+                    issue.state_reason = Some(reason.to_owned());
+                }
+                issue.updated_at = now;
+                issue.clone()
+            });
+            match patched {
+                Some(issue) => {
+                    let answer = json_answer(200, &issue_json(state, &issue));
+                    stalled(state, answer)
+                }
+                None => not_found(),
+            }
+        }
+        ("POST", ["repos", owner, name, "issues", number, "comments"]) => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            let number = number.parse().unwrap_or(0);
+            if find(&mut state.issues, &repo, number).is_none() {
+                return not_found();
+            }
+            let body = text_of(&parse_body(request), "body");
+            state.next_id += 1;
+            let comment = GitHubComment {
+                id: state.next_id,
+                repo,
+                number,
+                body,
+                author: user.login.clone(),
+                created_at: state.now.clone(),
+            };
+            let shown = comment_json(state, &comment);
+            state.comments.push(comment);
+            stalled(state, json_answer(201, &shown))
+        }
+        ("GET", ["repos", owner, name, "issues", number, "comments"]) => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            let number = number.parse().unwrap_or(0);
+            let listed: Vec<Value> = state
+                .comments
+                .iter()
+                .filter(|comment| comment.repo == repo && comment.number == number)
+                .map(|comment| comment_json(state, comment))
+                .collect();
+            paged(state, listed, path, &query)
+        }
+        _ => not_found(),
+    };
+    answer = answer
+        .with_header("x-ratelimit-remaining", REMAINING)
+        .with_header("x-ratelimit-reset", RESET)
+        .with_header("x-ratelimit-resource", "core");
+    answer
+}
+
+/// The user whose token `request` carries, if the stand-in takes it.
+fn signed_in(state: &State, request: &HttpRequest) -> Option<User> {
+    let token = request
+        .header("authorization")?
+        .strip_prefix("Bearer ")?
+        .to_owned();
+    state.users.iter().find(|user| user.token == token).cloned()
+}
+
+/// `answer`, written late when the test asked for the next write to stall.
+fn stalled(state: &mut State, answer: HttpAnswer) -> HttpAnswer {
+    match state.stall_next_write.take() {
+        Some(delay) => answer.delayed(delay),
+        None => answer,
+    }
+}
+
+/// The issues of `repo` the query asks for, newest first when it asks so, one page of them.
+fn list_issues(state: &State, repo: &str, path: &str, query: &[(String, String)]) -> HttpAnswer {
+    let repo = repo.to_ascii_lowercase();
+    let param = |name: &str| {
+        query
+            .iter()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    };
+    let wanted_state = param("state").unwrap_or("open");
+    let sort_updated = param("sort") == Some("updated");
+    let mut listed: Vec<&GitHubIssue> = state
+        .issues
+        .iter()
+        .filter(|issue| issue.repo == repo)
+        .filter(|issue| param("creator").is_none_or(|creator| issue.author == creator))
+        .filter(|issue| wanted_state == "all" || issue.state == wanted_state)
+        .filter(|issue| param("since").is_none_or(|since| issue.updated_at.as_str() >= since))
+        .collect();
+    listed.sort_by(|a, b| {
+        if sort_updated {
+            a.updated_at
+                .cmp(&b.updated_at)
+                .then(a.number.cmp(&b.number))
+        } else {
+            a.created_at
+                .cmp(&b.created_at)
+                .then(a.number.cmp(&b.number))
+        }
+    });
+    if param("direction") != Some("asc") {
+        listed.reverse();
+    }
+    let shown = listed
+        .into_iter()
+        .map(|issue| issue_json(state, issue))
+        .collect();
+    paged(state, shown, path, query)
+}
+
+/// The page of `all` the query asks for, with a `Link` header naming the next one when there is
+/// one.
+fn paged(state: &State, all: Vec<Value>, path: &str, query: &[(String, String)]) -> HttpAnswer {
+    let param = |name: &str| {
+        query
+            .iter()
+            .find(|(key, _)| key == name)
+            .and_then(|(_, value)| value.parse::<usize>().ok())
+    };
+    let size = param("per_page")
+        .unwrap_or(DEFAULT_PAGE)
+        .clamp(1, LARGEST_PAGE);
+    let page = param("page").unwrap_or(1).max(1);
+    let start = (page - 1) * size;
+    let shown: Vec<Value> = all.iter().skip(start).take(size).cloned().collect();
+    let mut answer = json_answer(200, &Value::Array(shown));
+    if all.len() > start + size {
+        let kept: Vec<String> = query
+            .iter()
+            .filter(|(key, _)| key != "page")
+            .map(|(key, value)| format!("{key}={value}"))
+            .chain([format!("page={}", page + 1)])
+            .collect();
+        let next = format!("<{}{path}?{}>; rel=\"next\"", state.base, kept.join("&"));
+        answer = answer.with_header("link", &next);
+    }
+    answer
+}
+
+fn issue_json(state: &State, issue: &GitHubIssue) -> Value {
+    let kind = if issue.pull_request { "pull" } else { "issues" };
+    let mut shown = json!({
+        "id": issue.number + 500_000,
+        "number": issue.number,
+        "title": issue.title,
+        "body": issue.body,
+        "user": { "login": issue.author },
+        "state": issue.state,
+        "state_reason": issue.state_reason,
+        "created_at": issue.created_at,
+        "updated_at": issue.updated_at,
+        "html_url": format!("{}/{}/{kind}/{}", state.base, issue.repo, issue.number),
+    });
+    if issue.pull_request {
+        shown["pull_request"] =
+            json!({ "url": format!("{}/repos/{}/pulls/{}", state.base, issue.repo, issue.number) });
+    }
+    shown
+}
+
+fn comment_json(state: &State, comment: &GitHubComment) -> Value {
+    json!({
+        "id": comment.id,
+        "body": comment.body,
+        "user": { "login": comment.author },
+        "created_at": comment.created_at,
+        "updated_at": comment.created_at,
+        "html_url": format!("{}/{}/issues/{}#issuecomment-{}", state.base, comment.repo, comment.number, comment.id),
+        "issue_url": format!("{}/repos/{}/issues/{}", state.base, comment.repo, comment.number),
+    })
+}
+
+fn json_answer(status: u16, body: &Value) -> HttpAnswer {
+    HttpAnswer::new(status, &body.to_string())
+}
+
+fn not_found() -> HttpAnswer {
+    HttpAnswer::new(404, r#"{"message":"Not Found"}"#)
+}
+
+fn refused_token() -> HttpAnswer {
+    HttpAnswer::new(401, r#"{"message":"Bad credentials"}"#)
+}
+
+fn parse_body(request: &HttpRequest) -> Value {
+    serde_json::from_slice(&request.body).unwrap_or(Value::Null)
+}
+
+fn text_of(body: &Value, name: &str) -> String {
+    body.get(name)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+/// The pairs of a query string, each value percent-decoded.
+fn parse_query(query: &str) -> Vec<(String, String)> {
+    query
+        .split('&')
+        .filter(|pair| !pair.is_empty())
+        .map(|pair| {
+            let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+            (decode(key), decode(value))
+        })
+        .collect()
+}
+
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        match bytes[at] {
+            b'%' if at + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[at + 1..at + 3]).unwrap_or("");
+                match u8::from_str_radix(hex, 16) {
+                    Ok(byte) => {
+                        out.push(byte);
+                        at += 3;
+                    }
+                    Err(_) => {
+                        out.push(b'%');
+                        at += 1;
+                    }
+                }
+            }
+            b'+' => {
+                out.push(b' ');
+                at += 1;
+            }
+            byte => {
+                out.push(byte);
+                at += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}

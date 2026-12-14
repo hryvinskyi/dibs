@@ -1,0 +1,30 @@
+[package]
+name = "yw-tracker-github"
+description = "The GitHub adapter of yw's outside tracker: issues, comments and boards over GitHub's REST and graph interfaces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+async-trait = "0.1.92"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "json", "query"] }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+time = { version = "0.3.55", features = ["parsing", "formatting"] }
+yw-app = { version = "0.2.0", path = "../app" }
+yw-domain = { version = "0.2.0", path = "../domain" }
+
+[dev-dependencies]
+serde_json = "1.0.157"
+time = { version = "0.3.55", features = ["macros"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "time"] }
+yw-app = { path = "../app", features = ["fakes"] }
+yw-fake-endpoints = { path = "../fake-endpoints" }

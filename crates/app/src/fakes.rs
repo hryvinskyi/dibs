@@ -7,9 +7,11 @@
 
 mod store;
 mod tracker;
+mod tracker_reads;
 
 pub use store::MemoryStore;
 pub use tracker::{FakeBoardCatalog, FakeIssue, FakeTracker, Gate, Scripted, TrackerCall};
+pub use tracker_reads::{FakeForge, FakeIngest, ReadCall};
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
