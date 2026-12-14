@@ -484,7 +484,7 @@ struct StageAnswer {
     to: Stage,
 }
 
-/// Moves a claimed item's work to `claimed`, `in_review` or `ready_for_qa`, for a reason. With
+/// Moves a claimed item's work to `ready_for_qa` or back to `claimed`, for a reason. With
 /// `only_from`, an item at any other stage is left where it is, and the answer says so: `from`
 /// and `to` are the same.
 ///

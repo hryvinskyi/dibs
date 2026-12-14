@@ -71,9 +71,10 @@ impl Stage {
         )
     }
 
-    /// Whether a member may move a claimed item to this stage.
+    /// Whether a member may move a claimed item to this stage: on to `ready_for_qa`, or back to
+    /// `claimed`. `in_review` is reached only by recording a pull request for review.
     pub(super) const fn is_member_target(self) -> bool {
-        matches!(self, Self::Claimed | Self::InReview | Self::ReadyForQa)
+        matches!(self, Self::Claimed | Self::ReadyForQa)
     }
 }
 

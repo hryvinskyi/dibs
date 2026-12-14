@@ -442,7 +442,8 @@ pub struct StageArgs {
     /// The item: its local id or its reference.
     #[arg(value_parser = ItemKey::parse)]
     pub key: ItemKey,
-    /// The stage: `claimed`, `in_review` or `ready_for_qa`.
+    /// The stage: `ready_for_qa`, or `claimed` to take it back; `in_review` comes only from
+    /// `yw review`.
     #[arg(value_parser = Stage::parse)]
     pub stage: Stage,
     /// Why you move it.

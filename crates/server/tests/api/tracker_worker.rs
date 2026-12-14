@@ -12,6 +12,7 @@ use time::Duration;
 
 use yw_domain::ids::ItemId;
 use yw_domain::member::Role;
+use yw_domain::settings::SettingsDocument;
 use yw_domain::tracker::{Action, ActionKind, ActionState, issue_marker};
 use yw_fake_endpoints::FakeGitHub;
 
@@ -201,6 +202,21 @@ impl Hub {
             .into_iter()
             .filter(|action| action.payload.kind() == kind)
             .collect()
+    }
+
+    /// Maps the column of a claimed item to `column` in the stored settings, without the check
+    /// of applying them: as when the board lost that option after the settings were applied.
+    async fn map_claimed_to(&self, column: &str) {
+        let mut changed = settings(&claimed_or_severity());
+        changed["tracker"]["columns"]["claimed"] = json!(column);
+        let document: SettingsDocument = serde_json::from_value(changed).unwrap();
+        let mut tx = yw_app::ports::Store::begin(&*self.world.store)
+            .await
+            .unwrap();
+        tx.put_settings(self.alice.actor.project, &document)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
     }
 
     async fn status(&self, who: &Person) -> Value {
@@ -436,6 +452,81 @@ async fn the_board_row_follows_the_items_stage_and_its_evidence_is_posted_before
 }
 
 #[tokio::test]
+async fn closing_on_evidence_a_merged_claims_issue_stays_open_until_its_evidence_is_posted_and_then_closes()
+ {
+    let hub = Hub::without_tracker().await;
+    let mut closing_on_evidence = settings(&claimed_or_severity());
+    closing_on_evidence["tracker"]["close"] = json!({"on": "evidence"});
+    let applied = hub
+        .world
+        .put(&hub.alice, "/v1/admin/settings", closing_on_evidence)
+        .await;
+    assert_eq!(applied.status, StatusCode::OK, "{}", applied.body);
+    let item = hub.published("Refund rounding").await;
+    assert_eq!(
+        hub.claim(&hub.bob, hub.bob_session, item).await.status,
+        StatusCode::OK
+    );
+    let pull = hub
+        .github
+        .open_pull_request("acme/widgets", "bob-gh", "Round refunds");
+    hub.ok(
+        &hub.bob,
+        &format!("/v1/items/{item}/review"),
+        json!({"pr": format!("acme/widgets#{pull}")}),
+    )
+    .await;
+    hub.github.merge_pull_request(
+        "acme/widgets",
+        pull,
+        "1111111111111111111111111111111111111111",
+    );
+
+    hub.world.fakes.clock.advance(Duration::minutes(1));
+    let forged = hub.world.app.tracker_forge.execute().await.unwrap();
+    assert!(forged.failed.is_empty(), "{:?}", forged.failed);
+    hub.pass().await;
+    hub.pass().await;
+
+    let shown = hub
+        .world
+        .get(&hub.alice, &format!("/v1/items/{item}"))
+        .await;
+    assert_eq!(shown.body["item"]["status"], "done", "{}", shown.body);
+    assert_eq!(hub.github.issues("acme/widgets")[0].state, "open");
+    assert!(hub.of_kind(item, ActionKind::Close).await.is_empty());
+
+    hub.ok(
+        &hub.bob,
+        &format!("/v1/items/{item}/evidence"),
+        json!({"evidence": "Verified in production: totals match."}),
+    )
+    .await;
+    hub.pass().await;
+    hub.pass().await;
+
+    let comments = hub.github.comments("acme/widgets", 1);
+    assert_eq!(comments.len(), 1);
+    assert!(comments[0].body.contains("Verified in production"));
+    let issue = &hub.github.issues("acme/widgets")[0];
+    assert_eq!(issue.state, "closed");
+    assert_eq!(issue.state_reason.as_deref(), Some("completed"));
+    let in_order: Vec<&str> = hub
+        .github
+        .requests()
+        .iter()
+        .filter_map(
+            |request| match (request.method.as_str(), request.path.as_str()) {
+                ("POST", "/repos/acme/widgets/issues/1/comments") => Some("comment"),
+                ("PATCH", "/repos/acme/widgets/issues/1") => Some("close"),
+                _ => None,
+            },
+        )
+        .collect();
+    assert_eq!(in_order, ["comment", "close"]);
+}
+
+#[tokio::test]
 async fn a_write_github_refuses_ends_blocked_and_one_failing_for_now_is_tried_five_times_then_failed()
  {
     let hub = Hub::new(&claimed_or_severity()).await;
@@ -454,8 +545,14 @@ async fn a_write_github_refuses_ends_blocked_and_one_failing_for_now_is_tried_fi
         StatusCode::OK
     );
     let item = hub.published("Refund rounding").await;
-    hub.note(&hub.bob, item, "Seen again in production.").await;
     let issue = hub.github.issues("acme/widgets").last().unwrap().number;
+    let unoffered = hub.published("Totals again").await;
+    hub.map_claimed_to("Shipping").await;
+    assert_eq!(
+        hub.claim(&hub.bob, hub.bob_session, unoffered).await.status,
+        StatusCode::OK
+    );
+    hub.note(&hub.bob, item, "Seen again in production.").await;
     for _ in 0..5 {
         hub.github
             .fail_next_post(&format!("/repos/acme/widgets/issues/{issue}/comments"), 502);
@@ -464,6 +561,8 @@ async fn a_write_github_refuses_ends_blocked_and_one_failing_for_now_is_tried_fi
     hub.pass().await;
     let blocked = hub.of_kind(on_pull, ActionKind::SetFields).await;
     assert_eq!(blocked[0].state, ActionState::Blocked);
+    let refused_column = hub.of_kind(unoffered, ActionKind::SetFields).await;
+    assert_eq!(refused_column.last().unwrap().state, ActionState::Blocked);
     let mut comment = hub.of_kind(item, ActionKind::Comment).await.remove(0);
     assert_eq!((comment.state, comment.attempts), (ActionState::Queued, 1));
     for wait in [30, 60, 120, 240] {
@@ -482,7 +581,7 @@ async fn a_write_github_refuses_ends_blocked_and_one_failing_for_now_is_tried_fi
     assert!(hub.github.comments("acme/widgets", issue).is_empty());
 
     let status = hub.status(&hub.bob).await;
-    assert_eq!(status["actions"]["blocked"], 1);
+    assert_eq!(status["actions"]["blocked"], 2);
     assert_eq!(status["actions"]["failed"], 1);
     let listed = status["needs_attention"].as_array().unwrap();
     let shown = |id: u64| {
@@ -500,6 +599,13 @@ async fn a_write_github_refuses_ends_blocked_and_one_failing_for_now_is_tried_fi
         blocked["reason"].as_str().unwrap().contains("no issue"),
         "{blocked}"
     );
+    let unoffered_shown = shown(refused_column.last().unwrap().id.0);
+    assert_eq!(unoffered_shown["state"], "blocked");
+    assert_eq!(unoffered_shown["kind"], "set_fields");
+    assert_eq!(unoffered_shown["item"]["id"], unoffered);
+    let reason = unoffered_shown["reason"].as_str().unwrap();
+    assert!(reason.contains("Shipping"), "{unoffered_shown}");
+    assert!(reason.contains("In progress"), "{unoffered_shown}");
     let failed = shown(comment.id.0);
     assert_eq!(failed["state"], "failed");
     assert_eq!(failed["item"]["id"], item);
@@ -508,6 +614,43 @@ async fn a_write_github_refuses_ends_blocked_and_one_failing_for_now_is_tried_fi
         failed["reason"].as_str().unwrap().contains("502"),
         "{failed}"
     );
+}
+
+#[tokio::test]
+async fn a_comment_whose_first_post_landed_but_lost_its_answer_is_found_on_the_retry_and_shows_once()
+ {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let item = hub.published("Refund rounding").await;
+    hub.note(&hub.bob, item, "Seen again in production.").await;
+    hub.github.lose_next_write_answer();
+
+    hub.pass().await;
+    let waiting = hub.of_kind(item, ActionKind::Comment).await.remove(0);
+    assert_eq!(waiting.state, ActionState::Unknown);
+    assert_eq!(waiting.attempts, 1);
+    assert_eq!(
+        hub.github.comments("acme/widgets", 1).len(),
+        1,
+        "GitHub kept it all the same"
+    );
+    hub.world.fakes.clock.advance(Duration::seconds(30));
+    hub.pass().await;
+
+    let comments = hub.github.comments("acme/widgets", 1);
+    assert_eq!(comments.len(), 1, "{comments:?}");
+    assert!(comments[0].body.contains("Seen again in production"));
+    assert_eq!(comments[0].author, "bob-gh");
+    let posts = hub
+        .github
+        .requests()
+        .iter()
+        .filter(|request| {
+            request.method == "POST" && request.path == "/repos/acme/widgets/issues/1/comments"
+        })
+        .count();
+    assert_eq!(posts, 1, "the retry posted nothing");
+    let done = hub.of_kind(item, ActionKind::Comment).await.remove(0);
+    assert_eq!(done.state, ActionState::Done);
 }
 
 #[tokio::test]

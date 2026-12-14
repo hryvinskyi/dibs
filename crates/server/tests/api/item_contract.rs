@@ -10,6 +10,9 @@ use yw_domain::member::Role;
 
 use crate::support::{Answer, Person, World, assert_error};
 
+/// The most bytes the answer about one item holds.
+const ITEM_LIMIT: usize = 8 * 1024;
+
 /// The most bytes one page of a list holds.
 const LIST_LIMIT: usize = 16 * 1024;
 
@@ -168,6 +171,93 @@ async fn an_item_answer_keeps_the_keys_a_forge_reads_and_adds_the_items_context(
     );
     assert_eq!(context["notes"][0]["author"], "bob");
     assert_eq!(context["notes_left_out"], 0);
+}
+
+#[tokio::test]
+async fn an_item_with_many_notes_answers_within_its_limit_keeping_its_context_and_counting_what_it_left_out()
+ {
+    let team = Team::new().await;
+    let created = team
+        .world
+        .post(
+            &team.bob,
+            "/v1/items",
+            json!({"ref": "gh:acme/api#42", "title": "Invoice totals are off",
+                   "summary": "Totals round down."}),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    let item = created.body["item"]["id"].as_u64().unwrap();
+    let other = team.world.item(&team.alice, None, "Refund rounding").await;
+    team.bob_claims(item).await;
+    for pr in ["acme/api#7", "acme/api#8"] {
+        let reviewed = team
+            .world
+            .post(
+                &team.bob,
+                &format!("/v1/items/{item}/review"),
+                json!({"pr": pr, "more": true}),
+            )
+            .await;
+        assert_eq!(reviewed.status, StatusCode::OK, "{}", reviewed.body);
+    }
+    let held = team
+        .world
+        .post(
+            &team.bob,
+            &format!("/v1/items/{item}/holds"),
+            json!({"until": {"kind": "needs_person"}, "text": "Finance decides the rule"}),
+        )
+        .await;
+    assert_eq!(held.status, StatusCode::CREATED, "{}", held.body);
+    let linked = team
+        .world
+        .post(
+            &team.bob,
+            &format!("/v1/items/{item}/links"),
+            json!({"to": other, "kind": "follow_up"}),
+        )
+        .await;
+    assert_eq!(linked.status, StatusCode::CREATED, "{}", linked.body);
+    for n in 1..=30 {
+        let noted = team
+            .world
+            .post(
+                &team.bob,
+                &format!("/v1/items/{item}/notes"),
+                json!({"text": format!("Note {n:02}: {}", "x".repeat(400))}),
+            )
+            .await;
+        assert_eq!(noted.status, StatusCode::CREATED, "{}", noted.body);
+    }
+
+    let shown = team
+        .world
+        .get(&team.alice, &format!("/v1/items/{item}"))
+        .await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.body);
+    let size = shown.body.to_string().len();
+    assert!(size <= ITEM_LIMIT, "{size}");
+    let context = &shown.body["context"];
+    assert_eq!(context["summary"], "Totals round down.");
+    assert_eq!(context["holds"][0]["text"], "Finance decides the rule");
+    assert_eq!(context["holds_left_out"], 0);
+    assert_eq!(context["links"][0]["to"], other);
+    assert_eq!(context["links"][0]["kind"], "follow_up");
+    assert_eq!(context["links_left_out"], 0);
+    assert_eq!(
+        context["pull_requests"],
+        json!([{"pr": "acme/api#7", "state": "open"}, {"pr": "acme/api#8", "state": "open"}])
+    );
+    assert_eq!(context["pull_requests_left_out"], 0);
+    let notes = context["notes"].as_array().unwrap();
+    let left_out = context["notes_left_out"].as_u64().unwrap();
+    assert!(!notes.is_empty() && left_out > 0, "{context}");
+    assert_eq!(usize::try_from(left_out).unwrap() + notes.len(), 30);
+    assert!(
+        notes[0]["text"].as_str().unwrap().starts_with("Note 30:"),
+        "the newest note stays"
+    );
 }
 
 #[tokio::test]
@@ -460,11 +550,13 @@ async fn a_claimed_items_stage_moves_with_a_reason_and_a_move_out_of_the_claim_i
         .await;
     assert_eq!(guarded.status, StatusCode::OK, "{}", guarded.body);
     assert_eq!(guarded.body["to"], "ready_for_qa");
-    let out = team
-        .world
-        .post(&team.alice, &path, json!({"stage": "open", "reason": "?"}))
-        .await;
-    assert_error(&out, StatusCode::CONFLICT, "invalid_stage_move");
+    for target in ["open", "in_review"] {
+        let out = team
+            .world
+            .post(&team.alice, &path, json!({"stage": target, "reason": "?"}))
+            .await;
+        assert_error(&out, StatusCode::CONFLICT, "invalid_stage_move");
+    }
 }
 
 #[tokio::test]
@@ -836,4 +928,25 @@ async fn a_page_too_large_for_its_answer_shrinks_and_its_cursor_misses_nothing()
     }
     assert!(shrunk, "the first page should have held fewer than asked");
     assert_eq!(seen, made);
+
+    let mut listed = Vec::new();
+    let mut path = "/v1/items?limit=40".to_owned();
+    let mut shrunk = false;
+    loop {
+        let page = team.world.get(&team.alice, &path).await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        let size = page.body.to_string().len();
+        assert!(size <= LIST_LIMIT, "{size}");
+        shrunk |= page.body["shrunk"] == true;
+        listed.extend(ids_at(&page.body["items"], |entry| &entry["id"]));
+        match page.body["next"].as_str() {
+            Some(cursor) => path = format!("/v1/items?limit=40&cursor={cursor}"),
+            None => break,
+        }
+    }
+    assert!(
+        shrunk,
+        "the first page of items should have held fewer than asked"
+    );
+    assert_eq!(listed, made);
 }

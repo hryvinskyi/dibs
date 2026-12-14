@@ -39,7 +39,7 @@ mod work_items {
     use yw_domain::message::SessionLabel;
     use yw_domain::project::ProjectSlug;
     use yw_domain::repo::RepoId;
-    use yw_domain::review::PrRef;
+    use yw_domain::review::{ClaimState, PrRef};
     use yw_domain::session::{AgentLabel, HostName};
     use yw_domain::settings::SettingsDocument;
     use yw_store_sqlite::SqliteStore;
@@ -224,6 +224,11 @@ mod work_items {
             self.state(item).await.stage
         }
 
+        async fn claim_state(&self, item: ItemId) -> ClaimState {
+            let mut tx = self.store.begin().await.unwrap();
+            tx.claim(self.project(), item).await.unwrap().unwrap().state
+        }
+
         /// Every event of the project, oldest first.
         async fn events(&self) -> Vec<yw_domain::event::Event> {
             let mut tx = self.store.begin().await.unwrap();
@@ -379,6 +384,11 @@ mod work_items {
         world.report(&pr, merged()).await;
 
         assert!(world.state(held).await.holds.is_empty());
+        let ready = world.app.ready.execute(&world.alice).await.unwrap();
+        assert!(
+            ready.ready.iter().any(|entry| entry.item.item.id == held),
+            "the item the hold no longer holds back is ready"
+        );
         let lifted: Vec<EventKind> = world
             .kinds_after(before)
             .await
@@ -921,6 +931,8 @@ mod work_items {
             .review(&world.bob, item, &PrRef::parse("acme/widgets#7").unwrap())
             .await;
         assert_eq!(world.stage(item).await, Stage::InReview);
+        let in_review = world.claim_state(item).await;
+        assert!(in_review.is_in_review(), "{in_review:?}");
         let before = world.events().await.len();
 
         world
@@ -963,6 +975,7 @@ mod work_items {
         let mut tx = world.store.begin().await.unwrap();
         let claim = tx.claim(world.project(), item).await.unwrap().unwrap();
         assert!(claim.areas.is_empty(), "the claim's areas are free");
+        assert_eq!(claim.state, in_review, "the claim stays in review");
         drop(tx);
 
         world
@@ -980,6 +993,11 @@ mod work_items {
             .await
             .unwrap();
         assert_eq!(world.stage(item).await, Stage::Claimed);
+        assert_eq!(
+            world.claim_state(item).await,
+            in_review,
+            "the claim stays in review"
+        );
 
         let refused = world
             .app

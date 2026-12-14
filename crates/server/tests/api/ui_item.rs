@@ -138,15 +138,21 @@ async fn the_stage_shows_in_words_at_each_step_of_the_work() {
     desk.bob_claims(item, "desk").await;
     assert_sees(&desk.page(item).await, &["Stage Claimed"]);
 
-    let stage = format!("/v1/items/{item}/stage");
-    for (to, words) in [
-        ("in_review", "Stage In review"),
-        ("ready_for_qa", "Stage Ready for QA"),
-    ] {
-        desk.ok(&desk.alice, &stage, json!({"stage": to, "reason": "moved"}))
-            .await;
-        assert_sees(&desk.page(item).await, &[words]);
-    }
+    desk.ok(
+        &desk.bob,
+        &format!("/v1/items/{item}/review"),
+        json!({"pr": "acme/widgets#7", "more": false}),
+    )
+    .await;
+    assert_sees(&desk.page(item).await, &["Stage In review"]);
+
+    desk.ok(
+        &desk.alice,
+        &format!("/v1/items/{item}/stage"),
+        json!({"stage": "ready_for_qa", "reason": "moved"}),
+    )
+    .await;
+    assert_sees(&desk.page(item).await, &["Stage Ready for QA"]);
 
     desk.ok(&desk.bob, &format!("/v1/items/{item}/done"), json!({}))
         .await;

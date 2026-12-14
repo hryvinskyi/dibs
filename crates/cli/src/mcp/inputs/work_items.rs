@@ -312,7 +312,8 @@ pub struct NoteInput {
 pub struct StageInput {
     /// The item: its local id or its reference.
     pub key: ItemKeyInput,
-    /// `claimed`, `in_review` or `ready_for_qa`.
+    /// `ready_for_qa`, or `claimed` to take it back; `in_review` comes only from recording a pull
+    /// request for review.
     pub stage: String,
     /// Why you move it, in one line.
     pub reason: String,

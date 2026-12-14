@@ -706,9 +706,10 @@ answers `201 { "note": { "id": 9, "at": "…", "text": "…", "published": false
 means the note for the item's issue in the tracker too. An admin may give `source_key`, as for a hold.
 
 `POST /v1/items/{id}/stage`, body `{ "stage": "ready_for_qa", "reason": "merged and deployed" }`, moves a claimed item's
-work to `claimed`, `in_review` or `ready_for_qa`; another stage is `invalid_stage_move` (`409`). With `"only_from":
-["in_review"]` the move is made only from one of those stages: an item at another stays where it is, and the answer
-says so with `from` equal to `to`. It answers `{ "item": 42, "from": "claimed", "to": "ready_for_qa" }`.
+work to `ready_for_qa` or back to `claimed`; another stage, `in_review` included, is `invalid_stage_move` (`409`): an
+item reaches `in_review` only when a pull request is recorded for review. The claim's own state stays as it is. With
+`"only_from": ["in_review"]` the move is made only from one of those stages: an item at another stays where it is, and
+the answer says so with `from` equal to `to`. It answers `{ "item": 42, "from": "claimed", "to": "ready_for_qa" }`.
 
 `POST /v1/items/{id}/drop`, body `{ "reason": "nobody needs it" }`, drops an open item and answers `{ "item": 42 }`.
 An item somebody holds is `claimed_item_cannot_be_dropped` (`409`); a closed one is `item_not_open`.

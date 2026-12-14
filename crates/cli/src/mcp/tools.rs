@@ -234,7 +234,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Move a claimed work item's work to another stage, with a reason in one line: claimed (work goes on), in_review or ready_for_qa (the work waits to be checked). With if_stage, the move happens only when the item is at one of those stages, and the answer's from and to are the same when it stayed. It returns the item and the stages from and to."
+        description = "Move a claimed work item's work to another stage, with a reason in one line: ready_for_qa (the work waits to be checked) or back to claimed (work goes on); in_review comes only from yw_review. With if_stage, the move happens only when the item is at one of those stages, and the answer's from and to are the same when it stayed. It returns the item and the stages from and to."
     )]
     async fn yw_stage(&self, Parameters(input): Parameters<StageInput>) -> CallToolResult {
         self.perform(|link| async move { link.stage(input).await })

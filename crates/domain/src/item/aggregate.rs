@@ -598,7 +598,7 @@ impl Item {
         }
     }
 
-    /// A member moves a claimed item's stage to `claimed`, `in_review` or `ready_for_qa`. With
+    /// A member moves a claimed item's stage to `ready_for_qa` or back to `claimed`. With
     /// `only_from`, an item at any other stage is left as it is and nothing is refused, so asking
     /// again is harmless; moving to the stage the item is at changes nothing.
     ///

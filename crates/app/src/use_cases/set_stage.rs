@@ -25,7 +25,7 @@ const READY_FOR_QA: &str = "ready_for_qa";
 pub struct SetStageInput {
     /// The item.
     pub item: ItemId,
-    /// The stage it moves to: `claimed`, `in_review` or `ready_for_qa`.
+    /// The stage it moves to: `ready_for_qa`, or back to `claimed`.
     pub stage: Stage,
     /// The stages it may move from; at any other the item is left as it is and nothing is
     /// refused, so asking again is harmless. `None` moves it from any.
@@ -45,7 +45,7 @@ pub struct StageSet {
     pub to: Stage,
 }
 
-/// Moves a claimed item's stage between `claimed`, `in_review` and `ready_for_qa`; any member may.
+/// Moves a claimed item's stage to `ready_for_qa` or back to `claimed`; any member may.
 /// Work that waits to be checked holds no areas: a move into `ready_for_qa` hands every area the
 /// claim holds or waits for on, in the same transaction, and the claim keeps the item.
 pub struct SetStage {

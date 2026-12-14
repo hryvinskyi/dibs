@@ -686,7 +686,7 @@ fn a_member_drops_an_open_item_with_a_reason_and_no_claimed_or_closed_one() {
 }
 
 #[test]
-fn a_member_moves_a_claimed_items_stage_among_claimed_in_review_and_ready_for_qa() {
+fn a_member_moves_a_claimed_items_stage_to_ready_for_qa_and_back_to_claimed() {
     let mut in_review = item_at(1, ItemStatus::Claimed, Stage::InReview);
     let events = in_review
         .set_stage(
@@ -723,9 +723,10 @@ fn a_member_moves_a_claimed_items_stage_among_claimed_in_review_and_ready_for_qa
 }
 
 #[test]
-fn a_stage_move_to_open_or_closed_or_on_an_unclaimed_item_is_refused() {
+fn a_stage_move_to_open_in_review_or_closed_or_on_an_unclaimed_item_is_refused() {
     let rows = [
         (ItemStatus::Claimed, Stage::Open),
+        (ItemStatus::Claimed, Stage::InReview),
         (ItemStatus::Claimed, Stage::Closed),
         (ItemStatus::Open, Stage::ReadyForQa),
         (ItemStatus::Done, Stage::Claimed),

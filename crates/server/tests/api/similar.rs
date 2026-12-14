@@ -83,38 +83,62 @@ async fn a_new_item_waits_for_an_answer_about_each_similar_open_item_and_stores_
         )
         .await;
     let late = late.body["item"]["id"].as_u64().unwrap();
+    let twice = team
+        .world
+        .item(&team.alice, None, "Refund charged twice")
+        .await;
     team.world.index().await;
     let title = "Give the money back sooner";
 
     let asked = team.create(&team.bob, json!({"title": title})).await;
 
     assert_error(&asked, StatusCode::CONFLICT, "similar_items_need_answers");
+    let similar = asked.body["error"]["details"]["similar"]
+        .as_array()
+        .unwrap();
+    let mut listed: Vec<u64> = similar
+        .iter()
+        .map(|entry| entry["id"].as_u64().unwrap())
+        .collect();
+    listed.sort_unstable();
+    assert_eq!(listed, [late, twice]);
+    let late_entry = similar.iter().find(|entry| entry["id"] == late).unwrap();
     assert_eq!(
-        asked.body["error"]["details"]["similar"],
-        json!([{
+        late_entry,
+        &json!({
             "id": late,
             "ref": null,
             "title": "Refunds arrive a week late",
             "summary": "Customers wait",
             "status": "open",
             "stage": "open",
-            "score": asked.body["error"]["details"]["similar"][0]["score"],
-        }])
+            "score": late_entry["score"],
+        })
     );
-    assert!(asked.body["error"]["details"]["similar"][0]["score"].is_f64());
-    assert_eq!(team.item_count().await, 1);
+    assert!(late_entry["score"].is_f64());
+    let message = asked.body["error"]["message"].as_str().unwrap();
+    for kind in ["same", "follow_up", "sibling", "twin", "differs"] {
+        assert!(message.contains(kind), "{kind}: {message}");
+    }
+    assert_eq!(team.item_count().await, 2);
 
     let created = team
         .create(
             &team.bob,
-            json!({"title": title, "answers": [{"item": late, "kind": "follow_up"}]}),
+            json!({"title": title, "answers": [
+                {"item": late, "kind": "follow_up"},
+                {"item": twice, "kind": "sibling"},
+            ]}),
         )
         .await;
 
     assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
     assert_eq!(created.body["outcome"], "created");
     let new = created.body["item"]["id"].as_u64().unwrap();
-    assert_eq!(team.links(new).await, json!([[new, late, "follow_up"]]));
+    assert_eq!(
+        team.links(new).await,
+        json!([[new, late, "follow_up"], [new, twice, "sibling"]])
+    );
 
     let same = team
         .create(
@@ -126,7 +150,7 @@ async fn a_new_item_waits_for_an_answer_about_each_similar_open_item_and_stores_
     assert_eq!(same.status, StatusCode::OK, "{}", same.body);
     assert_eq!(same.body["outcome"], "same");
     assert_eq!(same.body["item"]["id"], late);
-    assert_eq!(team.item_count().await, 2);
+    assert_eq!(team.item_count().await, 3);
 }
 
 #[tokio::test]
@@ -229,4 +253,44 @@ async fn a_claim_names_the_similar_closed_items_with_their_pull_requests_from_th
         }])
     );
     assert_eq!(team.model.embedded().len(), embedded);
+}
+
+#[tokio::test]
+async fn a_claim_names_at_most_five_similar_closed_items() {
+    let team = Team::new().await;
+    let world = &team.world;
+    for n in 1..=7 {
+        let closed = world
+            .item(&team.alice, None, &format!("Refund case {n}"))
+            .await;
+        let dropped = world
+            .post(
+                &team.alice,
+                &format!("/v1/items/{closed}/drop"),
+                json!({"reason": "not needed"}),
+            )
+            .await;
+        assert_eq!(dropped.status, StatusCode::OK, "{}", dropped.body);
+    }
+    let claimed = world
+        .item(&team.bob, None, "Refund the duplicate card charge")
+        .await;
+    world.index().await;
+    let session = world.session(&team.bob, "desktop").await;
+
+    let claim = world
+        .post(
+            &team.bob,
+            &format!("/v1/items/{claimed}/claim"),
+            json!({"session_id": session, "areas": []}),
+        )
+        .await;
+
+    assert_eq!(claim.status, StatusCode::OK, "{}", claim.body);
+    assert_eq!(
+        claim.body["similar_closed"].as_array().unwrap().len(),
+        5,
+        "{}",
+        claim.body
+    );
 }

@@ -61,7 +61,8 @@ a list is cut short, its `…_left_out` count says so; `yw history <item>` shows
   `follow_up`, `sibling`, `twin` (the same work in another repository), `found_at` or `differs` (other work that looks
   alike). A pair is linked once for each kind.
 - **Say where the work stands.** A claimed item is at the stage `claimed`, `in_review` or `ready_for_qa`, and its
-  board row follows it. Move it when the work moves (`yw_stage`, or `yw stage <item> <stage> --reason "<why>"`;
+  board row follows it. Move it to `ready_for_qa` when the work waits to be checked, or back to `claimed` when work
+  goes on (`yw_stage`, or `yw stage <item> <stage> --reason "<why>"`;
   `if_stage`/`--if-stage` makes the move only from the stages you name, so a stale idea of where the item is does
   nothing). A pull request you record with `yw_review` moves the item to `in_review` on its own, and moving it to
   `ready_for_qa` hands every area of the claim on while the claim keeps the item.
