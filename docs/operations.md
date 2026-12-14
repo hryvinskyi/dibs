@@ -332,7 +332,7 @@ reads ends it, and another outage sends another message.
 ### The forge
 
 The same project's pull requests are read by the forge, which passes over each project with a `tracker` table every 2
-minutes under the same reader's token, allowance and hold rules. For each repository of the table it takes two steps:
+minutes under the same reader's token, allowance and hold rules. For each repository of the table it takes five steps:
 
 - **`pulls <repo>`** lists the pull requests by their last change, newest first, and stops at the first one changed
   more than 10 minutes before the newest change the last listing read; that time is kept, by repository, and `yw
@@ -342,6 +342,27 @@ minutes under the same reader's token, allowance and hold rules. For each reposi
   wrote, asked again with the tag GitHub gave it so an unchanged one costs nothing. This read says whether it merges
   cleanly; the answer is recorded when it changed from the one recorded last, and an answer GitHub has not worked out
   yet changes nothing.
+- **`statuses <repo>`** writes, on the head commit of each open pull request a member opened (a member with a GitHub
+  login), the commit status `GET /v1/pr-status` would answer for the repository and the pull request's base — only
+  where the repository's `pr_status.enabled` is on. A status is written once per change of its state or description,
+  never twice the same. A status yw no longer stands behind (the repository turned `pr_status` off, its `context`
+  changed, or the author left the project) is taken back: a head whose last status was a failure gets one success,
+  `no longer checked by <context>`, and is then forgotten, so nothing yw wrote holds a pull request back.
+- **`footprints <repo>`** compares each branch a live claim records in the repository with its base — the base of
+  the open pull request from the repository's own branch of that name, else the repository's default branch — and
+  records what it changes as the claim's footprint, as `PUT /v1/items/{id}/footprint` records it: the paths, a rename
+  by both its paths, and the merge base. A comparison is asked again with the tag GitHub gave it, so an unchanged
+  branch costs nothing and records nothing. A branch GitHub no longer has keeps its last footprint until the claim ends.
+- **`holds <repo>`** ends each slot hold taken `until_run`, once the latest run of its workflow for its commit has
+  completed, as `POST /v1/slots/{name}/run-finished` ends it. The commit a hold names, short or full, is resolved once,
+  in the first repository of the table that holds it, and only that repository is asked for its runs. A workflow is
+  matched by its file (`deploy.yml`, or its path); by its display name only when no file matches and one workflow
+  carries the name. A run that never appears leaves the hold to its expiry.
+
+Commit statuses are written under the reader's token, and each counts against GitHub's limit on content created,
+which the worker's writes under that token spend too. One ledger counts every write a token makes: a pass writes at
+most 20 statuses, over every repository, and none while the reader's token has made 400 writes in the last hour,
+whatever made them; the rest wait for a later pass. The worker holds its own writes to the same 400.
 
 A merge or a close is reported to the claim once, however many passes see it, as `POST /v1/prs/merged` and
 `POST /v1/prs/closed` report it: a merge completes the claim waiting for it or moves it on, and a close sends it back
@@ -356,8 +377,9 @@ answered `409 tracker_owns_forge` and changes nothing, so stop it once the table
 table keeps those routes as they were.
 
 `yw tracker status` shows, beside the writes, when the ingest and the forge last ended and, when one stopped early, why
-and where its next pass starts, what it could not read, and how far the forge has read each repository; `--json` gives
-the same as `GET /v1/tracker/status`.
+and where its next pass starts, what it could not read, how far the forge has read each repository, how many writes
+each member's token made in the last hour, and the commit statuses written in the last hour; `--json` gives the same
+as `GET /v1/tracker/status`.
 
 ## Client versions
 
@@ -490,14 +512,17 @@ checkpointed.
 | A day's report of a member's machine | as long as the events of that day (90 days) |
 | What an integration last said of a pull request | 90 days after it last reported the pull request |
 | That a session works in a checkout | an hour after the session last reported it, as long as the report counts; until the session ends, when it ends first |
+| A write to GitHub under a member's token | an hour, the window the token's 400 writes an hour are counted over |
+| A commit status the forge wrote | while its commit is the head of an open pull request the forge has read; once a new commit is pushed or the pull request ends, nothing writes on that commit again |
 | A browser session | 12 hours after it was last used |
 | A snapshot | the newest `YW_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
 | A notification still waiting to be sent | withdrawn by the first pass a day or more after it was made, in every project, whether or not a channel is left to send it on |
 | A notification and its sends | 30 days after it was sent, given up or withdrawn |
 | A channel waiting for its code | until its code expires |
 
-Each pass that removed anything appends one `pruned` event with the counts (`threads`, `messages`, `events`) to the
-project's log. A reader whose cursor is behind the events removed — an integration that was off for longer than the log
+Each pass that removed anything appends one `pruned` event with the counts (`threads`, `messages`, `events`,
+`tracker_writes`, `forge_statuses`) to the project's log; a `pruned` event logged by an earlier release has no
+`tracker_writes` or `forge_statuses`, and reads as 0 for both. A reader whose cursor is behind the events removed — an integration that was off for longer than the log
 keeps — is answered `410 cursor_expired` (`details.pruned_through`): it reads the state again, then follows the log from
 the start (`after=0`). An admin deletes a conversation at once with `yw admin thread delete <id>` (a secret pasted by
 mistake): its messages go, and the log keeps a `thread_deleted` event with its id alone.

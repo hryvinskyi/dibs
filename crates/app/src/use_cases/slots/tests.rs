@@ -3,11 +3,12 @@
 
 use time::Duration;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::event::{EventKind, ForceCause, SlotForceReleased, SlotMember, SlotReleased};
 use yw_domain::ids::{RunId, SessionId};
 use yw_domain::member::Role;
 use yw_domain::message::{Author, Body};
-use yw_domain::slot::{CommitSha, EndWord, Purpose, RunExit, SlotName, WorkflowName};
+use yw_domain::slot::{EndWord, Purpose, RunExit, SlotName, WorkflowName};
 
 use super::*;
 use crate::actor::Actor;

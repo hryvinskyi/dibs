@@ -7,6 +7,7 @@ use std::time::Duration;
 use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
 
 use yw_client::ClientOptions;
+use yw_domain::commit::CommitSha;
 use yw_domain::escalation::EscalationReason;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{GrantId, MessageId, ThreadId};
@@ -22,7 +23,7 @@ use yw_domain::repo::RepoId;
 use yw_domain::report::RefusalId;
 use yw_domain::review::PrRef;
 use yw_domain::settings::parse_duration;
-use yw_domain::slot::{CommitSha, Purpose, SlotName};
+use yw_domain::slot::{Purpose, SlotName};
 use yw_domain::worktree::{AgentKey, WorktreeName};
 
 use crate::commands::work::branch::NamedBranch;

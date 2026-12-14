@@ -13,8 +13,13 @@ pub const MOST_ATTEMPTS: u32 = 5;
 /// The writes one pass makes at most, over every token.
 pub const MOST_ACTIONS_A_PASS: usize = 40;
 
-/// The writes one token makes in an hour at most; a token that made them waits for a later pass.
+/// The writes one token makes in an hour at most, whatever made them; a token that made them
+/// waits for a later pass. The tracker allows a person 500 writes of content an hour, and the
+/// person behind the token writes under it too.
 pub const MOST_WRITES_AN_HOUR: u32 = 400;
+
+/// The window a token's writes are counted over.
+pub const LEDGER_WINDOW: Duration = Duration::hours(1);
 
 /// The points of the tracker's query interface a token must have left for its writes to go on.
 pub const LOWEST_GRAPH_POINTS: u32 = 500;
@@ -40,6 +45,12 @@ const SHORTEST_BURST_PAUSE: Duration = Duration::minutes(2);
 
 /// The longest pause after a limit.
 const LONGEST_PAUSE: Duration = Duration::hours(1);
+
+/// How many more writes a token makes now, having made `written` in the last
+/// [`LEDGER_WINDOW`].
+pub fn writes_left(written: u64) -> u64 {
+    u64::from(MOST_WRITES_AN_HOUR).saturating_sub(written)
+}
 
 /// The wait before a write that missed `attempts` times is tried again: 30 seconds after the
 /// first miss, doubling after each, never more than 15 minutes.

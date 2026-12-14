@@ -182,7 +182,7 @@ async fn holds_go_with_the_items_state_and_are_found_by_the_item_they_wait_for(
         74,
         HoldKind::UntilCommit(UntilCommit {
             repo: RepoId::parse("api").unwrap(),
-            commit: yw_domain::slot::CommitSha::parse("abc1234").unwrap(),
+            commit: yw_domain::commit::CommitSha::parse("abc1234").unwrap(),
             environment: production(),
         }),
         23,

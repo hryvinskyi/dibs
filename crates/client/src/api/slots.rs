@@ -3,12 +3,13 @@
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::Note;
 use yw_domain::ids::{ItemId, RunId, SessionId, ThreadId};
 use yw_domain::session::HostName;
 use yw_domain::slot::{
-    BranchPattern, CommitSha, Liveness, Purpose, RunExit, SlotGroup, SlotName, WorkflowName,
+    BranchPattern, Liveness, Purpose, RunExit, SlotGroup, SlotName, WorkflowName,
 };
 
 /// A hold of a slot.

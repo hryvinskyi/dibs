@@ -5,7 +5,7 @@ use time::Duration;
 
 use crate::ids::{ActionId, MemberId};
 use crate::testing::{ALICE, BOB, CAROL};
-use crate::tracker::{Waiting, pause_wait, retry_wait, take_turns};
+use crate::tracker::{Waiting, pause_wait, retry_wait, take_turns, writes_left};
 
 #[test]
 fn a_missed_write_waits_30_seconds_doubling_each_time_up_to_15_minutes() {
@@ -71,4 +71,11 @@ fn a_pass_takes_one_action_of_each_token_in_turn_after_the_openings_it_must_find
         [5, 1, 4],
         "no more than the pass takes"
     );
+}
+
+#[test]
+fn a_token_writes_four_hundred_times_an_hour_whatever_made_the_writes() {
+    for (written, left) in [(399, 1), (400, 0), (450, 0)] {
+        assert_eq!(writes_left(written), left, "after {written}");
+    }
 }

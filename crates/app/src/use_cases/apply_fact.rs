@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use time::OffsetDateTime;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::event::EventKind;
 use yw_domain::ids::{HoldId, ItemId, ProjectId};
 use yw_domain::item::{DeploymentContents, Environment, Fact};
 use yw_domain::repo::RepoId;
-use yw_domain::slot::CommitSha;
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;

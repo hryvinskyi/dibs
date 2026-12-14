@@ -70,6 +70,15 @@ pub(crate) enum Fetched {
     Unchanged(Allowance),
 }
 
+/// The answer to a read that may find nothing there.
+#[derive(Debug)]
+pub(crate) enum Found {
+    /// What it reads.
+    There(Fetched),
+    /// GitHub said it is not there; what was left of the allowance.
+    Absent(Allowance),
+}
+
 /// Whether a listing reads on past the page it handed over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Flow {
@@ -218,6 +227,23 @@ impl Transport {
         token: &TrackerToken,
         call: Call<'_>,
     ) -> Result<Fetched, TrackerError> {
+        match self.fetch_or_absent(token, call, &[]).await? {
+            Found::There(fetched) => Ok(fetched),
+            Found::Absent(_) => Err(TrackerError::Transient {
+                reason: "GitHub answered that nothing is there".to_owned(),
+            }),
+        }
+    }
+
+    /// Sends `call` as [`Transport::fetch`] does, and answers [`Found::Absent`] when GitHub
+    /// answers with one of the statuses in `absent`, which say for this call that what it reads
+    /// is not there.
+    pub async fn fetch_or_absent(
+        &self,
+        token: &TrackerToken,
+        call: Call<'_>,
+        absent: &[u16],
+    ) -> Result<Found, TrackerError> {
         let conditional = call.etag.is_some();
         let effect = call.effect;
         let mut request = self
@@ -241,7 +267,10 @@ impl Transport {
         let (status, headers, body) = self.exchange(request, effect).await?;
         let allowance = self.allowance(&headers, Interface::Rest);
         if conditional && status == NOT_MODIFIED {
-            return Ok(Fetched::Unchanged(allowance));
+            return Ok(Found::There(Fetched::Unchanged(allowance)));
+        }
+        if absent.contains(&status) {
+            return Ok(Found::Absent(allowance));
         }
         if !(200..300).contains(&status) {
             let message = serde_json::from_str::<RestMessage>(&body)
@@ -249,13 +278,13 @@ impl Transport {
                 .and_then(|said| said.message);
             return Err(self.refused(token, &headers, status, message, Vec::new()));
         }
-        Ok(Fetched::Changed(Answer {
+        Ok(Found::There(Fetched::Changed(Answer {
             etag: header_text(&headers, "etag").and_then(|tag| Etag::parse(&tag).ok()),
             oauth_scopes: header_text(&headers, "x-oauth-scopes"),
             next: self.next_page(&headers)?,
             body,
             allowance,
-        }))
+        })))
     }
 
     /// Reads the listing that starts at `first`, page after page, handing each page's body to

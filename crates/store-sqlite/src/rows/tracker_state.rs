@@ -143,9 +143,15 @@ impl TrackerStateRows for SqliteTx {
         Fields::of(&row, "tracker_writes").number("writes")
     }
 
-    async fn prune_tracker_writes(&mut self, before: OffsetDateTime) -> StoreResult<u64> {
+    async fn prune_tracker_writes(
+        &mut self,
+        project: ProjectId,
+        before: OffsetDateTime,
+    ) -> StoreResult<u64> {
         let statement =
-            sqlx::query("DELETE FROM tracker_writes WHERE written_at < ?1").bind(nanos(before)?);
+            sqlx::query("DELETE FROM tracker_writes WHERE project_id = ?1 AND written_at < ?2")
+                .bind(int(project.get())?)
+                .bind(nanos(before)?);
         self.run(statement).await
     }
 

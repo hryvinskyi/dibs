@@ -17,10 +17,11 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::named::NamedClaim;
 use yw_app::use_cases::{FootprintInput, FootprintRecorded};
+use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
 use yw_domain::paths::RelPath;
-use yw_domain::radar::{BranchName, CommitSha, FootprintBase, FootprintReport};
+use yw_domain::radar::{BranchName, FootprintBase, FootprintReport};
 use yw_domain::repo::RepoId;
 
 use crate::auth::Authed;

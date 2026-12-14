@@ -3,9 +3,10 @@
 //! and the environments that commit reached, and the footprints of its claim's branches. None of
 //! it is stored on the item; it is worked out each time it is read.
 
+use yw_domain::commit::CommitSha;
 use yw_domain::event::{EventKind, PrReported, ReviewStarted};
 use yw_domain::item::Environment;
-use yw_domain::radar::{CommitSha, Footprint};
+use yw_domain::radar::Footprint;
 use yw_domain::review::PrRef;
 
 /// What is computed about an item.

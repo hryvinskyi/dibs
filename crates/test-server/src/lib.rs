@@ -38,13 +38,14 @@ use yw_app::use_cases::{
     InitProjectInput, LinkReport, NewMember, NotifySweep, SendReport, StartThreadInput, UseCases,
 };
 use yw_app::{Actor, Dependencies};
+use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{ItemId, SessionId};
 use yw_domain::member::{DisplayName, Role};
 use yw_domain::message::{Body, Importance, SessionLabel, Subject};
 use yw_domain::paths::RelPath;
 use yw_domain::project::ProjectSlug;
-use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+use yw_domain::radar::{BranchName, FootprintBase};
 use yw_domain::settings::SettingsDocument;
 use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};

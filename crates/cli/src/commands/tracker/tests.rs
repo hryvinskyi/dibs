@@ -2,7 +2,8 @@ use std::cell::RefCell;
 use std::io;
 
 use time::macros::datetime;
-use yw_client::api::{TrackerPass, TrackerTokenStatus};
+use yw_client::api::{TokenWrites, TrackerPass, TrackerTokenStatus, WrittenStatus};
+use yw_domain::handle::Handle;
 use yw_domain::member::ExternalLogin;
 
 use super::*;
@@ -163,6 +164,8 @@ fn stopped(reason: &str) -> TrackerStatus {
         )]
         .into(),
         needs_attention: Vec::new(),
+        writes: Vec::new(),
+        statuses: Vec::new(),
     }
 }
 
@@ -206,6 +209,8 @@ fn the_forges_pass_names_what_it_could_not_read_and_where_each_repositorys_listi
         )]
         .into(),
         needs_attention: Vec::new(),
+        writes: Vec::new(),
+        statuses: Vec::new(),
     };
     let text = writes_text(&status);
     for part in [
@@ -239,4 +244,38 @@ fn a_write_on_a_pull_request_no_item_names_is_shown_by_its_pull_request() {
         "{}",
         action_line(&action)
     );
+}
+
+#[test]
+fn the_status_names_each_tokens_writes_in_the_last_hour_and_each_commit_status_written() {
+    let status = TrackerStatus {
+        actions: std::collections::BTreeMap::new(),
+        paused: Vec::new(),
+        passes: std::collections::BTreeMap::new(),
+        needs_attention: Vec::new(),
+        writes: vec![TokenWrites {
+            member: Handle::parse("alice").unwrap(),
+            last_hour: 12,
+        }],
+        statuses: vec![WrittenStatus {
+            repo: "acme/widgets".to_owned(),
+            sha: "abc1234def0000000000000000000000000000ff".to_owned(),
+            context: "dibs".to_owned(),
+            state: "failure".to_owned(),
+            description: "A freezing action is in progress until 10:00 UTC.".to_owned(),
+            written_at: datetime!(2026-03-02 09:00:00 UTC),
+        }],
+    };
+    let text = writes_text(&status);
+    for part in [
+        "alice",
+        "12",
+        "400",
+        "acme/widgets@abc1234",
+        "dibs",
+        "failure",
+        "A freezing action is in progress until 10:00 UTC.",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
 }

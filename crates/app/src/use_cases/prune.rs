@@ -3,14 +3,16 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 
+use yw_domain::commit::CommitSha;
 use yw_domain::event::{EventKind, Pruned};
 use yw_domain::ids::{ProjectId, ThreadId};
 use yw_domain::notify::waited_too_long;
 use yw_domain::radar::SHARED_FOR;
 use yw_domain::report::ReportDay;
-use yw_domain::retention::{Cutoffs, Keeps, PruneCounts, thread_expired};
+use yw_domain::retention::{Cutoffs, Keeps, PruneCounts, status_outlived, thread_expired};
+use yw_domain::tracker::TrackerRepo;
 
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
@@ -43,7 +45,9 @@ pub struct PruneReport {
 /// [`yw_domain::notify::NOTIFY_LOOKBACK`] after it was made is withdrawn, its waiting sends with
 /// it, whether or not its project has a channel left to send on; and the notifications settled
 /// longer ago than [`NOTIFICATIONS_KEPT`] go, with their sends, as do the channels whose
-/// confirmation code expired.
+/// confirmation code expired. The writes to the tracker made before the hour each token's writes
+/// are counted over go, and so do the commit statuses the forge wrote on commits no open pull
+/// request it keeps has as its head; both count in the `pruned` event.
 /// Browser sessions past their end go as well. The service runs it once
 /// a day; it acts for nobody.
 pub struct Prune {
@@ -122,6 +126,10 @@ impl Prune {
             .delete_events_before(project, cutoffs.events)
             .await?
             .count;
+        counts.tracker_writes = work
+            .prune_tracker_writes(project, cutoffs.tracker_writes)
+            .await?;
+        counts.forge_statuses = outlived_statuses(&mut work, project).await?;
         work.delete_hook_reports_before(project, ReportDay::of(cutoffs.events))
             .await?;
         work.delete_pr_states_before(project, cutoffs.events)
@@ -148,6 +156,31 @@ impl Prune {
         work.commit(&*self.notifier).await?;
         Ok(counts)
     }
+}
+
+/// Forgets every commit status the forge wrote on a commit that no open pull request of its
+/// repository, as the forge keeps them, has as its head; how many went.
+async fn outlived_statuses(work: &mut Work, project: ProjectId) -> Result<u64, AppError> {
+    let commits: BTreeSet<(TrackerRepo, CommitSha)> = work
+        .forge_statuses_since(project, OffsetDateTime::UNIX_EPOCH)
+        .await?
+        .into_iter()
+        .map(|written| (written.repo, written.sha))
+        .collect();
+    let repos: BTreeSet<&TrackerRepo> = commits.iter().map(|(repo, _)| repo).collect();
+    let mut open_heads = BTreeSet::new();
+    for repo in repos {
+        for seen in work.open_forge_pulls(project, repo).await? {
+            open_heads.insert((seen.pull.repo, seen.pull.head_sha));
+        }
+    }
+    let mut forgotten = 0;
+    for (repo, sha) in &commits {
+        if status_outlived(repo, sha, &open_heads) {
+            forgotten += work.forget_forge_statuses_on(project, repo, sha).await?;
+        }
+    }
+    Ok(forgotten)
 }
 
 #[cfg(test)]
@@ -231,9 +264,71 @@ mod tests {
         found
     }
 
+    /// The commit status `context` with `state`, written on `sha` of `acme/widgets` now.
+    fn status_on(
+        env: &Env,
+        sha: &str,
+        context: &str,
+        state: yw_domain::pr_status::PrState,
+    ) -> crate::ports::WrittenStatus {
+        crate::ports::WrittenStatus {
+            repo: widgets(),
+            sha: yw_domain::commit::CommitSha::parse(sha).unwrap(),
+            status: yw_domain::tracker::CommitStatus {
+                state,
+                description: "said".to_owned(),
+                context: yw_domain::pr_status::StatusContext::parse(context).unwrap(),
+            },
+            written_at: env.now(),
+        }
+    }
+
+    fn widgets() -> yw_domain::tracker::TrackerRepo {
+        yw_domain::tracker::TrackerRepo::parse("acme/widgets").unwrap()
+    }
+
+    /// Keeps what the forge wrote and read: a write under alice's token, now; an open pull
+    /// request whose head is `aaaa1111`, with a status on it; and two statuses on `bbbb2222`, a
+    /// commit no open pull request has as its head.
+    async fn forge_wrote(env: &Env) {
+        use yw_domain::pr_status::PrState;
+
+        let mut tx = env.deps.store.begin().await.unwrap();
+        tx.record_tracker_write(env.project, env.alice.actor.member, env.now())
+            .await
+            .unwrap();
+        let open = crate::ports::SeenPull {
+            pull: crate::ports::ForgePull {
+                repo: widgets(),
+                number: yw_domain::tracker::IssueNumber::new(4).unwrap(),
+                end: None,
+                merged_at: None,
+                updated_at: env.now(),
+                author: None,
+                head_ref: "bob/4".to_owned(),
+                head_repo: Some(widgets()),
+                head_sha: yw_domain::commit::CommitSha::parse("aaaa1111").unwrap(),
+                base_ref: "main".to_owned(),
+            },
+            etag: None,
+            reported: None,
+            mergeable_told: None,
+        };
+        tx.put_forge_pull(env.project, &open).await.unwrap();
+        for written in [
+            status_on(env, "aaaa1111", "dibs", PrState::Failure),
+            status_on(env, "bbbb2222", "dibs", PrState::Failure),
+            status_on(env, "bbbb2222", "deploy", PrState::Success),
+        ] {
+            tx.put_forge_status(env.project, &written).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
     #[tokio::test]
     async fn quiet_threads_and_old_events_go_by_date_but_an_open_items_thread_stays() {
         let env = Env::new().await;
+        forge_wrote(&env).await;
         let open = env.item("gh:acme/widgets#1").await;
         let done = env.item("gh:acme/widgets#2").await;
         claim(&env, &env.alice, open).await;
@@ -250,6 +345,11 @@ mod tests {
         env.advance(Duration::days(100));
         reply(&env, lively).await;
         env.advance(Duration::days(81));
+        let mut tx = env.deps.store.begin().await.unwrap();
+        tx.record_tracker_write(env.project, env.alice.actor.member, env.now())
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
 
         let report = Prune::new(&env.deps).execute().await.unwrap();
         assert!(report.failed.is_empty());
@@ -262,6 +362,34 @@ mod tests {
             "the quiet thread and the done item's, a message each"
         );
         assert!(counts.events > 0);
+        assert_eq!(
+            (counts.tracker_writes, counts.forge_statuses),
+            (1, 2),
+            "the write made before the hour the ledger counts, and both statuses on a commit no \
+             open pull request has as its head"
+        );
+        let mut tx = env.deps.store.begin().await.unwrap();
+        assert_eq!(
+            tx.tracker_writes_since(
+                env.project,
+                env.alice.actor.member,
+                crate::use_cases::testing::START
+            )
+            .await
+            .unwrap(),
+            1,
+            "the write within the hour stays"
+        );
+        let on = |sha: &str| yw_domain::commit::CommitSha::parse(sha).unwrap();
+        assert_eq!(
+            tx.forge_statuses_on(env.project, &widgets(), &on("aaaa1111"))
+                .await
+                .unwrap()
+                .len(),
+            1,
+            "the status on an open pull request's head stays"
+        );
+        drop(tx);
         assert_eq!(
             subjects(&env).await,
             ["About the open item", "Lively"],

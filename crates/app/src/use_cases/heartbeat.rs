@@ -588,7 +588,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_new_branch_of_the_checkout_replaces_the_old_one_and_drops_its_footprint() {
-        use yw_domain::radar::{CommitSha, FootprintBase};
+        use yw_domain::commit::CommitSha;
+        use yw_domain::radar::FootprintBase;
 
         use crate::use_cases::{FootprintInput, RecordFootprint};
 

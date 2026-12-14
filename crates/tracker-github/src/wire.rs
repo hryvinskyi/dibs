@@ -93,12 +93,13 @@ pub(crate) struct WirePull {
     pub merge_commit_sha: Option<String>,
 }
 
-/// A branch end of a pull request: its name, and the repository it lives in, gone when that
-/// repository was deleted.
+/// A branch end of a pull request: its name, the commit it stands at, and the repository it lives
+/// in, gone when that repository was deleted.
 #[derive(Debug, Deserialize)]
 pub(crate) struct WireBranch {
     #[serde(rename = "ref")]
     pub name: String,
+    pub sha: String,
     pub repo: Option<WireRepo>,
 }
 
@@ -127,6 +128,57 @@ pub(crate) struct WireForgePull {
     pub base: WireBase,
     #[serde(default)]
     pub mergeable: Option<bool>,
+}
+
+/// What a branch changes against its base: where it left the base, and the files it changed,
+/// which GitHub leaves out of an answer it could not work out.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireBranchCompare {
+    pub merge_base_commit: WireCommit,
+    pub files: Option<Vec<WireFile>>,
+}
+
+/// A commit: its full name and, where GitHub gives them, its details.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireCommit {
+    pub sha: String,
+    pub commit: Option<WireCommitDetail>,
+}
+
+/// A commit's details: who committed it, and when.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireCommitDetail {
+    pub committer: Option<WireCommitter>,
+}
+
+/// Who committed a commit, and when.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireCommitter {
+    pub date: Option<String>,
+}
+
+/// A repository, as GitHub shows it alone.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireRepository {
+    pub default_branch: String,
+}
+
+/// A page of a commit's workflow runs.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireRuns {
+    pub workflow_runs: Vec<WireRun>,
+}
+
+/// One workflow run.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireRun {
+    pub id: u64,
+    pub name: Option<String>,
+    pub path: Option<String>,
+    pub status: Option<String>,
+    pub conclusion: Option<String>,
+    pub created_at: String,
+    pub head_sha: String,
 }
 
 /// A file a pull request changed, with the path it had before when it was renamed.

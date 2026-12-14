@@ -224,6 +224,7 @@ mod tracker {
                     author: None,
                     head_ref: "bob/rounding".to_owned(),
                     head_repo: Some(repo),
+                    head_sha: yw_domain::commit::CommitSha::parse("abcd1234").unwrap(),
                     base_ref: "main".to_owned(),
                 },
                 mergeable: None,

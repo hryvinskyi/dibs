@@ -10,13 +10,13 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ActionId;
 use yw_domain::item::ExternalRef;
 use yw_domain::settings::TrackerSettings;
-use yw_domain::tracker::{Action, ActionState, PassStop, TrackerPass, TrackerRepo};
+use yw_domain::tracker::{Action, ActionState, LEDGER_WINDOW, PassStop, TrackerPass, TrackerRepo};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing, TrackerRefused};
 use crate::named::Names;
-use crate::ports::{Clock, Store, StoreError};
+use crate::ports::{Clock, Store, StoreError, WrittenStatus};
 use crate::use_cases::reader_pass::cursor::Cursor;
 use crate::use_cases::tracker_forge::listing_source;
 use crate::work::Work;
@@ -89,6 +89,12 @@ pub struct TrackerStatusReport {
     pub passes: Vec<PassEnded>,
     /// The blocked and failed actions, in the order filed.
     pub needs_attention: Vec<ActionLine>,
+    /// Each member whose token wrote to the tracker in the last hour, with how many writes it
+    /// made, whatever made them, by handle.
+    pub writes: Vec<(Handle, u64)>,
+    /// The commit statuses the forge wrote in the last hour and still stands behind, oldest
+    /// first.
+    pub statuses: Vec<WrittenStatus>,
 }
 
 /// Shows any member of a project with a tracker where its writes stand.
@@ -158,11 +164,23 @@ impl TrackerStatus {
         {
             needs_attention.push(line_of(&mut work, &names, action).await?);
         }
+        let since = now - LEDGER_WINDOW;
+        let mut writes = Vec::new();
+        for member in work.members(project).await? {
+            let written = work.tracker_writes_since(project, member.id, since).await?;
+            if written > 0 {
+                writes.push((member.handle, written));
+            }
+        }
+        writes.sort_by(|a, b| a.0.cmp(&b.0));
+        let statuses = work.forge_statuses_since(project, since).await?;
         Ok(TrackerStatusReport {
             counts,
             paused,
             passes,
             needs_attention,
+            writes,
+            statuses,
         })
     }
 }

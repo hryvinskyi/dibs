@@ -16,6 +16,7 @@ use yw_app::use_cases::{
     EvidenceExcerpt, HistoryPage, ItemContext, ItemView as ItemWithClaim, ItemsPage, ListedItem,
     NamedNote, ReadyPage, SimilarCandidate,
 };
+use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
@@ -23,7 +24,7 @@ use yw_domain::item::{
     Stage, Summary, Title,
 };
 use yw_domain::member::ExternalLogin;
-use yw_domain::radar::{BranchName, CommitSha, Footprint};
+use yw_domain::radar::{BranchName, Footprint};
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
 

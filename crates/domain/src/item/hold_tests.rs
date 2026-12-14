@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::commit::CommitSha;
 use crate::ids::ItemId;
 use crate::item::{
     DeploymentContents, Environment, Fact, HoldKind, ItemMilestone, LiftReason, NeedsPerson,
@@ -9,7 +10,6 @@ use crate::item::{
 };
 use crate::repo::RepoId;
 use crate::review::PrRef;
-use crate::slot::CommitSha;
 
 const B: ItemId = ItemId(2);
 const C: ItemId = ItemId(3);

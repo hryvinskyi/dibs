@@ -1,6 +1,6 @@
 //! The stand-in's pull requests as GitHub's pulls interface shows them: a repository's listing by
-//! state and update, one pull request with its branches, its merge and whether it merges cleanly,
-//! and the files one changed, a rename by both its paths.
+//! state and update, one pull request with its branches, the commit its head stands at, its merge
+//! and whether it merges cleanly, and the files one changed, a rename by both its paths.
 
 use serde_json::{Value, json};
 
@@ -15,6 +15,26 @@ pub(super) struct PullParts {
     pub(super) mergeable: Option<bool>,
     /// Each file it changed, with the path it had before when it was renamed.
     pub(super) files: Vec<(String, Option<String>)>,
+    /// The commit its head stands at, when the test moved it from the first one.
+    pub(super) head_sha: Option<String>,
+    /// The branch it merges into, when the test named one other than `main`.
+    pub(super) base: Option<String>,
+}
+
+/// The commit the head of pull request `number` stands at until the test moves it: forty
+/// hexadecimal digits made of its number.
+fn first_head(number: u64) -> String {
+    format!("{number:040x}")
+}
+
+/// The commit the head of pull request `number` of `repo` stands at.
+pub(super) fn head_of(state: &State, repo: &str, number: u64) -> String {
+    state
+        .pull_parts
+        .iter()
+        .find(|parts| parts.repo == repo && parts.number == number)
+        .and_then(|parts| parts.head_sha.clone())
+        .unwrap_or_else(|| first_head(number))
 }
 
 /// The parts of pull request `number` of `repo`, made when it has none yet: it merges cleanly
@@ -33,6 +53,8 @@ pub(super) fn parts<'a>(state: &'a mut State, repo: &str, number: u64) -> &'a mu
                 number,
                 mergeable: Some(true),
                 files: Vec::new(),
+                head_sha: None,
+                base: None,
             });
             state.pull_parts.len() - 1
         }
@@ -41,13 +63,19 @@ pub(super) fn parts<'a>(state: &'a mut State, repo: &str, number: u64) -> &'a mu
 }
 
 /// The pull request `issue` is, as JSON: from a branch named `<author>/<number>` of its own
-/// repository into `main`, and whether it merges cleanly when `alone`, as GitHub says it only of
-/// a pull request read by itself.
+/// repository into `main` unless the test named another base, and whether it merges cleanly when
+/// `alone`, as GitHub says it only of a pull request read by itself.
 fn pull_json(state: &State, issue: &GitHubIssue, alone: bool) -> Value {
     let merge = state
         .merges
         .iter()
         .find(|merge| merge.repo == issue.repo && merge.number == issue.number);
+    let base = state
+        .pull_parts
+        .iter()
+        .find(|parts| parts.repo == issue.repo && parts.number == issue.number)
+        .and_then(|parts| parts.base.clone())
+        .unwrap_or_else(|| "main".to_owned());
     let mut shown = json!({
         "number": issue.number,
         "state": issue.state,
@@ -58,9 +86,10 @@ fn pull_json(state: &State, issue: &GitHubIssue, alone: bool) -> Value {
         "user": { "login": issue.author },
         "head": {
             "ref": format!("{}/{}", issue.author, issue.number),
+            "sha": head_of(state, &issue.repo, issue.number),
             "repo": { "full_name": issue.repo },
         },
-        "base": { "ref": "main" },
+        "base": { "ref": base },
     });
     if alone {
         let mergeable = state

@@ -111,6 +111,39 @@ pub struct TrackerStatus {
     pub passes: BTreeMap<String, TrackerPass>,
     /// The blocked and failed writes, in the order filed.
     pub needs_attention: Vec<TrackerAction>,
+    /// Each member whose token wrote to GitHub in the last hour, with how many writes.
+    #[serde(default)]
+    pub writes: Vec<TokenWrites>,
+    /// The commit statuses written in the last hour, oldest first.
+    #[serde(default)]
+    pub statuses: Vec<WrittenStatus>,
+}
+
+/// How many writes a member's token made to GitHub in the last hour, whatever made them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TokenWrites {
+    /// The member whose token it is.
+    pub member: Handle,
+    /// How many writes.
+    pub last_hour: u64,
+}
+
+/// A commit status yw wrote on GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WrittenStatus {
+    /// The repository, `owner/name`.
+    pub repo: String,
+    /// The commit it is on.
+    pub sha: String,
+    /// The name it is filed under.
+    pub context: String,
+    /// `success` or `failure`.
+    pub state: String,
+    /// What it says.
+    pub description: String,
+    /// When it was written.
+    #[serde(with = "time::serde::rfc3339")]
+    pub written_at: OffsetDateTime,
 }
 
 /// A token GitHub asked yw to slow down for.

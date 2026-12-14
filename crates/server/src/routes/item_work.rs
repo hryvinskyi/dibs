@@ -17,13 +17,13 @@ use yw_app::use_cases::{
     HoldAsk, HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo,
     PublishOutcome, SetStageInput,
 };
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
     ChangeReason, DropReason, Environment, Evidence, FieldChange, FieldEdit, HoldText, ItemState,
     LinkKind, NoteText, Priority, Reaches, Severity, Stage, Summary, Title, UntilCommit,
 };
 use yw_domain::repo::RepoId;
-use yw_domain::slot::CommitSha;
 
 use crate::auth::Authed;
 use crate::error::ApiError;

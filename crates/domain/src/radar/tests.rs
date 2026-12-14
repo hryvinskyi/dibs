@@ -4,6 +4,7 @@ use time::Duration;
 
 use super::*;
 use crate::claim::Claim;
+use crate::commit::CommitSha;
 use crate::ids::{ItemId, MemberId};
 use crate::message::Importance;
 use crate::paths::{RelPath, RepoPath};

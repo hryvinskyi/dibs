@@ -251,6 +251,38 @@ pub struct TrackerStatusView {
     pub passes: BTreeMap<&'static str, PassView>,
     /// The blocked and failed actions, in the order filed.
     pub needs_attention: Vec<ActionView>,
+    /// Each member whose token wrote to the tracker in the last hour, with how many writes, by
+    /// handle.
+    pub writes: Vec<WritesView>,
+    /// The commit statuses the forge wrote in the last hour, oldest first.
+    pub statuses: Vec<StatusView>,
+}
+
+/// How many writes a member's token made in the last hour, whatever made them.
+#[derive(Debug, Serialize)]
+pub struct WritesView {
+    /// The member.
+    pub member: Handle,
+    /// How many writes.
+    pub last_hour: u64,
+}
+
+/// A commit status the forge wrote.
+#[derive(Debug, Serialize)]
+pub struct StatusView {
+    /// The repository, `owner/name`.
+    pub repo: String,
+    /// The commit it is on.
+    pub sha: String,
+    /// The name it is filed under.
+    pub context: String,
+    /// `success` or `failure`.
+    pub state: &'static str,
+    /// What it says.
+    pub description: String,
+    /// When it was written.
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    pub written_at: OffsetDateTime,
 }
 
 /// `at` written as RFC 3339, the way every other time of the answer is.
@@ -302,6 +334,23 @@ impl TrackerStatusView {
                 .needs_attention
                 .into_iter()
                 .map(ActionView::of)
+                .collect(),
+            writes: report
+                .writes
+                .into_iter()
+                .map(|(member, last_hour)| WritesView { member, last_hour })
+                .collect(),
+            statuses: report
+                .statuses
+                .into_iter()
+                .map(|written| StatusView {
+                    repo: written.repo.as_str().to_owned(),
+                    sha: written.sha.as_str().to_owned(),
+                    context: written.status.context.as_str().to_owned(),
+                    state: written.status.state.key(),
+                    description: written.status.description,
+                    written_at: written.written_at,
+                })
                 .collect(),
         }
     }

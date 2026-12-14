@@ -13,12 +13,11 @@ use std::collections::BTreeSet;
 use async_trait::async_trait;
 use time::Duration;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::event::EventKind;
 use yw_domain::ids::{EventId, ItemId};
 use yw_domain::item::{Environment, HoldKind, ItemMilestone, UntilCommit, UntilItem};
-use yw_domain::radar::CommitSha;
 use yw_domain::settings::TrackedRepo;
-use yw_domain::slot;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
 use super::Ingest;
@@ -322,9 +321,7 @@ impl<'a> DeploymentsStep<'a> {
                     commit,
                     environment: there,
                 }) if *held == self.tracked.id && there == environment => {
-                    if let Ok(commit) = CommitSha::parse(commit.as_str()) {
-                        waited.insert(commit);
-                    }
+                    waited.insert(commit.clone());
                 }
                 HoldKind::UntilItem(UntilItem {
                     item,
@@ -369,27 +366,23 @@ impl<'a> DeploymentsStep<'a> {
             };
             checks.push((commit, contained));
         }
-        let contains: BTreeSet<slot::CommitSha> = checks
+        let contains: BTreeSet<CommitSha> = checks
             .iter()
             .filter(|(commit, contained)| *contained && waited.contains(commit))
-            .filter_map(|(commit, _)| slot::CommitSha::parse(commit.as_str()).ok())
+            .map(|(commit, _)| commit.clone())
             .collect();
-        let commit = slot::CommitSha::parse(deployment.commit.as_str()).ok();
-        let fact = commit.map(|commit| DeploymentFact {
+        let wanted = !waited.is_empty() || !waited_items.is_empty();
+        let fact = wanted.then(|| DeploymentFact {
             repo: self.tracked.id.clone(),
             environment: environment.clone(),
-            commit,
+            commit: deployment.commit.clone(),
             contains,
-            reached: BTreeSet::new(),
+            reached: waited_items,
         });
-        let fact = fact.filter(|_| !waited.is_empty() || !waited_items.is_empty());
         Ok(Carried {
             deployment,
             checks,
-            fact: fact.map(|mut fact| {
-                fact.reached = waited_items;
-                fact
-            }),
+            fact,
         })
     }
 

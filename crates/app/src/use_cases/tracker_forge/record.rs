@@ -11,7 +11,7 @@ use yw_domain::tracker::{PullEnd, end_to_report, kept_report, mergeability_to_te
 
 use super::Forge;
 use crate::error::AppError;
-use crate::ports::{Etag, ForgePull, IssueAt, SeenPull, StoreError, TrackerError};
+use crate::ports::{Etag, ForgePull, IssueAt, Read, SeenPull, StoreError, TrackerError};
 use crate::use_cases::reader_pass::cursor::{self, Cursor};
 use crate::use_cases::reader_pass::{PassRun, StepFault, StepResult};
 use crate::use_cases::report_pr_state::PrStateReport;
@@ -141,7 +141,7 @@ fn reported_end(pull: &ForgePull, end: PullEnd, files: Option<BTreeSet<RelPath>>
 }
 
 /// The head branch of `pull`, when it lives in the pull request's own repository.
-fn own_branch(pull: &ForgePull) -> Option<BranchName> {
+pub(super) fn own_branch(pull: &ForgePull) -> Option<BranchName> {
     merged_head(&pull.repo, pull.head_repo.as_ref(), &pull.head_ref)
         .and_then(|name| BranchName::parse(name).ok())
 }
@@ -161,4 +161,30 @@ fn pr_of(pull: &ForgePull) -> Result<PrRef, AppError> {
             ),
         })
     })
+}
+
+/// What the tracker answered a read or a write of one of the things a step goes through, kept as
+/// spent: its value, or `None` when the tracker did not answer it, which is kept by name as `what`
+/// and leaves only that one thing for the next pass. A refused token or a spent allowance stops
+/// the step.
+pub(super) fn answered<T>(
+    run: &mut PassRun<'_>,
+    what: impl FnOnce() -> String,
+    result: Result<Read<T>, TrackerError>,
+) -> Result<Option<T>, StepFault> {
+    match result {
+        Ok(read) => {
+            run.spent(read.allowance);
+            Ok(Some(read.value))
+        }
+        Err(error @ (TrackerError::TokenRefused(_) | TrackerError::RateLimited { .. })) => {
+            Err(error.into())
+        }
+        Err(error) => {
+            let what = what();
+            tracing::warn!(error = %error, what, "the tracker did not answer a read of the forge");
+            run.could_not_read(what);
+            Ok(None)
+        }
+    }
 }

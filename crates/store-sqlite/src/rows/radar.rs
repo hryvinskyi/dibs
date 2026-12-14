@@ -8,11 +8,12 @@ use sqlx::sqlite::SqliteRow;
 
 use yw_app::ports::{RadarRows, StoreResult};
 use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, ProjectId};
 use yw_domain::paths::{RelPath, RepoPath};
 use yw_domain::radar::{
-    BranchName, CommitSha, Footprint, FootprintBase, FootprintDigest, FootprintEntry, MergeMark,
-    Overlap, OverlapKey, OverlapKind, OverlapOrder,
+    BranchName, Footprint, FootprintBase, FootprintDigest, FootprintEntry, MergeMark, Overlap,
+    OverlapKey, OverlapKind, OverlapOrder,
 };
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;

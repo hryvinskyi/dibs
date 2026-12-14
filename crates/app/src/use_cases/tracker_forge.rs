@@ -16,26 +16,55 @@
 //! answer GitHub is still working out is read again at the next pass. Every read is made under
 //! the reader's token, within what is left of its allowance, before the unit that stores it.
 //!
+//! Then the pass writes, on the head of each open pull request a member opened, the commit status
+//! the server decides for the repository and its base, where the repository wants one: once per
+//! change of its state or description, under the reader's token. A status the server no longer
+//! stands behind — the repository stopped wanting one, its context changed, the author left — is
+//! taken back with one success, and a success is only forgotten. A pass writes at most
+//! [`MOST_STATUSES_A_PASS`] statuses over every repository, and none once the reader's token
+//! made [`MOST_WRITES_AN_HOUR`] writes in the last hour, whatever made them; every status written
+//! counts in that token's write ledger.
+//!
+//! It measures each branch of a live claim against its base — the base of the open pull request
+//! from the repository's own branch of that name, else the repository's default branch — asked
+//! with the tag of the last comparison, and records what changed as the claim's footprint; an
+//! unchanged comparison records nothing. And it ends each slot hold that waits for a workflow run
+//! once the latest run of that workflow for the hold's commit completed, as an outside forge's
+//! report of the run ends it.
+//!
 //! While a project's tracker reads its pull requests, the routes an outside forge reports them
 //! through refuse its reports, so nothing is heard twice.
+//!
+//! [`MOST_STATUSES_A_PASS`]: yw_domain::tracker::MOST_STATUSES_A_PASS
+//! [`MOST_WRITES_AN_HOUR`]: yw_domain::tracker::MOST_WRITES_AN_HOUR
 
+mod footprints;
+mod holds;
 mod pulls;
 mod record;
 mod reviews;
+mod statuses;
 
 use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 
+use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::settings::{ProjectSettings, TrackerSettings};
 use yw_domain::tracker::{TrackerPass, TrackerRepo};
 
+use self::footprints::FootprintsStep;
+use self::holds::HoldsStep;
 use self::pulls::PullsStep;
 use self::reviews::ReviewsStep;
+use self::statuses::StatusesStep;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, TrackerRefused};
-use crate::ports::{Clock, EventNotifier, Store, TrackerForge};
+use crate::ports::{Clock, EventNotifier, IdGen, Store, TrackerForge};
+use crate::use_cases::radar::RecordFootprint;
 use crate::use_cases::reader_pass::{PassStep, PassesReport, ReaderPasses, ReadingPass};
 use crate::use_cases::report_pr_state::ReportPrState;
 use crate::use_cases::review::ReportPr;
+use crate::use_cases::slots::SlotRunFinished;
 
 /// Refuses an outside forge's report to a project whose tracker reads its pull requests itself.
 ///
@@ -57,10 +86,14 @@ pub(crate) fn listing_source(repo: &TrackerRepo) -> String {
 pub(crate) struct Forge {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
+    ids: Arc<dyn IdGen>,
     notifier: Arc<dyn EventNotifier>,
+    hot_rules: Arc<HotRuleRegistry>,
     reads: Arc<dyn TrackerForge>,
     merges: ReportPr,
     states: ReportPrState,
+    footprints: RecordFootprint,
+    runs: SlotRunFinished,
 }
 
 impl ReadingPass for Forge {
@@ -70,9 +103,17 @@ impl ReadingPass for Forge {
 
     fn steps(&self, tracker: &TrackerSettings) -> Vec<Box<dyn PassStep + '_>> {
         let mut steps: Vec<Box<dyn PassStep + '_>> = Vec::new();
+        let statuses_written = Arc::new(AtomicUsize::new(0));
         for tracked in tracker.repos() {
             steps.push(Box::new(PullsStep::new(self, tracked.repo.clone())));
             steps.push(Box::new(ReviewsStep::new(self, tracked.repo.clone())));
+            steps.push(Box::new(StatusesStep::new(
+                self,
+                tracked.clone(),
+                statuses_written.clone(),
+            )));
+            steps.push(Box::new(FootprintsStep::new(self, tracked.clone())));
+            steps.push(Box::new(HoldsStep::new(self, tracked.repo.clone())));
         }
         steps
     }
@@ -92,10 +133,14 @@ impl TrackerForgePass {
             forge: deps.tracker_forge.clone().map(|reads| Forge {
                 store: deps.store.clone(),
                 clock: deps.clock.clone(),
+                ids: deps.ids.clone(),
                 notifier: deps.notifier.clone(),
+                hot_rules: deps.hot_rules.clone(),
                 reads,
                 merges: ReportPr::new(deps),
                 states: ReportPrState::new(deps),
+                footprints: RecordFootprint::new(deps),
+                runs: SlotRunFinished::new(deps),
             }),
         }
     }

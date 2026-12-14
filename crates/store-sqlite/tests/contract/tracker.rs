@@ -1,11 +1,18 @@
 //! The contract of what the store keeps for the outside tracker: the actions waiting to be done
 //! there, each token's allowance and the writes made under it, the row yw last wrote for each
-//! item, and where a reading of the tracker left off.
+//! item, and where a reading of the tracker left off; and what the forge keeps: the pull requests
+//! it read, the commit statuses it wrote, the tag of each branch's last comparison, each
+//! repository's default branch and the commits holds name.
 
 use super::*;
 
-use yw_app::ports::{Etag, ForgePull, SeenPull};
+use yw_app::ports::{
+    ComparedBranch, DefaultBranch, Etag, ForgePull, ResolvedCommit, SeenPull, WrittenStatus,
+};
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::ActionId;
+use yw_domain::pr_status::{PrState, StatusContext};
+use yw_domain::tracker::CommitStatus;
 use yw_domain::tracker::{
     Action, ActionOn, ActionPayload, ActionState, ActionTarget, BoardFieldName, Close, CloseReason,
     ColumnName, Comment, CommentBody, CommentKey, CommentMarker, CreateIssue, IssueBody,
@@ -24,6 +31,10 @@ contract!(
     a_cursor_is_kept_per_source_and_replaced,
     an_action_on_a_pull_request_is_found_by_its_key_and_a_second_of_that_key_is_refused,
     a_pull_request_seen_is_kept_whole_and_the_open_ones_of_a_repository_are_listed,
+    a_status_written_is_kept_per_commit_and_context_replaced_forgotten_and_listed_from_an_instant,
+    every_status_on_a_commit_is_forgotten_at_once_and_counted,
+    a_comparisons_tag_is_kept_per_base_and_branch_and_the_branches_no_longer_measured_forgotten,
+    a_default_branch_and_a_commit_a_hold_names_are_kept_per_project_and_replaced,
 );
 
 fn create() -> ActionPayload {
@@ -272,6 +283,7 @@ async fn writes_are_counted_per_member_from_an_instant_and_the_old_ones_pruned(
         (A, ALICE, 20),
         (A, ALICE, 30),
         (A, BOB, 30),
+        (B, DAVE, 10),
         (B, DAVE, 30),
     ] {
         tx.record_tracker_write(project, member, at(written))
@@ -283,11 +295,15 @@ async fn writes_are_counted_per_member_from_an_instant_and_the_old_ones_pruned(
     let mut tx = store.begin().await.unwrap();
     assert_eq!(tx.tracker_writes_since(A, ALICE, at(20)).await.unwrap(), 3);
     assert_eq!(tx.tracker_writes_since(A, BOB, at(0)).await.unwrap(), 1);
-    assert_eq!(tx.prune_tracker_writes(at(20)).await.unwrap(), 1);
+    assert_eq!(tx.prune_tracker_writes(A, at(20)).await.unwrap(), 1);
     tx.commit().await.unwrap();
     let mut tx = store.read().await.unwrap();
     assert_eq!(tx.tracker_writes_since(A, ALICE, at(0)).await.unwrap(), 3);
-    assert_eq!(tx.tracker_writes_since(B, DAVE, at(0)).await.unwrap(), 1);
+    assert_eq!(
+        tx.tracker_writes_since(B, DAVE, at(0)).await.unwrap(),
+        2,
+        "another project's writes are its own retention's"
+    );
 }
 
 fn written(column: Option<&str>, value: Option<&str>, at_: i64, adopted: bool) -> WrittenRow {
@@ -435,6 +451,7 @@ fn seen(number: u64, end: Option<PullEnd>, repo: &str) -> SeenPull {
             updated_at: at(40),
             author: Some(ExternalLogin::parse("bob-gh").unwrap()),
             head_ref: "bob/42-refunds".to_owned(),
+            head_sha: CommitSha::parse(&format!("{number:040x}")).unwrap(),
             head_repo: Some(TrackerRepo::parse(repo).unwrap()),
             base_ref: "main".to_owned(),
         },
@@ -491,4 +508,270 @@ async fn a_pull_request_seen_is_kept_whole_and_the_open_ones_of_a_repository_are
             .unwrap(),
         Some(merged)
     );
+}
+
+fn sha(text: &str) -> CommitSha {
+    CommitSha::parse(text).unwrap()
+}
+
+fn written_status(
+    repo: &str,
+    commit: &str,
+    context: &str,
+    state: PrState,
+    second: i64,
+) -> WrittenStatus {
+    WrittenStatus {
+        repo: TrackerRepo::parse(repo).unwrap(),
+        sha: sha(commit),
+        status: CommitStatus {
+            state,
+            description: format!("{state:?} at {second}"),
+            context: StatusContext::parse(context).unwrap(),
+        },
+        written_at: at(second),
+    }
+}
+
+async fn a_status_written_is_kept_per_commit_and_context_replaced_forgotten_and_listed_from_an_instant(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let first = written_status("acme/widgets", "aaaa1111", "dibs", PrState::Success, 10);
+    let other_context = written_status("acme/widgets", "aaaa1111", "deploy", PrState::Failure, 20);
+    let replaced = written_status("acme/widgets", "aaaa1111", "dibs", PrState::Failure, 30);
+    let mut tx = store.begin().await.unwrap();
+    for written in [
+        &first,
+        &other_context,
+        &written_status("acme/widgets", "bbbb2222", "dibs", PrState::Success, 15),
+        &written_status("acme/gadgets", "aaaa1111", "dibs", PrState::Success, 15),
+    ] {
+        tx.put_forge_status(A, written).await.unwrap();
+    }
+    tx.put_forge_status(B, &first).await.unwrap();
+    tx.put_forge_status(A, &replaced).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let widgets = TrackerRepo::parse("acme/widgets").unwrap();
+    let mut tx = store.begin().await.unwrap();
+    assert_eq!(
+        tx.forge_statuses_on(A, &widgets, &sha("aaaa1111"))
+            .await
+            .unwrap(),
+        vec![other_context.status.clone(), replaced.status.clone()],
+        "one status per context, the last written, by context"
+    );
+    let since: Vec<i64> = tx
+        .forge_statuses_since(A, at(20))
+        .await
+        .unwrap()
+        .iter()
+        .map(|kept| (kept.written_at - at(0)).whole_seconds())
+        .collect();
+    assert_eq!(since, [20, 30], "oldest first, from the instant on");
+    tx.forget_forge_status(A, &widgets, &sha("aaaa1111"), &replaced.status.context)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = store.read().await.unwrap();
+    assert_eq!(
+        tx.forge_statuses_on(A, &widgets, &sha("aaaa1111"))
+            .await
+            .unwrap(),
+        vec![other_context.status.clone()]
+    );
+    assert_eq!(
+        tx.forge_statuses_on(B, &widgets, &sha("aaaa1111"))
+            .await
+            .unwrap(),
+        vec![first.status]
+    );
+}
+
+async fn every_status_on_a_commit_is_forgotten_at_once_and_counted(store: Arc<dyn Store>) {
+    seed(&store).await;
+    let mut tx = store.begin().await.unwrap();
+    for (project, written) in [
+        (
+            A,
+            written_status("acme/widgets", "aaaa1111", "dibs", PrState::Failure, 10),
+        ),
+        (
+            A,
+            written_status("acme/widgets", "aaaa1111", "deploy", PrState::Success, 11),
+        ),
+        (
+            A,
+            written_status("acme/widgets", "bbbb2222", "dibs", PrState::Success, 12),
+        ),
+        (
+            A,
+            written_status("acme/gadgets", "aaaa1111", "dibs", PrState::Success, 13),
+        ),
+        (
+            B,
+            written_status("acme/widgets", "aaaa1111", "dibs", PrState::Success, 14),
+        ),
+    ] {
+        tx.put_forge_status(project, &written).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let widgets = TrackerRepo::parse("acme/widgets").unwrap();
+    let gadgets = TrackerRepo::parse("acme/gadgets").unwrap();
+    let mut tx = store.begin().await.unwrap();
+    assert_eq!(
+        tx.forget_forge_statuses_on(A, &widgets, &sha("aaaa1111"))
+            .await
+            .unwrap(),
+        2,
+        "every context on the commit"
+    );
+    tx.commit().await.unwrap();
+    let mut tx = store.read().await.unwrap();
+    assert!(
+        tx.forge_statuses_on(A, &widgets, &sha("aaaa1111"))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for (project, repo, commit) in [
+        (A, &widgets, "bbbb2222"),
+        (A, &gadgets, "aaaa1111"),
+        (B, &widgets, "aaaa1111"),
+    ] {
+        assert_eq!(
+            tx.forge_statuses_on(project, repo, &sha(commit))
+                .await
+                .unwrap()
+                .len(),
+            1,
+            "{project:?} {repo} {commit}"
+        );
+    }
+}
+
+fn compared(base: &str, branch: &str) -> ComparedBranch {
+    ComparedBranch {
+        base: BranchName::parse(base).unwrap(),
+        branch: BranchName::parse(branch).unwrap(),
+    }
+}
+
+async fn a_comparisons_tag_is_kept_per_base_and_branch_and_the_branches_no_longer_measured_forgotten(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let widgets = TrackerRepo::parse("acme/widgets").unwrap();
+    let gadgets = TrackerRepo::parse("acme/gadgets").unwrap();
+    let tag = |text: &str| Etag::parse(text).unwrap();
+    let mut tx = store.begin().await.unwrap();
+    tx.put_forge_comparison(A, &widgets, &compared("main", "bob/1"), &tag("W/\"1\""))
+        .await
+        .unwrap();
+    tx.put_forge_comparison(A, &widgets, &compared("main", "bob/1"), &tag("W/\"2\""))
+        .await
+        .unwrap();
+    tx.put_forge_comparison(A, &widgets, &compared("release", "bob/1"), &tag("W/\"3\""))
+        .await
+        .unwrap();
+    tx.put_forge_comparison(A, &widgets, &compared("main", "alice/2"), &tag("W/\"4\""))
+        .await
+        .unwrap();
+    tx.put_forge_comparison(A, &gadgets, &compared("main", "alice/2"), &tag("W/\"5\""))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = store.begin().await.unwrap();
+    assert_eq!(
+        tx.forge_comparison(A, &widgets, &compared("main", "bob/1"))
+            .await
+            .unwrap(),
+        Some(tag("W/\"2\""))
+    );
+    assert_eq!(
+        tx.forge_comparison(B, &widgets, &compared("main", "bob/1"))
+            .await
+            .unwrap(),
+        None
+    );
+    tx.forget_forge_comparisons_except(A, &widgets, &[compared("main", "bob/1")])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = store.read().await.unwrap();
+    assert_eq!(
+        tx.forge_comparison(A, &widgets, &compared("main", "bob/1"))
+            .await
+            .unwrap(),
+        Some(tag("W/\"2\""))
+    );
+    for (repo, gone) in [
+        (&widgets, compared("release", "bob/1")),
+        (&widgets, compared("main", "alice/2")),
+    ] {
+        assert_eq!(
+            tx.forge_comparison(A, repo, &gone).await.unwrap(),
+            None,
+            "{gone:?}"
+        );
+    }
+    assert_eq!(
+        tx.forge_comparison(A, &gadgets, &compared("main", "alice/2"))
+            .await
+            .unwrap(),
+        Some(tag("W/\"5\"")),
+        "another repository's are kept"
+    );
+}
+
+async fn a_default_branch_and_a_commit_a_hold_names_are_kept_per_project_and_replaced(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let widgets = TrackerRepo::parse("acme/widgets").unwrap();
+    let main = DefaultBranch {
+        name: BranchName::parse("main").unwrap(),
+        etag: Some(Etag::parse("W/\"1\"").unwrap()),
+    };
+    let trunk = DefaultBranch {
+        name: BranchName::parse("trunk").unwrap(),
+        etag: None,
+    };
+    let resolved = ResolvedCommit {
+        repo: widgets.clone(),
+        sha: sha("abc1234000000000000000000000000000000000"),
+    };
+    let mut tx = store.begin().await.unwrap();
+    tx.put_forge_default_branch(A, &widgets, &main)
+        .await
+        .unwrap();
+    tx.put_forge_default_branch(B, &widgets, &main)
+        .await
+        .unwrap();
+    tx.put_forge_default_branch(A, &widgets, &trunk)
+        .await
+        .unwrap();
+    tx.put_forge_commit(A, &sha("abc1234"), &resolved)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = store.read().await.unwrap();
+    assert_eq!(
+        tx.forge_default_branch(A, &widgets).await.unwrap(),
+        Some(trunk)
+    );
+    assert_eq!(
+        tx.forge_default_branch(B, &widgets).await.unwrap(),
+        Some(main)
+    );
+    assert_eq!(
+        tx.forge_commit(A, &sha("abc1234")).await.unwrap(),
+        Some(resolved)
+    );
+    assert_eq!(tx.forge_commit(B, &sha("abc1234")).await.unwrap(), None);
+    assert_eq!(tx.forge_commit(A, &sha("abc12345")).await.unwrap(), None);
 }

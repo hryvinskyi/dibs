@@ -7,9 +7,10 @@ use time::OffsetDateTime;
 
 use crate::area::QualifiedArea;
 use crate::claim::Claim;
+use crate::commit::CommitSha;
 use crate::ids::{ItemId, MemberId};
 use crate::paths::{RelPath, RepoPath};
-use crate::radar::{BranchName, CommitSha};
+use crate::radar::BranchName;
 use crate::repo::RepoId;
 use crate::settings::ProjectSettings;
 

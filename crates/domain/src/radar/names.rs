@@ -1,5 +1,4 @@
-//! The names the radar reads from a checkout and a forge: a branch, and the commit a branch's
-//! changes are measured from.
+//! The name the radar reads from a checkout and a forge: a branch.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -64,37 +63,6 @@ impl BranchName {
 
 string_value!(BranchName, BranchNameError);
 
-/// A commit, by its hexadecimal name: 4 to 64 hexadecimal digits, kept in lowercase, so an
-/// abbreviated name and the full one of a SHA-1 or a SHA-256 repository are both accepted.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct CommitSha(String);
-
-/// Why a text is not a commit name.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum CommitShaError {
-    /// The text is not 4 to 64 hexadecimal digits.
-    #[error("a commit is named by 4 to 64 hexadecimal digits")]
-    Malformed,
-}
-
-impl CommitSha {
-    /// Parses a commit name, trimming whitespace at both ends and lowercasing it.
-    ///
-    /// # Errors
-    /// [`CommitShaError::Malformed`] when the text is not 4 to 64 hexadecimal digits.
-    pub fn parse(value: &str) -> Result<Self, CommitShaError> {
-        let value = value.trim();
-        if (4..=64).contains(&value.len()) && value.chars().all(|c| c.is_ascii_hexdigit()) {
-            Ok(Self(value.to_ascii_lowercase()))
-        } else {
-            Err(CommitShaError::Malformed)
-        }
-    }
-}
-
-string_value!(CommitSha, CommitShaError);
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,14 +112,5 @@ mod tests {
             BranchName::parse(&"b".repeat(255)).unwrap().as_str().len(),
             255
         );
-    }
-
-    #[test]
-    fn a_commit_is_four_to_sixty_four_hex_digits_kept_in_lowercase() {
-        assert_eq!(CommitSha::parse(" ABCD12 ").unwrap().as_str(), "abcd12");
-        assert!(CommitSha::parse(&"f".repeat(64)).is_ok());
-        for bad in ["", "abc", "abcg", &"f".repeat(65), "ab cd"] {
-            assert!(CommitSha::parse(bad).is_err(), "{bad:?}");
-        }
     }
 }

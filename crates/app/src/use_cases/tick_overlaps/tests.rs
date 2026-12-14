@@ -6,6 +6,7 @@
 
 use time::Duration;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::escalation::EscalationSubject;
 use yw_domain::event::{EventKind, OverlapOrdered};
 use yw_domain::ids::{ItemId, ThreadId};
@@ -13,9 +14,7 @@ use yw_domain::item::Priority;
 use yw_domain::member::Role;
 use yw_domain::message::Importance;
 use yw_domain::paths::RelPath;
-use yw_domain::radar::{
-    BranchName, CommitSha, FootprintBase, OrderRule, Overlap, OverlapKind, OverlapOrder,
-};
+use yw_domain::radar::{BranchName, FootprintBase, OrderRule, Overlap, OverlapKind, OverlapOrder};
 use yw_domain::review::PrRef;
 
 use super::*;

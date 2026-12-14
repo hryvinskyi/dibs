@@ -18,6 +18,7 @@ use yw_client::api::{
     TrackerAction, TrackerCommentRequest, TrackerPassStop, TrackerSecret, TrackerStatus,
     TrackerTokenLine, TrackerTokenStatus,
 };
+use yw_domain::tracker::MOST_WRITES_AN_HOUR;
 
 use super::secret_input::{Prompts, StandardInput, read_secret};
 use crate::cli::{TrackerCommand, TrackerCommentArgs, TrackerTokenCommand};
@@ -333,6 +334,26 @@ pub fn writes_text(status: &TrackerStatus) -> String {
                 "The {pass} pass has read the pull requests of {repo} changed up to {at}."
             ));
         }
+    }
+    for written in &status.writes {
+        lines.push(format!(
+            "{}'s token wrote to GitHub {} times in the last hour, of the {MOST_WRITES_AN_HOUR} it may.",
+            written.member, written.last_hour
+        ));
+    }
+    if !status.statuses.is_empty() {
+        lines.push("Commit statuses written in the last hour:".to_owned());
+        lines.extend(status.statuses.iter().map(|written| {
+            let short: String = written.sha.chars().take(7).collect();
+            format!(
+                "  {}@{short} ({}): {}, \"{}\", at {}",
+                written.repo,
+                written.context,
+                written.state,
+                written.description,
+                written.written_at
+            )
+        }));
     }
     if !status.needs_attention.is_empty() {
         lines.push("Needs a person (yw tracker retry <id> or yw tracker cancel <id>):".to_owned());

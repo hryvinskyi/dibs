@@ -11,7 +11,7 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
 use yw_domain::item::ItemStatus;
 use yw_domain::paths::RelPath;
-use yw_domain::pr_status::{PrState, pr_status};
+use yw_domain::pr_status::{PrState, StatusContext, pr_status};
 use yw_domain::radar::{BranchName, BranchSource};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::review::{
@@ -657,7 +657,7 @@ pub struct PrStatusView {
     /// Whether the project wants the repository's pull requests to get a status at all.
     pub enabled: bool,
     /// The name the status is filed under.
-    pub context: String,
+    pub context: StatusContext,
     /// Failure while a held slot freezes the base branch, success otherwise.
     pub state: PrState,
     /// The description shown with it.
@@ -716,27 +716,42 @@ impl ReadPrStatus {
         let mut scene = Scene::load(&mut work, &self.hot_rules, now).await?;
         outside_forge_refused(&scene.settings)?;
         scene.save(&mut work, &*self.ids, now).await?;
+        let view = Self::view(&mut work, &scene, &query.repo, &query.base).await?;
+        work.commit(&*self.notifier).await?;
+        Ok(view)
+    }
+
+    /// The status of the pull requests of `repo` (its id or its remote's path) into `base`, as
+    /// `scene` stands, read in `work`.
+    ///
+    /// # Errors
+    /// [`AppError::NotFound`] for a repository the project does not list or a base that is no
+    /// branch; [`AppError::Store`] when the store fails.
+    pub(crate) async fn view(
+        work: &mut Work,
+        scene: &Scene,
+        repo: &str,
+        base: &str,
+    ) -> Result<PrStatusView, AppError> {
         let repo = scene
             .settings
-            .repo_named(&query.repo)
-            .ok_or_else(|| AppError::NotFound(Missing::Repository(query.repo.clone())))?;
+            .repo_named(repo)
+            .ok_or_else(|| AppError::NotFound(Missing::Repository(repo.to_owned())))?;
         let base = repo
-            .branch(&query.base)
-            .ok_or_else(|| AppError::NotFound(Missing::Branch(query.base.clone())))?;
+            .branch(base)
+            .ok_or_else(|| AppError::NotFound(Missing::Branch(base.to_owned())))?;
         let settings = repo.pr_status.clone();
         let status = pr_status(&base, scene.catalog(), &scene.board);
         let holder = match &status.freeze {
-            Some(freeze) => Some(Names::load(&mut work).await?.handle(freeze.holder)?),
+            Some(freeze) => Some(Names::load(work).await?.handle(freeze.holder)?),
             None => None,
         };
-        let view = PrStatusView {
+        Ok(PrStatusView {
             enabled: settings.enabled,
-            context: settings.context.to_string(),
+            context: settings.context,
             state: status.state,
             description: status.description(settings.describe_holder, holder.as_ref()),
-        };
-        work.commit(&*self.notifier).await?;
-        Ok(view)
+        })
     }
 }
 

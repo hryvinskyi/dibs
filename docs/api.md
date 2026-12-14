@@ -882,7 +882,11 @@ second issue and posts no second comment.
   "needs_attention": [
     { "id": 17, "kind": "set_fields", "state": "blocked", "item": { "id": 12, "ref": "gh:acme/widgets#3" },
       "author": "bob", "attempts": 1, "reason": "…", "updated_at": "…" }
-  ] } }
+  ],
+  "writes": [ { "member": "alice", "last_hour": 12 } ],
+  "statuses": [ { "repo": "acme/widgets", "sha": "9f2c…", "context": "dibs", "state": "failure",
+                  "description": "A freezing action is in progress until 10:30 UTC.",
+                  "written_at": "2026-03-02T10:13:00Z" } ] } }
 ```
 
 `actions` counts every state, zero included; `paused` lists the tokens resting while GitHub's allowance for them
@@ -894,8 +898,10 @@ step the next pass starts from in `resumes_at`. `unread` names the steps of the 
 the forge, says by repository the newest change of a pull request it has read. A write on a pull request no item names
 (a comment filed with `POST /v1/tracker/comments`) has `item` `null` and `target` `{ "repo", "number" }`; an item's
 write has `target` `null`. `needs_attention` lists the
-`blocked` and `failed` writes, in the order queued. `tracker_off` (`409`) refuses it in a project that writes to no
-tracker. An admin acts on such a write with `POST /v1/admin/tracker/actions/{id}/retry` or `…/cancel` (see
+`blocked` and `failed` writes, in the order queued. `writes` lists each member whose token wrote to GitHub in the last
+hour, by handle, with how many writes it made, whatever made them; a token writes at most 400 an hour. `statuses`
+lists the commit statuses the forge wrote in the last hour and still stands behind, oldest first. `tracker_off`
+(`409`) refuses it in a project that writes to no tracker. An admin acts on such a write with `POST /v1/admin/tracker/actions/{id}/retry` or `…/cancel` (see
 [Admin routes](#admin-routes)).
 
 ### Comments on pull requests
@@ -1968,7 +1974,7 @@ payload to handles. An event carries ids and handles, never a subject or the tex
 | `wide_granted_by_ack` | `grant`, `item`, `area`, `by` (the holder who acknowledged, or on whose behalf yw did), `to` (the wide claim's member), `decided` (`holder`, or why yw acknowledged on the holder's behalf: `untouched`, `in_review`, `idle`, `waited`; absent from an event stored before, which was the holder's) |
 | `escalated` | `subject` (`{"item": id}`, `{"slot": name}` or `{"thread": id}`), `by` (the member who escalated; for one yw raised on its own, the member it is recorded for), `by_dibs` (`true` when yw raised it on its own, nobody having asked; absent from an event stored before, which was asked for) |
 | `member_removed` | `member`, `by` (the admin; `null` for the operator) |
-| `pruned` | `counts`: `{ threads, messages, events }` |
+| `pruned` | `counts`: `{ threads, messages, events, tracker_writes, forge_statuses }` (the last two 0 in an event logged by an earlier release) |
 | `thread_deleted` | `thread`, `by` (the admin; `null` for the operator) |
 | `review_started` | `item`, `member`, `prs` (every pull request the claim records now) |
 | `pr_merged`, `pr_closed`, `pr_dropped` | `item`, `member`, `pr` (`pr_dropped`: its holder removed it) |

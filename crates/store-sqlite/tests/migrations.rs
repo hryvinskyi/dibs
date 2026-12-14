@@ -2492,4 +2492,49 @@ mod migrations {
             "the rebuilt table keeps its indexes"
         );
     }
+
+    #[tokio::test]
+    async fn forge_writes_read_the_pull_requests_again_from_a_first_listing_and_keep_every_other_cursor()
+     {
+        use yw_domain::tracker::{IssueNumber, TrackerRepo};
+
+        let rows = format!(
+            "{}\n\
+             INSERT INTO tracker_forge_pulls (project_id, repo, number, end_state, merged_at, \
+             updated_at, author, head_ref, head_repo, base_ref, etag, reported, mergeable_told) \
+             VALUES (1, 'acme/widgets', 9, NULL, NULL, 10, 'bob-gh', 'bob/9', 'acme/widgets', \
+             'main', 'W/\"1\"', NULL, 1);\n\
+             INSERT INTO tracker_cursors (project_id, source, cursor, updated_at) \
+             VALUES (1, 'pulls acme/widgets', '10 W/\"2\"', 10);\n\
+             INSERT INTO tracker_cursors (project_id, source, cursor, updated_at) \
+             VALUES (1, 'issues acme/widgets', '10', 10);",
+            items_at_first_schema(&["gh:acme/widgets#1"])
+        );
+        let (_dir, path) = database_at(26, &rows).await;
+        let store = open(&path).await.unwrap();
+        let project = ProjectId(1);
+        let widgets = TrackerRepo::parse("acme/widgets").unwrap();
+        let mut tx = store.read().await.unwrap();
+        assert_eq!(
+            tx.forge_pull(project, &widgets, IssueNumber::new(9).unwrap())
+                .await
+                .unwrap(),
+            None,
+            "a pull request kept without its head is read again"
+        );
+        assert_eq!(
+            tx.tracker_cursor(project, "pulls acme/widgets")
+                .await
+                .unwrap(),
+            None,
+            "the listing starts again as a first one"
+        );
+        assert_eq!(
+            tx.tracker_cursor(project, "issues acme/widgets")
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("10")
+        );
+    }
 }

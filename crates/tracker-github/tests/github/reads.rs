@@ -1,18 +1,16 @@
 //! The reads of the ingest and the forge: issues and comments since a time, pull requests among
 //! them marked as such; a read sent with the version tag it holds and answered unchanged; the
 //! allowance each answer reports; deployments and their statuses; whether one commit is in
-//! another; a merged pull request's merge commit; a comment on a pull request.
+//! another; a merged pull request's merge commit.
 
 use serde_json::json;
 use time::macros::datetime;
 
 use yw_app::ports::{
-    Conditional, DeploymentState, Etag, IssueListing, IssueState, ListedState, TrackerForge,
-    TrackerIngest,
+    Conditional, DeploymentState, Etag, IssueListing, IssueState, ListedState, TrackerIngest,
 };
-use yw_domain::ids::ItemId;
-use yw_domain::radar::CommitSha;
-use yw_domain::tracker::{CommentMarker, IssueNumber};
+use yw_domain::commit::CommitSha;
+use yw_domain::tracker::IssueNumber;
 use yw_fake_endpoints::HttpAnswer;
 
 use crate::support::{ALICE, GitHub, NOW, REPO, at, board, graph, login, repo, token};
@@ -304,26 +302,4 @@ async fn a_merged_pull_request_answers_its_merge_commit_and_an_unmerged_one_none
     );
     assert_eq!(open, None);
     assert_eq!(github.sent("GET", "/repos/acme/widgets/pulls/").len(), 2);
-}
-
-#[tokio::test]
-async fn a_comment_on_a_pull_request_carries_its_marker_and_is_found_by_it() {
-    let github = GitHub::new();
-    github.fake.open_pull_request(REPO, "bob", "Fix it");
-    let marker = CommentMarker::close(ItemId(4));
-    github
-        .tracker
-        .comment_on_pull_request(&token(ALICE), &at(1), "Merged into the release.", &marker)
-        .await
-        .unwrap();
-    let found = github
-        .tracker
-        .find_marked_pull_request_comment(&token(ALICE), &at(1), &marker)
-        .await;
-    assert_eq!(found, Ok(true));
-    let [comment] = github.fake.comments(REPO, 1).try_into().unwrap();
-    assert_eq!(
-        comment.body,
-        "Merged into the release.\n\n<!-- yw item 4 close -->"
-    );
 }

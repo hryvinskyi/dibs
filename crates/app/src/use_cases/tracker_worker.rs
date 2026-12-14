@@ -34,8 +34,8 @@ use yw_domain::item::ItemState;
 use yw_domain::member::ExternalLogin;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::tracker::{
-    Action, ActionKind, ActionState, MOST_ACTIONS_A_PASS, MOST_WRITES_AN_HOUR, PASS_HOLD,
-    TokenAllowance, TrackerPass, WRITE_SPACING, Waiting, WrittenRow, blockers, take_turns,
+    Action, ActionKind, ActionState, LEDGER_WINDOW, MOST_ACTIONS_A_PASS, PASS_HOLD, TokenAllowance,
+    TrackerPass, WRITE_SPACING, Waiting, WrittenRow, blockers, take_turns, writes_left,
 };
 
 use self::calls::{CallFor, Landed, call_of};
@@ -52,9 +52,6 @@ use crate::work::Work;
 /// How long a member's request waits at most for the tracker; an intent older than this was left
 /// by a request that stopped.
 const HELD_LONGEST: Duration = Duration::minutes(1);
-
-/// The window the write ledger counts a token's writes over.
-const LEDGER_WINDOW: Duration = Duration::hours(1);
 
 /// Why a write is missed whose answer never came.
 const NO_ANSWER: &str = "the tracker did not answer in time";
@@ -104,7 +101,7 @@ impl TokenState {
             || self.token.is_none()
             || self.allowance.paused_at(now).is_some()
             || self.allowance.graphql_low(now)
-            || self.writes >= u64::from(MOST_WRITES_AN_HOUR)
+            || writes_left(self.writes) == 0
     }
 }
 

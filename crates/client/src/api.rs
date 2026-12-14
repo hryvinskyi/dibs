@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use yw_domain::area::QualifiedArea;
+use yw_domain::commit::CommitSha;
 use yw_domain::escalation::{EscalationReason, EscalationSubject};
 use yw_domain::event::EventKind;
 use yw_domain::grant::GrantDecision;
@@ -30,7 +31,7 @@ use yw_domain::report::{Feedback, FeedbackReason, MachineId, RefusalId, ReportDa
 use yw_domain::review::PrRef;
 use yw_domain::session::{AgentLabel, CheckoutToken, HostName};
 use yw_domain::settings::{ProjectSettings, SettingsDocument, SettingsError};
-use yw_domain::slot::{CommitSha, SlotName};
+use yw_domain::slot::SlotName;
 use yw_domain::worktree::{PoolId, WorktreeName};
 
 use crate::token::Token;
@@ -49,10 +50,10 @@ pub use slots::{
     TakeOverSlotRequest, TakeSlotRequest, Took,
 };
 pub use tracker::{
-    PausedToken, TrackerAction, TrackerActionAnswer, TrackerActionItem, TrackerActionTarget,
-    TrackerCommentRequest, TrackerPass, TrackerPassStop, TrackerSecret, TrackerStatus,
-    TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokenLine,
-    TrackerTokenStatus, TrackerTokens,
+    PausedToken, TokenWrites, TrackerAction, TrackerActionAnswer, TrackerActionItem,
+    TrackerActionTarget, TrackerCommentRequest, TrackerPass, TrackerPassStop, TrackerSecret,
+    TrackerStatus, TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokenLine,
+    TrackerTokenStatus, TrackerTokens, WrittenStatus,
 };
 pub use worktrees::{
     BeatWorktreesRequest, BeatenWorktree, BoardWorktreeHold, ForceReleaseWorktreeRequest,

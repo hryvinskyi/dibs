@@ -9,9 +9,9 @@ use time::OffsetDateTime;
 use yw_app::ports::{
     DeploymentProgress, Etag, MergedPull, SeenDeployment, StoreResult, TrackerIngestRows,
 };
+use yw_domain::commit::CommitSha;
 use yw_domain::ids::{ItemId, ProjectId};
 use yw_domain::item::Environment;
-use yw_domain::radar::CommitSha;
 use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
 use crate::SqliteTx;

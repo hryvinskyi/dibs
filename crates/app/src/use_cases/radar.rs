@@ -129,8 +129,6 @@ impl RecordFootprint {
         input: FootprintInput,
     ) -> Result<FootprintRecorded, AppError> {
         actor.require_import()?;
-        let now = self.clock.now();
-        let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
         let settings = work.project_settings(&self.hot_rules).await?;
         outside_forge_refused(&settings)?;
@@ -146,6 +144,24 @@ impl RecordFootprint {
             paths: input.paths,
             truncated: input.truncated,
         };
+        let recorded = self.apply(&mut work, &settings, &report).await?;
+        work.commit(&*self.notifier).await?;
+        Ok(recorded)
+    }
+
+    /// Records `report` in `work`, over a project whose settings are `settings`, leaving the
+    /// commit to the caller.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn apply(
+        &self,
+        work: &mut Work,
+        settings: &ProjectSettings,
+        report: &FootprintReport,
+    ) -> Result<FootprintRecorded, AppError> {
+        let now = self.clock.now();
+        let project = work.project_id();
         let claim = work.claim(project, report.item).await?;
         let current = work.footprint(project, report.item, &report.repo).await?;
         let outcome = decide_footprint(
@@ -153,19 +169,13 @@ impl RecordFootprint {
             current
                 .as_ref()
                 .map(|(footprint, paths)| (footprint, paths)),
-            &report,
-            &settings,
+            report,
+            settings,
             now,
         );
         let (footprint, member) = match outcome {
-            FootprintOutcome::NotStored(why) => {
-                work.commit_quietly().await?;
-                return Ok(FootprintRecorded::NotStored(why));
-            }
-            FootprintOutcome::Unchanged => {
-                work.commit_quietly().await?;
-                return Ok(FootprintRecorded::Stored { changed: false });
-            }
+            FootprintOutcome::NotStored(why) => return Ok(FootprintRecorded::NotStored(why)),
+            FootprintOutcome::Unchanged => return Ok(FootprintRecorded::Stored { changed: false }),
             FootprintOutcome::Replaced { footprint, member } => (footprint, member),
         };
         work.save_footprint(project, &footprint, &report.paths)
@@ -189,12 +199,11 @@ impl RecordFootprint {
         let radar = Radar {
             ids: &*self.ids,
             schemes: &self.ref_schemes,
-            settings: &settings,
+            settings,
             now,
         };
-        radar.catch_up(&mut work, &footprint).await?;
-        radar.refresh_item(&mut work, footprint.item).await?;
-        work.commit(&*self.notifier).await?;
+        radar.catch_up(work, &footprint).await?;
+        radar.refresh_item(work, footprint.item).await?;
         Ok(FootprintRecorded::Stored { changed: true })
     }
 }

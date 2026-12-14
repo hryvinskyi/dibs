@@ -21,6 +21,7 @@ mod work_items {
         UseCases,
     };
     use yw_app::{Actor, AppError, Dependencies};
+    use yw_domain::commit::CommitSha;
     use yw_domain::event::{EventKind, HoldLifted, ItemChanged, ItemDropped, StageChanged};
     use yw_domain::handle::Handle;
     use yw_domain::ids::{EventId, ItemId, ProjectId, SessionId};
@@ -37,7 +38,6 @@ mod work_items {
     use yw_domain::review::PrRef;
     use yw_domain::session::{AgentLabel, HostName};
     use yw_domain::settings::SettingsDocument;
-    use yw_domain::slot::CommitSha;
     use yw_store_sqlite::SqliteStore;
 
     /// A project on a fresh database file: alice its admin, bob a member, a bot that imports and

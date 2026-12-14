@@ -16,7 +16,9 @@ use std::io;
 use std::net::{SocketAddr, TcpListener};
 use std::sync::{Mutex, MutexGuard};
 
-pub use github::{BoardWrite, FakeGitHub, GitHubBoardRow, GitHubComment, GitHubIssue};
+pub use github::{
+    BoardWrite, FakeGitHub, GitHubBoardRow, GitHubComment, GitHubIssue, GitHubStatus,
+};
 pub use http::{FakeHttp, HttpAnswer, HttpRequest, Responder};
 pub use smtp::{FakeSmtp, Mail, SmtpCommand};
 

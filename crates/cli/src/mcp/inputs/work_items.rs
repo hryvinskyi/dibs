@@ -7,9 +7,9 @@ use rmcp::schemars::{self, JsonSchema};
 use serde::Deserialize;
 
 use yw_client::api::{EditRequest, PageRequest};
+use yw_domain::commit::CommitSha;
 use yw_domain::item::{Environment, ItemKey, LinkKind, Priority, Reaches, Severity, Stage, Title};
 use yw_domain::repo::RepoId;
-use yw_domain::slot::CommitSha;
 
 use super::{ItemKeyInput, invalid};
 use crate::failure::Failure;

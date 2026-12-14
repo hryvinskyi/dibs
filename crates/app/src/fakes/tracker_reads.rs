@@ -11,15 +11,16 @@ use std::sync::{Mutex, PoisonError};
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::member::ExternalLogin;
-use yw_domain::radar::CommitSha;
+use yw_domain::radar::BranchName;
 use yw_domain::settings::Board;
-use yw_domain::tracker::{CommentMarker, TrackerRepo};
+use yw_domain::tracker::{CommitStatus, TrackerRepo, WorkflowRun};
 
 use crate::ports::{
-    Allowance, BoardRow, Conditional, ConditionalRead, Deployment, DeploymentStatus, Etag,
-    ForgePull, IssueAt, IssueListing, IssueState, ListedState, MOST_PULL_FILES, PullRead, Read,
-    TrackedComment, TrackedIssue, TrackerError, TrackerForge, TrackerIngest,
+    Allowance, BoardRow, BranchMeasure, Conditional, ConditionalRead, Deployment, DeploymentStatus,
+    Etag, ForgePull, IssueAt, IssueListing, IssueState, ListedState, MOST_PULL_FILES, MOST_RUNS,
+    PullRead, Read, TrackedComment, TrackedIssue, TrackerError, TrackerForge, TrackerIngest,
 };
 use crate::tracker_token::TrackerToken;
 
@@ -338,19 +339,25 @@ impl TrackerIngest for FakeIngest {
     }
 }
 
+/// A branch the forge's stand-in measures.
+type Measured = (TrackerRepo, BranchName, BranchName, BranchMeasure);
+
 /// What the forge's stand-in holds.
 #[derive(Debug, Default)]
 struct ForgeState {
-    comments: Vec<(IssueAt, String)>,
     pulls: Vec<PullRead>,
     files: Vec<(IssueAt, Vec<String>)>,
+    measures: Vec<Measured>,
+    commits: Vec<(TrackerRepo, CommitSha)>,
+    runs: Vec<(TrackerRepo, WorkflowRun)>,
+    statuses: Vec<(TrackerRepo, CommitSha, CommitStatus)>,
     failures: VecDeque<TrackerError>,
     calls: Vec<ReadCall>,
 }
 
-/// The stand-in for what the forge reads and writes. A comment it is asked to post is kept, its
-/// marker at its end, and found again by that marker. Pull requests and their files are answered
-/// as the test put them, never unchanged.
+/// The stand-in for what the forge reads and writes. Pull requests, their files, branches'
+/// measures, commits and workflow runs are answered as the test put them, never unchanged; every
+/// repository's default branch is `main`; a status it is asked to write is kept.
 #[derive(Debug, Default)]
 pub struct FakeForge {
     state: Mutex<ForgeState>,
@@ -382,14 +389,38 @@ impl FakeForge {
         state.files.push((pull.clone(), files));
     }
 
-    /// The comments posted on `pull`, oldest first, each with its marker.
-    pub fn comments_on(&self, pull: &IssueAt) -> Vec<String> {
-        self.lock()
-            .comments
-            .iter()
-            .filter(|(held, _)| held == pull)
-            .map(|(_, body)| body.clone())
-            .collect()
+    /// Keeps `measure` as what `branch` of `repo` changes against `base`.
+    pub fn put_measure(
+        &self,
+        repo: &TrackerRepo,
+        base: &BranchName,
+        branch: &BranchName,
+        measure: BranchMeasure,
+    ) {
+        let mut state = self.lock();
+        state
+            .measures
+            .retain(|(r, b, n, _)| (r, b, n) != (repo, base, branch));
+        state
+            .measures
+            .push((repo.clone(), base.clone(), branch.clone(), measure));
+    }
+
+    /// Keeps `commit`, by its full name, as one `repo` holds.
+    pub fn put_commit(&self, repo: &TrackerRepo, commit: CommitSha) {
+        self.lock().commits.push((repo.clone(), commit));
+    }
+
+    /// Keeps `run` as one of `repo`'s, in place of the one of its id.
+    pub fn put_run(&self, repo: &TrackerRepo, run: WorkflowRun) {
+        let mut state = self.lock();
+        state.runs.retain(|(_, held)| held.id != run.id);
+        state.runs.push((repo.clone(), run));
+    }
+
+    /// The statuses written, oldest first, each with its repository and commit.
+    pub fn statuses(&self) -> Vec<(TrackerRepo, CommitSha, CommitStatus)> {
+        self.lock().statuses.clone()
     }
 
     /// Every call so far.
@@ -490,32 +521,86 @@ impl TrackerForge for FakeForge {
         Ok(answered(files))
     }
 
-    async fn comment_on_pull_request(
+    async fn default_branch(
         &self,
         token: &TrackerToken,
-        pull: &IssueAt,
-        body: &str,
-        marker: &CommentMarker,
-    ) -> Result<(), TrackerError> {
-        let what = format!("comment {}#{}", pull.repo, pull.number);
-        let mut state = self.record(token, what, None)?;
-        state
-            .comments
-            .push((pull.clone(), format!("{body}\n\n{}", marker.as_str())));
-        Ok(())
+        repo: &TrackerRepo,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<BranchName> {
+        drop(self.record(token, format!("default branch {repo}"), etag)?);
+        let main = BranchName::parse("main").map_err(|_| TrackerError::Transient {
+            reason: "no default branch".to_owned(),
+        })?;
+        Ok(answered(Conditional::Changed {
+            value: main,
+            etag: None,
+        }))
     }
 
-    async fn find_marked_pull_request_comment(
+    async fn compare(
         &self,
         token: &TrackerToken,
-        pull: &IssueAt,
-        marker: &CommentMarker,
-    ) -> Result<bool, TrackerError> {
-        let what = format!("find comment {}#{}", pull.repo, pull.number);
-        let state = self.record(token, what, None)?;
-        Ok(state
-            .comments
+        repo: &TrackerRepo,
+        base: &BranchName,
+        branch: &BranchName,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Option<BranchMeasure>> {
+        let held = self.record(token, format!("compare {repo} {base}...{branch}"), etag)?;
+        let measure = held
+            .measures
             .iter()
-            .any(|(held, body)| held == pull && body.contains(marker.as_str())))
+            .find(|(r, b, n, _)| (r, b, n) == (repo, base, branch))
+            .map(|(.., measure)| measure.clone());
+        Ok(answered(Conditional::Changed {
+            value: measure,
+            etag: None,
+        }))
+    }
+
+    async fn resolve_commit(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+    ) -> Result<Read<Option<CommitSha>>, TrackerError> {
+        let held = self.record(token, format!("commit {repo}@{commit}"), None)?;
+        let found = held
+            .commits
+            .iter()
+            .find(|(r, full)| r == repo && full.as_str().starts_with(commit.as_str()))
+            .map(|(_, full)| full.clone());
+        Ok(answered(found))
+    }
+
+    async fn workflow_runs(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+    ) -> Result<Read<Vec<WorkflowRun>>, TrackerError> {
+        let held = self.record(token, format!("runs {repo}@{commit}"), None)?;
+        let mut runs: Vec<WorkflowRun> = held
+            .runs
+            .iter()
+            .filter(|(r, run)| r == repo && run.head_sha == *commit)
+            .map(|(_, run)| run.clone())
+            .collect();
+        runs.sort_by_key(|run| std::cmp::Reverse((run.created_at, run.id)));
+        runs.truncate(MOST_RUNS);
+        Ok(answered(runs))
+    }
+
+    async fn write_status(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+        status: &CommitStatus,
+    ) -> Result<Read<()>, TrackerError> {
+        let mut state = self.record(token, format!("status {repo}@{commit}"), None)?;
+        state
+            .statuses
+            .push((repo.clone(), commit.clone(), status.clone()));
+        Ok(answered(()))
     }
 }

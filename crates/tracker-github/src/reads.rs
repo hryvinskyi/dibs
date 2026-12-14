@@ -1,10 +1,9 @@
 //! The reads of the ingest and the forge through GitHub's REST interface: a repository's issues
 //! and comments since a time, newest change first, with pull requests marked, since GitHub lists
 //! them among the issues; its deployments and their statuses; whether one commit is in another;
-//! a pull request's merge commit; a repository's pull requests by update, one pull request with
-//! whether it merges cleanly, and the files one changed; and comments on pull requests, which
-//! GitHub keeps as an issue's. A listing sent with a version tag that still holds is answered
-//! unchanged.
+//! a pull request's merge commit; and a repository's pull requests by update, one pull request
+//! with whether it merges cleanly, and the files one changed. A listing sent with a version tag
+//! that still holds is answered unchanged.
 
 use std::collections::BTreeSet;
 
@@ -12,15 +11,17 @@ use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_app::ports::{
-    BoardRow, Conditional, ConditionalRead, Deployment, DeploymentState, DeploymentStatus, Etag,
-    ForgePull, IssueAt, IssueListing, IssueState, ListedState, MOST_PULL_FILES, PullRead, Read,
-    TrackedComment, TrackedIssue, TrackerError, TrackerForge, TrackerIngest,
+    BoardRow, BranchMeasure, Conditional, ConditionalRead, Deployment, DeploymentState,
+    DeploymentStatus, Etag, ForgePull, IssueAt, IssueListing, IssueState, ListedState,
+    MOST_PULL_FILES, PullRead, Read, TrackedComment, TrackedIssue, TrackerError, TrackerForge,
+    TrackerIngest,
 };
 use yw_app::tracker_token::TrackerToken;
+use yw_domain::commit::CommitSha;
 use yw_domain::member::ExternalLogin;
-use yw_domain::radar::CommitSha;
+use yw_domain::radar::BranchName;
 use yw_domain::settings::Board;
-use yw_domain::tracker::{CommentMarker, IssueNumber, PullEnd, TrackerRepo};
+use yw_domain::tracker::{CommitStatus, IssueNumber, PullEnd, TrackerRepo, WorkflowRun};
 
 use crate::GitHubTracker;
 use crate::issues::PAGE;
@@ -122,6 +123,8 @@ fn pull_of(
         updated_at: time(&wire.updated_at)?,
         author: login(wire.user.as_ref()),
         head_ref: wire.head.name,
+        head_sha: CommitSha::parse(&wire.head.sha)
+            .map_err(|_| unexpected("a pull request's head"))?,
         head_repo: wire
             .head
             .repo
@@ -478,24 +481,51 @@ impl TrackerForge for GitHubTracker {
         })
     }
 
-    async fn comment_on_pull_request(
+    async fn default_branch(
         &self,
         token: &TrackerToken,
-        pull: &IssueAt,
-        body: &str,
-        marker: &CommentMarker,
-    ) -> Result<(), TrackerError> {
-        self.post_comment(token, pull, body, marker)
-            .await
-            .map(|_| ())
+        repo: &TrackerRepo,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<BranchName> {
+        self.read_default_branch(token, repo, etag).await
     }
 
-    async fn find_marked_pull_request_comment(
+    async fn compare(
         &self,
         token: &TrackerToken,
-        pull: &IssueAt,
-        marker: &CommentMarker,
-    ) -> Result<bool, TrackerError> {
-        self.has_marked_comment(token, pull, marker).await
+        repo: &TrackerRepo,
+        base: &BranchName,
+        branch: &BranchName,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Option<BranchMeasure>> {
+        self.read_comparison(token, repo, base, branch, etag).await
+    }
+
+    async fn resolve_commit(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+    ) -> Result<Read<Option<CommitSha>>, TrackerError> {
+        self.read_commit(token, repo, commit).await
+    }
+
+    async fn workflow_runs(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+    ) -> Result<Read<Vec<WorkflowRun>>, TrackerError> {
+        self.read_runs(token, repo, commit).await
+    }
+
+    async fn write_status(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+        status: &CommitStatus,
+    ) -> Result<Read<()>, TrackerError> {
+        self.post_status(token, repo, commit, status).await
     }
 }

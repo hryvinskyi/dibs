@@ -280,10 +280,14 @@ impl TrackerStateRows for MemoryTx {
         Ok(u64::try_from(count).unwrap_or(u64::MAX))
     }
 
-    async fn prune_tracker_writes(&mut self, before: OffsetDateTime) -> StoreResult<u64> {
+    async fn prune_tracker_writes(
+        &mut self,
+        project: ProjectId,
+        before: OffsetDateTime,
+    ) -> StoreResult<u64> {
         let writes = &mut self.work.outbox.writes;
         let kept = writes.len();
-        writes.retain(|(_, _, at)| *at >= before);
+        writes.retain(|(p, _, at)| *p != project || *at >= before);
         Ok(u64::try_from(kept - writes.len()).unwrap_or(u64::MAX))
     }
 

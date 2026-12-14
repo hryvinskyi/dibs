@@ -11,6 +11,7 @@
 
 mod board;
 mod classify;
+mod forge;
 mod identity;
 mod issues;
 mod reads;

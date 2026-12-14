@@ -129,8 +129,12 @@ pub trait TrackerStateRows: Send {
         member: MemberId,
         since: OffsetDateTime,
     ) -> StoreResult<u64>;
-    /// Forgets every write of every project made before `before`; how many were forgotten.
-    async fn prune_tracker_writes(&mut self, before: OffsetDateTime) -> StoreResult<u64>;
+    /// Forgets every write of the project made before `before`; how many were forgotten.
+    async fn prune_tracker_writes(
+        &mut self,
+        project: ProjectId,
+        before: OffsetDateTime,
+    ) -> StoreResult<u64>;
     /// The row last written for the item.
     async fn tracker_row(
         &mut self,

@@ -7,10 +7,10 @@ use time::OffsetDateTime;
 
 use super::error::ItemError;
 use super::values::{ChangeReason, Environment, HoldText};
+use crate::commit::CommitSha;
 use crate::ids::{HoldId, ItemId, MemberId};
 use crate::repo::RepoId;
 use crate::review::PrRef;
-use crate::slot::CommitSha;
 
 /// A point another item's work reaches that a hold waits for.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

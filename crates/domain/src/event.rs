@@ -1784,6 +1784,7 @@ mod tests {
                     threads: 2,
                     messages: 5,
                     events: 40,
+                    ..PruneCounts::default()
                 },
             }),
             EventKind::ThreadDeleted(ThreadDeleted {
@@ -2620,7 +2621,8 @@ mod tests {
         let pruned = serde_json::to_value(&every_kind()[22]).unwrap();
         assert_eq!(
             pruned["payload"],
-            serde_json::json!({"counts": {"threads": 2, "messages": 5, "events": 40}})
+            serde_json::json!({"counts": {"threads": 2, "messages": 5, "events": 40,
+                                          "tracker_writes": 0, "forge_statuses": 0}})
         );
         let escalated = serde_json::to_value(&every_kind()[19]).unwrap();
         assert_eq!(

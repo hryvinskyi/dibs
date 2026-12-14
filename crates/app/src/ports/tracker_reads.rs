@@ -2,19 +2,25 @@
 //! ingest, which reads a repository's issues and comments, its board's rows and who moved them,
 //! a merged pull request's merge commit, its deployments and whether a commit reached one; and
 //! the forge, which reads a repository's pull requests, one pull request with whether it merges
-//! cleanly and the files it changed, and comments on pull requests. Every answer says what the
-//! tracker said
-//! was left of the token's allowance, and a read the tracker can answer "unchanged" is sent with
-//! the version tag of the answer the caller holds.
+//! cleanly and the files it changed, what a branch changes against its base, a repository's
+//! default branch, the full name of a commit and its workflow runs, and writes a commit status.
+//! Every answer says what the tracker said was left of the token's allowance, and a read the
+//! tracker can answer "unchanged" is sent with the version tag of the answer the caller holds.
+
+use std::collections::BTreeSet;
 
 use async_trait::async_trait;
 use thiserror::Error;
 use time::OffsetDateTime;
 
+use yw_domain::commit::CommitSha;
 use yw_domain::member::ExternalLogin;
-use yw_domain::radar::CommitSha;
+use yw_domain::paths::RelPath;
+use yw_domain::radar::BranchName;
 use yw_domain::settings::Board;
-use yw_domain::tracker::{CommentMarker, IssueNumber, PullEnd, STATUS_FIELD, TrackerRepo};
+use yw_domain::tracker::{
+    CommitStatus, IssueNumber, PullEnd, STATUS_FIELD, TrackerRepo, WorkflowRun,
+};
 
 use super::tracker_writes::{IssueAt, TrackerError};
 use crate::tracker_token::TrackerToken;
@@ -356,6 +362,8 @@ pub struct ForgePull {
     pub author: Option<ExternalLogin>,
     /// The name of its head branch.
     pub head_ref: String,
+    /// The commit its head branch stands at.
+    pub head_sha: CommitSha,
     /// The repository its head branch lives in; `None` when that repository is gone.
     pub head_repo: Option<TrackerRepo>,
     /// The name of the branch it merges into.
@@ -373,6 +381,24 @@ pub struct PullRead {
 
 /// The most files of a pull request the forge reads, counting both paths of a rename.
 pub const MOST_PULL_FILES: usize = 3000;
+
+/// The most workflow runs of one commit the forge reads.
+pub const MOST_RUNS: usize = 100;
+
+/// What a branch changes against its base, measured from where it left the base.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BranchMeasure {
+    /// The merge base of the branch and its base: the commit the branch left the base at, not the
+    /// base's tip.
+    pub base_sha: CommitSha,
+    /// When that commit was committed.
+    pub base_at: OffsetDateTime,
+    /// The paths the branch changes, both paths of a rename, at most
+    /// [`FootprintReport::MAX_PATHS`](yw_domain::radar::FootprintReport::MAX_PATHS).
+    pub paths: BTreeSet<RelPath>,
+    /// Whether the tracker listed fewer paths than the branch changes.
+    pub truncated: bool,
+}
 
 /// What the forge reads from the outside tracker and writes there, with a member's token.
 #[async_trait]
@@ -414,27 +440,66 @@ pub trait TrackerForge: Send + Sync {
         pull: &IssueAt,
     ) -> Result<Read<Vec<String>>, TrackerError>;
 
-    /// Posts `body` on pull request `pull`, ending with `marker`.
-    ///
-    /// # Errors
-    /// [`TrackerError`] when the comment was not posted; [`TrackerError::TimedOut`] when the
-    /// answer did not come, in which case it may have been.
-    async fn comment_on_pull_request(
-        &self,
-        token: &TrackerToken,
-        pull: &IssueAt,
-        body: &str,
-        marker: &CommentMarker,
-    ) -> Result<(), TrackerError>;
-
-    /// Whether a comment on pull request `pull` carries `marker`.
+    /// The branch `repo` merges work into when nothing else says so; unchanged when `etag` still
+    /// holds.
     ///
     /// # Errors
     /// [`TrackerError`] when the tracker cannot be asked.
-    async fn find_marked_pull_request_comment(
+    async fn default_branch(
         &self,
         token: &TrackerToken,
-        pull: &IssueAt,
-        marker: &CommentMarker,
-    ) -> Result<bool, TrackerError>;
+        repo: &TrackerRepo,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<BranchName>;
+
+    /// What `branch` of `repo` changes against `base`, measured from where it left `base`;
+    /// `None` when either branch is not there; unchanged when `etag` still holds.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked, or answers without the files.
+    async fn compare(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        base: &BranchName,
+        branch: &BranchName,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Option<BranchMeasure>>;
+
+    /// The full name of the commit `commit` names in `repo`, perhaps abbreviated; `None` when
+    /// the repository holds no such commit.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked.
+    async fn resolve_commit(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+    ) -> Result<Read<Option<CommitSha>>, TrackerError>;
+
+    /// The workflow runs `repo` made for the commit of full name `commit`, of every workflow,
+    /// newest first, at most [`MOST_RUNS`] of them.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked.
+    async fn workflow_runs(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+    ) -> Result<Read<Vec<WorkflowRun>>, TrackerError>;
+
+    /// Files `status` on commit `commit` of `repo`, in place of the one of its context.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the status was not written; [`TrackerError::TimedOut`] when the
+    /// answer did not come, in which case it may have been.
+    async fn write_status(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+        status: &CommitStatus,
+    ) -> Result<Read<()>, TrackerError>;
 }

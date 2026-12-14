@@ -1,10 +1,11 @@
-//! A stand-in for GitHub's API: the signed-in user, and the issues, comments, deployments and
-//! merges of repositories, kept as GitHub keeps them and answered as its REST interface answers
-//! them; its graph interface answers what the test queued for it, or else from the boards the
-//! test made.
+//! A stand-in for GitHub's API: the signed-in user, and the issues, comments, deployments,
+//! merges, branches, workflow runs and commit statuses of repositories, kept as GitHub keeps them
+//! and answered as its REST interface answers them; its graph interface answers what the test
+//! queued for it, or else from the boards the test made.
 
 mod board;
 mod deploys;
+mod forge;
 mod pulls;
 
 use std::collections::VecDeque;
@@ -22,6 +23,8 @@ use crate::lock;
 use board::FakeBoard;
 pub use board::{BoardWrite, GitHubBoardRow};
 use deploys::{FakeDeployment, FakeMerge};
+use forge::ForgeState;
+pub use forge::GitHubStatus;
 use pulls::PullParts;
 
 /// How many entries a page holds when the request names no size, as GitHub's default.
@@ -120,6 +123,7 @@ struct State {
     pull_parts: Vec<PullParts>,
     lose_next_write: bool,
     status_moves: Vec<StatusMove>,
+    forge: ForgeState,
 }
 
 /// A row someone moved from one column to another by hand.
@@ -136,7 +140,9 @@ struct StatusMove {
 /// comments, lists a repository's issues and comments by creator, state and time with GitHub's
 /// paging, lists deployments and their statuses, compares commits, lists a repository's pull
 /// requests and reads one with its merge, its branches, whether it merges cleanly and the files it
-/// changed, and answers its graph interface from a queue, or else from the boards the test made: their
+/// changed, compares the branches the test made with their base, resolves a commit by a prefix of
+/// its name, lists a commit's workflow runs, keeps the commit statuses written, and answers its
+/// graph interface from a queue, or else from the boards the test made: their
 /// fields, their rows, the values written on them and who moved a row by hand. Every answer says
 /// what is left of the allowance; every listing carries a version tag, and a read sent with the
 /// tag of what it would answer now is answered `304` with no body. An answer queued with
@@ -171,6 +177,7 @@ impl FakeGitHub {
             pull_parts: Vec::new(),
             lose_next_write: false,
             status_moves: Vec::new(),
+            forge: ForgeState::default(),
         }));
         let serving = Arc::clone(&state);
         let http = FakeHttp::responding(Arc::new(move |request: &HttpRequest| {
@@ -568,12 +575,41 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
                 None => not_found(),
             }
         }
-        ("GET", ["repos", owner, name, "compare", range]) => {
+        ("GET", ["repos", owner, name]) => json_answer(
+            200,
+            &forge::repository(&format!("{owner}/{name}").to_ascii_lowercase()),
+        ),
+        ("GET", ["repos", owner, name, "compare", range @ ..]) if !range.is_empty() => {
             let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            let range = decode(&range.join("/"));
+            let hex = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_hexdigit());
             match range.split_once("...") {
-                Some((base, head)) => deploys::compare(state, &repo, base, head),
+                Some((base, head)) if hex(base) && hex(head) => {
+                    deploys::compare(state, &repo, base, head)
+                }
+                Some((base, head)) => match forge::compare_branch(state, &repo, base, head) {
+                    Some(shown) => json_answer(200, &shown),
+                    None => not_found(),
+                },
                 None => not_found(),
             }
+        }
+        ("GET", ["repos", owner, name, "commits", sha]) => {
+            forge::commit(state, &format!("{owner}/{name}").to_ascii_lowercase(), sha)
+        }
+        ("GET", ["repos", owner, name, "actions", "runs"]) => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            let head = query
+                .iter()
+                .find(|(key, _)| key == "head_sha")
+                .map_or("", |(_, value)| value.as_str());
+            json_answer(200, &forge::runs(state, &repo, head))
+        }
+        ("POST", ["repos", owner, name, "statuses", sha]) => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            let body = parse_body(request);
+            let shown = forge::write_status(state, &repo, sha, &user.login, &body);
+            stalled(state, json_answer(201, &shown))
         }
         ("GET", ["repos", owner, name, "pulls"]) => {
             let repo = format!("{owner}/{name}").to_ascii_lowercase();

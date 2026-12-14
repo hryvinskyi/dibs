@@ -946,8 +946,9 @@ mod use_cases {
     #[tokio::test]
     async fn footprints_on_the_file_find_one_shared_file_among_thousands_and_tell_it_once() {
         use yw_app::use_cases::{FootprintInput, FootprintRecorded, FromCheckout, OnBranch};
+        use yw_domain::commit::CommitSha;
         use yw_domain::paths::RelPath;
-        use yw_domain::radar::{BranchName, CommitSha, FootprintBase, OverlapKind};
+        use yw_domain::radar::{BranchName, FootprintBase, OverlapKind};
         use yw_domain::repo::RepoId;
 
         let world = World::new().await;
@@ -1362,8 +1363,9 @@ mod use_cases {
         /// committed at the epoch.
         async fn report(&self, n: usize, paths: &[&str]) {
             use yw_app::use_cases::FootprintInput;
+            use yw_domain::commit::CommitSha;
             use yw_domain::paths::RelPath;
-            use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+            use yw_domain::radar::{BranchName, FootprintBase};
 
             self.world
                 .app
@@ -2175,8 +2177,9 @@ mod use_cases {
         use yw_app::ports::Clock;
         use yw_app::use_cases::{FootprintInput, FootprintRecorded, FromCheckout, OnBranch};
         use yw_domain::area::QualifiedArea;
+        use yw_domain::commit::CommitSha;
         use yw_domain::paths::RelPath;
-        use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
+        use yw_domain::radar::{BranchName, FootprintBase};
         use yw_domain::repo::RepoId;
 
         let world = World::new().await;

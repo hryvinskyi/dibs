@@ -3,6 +3,7 @@
 use time::{Duration, OffsetDateTime};
 
 use super::*;
+use crate::commit::CommitSha;
 use crate::event::{
     EventKind, ForceCause, SlotForceReleased, SlotMember, SlotQueued, SlotReleased,
     SlotStallTakenOver, SlotTaken,

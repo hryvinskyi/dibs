@@ -3,13 +3,16 @@
 
 use std::sync::Arc;
 
+use time::OffsetDateTime;
+
+use yw_domain::commit::CommitSha;
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{RunId, SessionId, ThreadId};
 use yw_domain::message::Body;
 use yw_domain::slot::{
-    CommitSha, EndWord, RunExit, SlotName, SlotRefused, WorkflowName, decide_force_release,
-    decide_leave, decide_release, decide_run_finished,
+    EndWord, RunExit, SlotName, SlotRefused, WorkflowName, decide_force_release, decide_leave,
+    decide_release, decide_run_finished,
 };
 
 use crate::actor::Actor;
@@ -282,6 +285,23 @@ impl SlotRunFinished {
         let mut work = Work::begin_for(&*self.ports.store, actor).await?;
         let mut scene = Scene::load(&mut work, &self.ports.hot_rules, now).await?;
         outside_forge_refused(&scene.settings)?;
+        let matched = self.apply(&mut work, &mut scene, &input, now).await?;
+        work.commit(&*self.ports.notifier).await?;
+        Ok(matched)
+    }
+
+    /// Applies the report to `scene` and saves it in `work`, at `now`, leaving the commit to the
+    /// caller; answers whether it ended a hold.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn apply(
+        &self,
+        work: &mut Work,
+        scene: &mut Scene,
+        input: &RunFinishedInput,
+        now: OffsetDateTime,
+    ) -> Result<bool, AppError> {
         let transition = decide_run_finished(
             &scene.board,
             scene.catalog(),
@@ -292,8 +312,7 @@ impl SlotRunFinished {
             now,
         );
         let matched = scene.apply(transition).is_some();
-        scene.save(&mut work, &*self.ports.ids, now).await?;
-        work.commit(&*self.ports.notifier).await?;
+        scene.save(work, &*self.ports.ids, now).await?;
         Ok(matched)
     }
 }
