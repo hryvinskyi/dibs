@@ -6,8 +6,8 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
-    ChannelRegistry, Clock, EventNotifier, IdGen, LinkInbox, PublicUrl, Store, TokenGenerator,
-    TokenHasher,
+    ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, PublicUrl, Store,
+    TokenGenerator, TokenHasher,
 };
 
 /// Everything a use case may be built from. Each use case keeps only the parts it uses.
@@ -15,6 +15,9 @@ use crate::ports::{
 pub struct Dependencies {
     /// The store.
     pub store: Arc<dyn Store>,
+    /// Finds the items similar to an item or a text, which creation and the claim ask before
+    /// their transaction opens.
+    pub similarity: Arc<dyn ItemSimilarity>,
     /// The clock.
     pub clock: Arc<dyn Clock>,
     /// The id generator.

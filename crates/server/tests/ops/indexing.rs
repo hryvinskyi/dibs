@@ -16,7 +16,7 @@ use yw_domain::item::Title;
 use yw_domain::member::DisplayName;
 use yw_domain::project::ProjectSlug;
 use yw_domain::ref_scheme::RefSchemeRegistry;
-use yw_search::{Indexer, SearchItems};
+use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_server::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, TimeIds};
 use yw_server::indexing::run_indexer;
 use yw_server::notify::notify_parts;
@@ -32,6 +32,7 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
     let notifier = Arc::new(BroadcastNotifier::new(8));
     let notify = notify_parts(None).unwrap();
     let deps = Dependencies {
+        similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
         store: store.clone(),
         clock: Arc::new(FixedClock::new(datetime!(2026-03-02 09:00 UTC))),
         ids: Arc::new(TimeIds::default()),

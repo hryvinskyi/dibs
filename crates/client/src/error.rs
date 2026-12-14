@@ -18,6 +18,8 @@ use yw_domain::ids::ItemId;
 use yw_domain::item::{ExternalRef, ItemStatus};
 use yw_domain::repo::RemoteUrl;
 
+use crate::api::FoundItem;
+
 /// Why a call did not give its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ClientError {
@@ -225,6 +227,9 @@ pub struct ErrorDetails {
     /// Whether the claim that waits for it is the caller's own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own: bool,
+    /// The open items similar to a new one that wait for an answer, most similar first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub similar: Vec<FoundItem>,
 }
 
 #[derive(Deserialize)]

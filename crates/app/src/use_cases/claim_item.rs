@@ -21,8 +21,9 @@ use yw_domain::wide::{WideReason, WideScope, inside_wide};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
+use crate::item_facts::ReportedPr;
 use crate::named::{ItemName, Names, refuse};
-use crate::ports::{Clock, EventNotifier, IdGen, Store};
+use crate::ports::{Clock, EventNotifier, IdGen, ItemScope, ItemSimilarity, SimilarTo, Store};
 use crate::records::ItemRecord;
 use crate::use_cases::common::{existing_item, own_session, resolve_areas};
 use crate::use_cases::grant_endings::end_orphaned_grants;
@@ -88,6 +89,18 @@ pub struct PendingNote {
     pub asked: bool,
 }
 
+/// The most closed items similar to the claimed one a claim names.
+pub const MOST_SIMILAR_CLOSED: usize = 5;
+
+/// A closed item similar to the claimed one, with the pull requests its work was reported in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SimilarClosed {
+    /// The item.
+    pub item: ItemName,
+    /// Its pull requests, in the order each was first recorded.
+    pub pull_requests: Vec<ReportedPr>,
+}
+
 /// What a claim did, with the claiming member's handle.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaimMade {
@@ -108,6 +121,9 @@ pub struct ClaimMade {
     pub inside_wide: Vec<WideNote>,
     /// The areas the claim waits for, each with the debt claim that holds it.
     pub pending: Vec<PendingNote>,
+    /// Up to [`MOST_SIMILAR_CLOSED`] done or dropped items similar to the claimed one, most
+    /// similar first: earlier work the claimant may learn from.
+    pub similar_closed: Vec<SimilarClosed>,
 }
 
 /// Claims a work item for the caller, or renews the caller's own claim on it.
@@ -134,6 +150,10 @@ pub struct ClaimMade {
 /// request's head or a pool worktree's branch while that source still holds. A change of branch
 /// appends `BranchRecorded` and drops the claim's footprint of that repository. Every repository
 /// they name is resolved before anything is written.
+///
+/// The answer names the closed items similar to the claimed one, with their pull requests. They are
+/// found by the vector the index stores of the item, so the claim embeds nothing, and read before
+/// the claim's transaction opens.
 pub struct ClaimItem {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -141,6 +161,7 @@ pub struct ClaimItem {
     notifier: Arc<dyn EventNotifier>,
     hot_rules: Arc<HotRuleRegistry>,
     ref_schemes: Arc<RefSchemeRegistry>,
+    similarity: Arc<dyn ItemSimilarity>,
 }
 
 impl ClaimItem {
@@ -153,7 +174,44 @@ impl ClaimItem {
             notifier: deps.notifier.clone(),
             hot_rules: deps.hot_rules.clone(),
             ref_schemes: deps.ref_schemes.clone(),
+            similarity: deps.similarity.clone(),
         }
+    }
+
+    /// The closed items similar to `item`, with their pull requests, most similar first.
+    async fn similar_closed(
+        &self,
+        actor: &Actor,
+        item: ItemId,
+    ) -> Result<Vec<SimilarClosed>, AppError> {
+        let project = actor.project;
+        let found = self
+            .similarity
+            .similar(
+                project,
+                &SimilarTo::Item(item),
+                ItemScope::Closed,
+                MOST_SIMILAR_CLOSED,
+            )
+            .await?;
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut work = Work::begin_reading_for(&*self.store, actor).await?;
+        let mut similar = Vec::with_capacity(found.len());
+        for closed in found {
+            let Some(record) = work.item(project, closed.item).await? else {
+                continue;
+            };
+            similar.push(SimilarClosed {
+                item: ItemName::of(&record, &self.ref_schemes),
+                pull_requests: work
+                    .computed_links(project, closed.item)
+                    .await?
+                    .pull_requests,
+            });
+        }
+        Ok(similar)
     }
 
     /// Makes the claim.
@@ -174,6 +232,7 @@ impl ClaimItem {
         input: ClaimItemInput,
     ) -> Result<ClaimMade, AppError> {
         actor.require_person()?;
+        let similar_closed = self.similar_closed(actor, input.item).await?;
         let now = self.clock.now();
         let project = actor.project;
         let mut work = Work::begin_for(&*self.store, actor).await?;
@@ -289,6 +348,7 @@ impl ClaimItem {
             announced,
             inside_wide,
             pending,
+            similar_closed,
         })
     }
 

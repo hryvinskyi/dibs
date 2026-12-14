@@ -2315,6 +2315,7 @@ mod contract {
                 external_ref: Some(ExternalRef::parse("gh:acme/widgets#1").unwrap()),
                 title: Title::parse("Fix the invoice totals").unwrap(),
                 by: ALICE,
+                similar_unchecked: None,
             }),
             EventKind::Claimed(Claimed {
                 item: FIRST,

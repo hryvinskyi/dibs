@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use yw_app::paging::QueueCursor;
 use yw_app::records::SourceKey;
 use yw_app::use_cases::{
-    CreateItemInput, ItemContextInput, ItemListQuery, ItemQuery, UpsertReport,
+    Answered, CreateItemInput, CreateOutcome, ItemContextInput, ItemListQuery, ItemQuery,
+    SimilarityCheck, UpsertReport,
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
@@ -24,8 +25,8 @@ use yw_domain::import::{
     EdgeRefused, ImportBatch, ItemChange, Listing, PlannedItem, RefusedEdge, ReportedItem,
 };
 use yw_domain::item::{
-    ExternalRef, HintDropped, ItemStatus, Priority, Severity, SourceId, SourceStatus, Stage,
-    Summary, Title,
+    ChangeReason, ExternalRef, HintDropped, ItemStatus, Priority, Severity, SimilarAnswer,
+    SourceId, SourceStatus, Stage, Summary, Title,
 };
 
 use crate::auth::Authed;
@@ -210,24 +211,62 @@ pub struct CreateBody {
     work_type: Option<String>,
     summary: Option<String>,
     import_key: Option<String>,
+    repo: Option<String>,
+    publish: Option<bool>,
+    answers: Option<Vec<AnswerBody>>,
+    check_similar: Option<bool>,
+    reason: Option<String>,
+}
+
+/// An answer about one similar open item.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerBody {
+    item: Option<u64>,
+    kind: Option<String>,
+}
+
+impl AnswerBody {
+    fn input(self) -> Result<Answered, ApiError> {
+        let item = self
+            .item
+            .ok_or_else(|| ApiError::missing_field("answers.item"))?;
+        Ok(Answered {
+            item: ItemId(item),
+            answer: parse_required("answers.kind", self.kind.as_deref(), SimilarAnswer::parse)?,
+        })
+    }
 }
 
 #[derive(Serialize)]
 struct CreatedAnswer {
     item: ItemView,
     created: bool,
+    /// `created`, `existing` (its import key or reference named it) or `same` (an open item was
+    /// answered the same work).
+    outcome: &'static str,
 }
 
 /// Creates a work item, or answers the one its reference or import key already names: `201` with
 /// `created: true` when this call created it, `200` with `created: false` when it existed. An
 /// item without `ref` is local. Its priority places it in the queue; its module, environment and
-/// work type are names the project's settings list; only an admin gives an `import_key`.
+/// work type are names the project's settings list; `repo` names the listed repository it belongs
+/// to; `publish: true` asks for it to be published in the tracker at once. Only an admin gives an
+/// `import_key`, or `check_similar: false` with a `reason`.
+///
+/// A member's new local item is first compared with the open items: while one similar to it has no
+/// entry in `answers` (`{item, kind}`, `kind` one of `same`, `follow_up`, `sibling`, `twin`,
+/// `differs`), nothing is created and the refusal lists those in `details.similar`. Every other
+/// answer is stored as a link of the new item; `same` creates nothing and answers `200` with that
+/// item and `outcome: "same"`.
 ///
 /// # Errors
 /// `invalid_json` for a field the body does not take; `invalid_request` naming a missing or
-/// invalid field; `forbidden` for an import key from a member who is not an admin;
-/// `unknown_module`, `unknown_environment` or `unknown_work_type`; the answer for the use case's
-/// refusal (`unlisted_repository`) or failure.
+/// invalid field, or a skipped check without its reason; `forbidden` for an import key or a
+/// skipped check from a member who is not an admin; `similar_items_need_answers` (`409`) naming
+/// the similar open items unanswered; `unknown_module`, `unknown_environment` or
+/// `unknown_work_type`; the answer for the use case's refusal (`unlisted_repository`,
+/// `repository_differs_from_ref`) or failure.
 pub async fn create(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -263,15 +302,32 @@ pub async fn create(
         .as_deref()
         .map(|text| parse("import_key", text, SourceKey::parse))
         .transpose()?;
+    input.repo = body.repo;
+    input.publish = body.publish.unwrap_or(false);
+    input.answers = body
+        .answers
+        .unwrap_or_default()
+        .into_iter()
+        .map(AnswerBody::input)
+        .collect::<Result<_, _>>()?;
+    input.similarity = match body.check_similar {
+        Some(false) => SimilarityCheck::Skip(parse_required(
+            "reason",
+            body.reason.as_deref(),
+            ChangeReason::parse,
+        )?),
+        Some(true) | None => SimilarityCheck::Ask,
+    };
     let created = state.app.create_item.execute(&actor, input).await?;
-    let status = if created.created {
-        StatusCode::CREATED
-    } else {
-        StatusCode::OK
+    let (status, outcome) = match created.outcome {
+        CreateOutcome::Created => (StatusCode::CREATED, "created"),
+        CreateOutcome::Existing => (StatusCode::OK, "existing"),
+        CreateOutcome::Same => (StatusCode::OK, "same"),
     };
     let answer = CreatedAnswer {
+        created: created.created(),
         item: ItemView::of(created.item),
-        created: created.created,
+        outcome,
     };
     Ok(reply(status, &answer))
 }

@@ -44,7 +44,11 @@ mod review;
 #[cfg(test)]
 mod roles;
 #[cfg(test)]
+mod search;
+#[cfg(test)]
 mod sessions;
+#[cfg(test)]
+mod similar;
 #[cfg(test)]
 mod slots;
 #[cfg(test)]

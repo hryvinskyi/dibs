@@ -18,7 +18,7 @@ use yw_domain::ids::{
 };
 use yw_domain::item::{
     Environment, ExternalRef, FieldChange, HoldKind, ItemStatus, LinkKind, Priority, Severity,
-    SourceId, SourceStatus, Stage, Title,
+    SimilarAnswer, SourceId, SourceStatus, Stage, Title,
 };
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::message::{Body, Importance, SessionLabel, Subject};
@@ -424,6 +424,73 @@ pub struct NewItem {
     pub external_ref: Option<ExternalRef>,
     /// Its title.
     pub title: Title,
+    /// What it is about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    /// How severe the problem is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Severity>,
+    /// Its module, one the project's settings list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub module: Option<String>,
+    /// Where its symptom was reported, one the project's settings list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub environment: Option<String>,
+    /// The kind of work it is, one the project's settings list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_type: Option<String>,
+    /// How soon it should be done.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Priority>,
+    /// The listed repository it belongs to: an id (`api`) or a remote's path (`acme/api`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// Whether to publish it in the tracker at once.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub publish: bool,
+    /// How it relates to each open item found similar to it.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<SimilarAnswerRequest>,
+}
+
+impl NewItem {
+    /// An item with this reference and title and nothing else said of it.
+    pub fn new(external_ref: Option<ExternalRef>, title: Title) -> Self {
+        Self {
+            external_ref,
+            title,
+            summary: None,
+            severity: None,
+            module: None,
+            environment: None,
+            work_type: None,
+            priority: None,
+            repo: None,
+            publish: false,
+            answers: Vec::new(),
+        }
+    }
+}
+
+/// How a new item relates to one open item found similar to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct SimilarAnswerRequest {
+    /// The open item.
+    pub item: ItemId,
+    /// `same`, `follow_up`, `sibling`, `twin` or `differs`.
+    pub kind: SimilarAnswer,
+}
+
+/// What a creation did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CreateOutcome {
+    /// It created the item.
+    Created,
+    /// Its reference already named an item, which it answers.
+    Existing,
+    /// An open item was answered the same work; it answers that item and created nothing.
+    Same,
 }
 
 /// `POST /v1/items`'s answer: the item, and whether this call created it.
@@ -433,6 +500,62 @@ pub struct CreatedItem {
     pub item: Item,
     /// `false` when the reference already named it.
     pub created: bool,
+    /// What the creation did; absent from a server that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<CreateOutcome>,
+}
+
+/// An open item similar to a new one, which a creation waits for an answer about, or an item a
+/// search found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FoundItem {
+    /// Its local id.
+    pub id: ItemId,
+    /// Its reference in an outside tracker.
+    #[serde(rename = "ref")]
+    pub external_ref: Option<ExternalRef>,
+    /// Its title.
+    pub title: Title,
+    /// What it is about; empty for nothing.
+    #[serde(default)]
+    pub summary: String,
+    /// Where it stands.
+    pub status: ItemStatus,
+    /// How far its work got.
+    pub stage: Stage,
+}
+
+/// `GET /v1/search`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SearchRequest {
+    /// The words to look for.
+    pub q: String,
+    /// How many items to answer, 1 to 10.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<usize>,
+}
+
+/// `GET /v1/search`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchFound {
+    /// The items found, best match first.
+    pub items: Vec<FoundItem>,
+    /// `on` when they were matched by meaning as well as by words, `off` when the server has no
+    /// model.
+    pub meaning: String,
+    /// Whether the answer holds fewer items than were found, to fit its limit.
+    #[serde(default)]
+    pub shrunk: bool,
+}
+
+/// A closed item similar to a claimed one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SimilarClosed {
+    /// The item.
+    pub item: ItemName,
+    /// The pull requests its work was reported in.
+    #[serde(default)]
+    pub pull_requests: Vec<ItemPullRequest>,
 }
 
 /// A claim.
@@ -1127,6 +1250,9 @@ pub struct Claimed {
     /// The areas the claim waits for another member's debt claim to hand over.
     #[serde(default)]
     pub pending: Vec<PendingNote>,
+    /// Done or dropped items similar to the claimed one, most similar first.
+    #[serde(default)]
+    pub similar_closed: Vec<SimilarClosed>,
 }
 
 /// An area a claim waits for, with the debt claim that holds it.

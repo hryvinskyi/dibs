@@ -135,7 +135,8 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/heartbeat` | people | A session's sign of life, the checkout it works in and its branch, the edits its machine let through unchecked, and what it counted. |
 | `POST /v1/sessions/{id}/end` | people | A session of yours ended: the worktree holds it and its agents have end. |
 | `GET /v1/items` | any | A page of work items in queue order, filtered; or the one item a reference names. |
-| `POST /v1/items` | any | Create a work item, or return the one a reference or an import key names. |
+| `POST /v1/items` | any | Create a work item, or return the one a reference or an import key names; a member's local item first answers how it relates to each similar open item. |
+| `GET /v1/search` | any | The items a phrase finds, by their words and, with a model, by their meaning. |
 | `PUT /v1/items` | import | Create and update the items an outside source lists, and their imported dependencies. |
 | `GET /v1/items/{id}` | any | One item, its claim, and its context, within 8 KiB. |
 | `PATCH /v1/items/{id}` | people | Change an item's fields, for a reason. |
@@ -512,10 +513,51 @@ the queue), `severity` (`S1` to `S4`), `module`, `environment` and `work_type` (
 under `[lists]`, else `unknown_module`, `unknown_environment` or `unknown_work_type`, whose message names the allowed
 names), `summary`, and `import_key` (an admin's key for a scripted import: a second create with the same key answers
 the item it made; a member who is not an admin is refused with `forbidden`). Unknown fields are refused. Answers
-`201 { "item": …, "created": true }`, or `200` with `"created": false` and the existing item when the import key or the
-reference already names one. In a project that lists its repositories, a person's reference that names a repository the
-project does not list is refused with `unlisted_repository` (`422`, so a typo never opens a second item beside the real
-one); an integration is not refused.
+`201 { "item": …, "created": true, "outcome": "created" }`, or `200` with `"created": false`, `"outcome": "existing"` and
+the existing item when the import key or the reference already names one; that item is answered before anything else
+is asked, so a retried creation finds what the first one made. In a project that lists its repositories, a person's
+reference that names a repository the project does not list is refused with `unlisted_repository` (`422`, so a typo
+never opens a second item beside the real one); an integration is not refused. `repo` names the listed repository the
+item belongs to, by its id (`api`) or its remote's path (`acme/api`): a name the project does not list is refused with
+`unlisted_repository` (`422`, `details.repo` the name as written), and one that is not the repository the reference
+names with `repository_differs_from_ref` (`422`, `details.repo`). `publish: true` asks for the item to be published in
+the tracker at once.
+
+**Similar open items.** A member's new local item is compared with the project's open items first: up to five similar
+ones, by meaning when the server has a model (a vector close enough, ordered by meaning and words together) and by
+words otherwise (an item holding at least half the title's distinct words of three letters or more). While one of them
+has no entry in `answers`, nothing is created and the answer is `409 similar_items_need_answers`, the message saying
+how many items look alike and `details.similar` listing those not answered, most alike first:
+
+```json
+{ "error": { "code": "similar_items_need_answers", "message": "1 open item looks like this one; …",
+  "details": { "similar": [{ "id": 40, "ref": null, "title": "Refunds arrive a week late",
+    "summary": "Customers wait", "status": "open", "stage": "open", "score": 0.033 }] } } }
+```
+
+`score` orders the items of one answer and means nothing beside another's. The client sends the same body again with
+`answers`, one `{ "item": 40, "kind": "follow_up" }` for each item listed, `kind` one of `same`, `follow_up`, `sibling`,
+`twin` or `differs` (else `invalid_answer`). Every answer but `same` is stored as a link of the new item to that item,
+in the transaction that creates it; a `differs` pair is never asked about again, since an item linked `differs` is
+left out of its similar items. `same` creates nothing and answers `200` with that item and `"outcome": "same"`, at once,
+even while other items are unanswered; with several `same` answers, the most similar wins. An answer about an item no
+longer found similar is ignored. An item with a reference is not compared: it mirrors a record that exists elsewhere,
+whose duplicates were that tracker's to find. Neither is an importer's batch (`PUT /v1/items`), nor an admin's
+creation with `check_similar: false` and a `reason` (1 to 300 characters, kept on `item_created` as
+`similar_unchecked`); a member who is not an admin sending `check_similar: false` is refused with `forbidden`.
+
+`GET /v1/search?q=refund%20rounding&limit=5` answers the items the phrase finds, best first: `limit` of them (1 to 10,
+5 when absent; else `invalid_request` naming `limit`; a missing or blank `q` is `invalid_request` naming `q`), within
+16 KiB:
+
+```json
+{ "items": [{ "id": 40, "ref": null, "title": "Refunds arrive a week late", "summary": "Customers wait",
+  "status": "open", "stage": "open", "score": 0.033 }], "meaning": "on", "shrunk": false }
+```
+
+Any item is searched, open or closed. `meaning` is `on` when the items were matched by meaning as well as by words,
+and `off` when the server has no model, or the model could not place the phrase: words alone matched then. An answer
+that would be larger than 16 KiB holds fewer items and says `"shrunk": true`.
 
 `GET /v1/items/{id}` answers the item, its claim (live or stale), and its context:
 
@@ -752,8 +794,15 @@ its `remote` (`acme/api`; in a project that lists no repositories, `default`); e
 
 ```json
 { "outcome": "new", "claim": { "item": 12, "holder": "alice", "areas": ["default:billing"], "…": "…" }, "dropped_areas": [],
-  "blocked_by": [], "item": { "id": 12, "ref": "gh:acme/widgets#7", "title": "…", "link": "…" } }
+  "blocked_by": [], "item": { "id": 12, "ref": "gh:acme/widgets#7", "title": "…", "link": "…" },
+  "similar_closed": [{ "item": { "id": 9, "ref": null, "title": "…", "link": null },
+    "pull_requests": [{ "pr": "acme/widgets#3", "state": "merged" }] }] }
 ```
+
+`similar_closed` names up to five done or dropped items similar to the claimed one, most similar first, each with the
+pull requests its work was reported in: earlier work to read before starting. They are found by the vector the index
+keeps of the claimed item, so a claim never embeds text, and read before the claim's transaction opens; an item not yet
+indexed is compared by its words. An item answered `differs` against the claimed one is left out.
 
 `outcome` is `new` for a first claim and `renewed` when the caller already held the item (a stale claim of the caller's
 included); a renewal adds the requested areas to those held and lists in `dropped_areas` those it no longer holds

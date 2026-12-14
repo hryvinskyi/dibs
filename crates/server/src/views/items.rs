@@ -14,12 +14,13 @@ use yw_app::named::NamedEvent;
 use yw_app::paging::{HistoryCursor, QueueCursor};
 use yw_app::use_cases::{
     EvidenceExcerpt, HistoryPage, ItemContext, ItemView as ItemWithClaim, ItemsPage, ListedItem,
-    NamedNote, ReadyPage,
+    NamedNote, ReadyPage, SimilarCandidate,
 };
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
-    Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Severity, Stage, Summary,
+    ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Severity, Stage, Summary,
+    Title,
 };
 use yw_domain::radar::{BranchName, Footprint};
 use yw_domain::repo::RepoId;
@@ -581,3 +582,38 @@ impl ListPage for HistoryPageView {
 
 #[cfg(test)]
 mod tests;
+
+/// An open item similar to a new one, which its creator is asked about, or an item a search found.
+#[derive(Debug, Serialize)]
+pub struct SimilarItemView {
+    /// Its local id.
+    pub id: ItemId,
+    /// Its reference in an outside tracker.
+    #[serde(rename = "ref")]
+    pub external_ref: Option<ExternalRef>,
+    /// Its title.
+    pub title: Title,
+    /// What it is about.
+    pub summary: Summary,
+    /// Its claim state.
+    pub status: ItemStatus,
+    /// How far its work got.
+    pub stage: Stage,
+    /// How alike it is, or how well it matched: comparable only within one answer.
+    pub score: f64,
+}
+
+impl SimilarItemView {
+    /// The view of a similar open item.
+    pub fn of(candidate: SimilarCandidate) -> Self {
+        Self {
+            id: candidate.item,
+            external_ref: candidate.external_ref,
+            title: candidate.title,
+            summary: candidate.summary,
+            status: candidate.status,
+            stage: candidate.stage,
+            score: candidate.score,
+        }
+    }
+}

@@ -2,9 +2,11 @@
 
 use std::sync::Arc;
 
+use time::OffsetDateTime;
+
 use yw_domain::event::EventKind;
-use yw_domain::ids::ItemId;
-use yw_domain::item::{Link, LinkKind};
+use yw_domain::ids::{ItemId, MemberId};
+use yw_domain::item::{Item, Link, LinkKind};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -82,21 +84,8 @@ impl LinkItems {
                 existing: true,
             });
         }
-        let events = from.link(&mut to, input.kind, actor.member, now)?;
-        let dropped = events.iter().find_map(|event| match event {
-            EventKind::ItemDropped(dropped) => Some(dropped.item),
-            _ => None,
-        });
-        let link = Link {
-            from: input.from,
-            to: input.to,
-            kind: input.kind,
-            by: actor.member,
-            at: now,
-        };
-        work.insert_link(project, &link).await?;
-        work.save_item_state(project, to.state()).await?;
-        work.save_item(&from, now, events).await?;
+        let (link, dropped) =
+            link_loaded(&mut work, &mut from, &mut to, input.kind, actor.member, now).await?;
         work.commit(&*self.notifier).await?;
         Ok(LinkMade {
             link,
@@ -104,4 +93,51 @@ impl LinkItems {
             existing: false,
         })
     }
+}
+
+/// Links item `from` to item `to` as `kind` in `work`, by `by` at `now`, and answers the link and
+/// the item a `same` link dropped.
+///
+/// # Errors
+/// [`AppError::NotFound`] for an unknown item; [`AppError::Item`] for a link the items refuse;
+/// [`AppError::Store`] when the store fails.
+pub(crate) async fn record_link(
+    work: &mut Work,
+    from: ItemId,
+    to: ItemId,
+    kind: LinkKind,
+    by: MemberId,
+    now: OffsetDateTime,
+) -> Result<(Link, Option<ItemId>), AppError> {
+    let mut from = work.aggregate(from).await?;
+    let mut to = work.aggregate(to).await?;
+    link_loaded(work, &mut from, &mut to, kind, by, now).await
+}
+
+/// Links the loaded item `from` to the loaded item `to`, storing the link and both items' changes.
+async fn link_loaded(
+    work: &mut Work,
+    from: &mut Item,
+    to: &mut Item,
+    kind: LinkKind,
+    by: MemberId,
+    now: OffsetDateTime,
+) -> Result<(Link, Option<ItemId>), AppError> {
+    let project = work.project_id();
+    let events = from.link(to, kind, by, now)?;
+    let dropped = events.iter().find_map(|event| match event {
+        EventKind::ItemDropped(dropped) => Some(dropped.item),
+        _ => None,
+    });
+    let link = Link {
+        from: from.state().id,
+        to: to.state().id,
+        kind,
+        by,
+        at: now,
+    };
+    work.insert_link(project, &link).await?;
+    work.save_item_state(project, to.state()).await?;
+    work.save_item(from, now, events).await?;
+    Ok((link, dropped))
 }

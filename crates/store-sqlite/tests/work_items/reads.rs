@@ -120,7 +120,7 @@ async fn an_admins_import_key_answers_the_item_it_made_unchanged_and_a_member_ma
         .execute(&world.alice, input.clone())
         .await
         .unwrap();
-    assert!(made.created);
+    assert!(made.created());
     let id = made.item.item.id;
     let stored = world.state(id).await;
     assert_eq!(stored.severity, Some(Severity::S2));
@@ -140,7 +140,7 @@ async fn an_admins_import_key_answers_the_item_it_made_unchanged_and_a_member_ma
         .execute(&world.alice, again)
         .await
         .unwrap();
-    assert!(!found.created);
+    assert!(!found.created());
     assert_eq!(found.item.item.id, id);
     assert_eq!(world.state(id).await, stored, "the item is left unchanged");
     assert_eq!(world.events().await.len(), events);

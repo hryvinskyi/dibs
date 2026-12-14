@@ -16,7 +16,7 @@ use crate::support::{API_REMOTE, Setup, make_checkout, status, text};
 const WAIT: Duration = Duration::from_secs(30);
 
 /// The tools the server offers, by name.
-const TOOLS: [&str; 39] = [
+const TOOLS: [&str; 40] = [
     "yw_ack",
     "yw_ask_grant",
     "yw_check",
@@ -44,6 +44,7 @@ const TOOLS: [&str; 39] = [
     "yw_release",
     "yw_review",
     "yw_revoke_grant",
+    "yw_search",
     "yw_send",
     "yw_slot_leave",
     "yw_slot_release",
@@ -243,7 +244,7 @@ fn the_handshake_names_the_server_and_lists_every_tool_with_a_schema() {
     assert!(schema("yw_claim")["properties"]["areas"].is_object());
     assert!(schema("yw_claim")["properties"]["branch"].is_object());
     assert!(schema("yw_review")["properties"]["head"].is_object());
-    assert_eq!(schema("yw_new")["required"], json!(["ref", "title"]));
+    assert_eq!(schema("yw_new")["required"], json!(["title"]));
     assert_eq!(schema("yw_check")["required"], json!(["paths"]));
     assert_eq!(schema("yw_send")["required"], json!(["body"]));
     assert_eq!(schema("yw_status")["type"], "object");

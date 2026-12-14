@@ -1,5 +1,5 @@
-//! Work items and claims: `status`, `items`, `new`, `claim`, `takeover`, `release`, `done`,
-//! `grant`, `ask-grant` and `revoke-grant`.
+//! Work items and claims: `status`, `items`, `new`, `search`, `claim`, `takeover`, `release`,
+//! `done`, `grant`, `ask-grant` and `revoke-grant`.
 
 pub mod branch;
 
@@ -8,9 +8,10 @@ use std::fmt::Write as _;
 use time::OffsetDateTime;
 
 use yw_client::api::{
-    Announcement, AskOutcome, ClaimKind, ClaimOutcome, ClaimRequest, DropPrRequest, Ended,
-    EvidenceRequest, Finished, GrantAskRequest, GrantAsked, GrantRequest, HeldItem, ItemsQuery,
-    NarrowRequest, NewItem, ReviewRequest, TakeOverRequest, WideAreaState, WideClaim, WideRequest,
+    Announcement, AskOutcome, ClaimKind, ClaimOutcome, ClaimRequest, CreateOutcome, DropPrRequest,
+    Ended, EvidenceRequest, Finished, GrantAskRequest, GrantAsked, GrantRequest, HeldItem,
+    ItemsQuery, NarrowRequest, NewItem, ReviewRequest, SearchRequest, SimilarAnswerRequest,
+    TakeOverRequest, WideAreaState, WideClaim, WideRequest,
 };
 use yw_domain::grant::GrantDecision;
 use yw_domain::message::Body;
@@ -18,7 +19,7 @@ use yw_domain::wide::WideReason;
 
 use crate::cli::{
     AskGrantArgs, ClaimAction, ClaimArgs, DoneArgs, GrantArgs, ItemsArgs, KeyArgs, NarrowArgs,
-    NewArgs, ReviewArgs, RevokeGrantArgs, TakeoverArgs,
+    NewArgs, ReviewArgs, RevokeGrantArgs, SearchArgs, TakeoverArgs,
 };
 use crate::commands::item::{next_page_line, page_request};
 use crate::context::Context;
@@ -149,27 +150,179 @@ pub async fn items(args: ItemsArgs, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Creates the item a reference names, or shows the one that exists.
+/// The code of a creation that waits for answers about similar open items.
+const SIMILAR_UNANSWERED: &str = "similar_items_need_answers";
+
+/// Creates an item, or shows the one its reference names. A local item waits until each open item
+/// like it is answered: the refusal lists them and prints the command that answers them.
+///
+/// # Errors
+/// The [`Failure`] of the call; one listing the similar open items still unanswered.
+pub async fn new(args: NewArgs, ctx: &Context) -> Result<(), Failure> {
+    let (external_ref, title) = args
+        .named()
+        .map_err(|message| Failure::config("invalid_arguments", sentence(&message)))?;
+    let connection = ctx.connect().await?;
+    let mut answers = Vec::new();
+    for (kind, key) in args.answers() {
+        answers.push(SimilarAnswerRequest {
+            item: connection.resolve(key).await?,
+            kind,
+        });
+    }
+    let item = NewItem {
+        summary: args.summary.clone(),
+        severity: args.severity,
+        module: args.module.clone(),
+        environment: args.environment.clone(),
+        work_type: args.work_type.clone(),
+        priority: args.priority,
+        repo: args.repo.clone(),
+        publish: args.publish,
+        answers,
+        ..NewItem::new(external_ref, title)
+    };
+    let created = connection
+        .client
+        .create_item(&item)
+        .await
+        .map_err(|error| connection.failed(error))
+        .map_err(|failure| asked_about_similar(failure, &args))?;
+    ctx.printer.show(&created, || {
+        let line = item_line(&created.item);
+        match created.outcome {
+            Some(CreateOutcome::Same) => format!("Nothing created: the same work is {line}."),
+            _ if created.created => format!("Created {line}."),
+            _ => format!("Already there: {line}."),
+        }
+    });
+    Ok(())
+}
+
+/// The failure, with the similar open items it names listed and the command that answers them,
+/// when it is a creation waiting for those answers.
+fn asked_about_similar(mut failure: Failure, args: &NewArgs) -> Failure {
+    let Some(details) = failure.details.as_deref() else {
+        return failure;
+    };
+    if failure.code != SIMILAR_UNANSWERED || details.similar.is_empty() {
+        return failure;
+    }
+    let mut text = failure.message.clone();
+    for similar in &details.similar {
+        let _ = write!(text, "\n  #{}", similar.id);
+        if let Some(reference) = &similar.external_ref {
+            let _ = write!(text, " {reference}");
+        }
+        let _ = write!(text, " {}", similar.title);
+        if !similar.summary.is_empty() {
+            let _ = write!(text, ": {}", similar.summary);
+        }
+    }
+    let ids: Vec<String> = details
+        .similar
+        .iter()
+        .map(|item| item.id.to_string())
+        .collect();
+    let _ = write!(
+        text,
+        "\nAnswer each with --same, --follow-up, --sibling, --twin or --differs, such as:\n  {}",
+        retry_command(args, &ids)
+    );
+    failure.message = text;
+    failure
+}
+
+/// The `yw new` command that sends `args` again with `--differs` for each of `ids`.
+fn retry_command(args: &NewArgs, ids: &[String]) -> String {
+    let mut words = vec!["yw".to_owned(), "new".to_owned(), quoted(&args.first)];
+    let mut flag = |name: &str, value: Option<String>| {
+        if let Some(value) = value {
+            words.push(format!("--{name}"));
+            words.push(quoted(&value));
+        }
+    };
+    flag("summary", args.summary.clone());
+    flag(
+        "severity",
+        args.severity.map(|severity| severity.to_string()),
+    );
+    flag("module", args.module.clone());
+    flag("environment", args.environment.clone());
+    flag("work-type", args.work_type.clone());
+    flag(
+        "priority",
+        args.priority.map(|priority| priority.to_string()),
+    );
+    flag("repo", args.repo.clone());
+    if args.publish {
+        words.push("--publish".to_owned());
+    }
+    for (answer, key) in args.answers() {
+        words.push(format!("--{}", answer.as_str().replace('_', "-")));
+        words.push(quoted(&key.to_string()));
+    }
+    for id in ids {
+        words.push("--differs".to_owned());
+        words.push(id.clone());
+    }
+    words.join(" ")
+}
+
+/// `text` as one word of a POSIX shell: in single quotes unless it holds only characters no shell
+/// reads specially.
+fn quoted(text: &str) -> String {
+    let plain = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./:#@".contains(c));
+    if plain && !text.starts_with('#') {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+}
+
+/// Finds items by their words and, when the server has a model, by their meaning.
 ///
 /// # Errors
 /// The [`Failure`] of the call.
-pub async fn new(args: NewArgs, ctx: &Context) -> Result<(), Failure> {
+pub async fn search(args: SearchArgs, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
-    let created = connection
+    let found = connection
         .client
-        .create_item(&NewItem {
-            external_ref: Some(args.reference),
-            title: args.title,
+        .search(&SearchRequest {
+            q: args.phrase,
+            limit: args.limit.map(usize::from),
         })
         .await
         .map_err(|error| connection.failed(error))?;
-    ctx.printer.show(&created, || {
-        let line = item_line(&created.item);
-        if created.created {
-            format!("Created {line}.")
-        } else {
-            format!("Already there: {line}.")
+    ctx.printer.show(&found, || {
+        if found.items.is_empty() {
+            return "No item matches.".to_owned();
         }
+        let mut text = String::new();
+        for item in &found.items {
+            let _ = write!(text, "#{}", item.id);
+            if let Some(reference) = &item.external_ref {
+                let _ = write!(text, " {reference}");
+            }
+            let status = serde_json::to_value(item.status)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned))
+                .unwrap_or_default();
+            let _ = writeln!(text, " {} [{status}]", item.title);
+            if !item.summary.is_empty() {
+                let _ = writeln!(text, "  {}", item.summary);
+            }
+        }
+        if found.meaning != "on" {
+            text.push_str("Matched by words only: the server has no model to match by meaning.\n");
+        }
+        if found.shrunk {
+            text.push_str("More items matched than fit in one answer.\n");
+        }
+        text
     });
     Ok(())
 }
@@ -273,6 +426,20 @@ pub async fn claim(args: ClaimArgs, ctx: &Context) -> Result<(), Failure> {
                 pending.holder,
                 pending.item.label()
             );
+        }
+        if !claimed.similar_closed.is_empty() {
+            text.push_str(" Closed items like it, worth reading first:");
+            for similar in &claimed.similar_closed {
+                let _ = write!(text, "\n  {} {}", similar.item.label(), similar.item.title);
+                let prs: Vec<String> = similar
+                    .pull_requests
+                    .iter()
+                    .map(|pr| format!("{} ({})", pr.pr, pr.state))
+                    .collect();
+                if !prs.is_empty() {
+                    let _ = write!(text, ": {}", prs.join(", "));
+                }
+            }
         }
         for inside in &claimed.inside_wide {
             let _ = write!(

@@ -31,7 +31,7 @@ pub use hold::{
     DeploymentContents, Fact, Hold, HoldKind, ItemMilestone, LiftReason, Lifts, NeedsPerson,
     Reaches, UntilCommit, UntilItem, WaitFor, wait_for,
 };
-pub use link::{Link, LinkKind};
+pub use link::{Link, LinkKind, SimilarAnswer};
 pub use rank::Rank;
 pub use stage::{Stage, stage_after};
 pub use values::{
@@ -521,6 +521,33 @@ pub enum CreateRefused {
         /// The repository the reference named.
         remote: RemoteUrl,
     },
+    /// The repository asked for is not the one the item's reference names.
+    #[error(
+        "the reference names another repository than {asked}; leave the repository out or name the one the reference names"
+    )]
+    RepositoryDiffers {
+        /// The repository asked for.
+        asked: RepoId,
+    },
+}
+
+impl ItemRepository {
+    /// The repository of an item whose creator asked for `asked`: the one asked for when the
+    /// reference names none, and the reference's own when it names the same one.
+    ///
+    /// # Errors
+    /// [`CreateRefused::RepositoryDiffers`] when the reference names another repository, listed
+    /// or not.
+    pub fn asked(self, asked: Option<RepoId>) -> Result<Self, CreateRefused> {
+        match (self, asked) {
+            (named, None) => Ok(named),
+            (Self::Unnamed, Some(asked)) => Ok(Self::Listed(asked)),
+            (Self::Listed(named), Some(asked)) if named == asked => Ok(Self::Listed(named)),
+            (Self::Listed(_) | Self::Unlisted(_), Some(asked)) => {
+                Err(CreateRefused::RepositoryDiffers { asked })
+            }
+        }
+    }
 }
 
 /// Decides whether `by` may create an item with this reference, and which repository it belongs to.
@@ -558,7 +585,11 @@ mod aggregate_tests;
 #[cfg(test)]
 mod hold_tests;
 #[cfg(test)]
+mod link_tests;
+#[cfg(test)]
 mod rank_tests;
+#[cfg(test)]
+mod repository_tests;
 #[cfg(test)]
 mod stage_tests;
 #[cfg(test)]

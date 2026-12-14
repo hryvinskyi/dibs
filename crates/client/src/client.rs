@@ -36,9 +36,9 @@ use crate::api::{
     GrantAsked, GrantRequest, Granted, Heartbeat, Inbox, InboxRequest, Item, ItemDetail,
     ItemFilter, Items, MarkedRead, Me, Member, MessageStatus, NarrowRequest, Narrowed, NewItem,
     NewMember, OnBranch, PostMessage, Posted, ReadTogether, ReadTogetherBody, ReadyList,
-    RegisterSession, ReviewRequest, Reviewed, Revoked, Session, SettingsApplied, StartThread,
-    StartThreadBody, Started, Status, TakeOverRequest, TakenOver, ThreadDetail, Threads,
-    TokenRevoked, Versions,
+    RegisterSession, ReviewRequest, Reviewed, Revoked, SearchFound, SearchRequest, Session,
+    SettingsApplied, StartThread, StartThreadBody, Started, Status, TakeOverRequest, TakenOver,
+    ThreadDetail, Threads, TokenRevoked, Versions,
 };
 use crate::api::{
     BeatWorktreesRequest, ForceReleaseWorktreeRequest, ReleaseWorktreeRequest, SessionEnded,
@@ -639,6 +639,15 @@ impl Client {
                 .json(drop),
         )
         .await
+    }
+
+    /// `GET /v1/search`: the items a phrase finds, best first.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn search(&self, search: &SearchRequest) -> Result<SearchFound, ClientError> {
+        self.send(self.request(Method::GET, "/v1/search").query(search))
+            .await
     }
 
     /// `GET /v1/ready`: a page of the caller's ready list and the open items left out of it.

@@ -22,8 +22,9 @@ use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
 
 use crate::named::Refusal;
-use crate::ports::StoreError;
+use crate::ports::{SimilarityError, StoreError};
 use crate::token::TokenPrefix;
+use crate::use_cases::SimilarCandidate;
 use yw_domain::project::ProjectSlug;
 
 /// What a request named that does not exist in the caller's project. A record of another project is
@@ -155,6 +156,13 @@ pub enum AppError {
     /// The item may not be created.
     #[error(transparent)]
     Create(#[from] CreateRefused),
+    /// Open items are similar to the new one, and the request does not say how it relates to
+    /// these.
+    #[error("{}", similar_sentence(similar.len()))]
+    SimilarItems {
+        /// The similar open items not answered, most similar first.
+        similar: Vec<SimilarCandidate>,
+    },
     /// The dependency may not be added.
     #[error(transparent)]
     Dependency(#[from] DependencyRefused),
@@ -164,8 +172,8 @@ pub enum AppError {
     /// The import batch is refused as a whole.
     #[error(transparent)]
     Batch(#[from] BatchRefused),
-    /// A branch was named in a repository the project does not list.
-    #[error("this project lists no repository '{repo}'; name a branch in one it lists")]
+    /// A request named a repository the project does not list.
+    #[error("this project lists no repository '{repo}'; name one it lists")]
     UnlistedRepository {
         /// The repository as the request named it.
         repo: String,
@@ -350,6 +358,8 @@ impl AppError {
             Self::AskGrant(AskRefused::NoLiveClaim) => "grantee_has_no_claim",
             Self::Create(CreateRefused::UnlistedRepository { .. })
             | Self::UnlistedRepository { .. } => "unlisted_repository",
+            Self::Create(CreateRefused::RepositoryDiffers { .. }) => "repository_differs_from_ref",
+            Self::SimilarItems { .. } => "similar_items_need_answers",
             Self::BranchNamedTwice { .. } => "invalid_request",
             Self::Dependency(refused) => match refused {
                 DependencyRefused::SelfDependency => "self_dependency",
@@ -407,6 +417,26 @@ fn utc_time(at: time::OffsetDateTime) -> String {
 fn utc_clock(at: time::OffsetDateTime) -> String {
     let at = at.to_offset(time::UtcOffset::UTC);
     format!("{:02}:{:02} UTC", at.hour(), at.minute())
+}
+
+impl From<SimilarityError> for AppError {
+    fn from(error: SimilarityError) -> Self {
+        match error {
+            SimilarityError::Store(error) => Self::Store(error),
+        }
+    }
+}
+
+/// The sentence of a creation refused until `count` similar open items are answered.
+fn similar_sentence(count: usize) -> String {
+    let items = if count == 1 {
+        "1 open item looks like this one".to_owned()
+    } else {
+        format!("{count} open items look like this one")
+    };
+    format!(
+        "{items}; say how the new work relates to each (same, follow_up, sibling, twin or differs) and send it again"
+    )
 }
 
 #[cfg(test)]

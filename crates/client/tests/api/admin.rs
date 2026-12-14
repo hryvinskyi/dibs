@@ -107,10 +107,7 @@ fn an_admin_force_releases_any_claim() {
     let bob = world.client(&world.bob);
     run(async {
         let item = bob
-            .create_item(&NewItem {
-                external_ref: None,
-                title: "Local work".parse().unwrap(),
-            })
+            .create_item(&NewItem::new(None, "Local work".parse().unwrap()))
             .await
             .unwrap()
             .item
@@ -151,10 +148,7 @@ fn an_escalation_a_removal_and_a_deletion_read_back_typed_and_from_yw() {
         let document: SettingsDocument = serde_json::from_value(settings).unwrap();
         alice.apply_settings(&document).await.unwrap();
         let item = bob
-            .create_item(&NewItem {
-                external_ref: None,
-                title: "Rates".parse().unwrap(),
-            })
+            .create_item(&NewItem::new(None, "Rates".parse().unwrap()))
             .await
             .unwrap()
             .item

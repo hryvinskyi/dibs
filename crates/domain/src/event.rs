@@ -809,6 +809,11 @@ pub struct ItemCreated {
     pub title: Title,
     /// Who created it.
     pub by: MemberId,
+    /// Why an admin created it without asking about the open items similar to it; `None` when
+    /// they were asked about, or when the creation asks about none. A creation stored before
+    /// creations could skip the question reads as one that asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub similar_unchecked: Option<ChangeReason>,
 }
 
 /// A member claimed a free item.
@@ -1643,6 +1648,8 @@ pub struct ItemPublished {
 }
 
 #[cfg(test)]
+mod created_tests;
+#[cfg(test)]
 mod history_tests;
 #[cfg(test)]
 pub(crate) mod samples;
@@ -1663,6 +1670,7 @@ mod tests {
                 external_ref: Some(ExternalRef::parse("gh:acme/web#12").unwrap()),
                 title: Title::parse("Rounding in invoices").unwrap(),
                 by: ALICE,
+                similar_unchecked: None,
             }),
             EventKind::Claimed(Claimed {
                 item,

@@ -15,7 +15,8 @@ use yw_client::api::{
 use yw_client::api::{
     Dropped, Edited, EvidenceRequest, Finished, History, HoldRecorded, HoldRequest, HoldUntil,
     ItemDetail, ItemsPage, Lifted, LinkRequest, Linked, MoveRequest, Moved, NoteRequest, Noted,
-    PageRequest, ReasonRequest, StageRequest, Staged,
+    PageRequest, ReasonRequest, SearchFound, SearchRequest, SimilarAnswerRequest, StageRequest,
+    Staged,
 };
 use yw_client::api::{
     Escalated, EscalationRequest, FeedbackGiven, HoldMode, NotifyChannels, ReleaseSlotRequest,
@@ -46,8 +47,8 @@ use crate::mcp::inputs::{
     AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, EscalationTarget,
     FeedbackInput, GrantInput, InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput,
     NotifyInput, NotifyRequest, ReadInput, Reading, Releasing, ReviewInput, RevokeGrantInput,
-    SendInput, Sending, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput, WorktreeReleaseInput,
-    WorktreeTakeInput,
+    SearchInput, SendInput, Sending, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput,
+    WorktreeReleaseInput, WorktreeTakeInput,
 };
 use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
@@ -369,13 +370,47 @@ impl Link {
         self.call(self.connection.client.history(item, &page)).await
     }
 
-    /// Creates the item a reference names, or finds the one that exists.
+    /// Creates an item, or finds the one its reference names. A local item waits for an answer
+    /// about each open item like it: the failure lists those in `similar`, with the call that
+    /// answers them.
     ///
     /// # Errors
-    /// A [`Failure`] for an invalid input, or of the call.
+    /// A [`Failure`] for an invalid input, one listing the similar open items still unanswered,
+    /// or of the call.
     pub async fn new_item(&self, input: NewInput) -> Result<CreatedItem, Failure> {
-        let item = input.item()?;
-        self.call(self.connection.client.create_item(&item)).await
+        let mut item = input.item()?;
+        for (kind, key) in input.answers()? {
+            item.answers.push(SimilarAnswerRequest {
+                item: self.resolve(&key).await?,
+                kind,
+            });
+        }
+        self.call(self.connection.client.create_item(&item))
+            .await
+            .map_err(|mut failure| {
+                if failure
+                    .details
+                    .as_deref()
+                    .is_some_and(|details| !details.similar.is_empty())
+                {
+                    failure.message.push_str(
+                        " Call yw_new again with the same fields and answers: one {item, kind} for each item in similar, kind one of same, follow_up, sibling, twin or differs.",
+                    );
+                }
+                failure
+            })
+    }
+
+    /// The items a phrase finds, best first.
+    ///
+    /// # Errors
+    /// A [`Failure`] of the call.
+    pub async fn search(&self, input: SearchInput) -> Result<SearchFound, Failure> {
+        let request = SearchRequest {
+            q: input.q,
+            limit: input.limit,
+        };
+        self.call(self.connection.client.search(&request)).await
     }
 
     /// Claims an item, or renews the claim already held.

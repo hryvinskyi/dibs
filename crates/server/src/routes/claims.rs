@@ -14,8 +14,8 @@ use serde_json::Value;
 
 use yw_app::named::{EndedClaim, NamedClaim};
 use yw_app::use_cases::{
-    Announced, ClaimItemInput, CompleteInput, NarrowClaimInput, PendingNote, TakeOverInput,
-    WideInput, WideNote,
+    Announced, ClaimItemInput, CompleteInput, NarrowClaimInput, PendingNote, SimilarClosed,
+    TakeOverInput, WideInput, WideNote,
 };
 use yw_domain::area::QualifiedArea;
 use yw_domain::claim::ClaimOutcome;
@@ -34,6 +34,7 @@ use crate::fields::{
     item_in_path, parse, parse_required, parse_unless_blank, required, session_in_body,
 };
 use crate::http::AppState;
+use crate::views::items::PullRequestView;
 use crate::views::{ClaimView, ItemNameView, reply};
 
 /// The body of `POST /v1/items/{id}/claim`.
@@ -133,6 +134,29 @@ struct ClaimAnswer {
     inside_wide: Vec<InsideWideView>,
     /// The areas the claim waits for another member's debt claim to hand over.
     pending: Vec<PendingNoteView>,
+    /// Up to five done or dropped items similar to the one claimed, most similar first.
+    similar_closed: Vec<SimilarClosedView>,
+}
+
+/// A closed item similar to the claimed one.
+#[derive(Serialize)]
+struct SimilarClosedView {
+    item: ItemNameView,
+    /// The pull requests its work was reported in.
+    pull_requests: Vec<PullRequestView>,
+}
+
+impl SimilarClosedView {
+    fn of(similar: SimilarClosed) -> Self {
+        Self {
+            item: ItemNameView::of(similar.item),
+            pull_requests: similar
+                .pull_requests
+                .into_iter()
+                .map(PullRequestView::of)
+                .collect(),
+        }
+    }
 }
 
 /// An area the claim waits for.
@@ -170,6 +194,8 @@ impl PendingNoteView {
 /// repository (its id, `api`, or its remote's path, `acme/api`) to a branch name, names the branch
 /// the claim's work is on there: it replaces a branch learned from a checkout or named before, and
 /// waits while a pull request's head or a pool worktree's branch the claim recorded still holds.
+/// `similar_closed` names up to five done or dropped items similar to the one claimed, with their
+/// pull requests: earlier work to read before starting.
 ///
 /// # Errors
 /// `held`, `stale`, `area_held` or `wide_overlap` (`409`, naming the member in the way; an area
@@ -220,6 +246,11 @@ pub async fn claim(
             .map(InsideWideView::of)
             .collect(),
         pending: made.pending.into_iter().map(PendingNoteView::of).collect(),
+        similar_closed: made
+            .similar_closed
+            .into_iter()
+            .map(SimilarClosedView::of)
+            .collect(),
     };
     Ok(reply(StatusCode::OK, &answer))
 }

@@ -20,10 +20,10 @@ use yw_domain::repo::RepoId;
 use crate::support::{World, client, run, session};
 
 fn new_item(reference: &str, title: &str) -> NewItem {
-    NewItem {
-        external_ref: Some(ExternalRef::parse(reference).unwrap()),
-        title: title.parse().unwrap(),
-    }
+    NewItem::new(
+        Some(ExternalRef::parse(reference).unwrap()),
+        title.parse().unwrap(),
+    )
 }
 
 fn paths(texts: &[&str]) -> Vec<RelPath> {

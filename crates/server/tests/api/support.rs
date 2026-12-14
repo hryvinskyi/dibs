@@ -17,7 +17,7 @@ use time::macros::datetime;
 use tower::ServiceExt;
 
 use yw_app::fakes::Fakes;
-use yw_app::ports::{PublicUrl, TokenGenerator};
+use yw_app::ports::{ItemSimilarity, Meaning, PublicUrl, TokenGenerator};
 use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
 use yw_app::{Actor, Dependencies};
 use yw_domain::handle::Handle;
@@ -26,6 +26,7 @@ use yw_domain::project::ProjectSlug;
 use yw_domain::settings::SettingsDocument;
 use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
+use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_server::adapters::BroadcastNotifier;
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
@@ -180,6 +181,8 @@ pub struct World {
     pub router: Router,
     /// Ends the router's event streams.
     pub shutdown: Arc<Shutdown>,
+    /// Whether items are matched by meaning, and by which model.
+    pub meaning: Meaning,
     _dir: TempDir,
 }
 
@@ -206,6 +209,18 @@ impl World {
         Self::composed(options, stream, None).await
     }
 
+    /// A world whose items are matched by meaning as `meaning` says.
+    pub async fn with_meaning(meaning: Meaning) -> Self {
+        Self::built(
+            HttpOptions::default(),
+            StreamOptions::default(),
+            None,
+            None,
+            meaning,
+        )
+        .await
+    }
+
     /// A world whose Slack, Telegram and mail channels are the endpoints answered beside it.
     pub async fn with_channels() -> (Self, Endpoints) {
         let endpoints = Endpoints::start();
@@ -230,6 +245,7 @@ impl World {
             StreamOptions::default(),
             None,
             Some(tokens),
+            Meaning::Off,
         )
         .await
     }
@@ -239,7 +255,7 @@ impl World {
         stream: StreamOptions,
         notify: Option<&NotifyConfig>,
     ) -> Self {
-        Self::built(options, stream, notify, None).await
+        Self::built(options, stream, notify, None, Meaning::Off).await
     }
 
     async fn built(
@@ -247,6 +263,7 @@ impl World {
         stream: StreamOptions,
         notify: Option<&NotifyConfig>,
         tokens: Option<Arc<dyn TokenGenerator>>,
+        meaning: Meaning,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let fakes = Fakes::new(START);
@@ -259,8 +276,11 @@ impl World {
         let store = Arc::new(SqliteStore::open(&dir.path().join("yw.db")).await.unwrap());
         let notifier = Arc::new(BroadcastNotifier::new(64));
         let notify = notify_parts(notify).unwrap();
+        let similarity: Arc<dyn ItemSimilarity> =
+            Arc::new(StoredSimilarity::new(store.clone(), meaning.clone()));
         let deps = Dependencies {
             store: store.clone(),
+            similarity,
             notifier: notifier.clone(),
             channels: notify.channels,
             link_inbox: notify.link_inbox,
@@ -271,15 +291,26 @@ impl World {
         let app = Arc::new(UseCases::new(&deps));
         let shutdown = Arc::new(Shutdown::new());
         let streams = EventStreams::new(notifier, shutdown.signal(), stream);
-        let router = router(app.clone(), streams, options);
+        let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
+        let router = router(app.clone(), search, streams, options);
         Self {
             fakes,
             store,
             app,
             router,
             shutdown,
+            meaning,
             _dir: dir,
         }
+    }
+
+    /// Runs one pass of the search indexer, as the server runs it after writes.
+    pub async fn index(&self) {
+        let report = Indexer::new(self.store.clone(), self.meaning.clone())
+            .execute()
+            .await
+            .unwrap();
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
     }
 
     /// A new project with its admin.

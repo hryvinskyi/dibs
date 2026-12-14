@@ -30,6 +30,8 @@ use yw_domain::slot::{BeatRefused, SlotRefused};
 use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
 
+use crate::views::items::SimilarItemView;
+
 /// A refusal or failure as the client receives it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ApiError {
@@ -297,6 +299,7 @@ fn item_status(refused: &ItemError) -> StatusCode {
         | ItemError::HoldText
         | ItemError::Milestone
         | ItemError::LinkKind
+        | ItemError::SimilarAnswer
         | ItemError::StageName
         | ItemError::Rank
         | ItemError::RanksOutOfOrder { .. }
@@ -395,6 +398,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::Escalation(EscalationRefused::NoArbiters)
         | AppError::AlreadyEscalated { .. }
         | AppError::Worktree(WorktreeRefused::NotHeld)
+        | AppError::SimilarItems { .. }
         | AppError::ChannelUnavailable
         | AppError::SelfRemoval => StatusCode::CONFLICT,
         AppError::CursorExpired { .. } => StatusCode::GONE,
@@ -410,7 +414,9 @@ fn status_of(error: &AppError) -> StatusCode {
         })
         | AppError::Wide(WideScopeError::NoAreas)
         | AppError::Grant(GrantRefused::SelfGrant | GrantRefused::UnknownArea { .. })
-        | AppError::Create(CreateRefused::UnlistedRepository { .. })
+        | AppError::Create(
+            CreateRefused::UnlistedRepository { .. } | CreateRefused::RepositoryDiffers { .. },
+        )
         | AppError::UnlistedRepository { .. }
         | AppError::BranchNamedTwice { .. }
         | AppError::Review(Refusal {
@@ -454,6 +460,11 @@ fn status_of(error: &AppError) -> StatusCode {
 fn details_of(error: &AppError) -> Map<String, Value> {
     let mut details = Details::default();
     match error {
+        AppError::SimilarItems { similar } => {
+            let similar: Vec<SimilarItemView> =
+                similar.iter().cloned().map(SimilarItemView::of).collect();
+            details.put("similar", similar);
+        }
         AppError::Claim(Refusal {
             reason: ClaimRefused::HeldBy {
                 since, last_seen, ..
@@ -560,6 +571,9 @@ fn details_of(error: &AppError) -> Map<String, Value> {
         }
         AppError::Create(CreateRefused::UnlistedRepository { remote }) => {
             details.put("remote", remote);
+        }
+        AppError::Create(CreateRefused::RepositoryDiffers { asked }) => {
+            details.put("repo", asked);
         }
         AppError::UnlistedRepository { repo } => details.put("repo", repo),
         AppError::BranchNamedTwice { repo } => {

@@ -32,7 +32,7 @@ use time::{Duration, OffsetDateTime};
 use tokio::runtime::Runtime;
 
 use yw_app::fakes::Fakes;
-use yw_app::ports::{Clock, PublicUrl};
+use yw_app::ports::{Clock, Meaning, PublicUrl};
 use yw_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
     InitProjectInput, LinkReport, NewMember, NotifySweep, SendReport, StartThreadInput, UseCases,
@@ -48,6 +48,7 @@ use yw_domain::radar::{BranchName, CommitSha, FootprintBase};
 use yw_domain::settings::SettingsDocument;
 use yw_fake_endpoints::{FakeHttp, FakeSmtp, HttpAnswer};
 use yw_notify::{Secret, SmtpSecurity, SmtpSettings};
+use yw_search::{SearchItems, StoredSimilarity};
 use yw_server::adapters::BroadcastNotifier;
 use yw_server::config::{NotifyConfig, SlackConfig, TelegramConfig};
 use yw_server::http::{HttpOptions, router};
@@ -206,6 +207,7 @@ pub struct TestServer {
     runtime: Runtime,
     fakes: Fakes,
     app: Arc<UseCases>,
+    search: Arc<SearchItems>,
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
     shutdown: Mutex<Arc<Shutdown>>,
@@ -218,6 +220,7 @@ pub struct TestServer {
 /// What one listener serves: the router over the use cases, with its own shutdown.
 struct Listening {
     app: Arc<UseCases>,
+    search: Arc<SearchItems>,
     notifier: Arc<BroadcastNotifier>,
     versions: ClientVersions,
     fakes: Fakes,
@@ -242,7 +245,7 @@ impl Listening {
             versions: self.versions,
             ..HttpOptions::default()
         };
-        let service = router(self.app, streams, options)
+        let service = router(self.app, self.search, streams, options)
             .layer(middleware::from_fn_with_state(self.traffic, record))
             .into_make_service_with_connect_info::<SocketAddr>();
         let mut stop = shutdown.signal();
@@ -305,7 +308,7 @@ impl TestServer {
         let path = dir.path().join("yw.db");
         let traffic = Arc::new(Traffic::default());
         let logged = traffic.clone();
-        let (app, notifier, shutdown, address) = runtime.block_on(async {
+        let (app, search, notifier, shutdown, address) = runtime.block_on(async {
             let result: Setup<_> = async {
                 let store = Arc::new(
                     SqliteStore::open(&path)
@@ -315,7 +318,9 @@ impl TestServer {
                 let notifier = Arc::new(BroadcastNotifier::new(64));
                 let notify =
                     notify_parts(config.as_ref()).map_err(failed("the notification channels"))?;
+                let search = Arc::new(SearchItems::new(store.clone(), Meaning::Off));
                 let deps = Dependencies {
+                    similarity: Arc::new(StoredSimilarity::new(store.clone(), Meaning::Off)),
                     store,
                     notifier: notifier.clone(),
                     channels: notify.channels,
@@ -330,13 +335,14 @@ impl TestServer {
                 let address = listener.local_addr().map_err(failed("the bound address"))?;
                 let shutdown = Listening {
                     app: app.clone(),
+                    search: search.clone(),
                     notifier: notifier.clone(),
                     versions: versions.clone(),
                     fakes: fakes.clone(),
                     traffic: logged,
                 }
                 .serve(listener);
-                Ok((app, notifier, shutdown, address))
+                Ok((app, search, notifier, shutdown, address))
             }
             .await;
             result
@@ -345,6 +351,7 @@ impl TestServer {
             runtime,
             fakes,
             app,
+            search,
             notifier,
             versions,
             shutdown: Mutex::new(shutdown),
@@ -514,6 +521,7 @@ impl TestServer {
         let _entered = self.runtime.enter();
         let shutdown = Listening {
             app: self.app.clone(),
+            search: self.search.clone(),
             notifier: self.notifier.clone(),
             versions: self.versions.clone(),
             fakes: self.fakes.clone(),

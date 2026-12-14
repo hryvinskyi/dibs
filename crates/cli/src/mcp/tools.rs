@@ -25,7 +25,7 @@ use crate::mcp::answer;
 use crate::mcp::inputs::{
     AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, FeedbackInput, GrantInput,
     InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput, NotifyInput, ReadInput, ReviewInput,
-    RevokeGrantInput, SendInput, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput,
+    RevokeGrantInput, SearchInput, SendInput, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput,
     WorktreeReleaseInput, WorktreeTakeInput,
 };
 use crate::mcp::inputs::{
@@ -176,6 +176,15 @@ impl Tools {
     }
 
     #[tool(
+        description = "Find work items by their words and, when the server has a model, by their meaning: up to limit items (5 unless given, at most 10), best match first, each with its id, ref, title, status, stage and summary, in at most 16 KiB (shrunk: true when fewer fit). meaning says on or off: off means words alone matched. Use it before creating an item, and to find earlier work on a subject.",
+        annotations(read_only_hint = true)
+    )]
+    async fn yw_search(&self, Parameters(input): Parameters<SearchInput>) -> CallToolResult {
+        self.perform(|link| async move { link.search(input).await })
+            .await
+    }
+
+    #[tool(
         description = "Read one work item as you work on it: the item and its claim, and its context — stage, severity, module, environment, work type, summary, holds (each with the id yw_lift takes), its pull requests with their state, links to other items, footprints, the start of each piece of evidence, and its newest notes, newest first. The answer never exceeds 8 KiB: it leaves out the oldest notes first, and each list says how many it left out (notes_left_out, …). Read it before you start on an item, and again before you hand it on.",
         annotations(read_only_hint = true)
     )]
@@ -258,7 +267,7 @@ impl Tools {
     }
 
     #[tool(
-        description = "Create the work item a tracker reference names (such as gh:acme/api#42), or return the one that already exists. Use it when the item you are about to work on is not listed yet; then claim it."
+        description = "Create a work item, or return the one its tracker reference (ref, such as gh:acme/api#42) already names. Without ref the item is local; give its title and, where you know them, summary, severity, module, environment, work_type, priority, repo and publish. A local item is first compared with the open items: when some look like it, nothing is created and the error lists them in details.similar (id, ref, title, summary, status, stage), most alike first. Read each, then call yw_new again with the same fields and answers: one {item, kind} for every item listed, kind same (nothing is created; the answer is that item, outcome same), follow_up, sibling, twin or differs (other work: that pair is never asked about again). Every answer but same is stored as a link of the new item. Use it when the work you are about to do is not listed yet; then claim it."
     )]
     async fn yw_new(&self, Parameters(input): Parameters<NewInput>) -> CallToolResult {
         self.perform(|link| async move { link.new_item(input).await })
@@ -779,6 +788,7 @@ mod tests {
                 "yw_release",
                 "yw_review",
                 "yw_revoke_grant",
+                "yw_search",
                 "yw_send",
                 "yw_slot_leave",
                 "yw_slot_release",
@@ -923,6 +933,7 @@ mod tests {
                 "yw_item",
                 "yw_items",
                 "yw_ready",
+                "yw_search",
                 "yw_slots",
                 "yw_status",
                 "yw_thread",

@@ -26,7 +26,7 @@ use yw_app::ports::Meaning;
 use yw_app::use_cases::UseCases;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
-use yw_search::Indexer;
+use yw_search::{Indexer, SearchItems, StoredSimilarity};
 use yw_store_sqlite::SqliteStore;
 
 use crate::adapters::{BroadcastNotifier, OsTokens, Sha256Hasher, SystemClock, TimeIds};
@@ -73,26 +73,30 @@ pub enum ServeError {
 }
 
 /// The use cases over a store, with the production adapters of every other port and the reference
-/// schemes this crate ships, sending on no outside channel.
+/// schemes this crate ships, sending on no outside channel and finding similar items by their
+/// words alone.
 pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> UseCases {
     use_cases_with_schemes(
         store,
         notifier,
         Arc::new(RefSchemeRegistry::standard()),
         NotifyParts::default(),
+        Meaning::Off,
     )
 }
 
 /// The use cases over a store, with the production adapters of every other port, reading
-/// references through `ref_schemes` and telling members through the channels of `notify`, which
-/// [`notify_parts`] builds.
+/// references through `ref_schemes`, telling members through the channels of `notify`, which
+/// [`notify_parts`] builds, and finding similar items through the index by `meaning`.
 pub fn use_cases_with_schemes(
     store: Arc<SqliteStore>,
     notifier: Arc<BroadcastNotifier>,
     ref_schemes: Arc<RefSchemeRegistry>,
     notify: NotifyParts,
+    meaning: Meaning,
 ) -> UseCases {
     let deps = Dependencies {
+        similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
         store,
         clock: Arc::new(SystemClock),
         ids: Arc::new(TimeIds::default()),
@@ -155,7 +159,9 @@ pub async fn serve(
         notifier.clone(),
         ref_schemes.clone(),
         notify,
+        meaning.clone(),
     ));
+    let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
     let stopping = Shutdown::new();
     let sweeper = tokio::spawn(run_sweeper(app.clone(), SWEEP_EVERY, stopping.signal()));
     let indexer = tokio::spawn(run_indexer(
@@ -198,7 +204,8 @@ pub async fn serve(
         .map_err(ServeError::Bind)?;
     let address = listener.local_addr().map_err(ServeError::Bind)?;
     tracing::info!(address = %address, "listening");
-    let service = router(app, streams, options).into_make_service_with_connect_info::<SocketAddr>();
+    let service =
+        router(app, search, streams, options).into_make_service_with_connect_info::<SocketAddr>();
     let mut began = stopping.signal();
     let serving = axum::serve(listener, service)
         .with_graceful_shutdown(async move { began.stopped().await })

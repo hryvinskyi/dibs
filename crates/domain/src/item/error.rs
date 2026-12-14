@@ -55,6 +55,9 @@ pub enum ItemError {
     /// The text is not a kind of link.
     #[error("a link is same, follow_up, sibling, twin, found_at or differs")]
     LinkKind,
+    /// The text is not an answer about a similar item.
+    #[error("an answer about a similar item is same, follow_up, sibling, twin or differs")]
+    SimilarAnswer,
     /// The text is not a stage.
     #[error("a stage is open, claimed, in_review, ready_for_qa or closed")]
     StageName,
@@ -132,6 +135,7 @@ impl ItemError {
             Self::HoldText => "invalid_hold_text",
             Self::Milestone => "invalid_milestone",
             Self::LinkKind => "invalid_link_kind",
+            Self::SimilarAnswer => "invalid_answer",
             Self::StageName => "invalid_stage",
             Self::Rank => "invalid_rank",
             Self::RanksOutOfOrder { .. } => "ranks_out_of_order",

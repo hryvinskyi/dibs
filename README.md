@@ -699,6 +699,9 @@ yw items [--mine] [--status open|claimed|done|dropped]
 yw ready                                        # what you can pick up now, soonest first, and why the rest waits
 yw dep add gh:acme/widgets#42 --blocked-by gh:acme/widgets#40   # record a dependency; dep rm removes it
 yw new gh:acme/widgets#42 --title "Refund rounding"      # create an item, or show the one that exists
+yw new "Refund rounding" --summary "…" [--repo api] [--publish]   # a local item; it first lists the open items like it
+yw new "Refund rounding" --differs 40 --follow-up 41     # say how it relates to each: --same, --follow-up, --sibling, --twin, --differs
+yw search "refund rounding" [--limit 10]               # items by their words and, with a model, their meaning
 yw claim gh:acme/widgets#42 --area billing --area search # claim, or renew your claim
 yw claim gh:acme/widgets#50 --wide billing,search --reason "Upgrade the HTTP client"   # a wide claim
 yw claim gh:acme/widgets#42 --branch bob/42-refund-rounding   # the branch the work is on; <repo>:<branch> for another

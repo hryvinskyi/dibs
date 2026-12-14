@@ -109,10 +109,7 @@ fn a_send_names_whom_no_session_will_show_it_and_messages_are_read_together() {
     let bob = world.client(&world.bob);
     run(async {
         let item = alice
-            .create_item(&NewItem {
-                external_ref: None,
-                title: "Rounding".parse().unwrap(),
-            })
+            .create_item(&NewItem::new(None, "Rounding".parse().unwrap()))
             .await
             .unwrap()
             .item

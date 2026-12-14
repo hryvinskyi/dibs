@@ -335,6 +335,7 @@ impl Writer<'_> {
             external_ref: record.external_ref.clone(),
             title: record.title.clone(),
             by: self.actor.member,
+            similar_unchecked: None,
         }))
         .await
     }

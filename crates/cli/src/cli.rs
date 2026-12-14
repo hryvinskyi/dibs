@@ -11,8 +11,8 @@ use yw_domain::escalation::EscalationReason;
 use yw_domain::handle::Handle;
 use yw_domain::ids::{GrantId, MessageId, ThreadId};
 use yw_domain::item::{
-    Environment, ExternalRef, ItemKey, ItemStatus, LinkKind, Priority, Reaches, Severity, Stage,
-    Title,
+    Environment, ExternalRef, ItemKey, ItemStatus, LinkKind, Priority, Reaches, Severity,
+    SimilarAnswer, Stage, Title,
 };
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::message::{Importance, Subject};
@@ -101,8 +101,11 @@ pub enum Command {
     /// Record or remove that a work item is blocked by another.
     #[command(subcommand)]
     Dep(DepCommand),
-    /// Create a work item for a reference, or show the one it already names.
-    New(NewArgs),
+    /// Create a work item, after saying how it relates to each open item like it; or show the one
+    /// its reference already names.
+    New(Box<NewArgs>),
+    /// Find work items by their words and, when the server has a model, by their meaning.
+    Search(SearchArgs),
     /// Claim a work item, or renew your claim, with the areas you will change; `yw claim review`
     /// records the pull request of a claim you hold, and `yw claim narrow` gives areas of it up.
     Claim(Box<ClaimArgs>),
@@ -534,12 +537,102 @@ fn parse_repo_commit(text: &str) -> Result<(RepoId, CommitSha), String> {
 /// `yw new`.
 #[derive(Debug, Args)]
 pub struct NewArgs {
-    /// The reference in the outside tracker, `scheme:value` (`gh:acme/api#42`).
-    #[arg(value_parser = ExternalRef::parse)]
-    pub reference: ExternalRef,
-    /// The title.
+    /// The title; with `--title`, the reference in the outside tracker, `scheme:value`
+    /// (`gh:acme/api#42`).
+    pub first: String,
+    /// The title, when the first argument is the reference.
     #[arg(long, value_parser = Title::parse)]
-    pub title: Title,
+    pub title: Option<Title>,
+    /// The reference in the outside tracker, `scheme:value`; an item without one is local.
+    #[arg(long = "ref", value_parser = ExternalRef::parse, conflicts_with = "title")]
+    pub reference: Option<ExternalRef>,
+    /// What the item is about, in a few sentences.
+    #[arg(long)]
+    pub summary: Option<String>,
+    /// The severity, S1 to S4.
+    #[arg(long, value_parser = Severity::parse)]
+    pub severity: Option<Severity>,
+    /// The module, one the project's settings list.
+    #[arg(long)]
+    pub module: Option<String>,
+    /// The environment, one the project's settings list.
+    #[arg(long)]
+    pub environment: Option<String>,
+    /// The work type, one the project's settings list.
+    #[arg(long)]
+    pub work_type: Option<String>,
+    /// The priority: 0 to 4, lower is sooner.
+    #[arg(long, value_parser = parse_priority)]
+    pub priority: Option<Priority>,
+    /// The repository it belongs to, one the project lists: its id (`api`) or its remote's path
+    /// (`acme/api`).
+    #[arg(long)]
+    pub repo: Option<String>,
+    /// Publish it in the tracker at once.
+    #[arg(long)]
+    pub publish: bool,
+    /// An open item that is the same work: nothing is created, and that item is shown.
+    #[arg(long, value_parser = ItemKey::parse)]
+    pub same: Vec<ItemKey>,
+    /// An open item this work follows from.
+    #[arg(long, value_parser = ItemKey::parse)]
+    pub follow_up: Vec<ItemKey>,
+    /// An open item this work is related to.
+    #[arg(long, value_parser = ItemKey::parse)]
+    pub sibling: Vec<ItemKey>,
+    /// An open item that is the same work in another repository.
+    #[arg(long, value_parser = ItemKey::parse)]
+    pub twin: Vec<ItemKey>,
+    /// An open item that looks alike and is other work; yw does not ask about it again.
+    #[arg(long, value_parser = ItemKey::parse)]
+    pub differs: Vec<ItemKey>,
+}
+
+impl NewArgs {
+    /// The reference and the title: the first argument is the reference when `--title` is
+    /// given, and the title otherwise.
+    ///
+    /// # Errors
+    /// The sentence saying which argument is not valid.
+    pub fn named(&self) -> Result<(Option<ExternalRef>, Title), String> {
+        match &self.title {
+            Some(title) => {
+                let reference = ExternalRef::parse(&self.first).map_err(|error| {
+                    format!("with --title, the first argument is the reference: {error}")
+                })?;
+                Ok((Some(reference), title.clone()))
+            }
+            None => {
+                let title = Title::parse(&self.first)
+                    .map_err(|error| format!("the title is not valid: {error}"))?;
+                Ok((self.reference.clone(), title))
+            }
+        }
+    }
+
+    /// Every answer given, each with the open item it is about.
+    pub fn answers(&self) -> Vec<(SimilarAnswer, &ItemKey)> {
+        [
+            (SimilarAnswer::Same, &self.same),
+            (SimilarAnswer::FollowUp, &self.follow_up),
+            (SimilarAnswer::Sibling, &self.sibling),
+            (SimilarAnswer::Twin, &self.twin),
+            (SimilarAnswer::Differs, &self.differs),
+        ]
+        .into_iter()
+        .flat_map(|(answer, keys)| keys.iter().map(move |key| (answer, key)))
+        .collect()
+    }
+}
+
+/// `yw search`.
+#[derive(Debug, Args)]
+pub struct SearchArgs {
+    /// The words to look for.
+    pub phrase: String,
+    /// How many items to show, 1 to 10.
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=10))]
+    pub limit: Option<u8>,
 }
 
 /// A work item named by its local id or its reference.

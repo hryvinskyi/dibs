@@ -4912,6 +4912,7 @@ dependencies = [
  "yw-domain",
  "yw-fake-endpoints",
  "yw-notify",
+ "yw-search",
  "yw-server",
  "yw-store-sqlite",
 ]

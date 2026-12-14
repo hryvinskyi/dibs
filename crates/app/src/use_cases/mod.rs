@@ -96,11 +96,17 @@ pub use apply_fact::{ApplyFact, DeploymentFact, FactApplied};
 pub use apply_settings::{AppliedSettings, ApplySettings};
 pub use ask_grant::{AskGrant, AskGrantInput, AskGrantResult, GrantAsked, GrantedByDibs};
 pub use authenticate::Authenticate;
-pub use claim_item::{ClaimItem, ClaimItemInput, ClaimMade, PendingNote, WideInput, WideNote};
+pub use claim_item::{
+    ClaimItem, ClaimItemInput, ClaimMade, MOST_SIMILAR_CLOSED, PendingNote, SimilarClosed,
+    WideInput, WideNote,
+};
 pub use close_ui_session::CloseUiSession;
 pub use common::NewMember;
 pub use complete::{Complete, CompleteInput};
-pub use create_item::{CreateItem, CreateItemInput, CreatedItem};
+pub use create_item::{
+    Answered, CreateItem, CreateItemInput, CreateOutcome, CreatedItem, MOST_ASKED,
+    SimilarCandidate, SimilarityCheck,
+};
 pub use create_member::{CreateMember, CreateMemberInput, CreatedMember};
 pub use delete_thread::{DeleteThread, DeletedThread};
 pub use deliver::{ClaimDelivery, DeliveryAsk};

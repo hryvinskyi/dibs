@@ -413,6 +413,8 @@ pub struct Fakes {
     pub hasher: Arc<ReversingHasher>,
     /// The notifier.
     pub notifier: Arc<RecordingNotifier>,
+    /// The similar items, as the test scripts them; none until it does.
+    pub similarity: Arc<ScriptedSimilarity>,
 }
 
 impl Fakes {
@@ -425,6 +427,7 @@ impl Fakes {
             tokens: Arc::new(CountingTokens::default()),
             hasher: Arc::new(ReversingHasher),
             notifier: Arc::new(RecordingNotifier::default()),
+            similarity: Arc::new(ScriptedSimilarity::default()),
         }
     }
 
@@ -433,6 +436,7 @@ impl Fakes {
     pub fn dependencies(&self) -> Dependencies {
         Dependencies {
             store: self.store.clone(),
+            similarity: self.similarity.clone(),
             clock: self.clock.clone(),
             ids: self.ids.clone(),
             tokens: self.tokens.clone(),

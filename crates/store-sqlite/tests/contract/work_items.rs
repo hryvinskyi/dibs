@@ -371,6 +371,7 @@ async fn an_items_history_is_read_newest_first_from_the_events_that_name_it(stor
             external_ref: None,
             title: Title::parse("Fix the invoice totals").unwrap(),
             by: ALICE,
+            similar_unchecked: None,
         })
     };
     let mut tx = store.begin().await.unwrap();
@@ -455,6 +456,7 @@ async fn the_retention_keeps_the_events_of_items_and_claims_and_remembers_the_ne
                 external_ref: None,
                 title: Title::parse("Fix the invoice totals").unwrap(),
                 by: ALICE,
+                similar_unchecked: None,
             }),
         ),
         (

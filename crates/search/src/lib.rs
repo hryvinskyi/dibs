@@ -27,3 +27,5 @@ pub use text::NOTES_BUDGET;
 mod fusion_tests;
 #[cfg(test)]
 mod text_tests;
+#[cfg(test)]
+mod words_tests;

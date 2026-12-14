@@ -55,8 +55,17 @@ a list is cut short, its `…_left_out` count says so; `yw history <item>` shows
 
 ## Claim before the first edit
 
-- Find or create the work item (`yw_items`, `yw_new`), then claim it with the areas you expect to change
-  (`yw_claim`, or `yw claim <item> --area <area>`).
+- Find or create the work item (`yw_search` or `yw search "<words>"`, `yw_items`, `yw_new`), then claim it with the
+  areas you expect to change (`yw_claim`, or `yw claim <item> --area <area>`).
+- A new item without a tracker reference (`yw_new` with a `title`, or `yw new "<title>"`) is compared with the open
+  items first. When some look like it, nothing is created: the answer lists them (`details.similar` for `yw_new`),
+  and you say how your work relates to each — `same` (it exists already: nothing is created and you get that item),
+  `follow_up`, `sibling`, `twin` or `differs` (other work; yw never asks about that pair again). Read each one, then
+  send the same call again with `answers` (one `{item, kind}` for each), or run the command `yw new` prints
+  (`--same <item>`, `--follow-up <item>`, `--sibling <item>`, `--twin <item>`, `--differs <item>`). Every answer
+  but `same` is stored as a link of the new item.
+- A claim's answer lists, in `similar_closed`, done or dropped items like the one you claimed, with their pull
+  requests. Read them before you start: the work may have been done, or tried, before.
 - Claiming again renews your claim; it does not take a second one.
 - Name the branch your work will be on when you claim: `yw_claim` with `branch`, or
   `yw claim <item> --branch <branch>`. Write it as `<repo>:<branch>` for another repository than your checkout's

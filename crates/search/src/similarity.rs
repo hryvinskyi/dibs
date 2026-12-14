@@ -12,15 +12,17 @@ use yw_app::ports::{
 use yw_domain::ids::{ItemId, ProjectId};
 use yw_domain::item::LinkKind;
 
-use crate::ranking::{Probe, embed_probe, rank};
+use crate::ranking::{Probe, embed_probe, rank_similar};
 use crate::text::meaning_text;
 
 /// The most similar items an answer holds.
 pub const MOST_SIMILAR: usize = 5;
 
-/// Similar items ranked as a search ranks them, by the words and the meaning of an item's title
-/// and summary or of a text. An item is compared by the vector the index stores of it, so asking
-/// for its similar items embeds nothing; a text is embedded first.
+/// Similar items of an item's title and summary or of a text: with a model, the items close in
+/// meaning, ordered by meaning and words together; without one, or for a probe the model could not
+/// place, the items holding half its words. An item that only shares a word or two is not
+/// similar. An item is compared by the vector the index stores of it, so asking for its similar
+/// items embeds nothing; a text is embedded first.
 pub struct StoredSimilarity {
     store: Arc<dyn Store>,
     meaning: Meaning,
@@ -44,7 +46,7 @@ impl StoredSimilarity {
             phrase: text,
             vector: vector.as_ref().map(|(model, vector)| (model, vector)),
         };
-        Ok(rank(&mut *tx, project, &probe, scope, &BTreeSet::new()).await?)
+        Ok(rank_similar(&mut *tx, project, &probe, scope, &BTreeSet::new()).await?)
     }
 
     async fn similar_to_item(
@@ -81,7 +83,7 @@ impl StoredSimilarity {
             phrase: &phrase,
             vector: model.as_ref().zip(vector.as_ref()),
         };
-        Ok(rank(&mut *tx, project, &probe, scope, &excluded).await?)
+        Ok(rank_similar(&mut *tx, project, &probe, scope, &excluded).await?)
     }
 }
 

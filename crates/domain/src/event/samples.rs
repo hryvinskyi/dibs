@@ -65,6 +65,7 @@ pub(crate) fn one_of_each() -> Vec<EventKind> {
             external_ref: None,
             title: Title::parse("Rounding in invoices").unwrap(),
             by: ALICE,
+            similar_unchecked: Some(ChangeReason::parse("imported from the old board").unwrap()),
         }),
         EventKind::Claimed(Claimed {
             item: ITEM,

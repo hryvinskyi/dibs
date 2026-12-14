@@ -30,6 +30,7 @@ use yw_app::ports::{Clock, TokenGenerator};
 use yw_app::use_cases::UseCases;
 use yw_domain::forge::ForgeRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_search::SearchItems;
 
 use crate::adapters::{OsTokens, SystemClock};
 use crate::client_ip::ClientIpPolicy;
@@ -106,6 +107,8 @@ impl fmt::Debug for HttpOptions {
 pub struct AppState {
     /// The use cases.
     pub(crate) app: Arc<UseCases>,
+    /// The search of a project's items.
+    pub(crate) search: Arc<SearchItems>,
     /// The failed sign-ins per address.
     pub(crate) limiter: Arc<AuthLimiter>,
     /// How the client's address is told.
@@ -124,11 +127,18 @@ pub struct AppState {
     pub(crate) forges: Arc<ForgeRegistry>,
 }
 
-/// The router over these use cases, its event streams woken and ended through `streams`.
-pub fn router(app: Arc<UseCases>, streams: EventStreams, options: HttpOptions) -> Router {
+/// The router over these use cases and this search, its event streams woken and ended through
+/// `streams`.
+pub fn router(
+    app: Arc<UseCases>,
+    search: Arc<SearchItems>,
+    streams: EventStreams,
+    options: HttpOptions,
+) -> Router {
     let versions = Arc::new(options.versions);
     let state = AppState {
         app,
+        search,
         limiter: Arc::new(AuthLimiter::new(options.limits)),
         client_ip: Arc::new(options.client_ip),
         streams,
@@ -159,6 +169,7 @@ pub fn router(app: Arc<UseCases>, streams: EventStreams, options: HttpOptions) -
                 .merge(put(routes::items::upsert).layer(DefaultBodyLimit::max(IMPORT_BODY_LIMIT))),
         )
         .route("/v1/ready", get(routes::ready::list))
+        .route("/v1/search", get(routes::search::search))
         .route(
             "/v1/items/{id}",
             get(routes::items::get).patch(routes::item_work::edit),
