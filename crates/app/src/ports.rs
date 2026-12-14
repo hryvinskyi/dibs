@@ -2,14 +2,17 @@
 //! implement them and the composition roots inject them; no use case names an adapter.
 
 mod notify;
+mod outbox;
 mod search;
 mod store;
 mod tracker;
+mod tracker_writes;
 
 pub use notify::{
     ChannelRegistry, ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, PublicUrl,
     PublicUrlError, SendFailure,
 };
+pub use outbox::{TrackerActionRows, TrackerStateRows};
 pub use search::{
     EmbedError, Embedder, IndexedText, ItemIndexRows, ItemScope, ItemSimilarity, Meaning, ModelId,
     ModelIdError, SimilarItem, SimilarTo, SimilarityError, TextRole, Vector, VectorError,
@@ -25,6 +28,9 @@ pub use tracker::{
     CredentialsError, KeyId, RefusedReason, SealError, SealedToken, StoredTrackerToken, TokenOwner,
     TokenRefusal, TokenSealer, TokenTools, TokenVerifier, TrackerCredentials, TrackerOff,
     TrackerTokenRows, TrackerTokens, Verified, VerifyError,
+};
+pub use tracker_writes::{
+    BoardCatalog, BoardField, BoardShape, IssueAt, NewIssue, Tracker, TrackerError,
 };
 
 use time::OffsetDateTime;

@@ -1,0 +1,168 @@
+//! What writing to the outside tracker needs from it: opening an issue and finding one an earlier
+//! attempt opened, writing an item's board row, posting a comment and finding one an earlier
+//! attempt posted, closing an issue; and reading the shape of a board.
+
+use async_trait::async_trait;
+use thiserror::Error;
+use time::{Duration, OffsetDateTime};
+
+use yw_domain::item::Title;
+use yw_domain::member::ExternalLogin;
+use yw_domain::settings::Board;
+use yw_domain::tracker::{CloseReason, CommentMarker, IssueNumber, RowProjection, TrackerRepo};
+
+use super::tracker::RefusedReason;
+use crate::tracker_token::TrackerToken;
+
+/// An issue to open, its marker already in its body.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewIssue {
+    /// The repository.
+    pub repo: TrackerRepo,
+    /// Its title.
+    pub title: Title,
+    /// Its body, ending with the marker that names its item.
+    pub body: String,
+}
+
+/// An issue of a repository.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IssueAt {
+    /// The repository.
+    pub repo: TrackerRepo,
+    /// Its number there.
+    pub number: IssueNumber,
+}
+
+/// Why the tracker did not make a write. Each kind is kept apart because each is answered
+/// differently: a refusal is not tried again, a refused token waits for its owner, a limit
+/// pauses the token, a passing fault is tried again, and a write whose answer never came may have
+/// landed.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TrackerError {
+    /// The tracker refused the write for good.
+    #[error("the tracker refused the write: {reason}")]
+    Refused {
+        /// What it said, for the log.
+        reason: String,
+    },
+    /// The tracker refused the token.
+    #[error("the tracker refused the token")]
+    TokenRefused(RefusedReason),
+    /// The tracker asked yw to slow down.
+    #[error("the tracker asked yw to slow down")]
+    RateLimited {
+        /// How long it asked yw to wait, when it said.
+        retry_after: Option<Duration>,
+    },
+    /// The tracker failed in a way a later attempt may not.
+    #[error("the tracker failed for now: {reason}")]
+    Transient {
+        /// What failed, for the log.
+        reason: String,
+    },
+    /// The write was sent and no answer came before its deadline: it may have landed.
+    #[error("the tracker did not answer in time")]
+    TimedOut,
+}
+
+/// The outside tracker, written to with a member's token.
+#[async_trait]
+pub trait Tracker: Send + Sync {
+    /// Opens `issue`, giving up waiting for the answer after `deadline`.
+    ///
+    /// # Errors
+    /// [`TrackerError`]; [`TrackerError::TimedOut`] when the answer did not come in time, in which
+    /// case the issue may exist.
+    async fn create_issue(
+        &self,
+        token: &TrackerToken,
+        issue: &NewIssue,
+        deadline: Duration,
+    ) -> Result<IssueNumber, TrackerError>;
+
+    /// The issue of `repo` whose body holds `marker`, opened by `creator` at `since` or later.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked.
+    async fn find_marked_issue(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        marker: &str,
+        creator: &ExternalLogin,
+        since: OffsetDateTime,
+    ) -> Result<Option<IssueNumber>, TrackerError>;
+
+    /// Writes the board row of `issue` on `board`.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the write was not made.
+    async fn set_fields(
+        &self,
+        token: &TrackerToken,
+        board: &Board,
+        issue: &IssueAt,
+        row: &RowProjection,
+    ) -> Result<(), TrackerError>;
+
+    /// Posts `body` on `issue`, ending with `marker`.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the comment was not posted.
+    async fn comment(
+        &self,
+        token: &TrackerToken,
+        issue: &IssueAt,
+        body: &str,
+        marker: &CommentMarker,
+    ) -> Result<(), TrackerError>;
+
+    /// Whether a comment on `issue` ends with `marker`.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked.
+    async fn find_marked_comment(
+        &self,
+        token: &TrackerToken,
+        issue: &IssueAt,
+        marker: &CommentMarker,
+    ) -> Result<bool, TrackerError>;
+
+    /// Closes `issue` as having ended for `reason`; closing a closed issue changes nothing.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the issue was not closed.
+    async fn close(
+        &self,
+        token: &TrackerToken,
+        issue: &IssueAt,
+        reason: CloseReason,
+    ) -> Result<(), TrackerError>;
+}
+
+/// A field of a board and the options it offers, as the tracker names them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoardField {
+    /// Its name.
+    pub name: String,
+    /// The options it offers; empty for a field that takes any text.
+    pub options: Vec<String>,
+}
+
+/// A board as the tracker shows it: its fields, the status field holding its columns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoardShape {
+    /// Its fields.
+    pub fields: Vec<BoardField>,
+}
+
+/// The boards of the outside tracker, read with a member's token.
+#[async_trait]
+pub trait BoardCatalog: Send + Sync {
+    /// The shape of `board`.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked, or the token may not read the board.
+    async fn board(&self, token: &TrackerToken, board: &Board) -> Result<BoardShape, TrackerError>;
+}

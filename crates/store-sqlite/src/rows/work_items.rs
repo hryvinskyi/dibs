@@ -419,6 +419,10 @@ impl ItemAggregateRows for SqliteTx {
             let names: Vec<&str> = filter.stages.iter().map(|stage| stage.as_str()).collect();
             Some(json(&names)?)
         };
+        let published = match &filter.published {
+            Some(wanted) => Some((json(&wanted.prefixes)?, i64::from(wanted.published))),
+            None => None,
+        };
         let statement = sqlx::query(QUEUE)
             .bind(project)
             .bind(stages)
@@ -428,7 +432,9 @@ impl ItemAggregateRows for SqliteTx {
             .bind(filter.held.map(i64::from))
             .bind(after.map(|place| place.rank.as_str().to_owned()))
             .bind(after.map(|place| int(place.id.get())).transpose()?)
-            .bind(i64::try_from(limit).unwrap_or(i64::MAX));
+            .bind(i64::try_from(limit).unwrap_or(i64::MAX))
+            .bind(published.as_ref().map(|(prefixes, _)| prefixes.clone()))
+            .bind(published.map(|(_, wanted)| wanted));
         let rows = self.all(statement).await?;
         let mut states = Vec::with_capacity(rows.len());
         for row in &rows {

@@ -94,6 +94,8 @@ pub(super) const QUEUE: &str = concat!(
      AND (?6 IS NULL OR EXISTS (SELECT 1 FROM item_holds h WHERE h.project_id = items.project_id \
           AND h.item_id = items.id) = ?6) \
      AND (?7 IS NULL OR rank > ?7 OR (rank = ?7 AND id > ?8)) \
+     AND (?10 IS NULL OR EXISTS (SELECT 1 FROM json_each(?10) p \
+          WHERE substr(items.external_ref, 1, length(p.value)) = p.value) = ?11) \
      ORDER BY rank, id LIMIT ?9"
 );
 

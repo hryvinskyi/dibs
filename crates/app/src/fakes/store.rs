@@ -43,9 +43,11 @@ use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
 mod index;
+mod outbox;
 mod tracker_tokens;
 
 use index::IndexState;
+use outbox::OutboxState;
 use tracker_tokens::TrackerTokenState;
 
 use crate::item_facts::{ComputedLinks, PULL_REQUEST_EVENTS, pull_requests};
@@ -135,6 +137,7 @@ struct State {
     ui_sessions: BTreeMap<TokenHash, InProject<UiSessionRecord>>,
     index: IndexState,
     tracker_tokens: TrackerTokenState,
+    outbox: OutboxState,
 }
 
 /// What an item holds beyond the facts of its record: the fields members set, its place in the
@@ -351,7 +354,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 40] = [
+        let checks: [(&'static str, bool); 43] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -387,6 +390,20 @@ impl State {
             (
                 "a tracker token",
                 self.tracker_tokens.members().all(|(p, m)| member(p, m)),
+            ),
+            (
+                "a tracker action",
+                self.outbox
+                    .action_references()
+                    .all(|(p, i, m)| item(p, i) && m.is_none_or(|m| member(p, m))),
+            ),
+            (
+                "a token's allowance or write",
+                self.outbox.token_members().all(|(p, m)| member(p, m)),
+            ),
+            (
+                "a written board row",
+                self.outbox.row_items().all(|(p, i)| item(p, i)),
             ),
             (
                 "an item's index row",
@@ -1354,7 +1371,17 @@ impl ItemAggregateRows for MemoryTx {
                 && filter.holder.is_none_or(|member| holder == Some(member))
                 && filter
                     .held
-                    .is_none_or(|held| held != state.holds.is_empty());
+                    .is_none_or(|held| held != state.holds.is_empty())
+                && filter.published.as_ref().is_none_or(|wanted| {
+                    let published = state.external_ref.as_ref().is_some_and(|reference| {
+                        let text = reference.to_string();
+                        wanted
+                            .prefixes
+                            .iter()
+                            .any(|prefix| text.starts_with(prefix.as_str()))
+                    });
+                    published == wanted.published
+                });
             if matches {
                 states.push(state);
             }

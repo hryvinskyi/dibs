@@ -33,7 +33,7 @@ pub use hold::{
 };
 pub use link::{Link, LinkKind, SimilarAnswer};
 pub use rank::Rank;
-pub use stage::{Stage, stage_after};
+pub use stage::{Stage, moves_stage, stage_after};
 pub use values::{
     ChangeReason, DropReason, Environment, EnvironmentName, Environments, Evidence, EvidenceDigest,
     HoldText, Listed, ModuleName, Modules, NameList, NoteText, Severity, Summary, WorkType,
@@ -119,6 +119,15 @@ impl ExternalRef {
             scheme: scheme.to_owned(),
             value,
         })
+    }
+
+    /// A reference this crate built from parts that already hold its scheme's rules and its
+    /// canonical form, so nothing is checked again.
+    pub(crate) fn assembled(scheme: &str, value: String) -> Self {
+        Self {
+            scheme: scheme.to_owned(),
+            value,
+        }
     }
 
     /// The scheme (`gh`).

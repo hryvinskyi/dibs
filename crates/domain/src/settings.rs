@@ -6,6 +6,7 @@ mod lists;
 mod radar;
 mod review;
 mod slots;
+mod tracker;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -14,13 +15,18 @@ use thiserror::Error;
 use time::Duration;
 
 pub use document::{
-    AreaDocument, CommandDocument, ContractDocument, HotRuleDocument, ListsDocument,
-    PrStatusDocument, ProtectedRefDocument, RepoDocument, SettingsDocument, SlotDocument,
+    AreaDocument, BoardDocument, CloseDocument, ColumnsDocument, CommandDocument, ContractDocument,
+    FieldsDocument, HotRuleDocument, ListsDocument, PrStatusDocument, ProtectedRefDocument,
+    PublishDocument, RepoDocument, SettingsDocument, SlotDocument, TrackerDocument,
 };
 pub use duration::{DurationError, format_duration, parse_duration};
 pub(crate) use lists::is_list_name;
 pub use lists::{ItemLists, ListKind};
 pub use slots::SlotError;
+pub use tracker::{
+    Board, BoardOwnerType, CloseOn, Columns, MappedFields, PublishRule, PublishWhen, TrackedRepo,
+    TrackerSettings, TrackerSettingsError,
+};
 
 use crate::area::{Area, AreaName, AreaNameError, QualifiedArea};
 use crate::handle::Handle;
@@ -181,11 +187,15 @@ pub struct ProjectSettings {
     slots: SlotCatalog,
     arbiters: BTreeSet<Handle>,
     lists: ItemLists,
+    tracker: Option<TrackerSettings>,
 }
 
 /// Why a settings document is refused. Each message names the setting at fault.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum SettingsError {
+    /// The `[tracker]` table is refused.
+    #[error(transparent)]
+    Tracker(TrackerSettingsError),
     /// `stale_after` is not a duration.
     #[error("stale_after: {0}")]
     StaleAfter(DurationError),
@@ -598,8 +608,9 @@ impl ProjectSettings {
     /// consumers that name a listed repository (`repo:*`) or a declared area, and area
     /// dependencies from a declared area of the repository to other declared areas; under `lists`,
     /// the modules, environments and work types items may name, each 1 to 40 lowercase letters,
-    /// digits or dashes and each once in its list (default none). Whether an arbiter or a pusher
-    /// is a member is for the project to say, not the document.
+    /// digits or dashes and each once in its list (default none); under `tracker`, the rules of
+    /// [`TrackerSettings`] (default none). Whether an arbiter, a pusher or the tracker's reader is
+    /// a member is for the project to say, not the document.
     ///
     /// # Errors
     /// The first [`SettingsError`] found, in document order.
@@ -722,6 +733,12 @@ impl ProjectSettings {
             })
             .collect::<Result<BTreeSet<Handle>, _>>()?;
         let lists = lists::parse_lists(&document.lists)?;
+        let listed: Vec<(RepoId, Option<RemoteUrl>)> = repos
+            .iter()
+            .map(|repo| (repo.id.clone(), repo.remote.clone()))
+            .collect();
+        let tracker = tracker::parse_tracker(document.tracker.as_ref(), &listed)
+            .map_err(SettingsError::Tracker)?;
         Ok(Self {
             stale_after,
             release_after,
@@ -737,7 +754,13 @@ impl ProjectSettings {
             slots,
             arbiters,
             lists,
+            tracker,
         })
+    }
+
+    /// The outside tracker the project's items are written to, if it names one.
+    pub const fn tracker(&self) -> Option<&TrackerSettings> {
+        self.tracker.as_ref()
     }
 
     /// The names the project allows for its items' modules, environments and work types.
@@ -1042,6 +1065,7 @@ impl ProjectSettings {
             slots: slots::slot_documents(&self.slots),
             arbiters: self.arbiters.iter().map(ToString::to_string).collect(),
             lists: self.lists.to_document(),
+            tracker: self.tracker.as_ref().map(TrackerSettings::to_document),
             ..SettingsDocument::default()
         };
         if self.lists_repositories {
@@ -1281,6 +1305,8 @@ fn parse_hot_rule(
 
 #[cfg(test)]
 mod lists_tests;
+#[cfg(test)]
+mod tracker_tests;
 
 #[cfg(test)]
 mod tests {

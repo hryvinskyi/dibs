@@ -1,0 +1,39 @@
+//! The outside tracker yw writes its items to: the issues it opens, the board rows it keeps, the
+//! comments and closes it posts, the rules that order those writes, and the rule that decides
+//! when an item gets an issue.
+
+mod action;
+mod allowance;
+mod kinds;
+mod projection;
+mod publish;
+mod values;
+
+pub use action::{
+    Action, ActionKind, ActionPayload, ActionState, ActionTransitionError, Close, Comment,
+    CreateIssue, MEMBER_REMOVED, NewAction,
+};
+pub use allowance::TokenAllowance;
+pub use kinds::{
+    Arrival, CloseRules, CommentRules, CreateIssueRules, KindRules, Needs, SetFieldsRules, blockers,
+};
+pub use projection::{Effect, RowProjection, WrittenRow, effects};
+pub use publish::{Publication, PublishCase, PublishDecision, decide_publish};
+pub(crate) use values::is_github_account;
+pub use values::{
+    BoardFieldName, CloseReason, ColumnName, CommentBody, CommentMarker, IssueBody, IssueNumber,
+    TrackerRepo, TrackerValueError, issue_marker,
+};
+
+#[cfg(test)]
+mod action_tests;
+#[cfg(test)]
+mod allowance_tests;
+#[cfg(test)]
+mod kinds_tests;
+#[cfg(test)]
+mod projection_tests;
+#[cfg(test)]
+mod publish_tests;
+#[cfg(test)]
+mod values_tests;

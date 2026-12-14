@@ -16,6 +16,7 @@ use yw_domain::message::{Author, Importance, Recipients};
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, TrackerTokenRefused};
+use crate::outbox;
 use crate::ports::{
     Clock, CredentialsError, EventNotifier, IdGen, KeyId, RefusedReason, Store, StoreError,
     StoredTrackerToken, TokenOwner, TokenRefusal, TrackerCredentials, TrackerTokens, VerifyError,
@@ -230,6 +231,7 @@ impl SetTrackerToken {
                 StoreError::Duplicate => TrackerTokenRefused::LoginTaken { login }.into(),
                 other => AppError::Store(other),
             })?;
+        outbox::requeue_waiting(&mut *work, actor.project, actor.member, stored.set_at).await?;
         work.commit_quietly().await?;
         Ok(TokenStatus::of(Some(stored), tools.sealer.key()))
     }

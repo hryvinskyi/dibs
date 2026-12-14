@@ -7,8 +7,9 @@ use time::OffsetDateTime;
 
 use yw_domain::handle::Handle;
 use yw_domain::ids::ItemId;
-use yw_domain::item::{ItemState, Link, Note};
+use yw_domain::item::{ExternalRef, ItemState, Link, Note};
 use yw_domain::ref_scheme::RefSchemeRegistry;
+use yw_domain::settings::TrackerSettings;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -39,6 +40,9 @@ pub struct ItemContext {
     pub created_by: Handle,
     /// The tracker's page for it.
     pub link: Option<String>,
+    /// The issue yw writes the item to, when its reference names one of a repository the project
+    /// tracks.
+    pub published: Option<ExternalRef>,
     /// Every link from or to it, in the order they were recorded.
     pub links: Vec<Link>,
     /// The evidence given on it, in the order it was given.
@@ -109,6 +113,15 @@ impl GetItemContext {
         let given = work.evidence_given(project, id).await?;
         let notes = work.notes_of(project, id).await?;
         let computed = work.computed_links(project, id).await?;
+        let document = work.settings(project).await?.unwrap_or_default();
+        let published = TrackerSettings::from_document(&document)
+            .map_err(AppError::StoredSettings)?
+            .and_then(|tracker| {
+                tracker
+                    .publication(state.external_ref.as_ref())
+                    .issue()
+                    .cloned()
+            });
         let names = Names::load(&mut work).await?;
         let (notes, notes_left_out) = newest_within(notes, input.notes_budget);
         let notes = notes
@@ -138,6 +151,7 @@ impl GetItemContext {
                 .external_ref
                 .as_ref()
                 .and_then(|reference| self.ref_schemes.link(reference)),
+            published,
             state,
             links,
             evidence,

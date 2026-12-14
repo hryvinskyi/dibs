@@ -1,5 +1,6 @@
 //! One use case's transaction inside one project: the events it appends go into the same
-//! transaction as its writes, and followers are woken only once the whole of it committed.
+//! transaction as its writes, with the writes to the outside tracker they ask for, and followers
+//! are woken only once the whole of it committed.
 
 use std::ops::{Deref, DerefMut};
 
@@ -15,13 +16,17 @@ use yw_domain::settings::ProjectSettings;
 use crate::actor::Actor;
 use crate::authority::AdminAuthority;
 use crate::error::{AppError, Missing};
+use crate::outbox;
 use crate::ports::{EventNotifier, Store, StoreError, Tx};
 
-/// A transaction scoped to one project that remembers the newest event it appended.
+/// A transaction scoped to one project that remembers the events it appended and the person, if
+/// any, whose change they record.
 pub(crate) struct Work {
     tx: Box<dyn Tx>,
     project: ProjectId,
     last_event: Option<EventId>,
+    author: Option<MemberId>,
+    recorded: Vec<(OffsetDateTime, EventKind)>,
 }
 
 impl Work {
@@ -34,7 +39,11 @@ impl Work {
     /// [`AppError::Unauthorized`] when the member is no longer in the project;
     /// [`AppError::Store`] when the store fails.
     pub(crate) async fn begin_for(store: &dyn Store, actor: &Actor) -> Result<Self, AppError> {
-        Self::begin_present(store, actor.project, Some(actor.member)).await
+        let mut work = Self::begin_present(store, actor.project, Some(actor.member)).await?;
+        if !actor.role.is_person() {
+            work.author = None;
+        }
+        Ok(work)
     }
 
     /// Opens a transaction that only reads, for a member's request in their project, refusing a
@@ -48,11 +57,7 @@ impl Work {
         store: &dyn Store,
         actor: &Actor,
     ) -> Result<Self, AppError> {
-        let work = Self {
-            tx: store.read().await?,
-            project: actor.project,
-            last_event: None,
-        };
+        let work = Self::over(store.read().await?, actor.project, None);
         work.present(actor.member).await
     }
 
@@ -87,11 +92,7 @@ impl Work {
         project: ProjectId,
         member: Option<MemberId>,
     ) -> Result<Self, AppError> {
-        let work = Self {
-            tx: store.begin().await?,
-            project,
-            last_event: None,
-        };
+        let work = Self::over(store.begin().await?, project, member);
         match member {
             Some(member) => work.present(member).await,
             None => Ok(work),
@@ -115,10 +116,17 @@ impl Work {
     /// Scopes a transaction opened before its project was known (while authenticating) to that
     /// project.
     pub(crate) fn adopt(tx: Box<dyn Tx>, project: ProjectId) -> Self {
+        Self::over(tx, project, None)
+    }
+
+    /// The unit over `tx`, recording `author`'s changes.
+    fn over(tx: Box<dyn Tx>, project: ProjectId, author: Option<MemberId>) -> Self {
         Self {
             tx,
             project,
             last_event: None,
+            author,
+            recorded: Vec::new(),
         }
     }
 
@@ -149,6 +157,7 @@ impl Work {
     async fn append(&mut self, at: OffsetDateTime, kind: &EventKind) -> Result<EventId, AppError> {
         let id = self.tx.append_event(self.project, at, kind).await?;
         self.last_event = Some(id);
+        self.recorded.push((at, kind.clone()));
         Ok(id)
     }
 
@@ -223,18 +232,29 @@ impl Work {
 
     /// Commits a transaction that changes nothing the event log records (members, tokens, sessions,
     /// read marks, heartbeats), so there is nobody to wake.
-    pub(crate) async fn commit_quietly(self) -> Result<(), AppError> {
+    pub(crate) async fn commit_quietly(mut self) -> Result<(), AppError> {
+        self.file_tracker_writes().await?;
         self.tx.commit().await?;
         Ok(())
     }
 
     /// Commits, then wakes the project's followers when events were appended.
-    pub(crate) async fn commit(self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
+    pub(crate) async fn commit(mut self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
+        self.file_tracker_writes().await?;
         self.tx.commit().await?;
         if let Some(last) = self.last_event {
             notifier.notify(self.project, last);
         }
         Ok(())
+    }
+}
+
+impl Work {
+    /// Files the writes to the outside tracker the recorded events ask for, in the transaction, so
+    /// that they commit with the change or not at all.
+    async fn file_tracker_writes(&mut self) -> Result<(), AppError> {
+        let recorded = std::mem::take(&mut self.recorded);
+        outbox::project_changes(&mut *self.tx, self.project, self.author, &recorded).await
     }
 }
 

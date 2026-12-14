@@ -6,8 +6,10 @@
 //! what they were sent.
 
 mod store;
+mod tracker;
 
 pub use store::MemoryStore;
+pub use tracker::{FakeBoardCatalog, FakeIssue, FakeTracker, Scripted, TrackerCall};
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};

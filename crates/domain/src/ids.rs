@@ -85,6 +85,11 @@ id_type!(
     /// One message sent to a member's channel, which may tell about several notifications.
     BatchId
 );
+id_type!(
+    /// One write waiting to be made, or made, in the outside tracker, numbered in the order it
+    /// was filed.
+    ActionId
+);
 
 #[cfg(test)]
 mod tests {

@@ -59,6 +59,20 @@ pub struct QueueFilter {
     pub holder: Option<MemberId>,
     /// Only items that hold a hold (`true`) or hold none (`false`).
     pub held: Option<bool>,
+    /// Only items whose reference names an issue yw writes to, or only the others.
+    pub published: Option<PublishedFilter>,
+}
+
+/// Items told apart by whether their reference names an issue of a repository the project
+/// tracks: one that starts with one of `prefixes`, compared as written.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PublishedFilter {
+    /// Only items whose reference starts with one of the prefixes (`true`), or only the others,
+    /// items with no reference among them (`false`).
+    pub published: bool,
+    /// The text every reference to an issue of a tracked repository starts with
+    /// (`gh:acme/widgets#`).
+    pub prefixes: BTreeSet<String>,
 }
 
 /// Evidence given on an item, as it is kept.

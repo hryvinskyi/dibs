@@ -43,6 +43,7 @@ pub mod settings;
 pub mod slot;
 mod text;
 pub mod text_refs;
+pub mod tracker;
 pub mod wide;
 pub mod worktree;
 

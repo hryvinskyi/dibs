@@ -14,6 +14,7 @@ pub mod error;
 mod evidence;
 pub mod item_facts;
 pub mod named;
+mod outbox;
 pub mod paging;
 pub mod ports;
 pub mod records;

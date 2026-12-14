@@ -10,12 +10,14 @@ use yw_domain::item::ItemStatus;
 use yw_domain::message::{Author, Importance, Recipients};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::slot::{RemovedFromSlots, SlotName, decide_member_removed};
+use yw_domain::tracker::MEMBER_REMOVED;
 use yw_domain::worktree::decide_member_removed as worktrees_member_removed;
 
 use crate::authority::AdminAuthority;
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::named::{ItemName, Names};
+use crate::outbox;
 use crate::ports::{Clock, EventNotifier, IdGen, Store};
 use crate::records::{MemberRecord, NotificationState};
 use crate::use_cases::claim_ending::{Ending, end_claim};
@@ -108,6 +110,7 @@ impl RemoveMember {
         let ui_sessions_ended = work.delete_ui_sessions_of(project, member.id).await?;
         work.delete_channels_of(project, member.id).await?;
         work.delete_tracker_token(project, member.id).await?;
+        outbox::block_unfinished(&mut *work, project, member.id, now, MEMBER_REMOVED).await?;
         for notification in work.pending_notifications(project).await? {
             if notification.member == member.id {
                 work.set_notification_state(

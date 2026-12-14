@@ -5,7 +5,7 @@
 use super::*;
 
 use yw_app::item_facts::{PrState, ReportedPr};
-use yw_app::records::{GivenEvidence, QueueFilter, QueuePosition, SourceKey};
+use yw_app::records::{GivenEvidence, PublishedFilter, QueueFilter, QueuePosition, SourceKey};
 use yw_domain::event::{PrReported, ReviewStarted};
 use yw_domain::ids::HoldId;
 use yw_domain::item::{
@@ -39,6 +39,13 @@ fn needs_person(id: u64, set: i64) -> Hold {
         text: HoldText::parse("the customer decides").unwrap(),
         set_by: ALICE,
         set_at: at(set),
+    }
+}
+
+fn published(published: bool, prefixes: &[&str]) -> PublishedFilter {
+    PublishedFilter {
+        published,
+        prefixes: prefixes.iter().map(|prefix| (*prefix).to_owned()).collect(),
     }
 }
 
@@ -147,6 +154,38 @@ async fn items_are_read_in_queue_order_after_a_position_and_by_what_they_hold(
                 ..QueueFilter::default()
             },
             vec![FIRST, SECOND],
+        ),
+        (
+            "published under one of the prefixes",
+            QueueFilter {
+                published: Some(published(true, &["gh:acme/widgets#", "gh:acme/gadgets#"])),
+                ..QueueFilter::default()
+            },
+            vec![FIRST, THIRD],
+        ),
+        (
+            "not published under any of the prefixes, or with no reference",
+            QueueFilter {
+                published: Some(published(false, &["gh:acme/widgets#"])),
+                ..QueueFilter::default()
+            },
+            vec![SECOND],
+        ),
+        (
+            "a prefix is matched as it is written, never as a pattern",
+            QueueFilter {
+                published: Some(published(true, &["gh:acme/wid_ets#", "gh:acme/%"])),
+                ..QueueFilter::default()
+            },
+            vec![],
+        ),
+        (
+            "with no prefix nothing is published",
+            QueueFilter {
+                published: Some(published(false, &[])),
+                ..QueueFilter::default()
+            },
+            vec![FIRST, SECOND, THIRD],
         ),
     ];
     for (case, filter, expected) in cases {

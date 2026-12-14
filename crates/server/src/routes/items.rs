@@ -155,6 +155,7 @@ pub async fn list(
             .as_deref()
             .map(|text| parse("held", text, parse_flag))
             .transpose()?,
+        published: None,
     };
     let page = asked(
         query.limit.as_deref(),

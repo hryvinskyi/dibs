@@ -271,6 +271,80 @@ async fn items_of_the_stages_asked_are_listed_in_queue_order_page_by_page() {
 }
 
 #[tokio::test]
+async fn an_item_whose_reference_names_an_issue_of_a_tracked_repository_is_read_and_listed_as_published()
+ {
+    let world = World::new().await;
+    let tracked = world.item(1).await;
+    let mut tx = world.store.begin().await.unwrap();
+    let document: SettingsDocument = serde_json::from_str(
+        r#"{"repos":[{"id":"widgets","remote":"https://github.com/acme/widgets"},
+                     {"id":"gadgets","remote":"https://github.com/acme/gadgets"}],
+            "tracker":{"kind":"github",
+                       "board":{"owner":"acme","number":3,"owner_type":"organization"},
+                       "repos":["acme/widgets"],"default_repo":"acme/widgets","reader":"alice"}}"#,
+    )
+    .unwrap();
+    tx.put_settings(world.project(), &document).await.unwrap();
+    tx.commit().await.unwrap();
+    let untracked = world
+        .app
+        .create_item
+        .execute(
+            &world.alice,
+            CreateItemInput::new(
+                Some(ExternalRef::parse("gh:acme/gadgets#2").unwrap()),
+                Title::parse("Work 2").unwrap(),
+            ),
+        )
+        .await
+        .unwrap()
+        .item
+        .item
+        .id;
+    let context = |item| {
+        world.app.item_context.execute(
+            &world.bob,
+            ItemContextInput {
+                item,
+                notes_budget: 1_000,
+            },
+        )
+    };
+    assert_eq!(
+        context(tracked).await.unwrap().published,
+        Some(ExternalRef::parse("gh:acme/widgets#1").unwrap())
+    );
+    assert_eq!(context(untracked).await.unwrap().published, None);
+    for (published, expected) in [(true, vec![tracked]), (false, vec![untracked])] {
+        let page = world
+            .app
+            .list_items
+            .page(
+                &world.bob,
+                ItemListQuery {
+                    published: Some(published),
+                    ..ItemListQuery::default()
+                },
+                Page::first(size(10)),
+            )
+            .await
+            .unwrap();
+        let listed: Vec<(ItemId, Option<ExternalRef>)> = page
+            .items
+            .iter()
+            .map(|listed| (listed.state.id, listed.published.clone()))
+            .collect();
+        let shown: Vec<ItemId> = listed.iter().map(|(id, _)| *id).collect();
+        assert_eq!(shown, expected, "published: {published}");
+        assert_eq!(
+            listed[0].1.is_some(),
+            published,
+            "each listed item says whether it is published"
+        );
+    }
+}
+
+#[tokio::test]
 async fn the_context_holds_the_newest_notes_its_budget_fits_and_counts_the_ones_left_out() {
     let world = World::new().await;
     let item = world.item(1).await;

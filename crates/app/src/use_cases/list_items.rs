@@ -14,7 +14,7 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::named::{NamedItem, Names};
 use crate::paging::{Page, QueueCursor};
-use crate::records::{ItemFilter, QueueFilter, QueuePosition};
+use crate::records::{ItemFilter, PublishedFilter, QueueFilter, QueuePosition};
 use crate::work::Work;
 
 /// Which items to list, as a person asks. Every filter given must match.
@@ -43,6 +43,9 @@ pub struct ItemListQuery {
     pub holder: Option<Handle>,
     /// Only items that hold a hold (`true`) or hold none (`false`).
     pub held: Option<bool>,
+    /// Only items whose reference names an issue of a repository the project tracks (`true`), or
+    /// only the others (`false`); with no tracker, no item is published.
+    pub published: Option<bool>,
 }
 
 /// An item as a list shows it.
@@ -54,6 +57,9 @@ pub struct ListedItem {
     pub created_by: Handle,
     /// The tracker's page for it.
     pub link: Option<String>,
+    /// The issue yw writes it to, when its reference names one of a repository the project
+    /// tracks.
+    pub published: Option<ExternalRef>,
 }
 
 /// One page of a list of items in queue order.
@@ -111,12 +117,25 @@ impl ListItems {
                 None => return Ok(ItemsPage::default()),
             },
         };
+        let tracker = settings.tracker();
         let filter = QueueFilter {
             stages: query.stages,
             module,
             severity: query.severity,
             holder,
             held: query.held,
+            published: query.published.map(|published| PublishedFilter {
+                published,
+                prefixes: tracker
+                    .map(|tracker| {
+                        tracker
+                            .repos()
+                            .iter()
+                            .map(|tracked| tracked.repo.reference_prefix())
+                            .collect()
+                    })
+                    .unwrap_or_default(),
+            }),
         };
         let size = page.size.get();
         let after = page.after.as_ref().map(QueueCursor::position);
@@ -136,6 +155,12 @@ impl ListItems {
             .map(|state| {
                 Ok(ListedItem {
                     created_by: names.handle(state.created_by)?,
+                    published: tracker.and_then(|tracker| {
+                        tracker
+                            .publication(state.external_ref.as_ref())
+                            .issue()
+                            .cloned()
+                    }),
                     link: state
                         .external_ref
                         .as_ref()

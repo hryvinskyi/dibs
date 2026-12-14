@@ -4968,6 +4968,7 @@ dependencies = [
  "tokio",
  "yw-app",
  "yw-domain",
+ "yw-token-cipher",
 ]
 
 [[package]]

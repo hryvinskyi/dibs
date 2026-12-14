@@ -51,6 +51,7 @@ use yw_domain::slot::SlotBoard;
 use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
+use super::outbox::{TrackerActionRows, TrackerStateRows};
 use super::search::ItemIndexRows;
 use super::tracker::TrackerTokenRows;
 use crate::item_facts::ComputedLinks;
@@ -134,6 +135,8 @@ pub trait Tx:
     + SettingsRows
     + UiSessionRows
     + TrackerTokenRows
+    + TrackerActionRows
+    + TrackerStateRows
     + Send
 {
     /// Makes every write of the transaction durable and visible, all at once. A transaction whose

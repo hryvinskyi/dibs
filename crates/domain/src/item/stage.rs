@@ -172,6 +172,11 @@ const fn row(kind: &EventKind) -> Move {
     }
 }
 
+/// Whether an event of `kind` may move the stage of the item it is about.
+pub fn moves_stage(kind: &EventKind) -> bool {
+    !matches!(row(kind), Move::Stays)
+}
+
 /// The stage of the item `kind` is about, once it happened, given the stage it was at.
 pub fn stage_after(stage: Stage, kind: &EventKind) -> Stage {
     match row(kind) {

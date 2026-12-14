@@ -1,0 +1,107 @@
+//! The rows the store keeps of yw's writes to the outside tracker: the actions waiting to be made
+//! or made, what is left of each token's allowance and the writes made under it, the row last
+//! written for each item, and where each reading of the tracker left off.
+
+use async_trait::async_trait;
+use time::OffsetDateTime;
+
+use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
+use yw_domain::tracker::{Action, NewAction, TokenAllowance, WrittenRow};
+
+use super::store::StoreResult;
+
+/// The tracker actions. An action is filed in the transaction of the change that asked for it,
+/// so it exists exactly when that change committed; ids grow in the order actions are filed.
+#[async_trait]
+pub trait TrackerActionRows: Send {
+    /// Files an action, queued or held, with no attempt made, at its first version.
+    ///
+    /// The transaction fails to commit when the action's item is not an item of the project, or
+    /// its author not a member of it.
+    async fn insert_tracker_action(
+        &mut self,
+        project: ProjectId,
+        action: &NewAction,
+    ) -> StoreResult<ActionId>;
+    /// The action of this id.
+    async fn tracker_action(
+        &mut self,
+        project: ProjectId,
+        id: ActionId,
+    ) -> StoreResult<Option<Action>>;
+    /// Every action of the item, finished or not, in the order filed.
+    async fn tracker_actions_of(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<Vec<Action>>;
+    /// The member's unfinished actions, in the order filed.
+    async fn unfinished_tracker_actions_by(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<Vec<Action>>;
+    /// Stores `action` as it is now, when the stored one is still at version `read_at`; `false`,
+    /// storing nothing, when it is not, or when the project has no action of its id.
+    async fn update_tracker_action(
+        &mut self,
+        project: ProjectId,
+        action: &Action,
+        read_at: u32,
+    ) -> StoreResult<bool>;
+}
+
+/// What yw knows of the tracker beyond its actions.
+#[async_trait]
+pub trait TrackerStateRows: Send {
+    /// What is left of the member's token's allowance, as last stored.
+    async fn tracker_allowance(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+    ) -> StoreResult<Option<TokenAllowance>>;
+    /// Stores the member's allowance in place of the one stored.
+    async fn put_tracker_allowance(
+        &mut self,
+        project: ProjectId,
+        allowance: &TokenAllowance,
+    ) -> StoreResult<()>;
+    /// Records one write made under the member's token at `at`.
+    async fn record_tracker_write(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        at: OffsetDateTime,
+    ) -> StoreResult<()>;
+    /// How many writes were made under the member's token at `since` or later.
+    async fn tracker_writes_since(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        since: OffsetDateTime,
+    ) -> StoreResult<u64>;
+    /// Forgets every write of every project made before `before`; how many were forgotten.
+    async fn prune_tracker_writes(&mut self, before: OffsetDateTime) -> StoreResult<u64>;
+    /// The row last written for the item.
+    async fn tracker_row(
+        &mut self,
+        project: ProjectId,
+        item: ItemId,
+    ) -> StoreResult<Option<WrittenRow>>;
+    /// Stores the row written for its item in place of the one stored.
+    async fn put_tracker_row(&mut self, project: ProjectId, row: &WrittenRow) -> StoreResult<()>;
+    /// Where the reading of `source` left off.
+    async fn tracker_cursor(
+        &mut self,
+        project: ProjectId,
+        source: &str,
+    ) -> StoreResult<Option<String>>;
+    /// Stores where the reading of `source` left off, at `at`, in place of the one stored.
+    async fn put_tracker_cursor(
+        &mut self,
+        project: ProjectId,
+        source: &str,
+        cursor: &str,
+        at: OffsetDateTime,
+    ) -> StoreResult<()>;
+}

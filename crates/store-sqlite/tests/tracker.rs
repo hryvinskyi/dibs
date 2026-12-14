@@ -1,0 +1,541 @@
+//! What yw asks of the outside tracker as members work, over the SQLite store on a real file: the
+//! actions each change of a published item causes are written in the change's own transaction,
+//! an issue closes on completion or only on evidence as the project says, a member's stored token
+//! puts their waiting actions back in the queue, and a removed member's unfinished actions end.
+
+#[cfg(test)]
+mod tracker {
+    use std::sync::Arc;
+
+    use tempfile::TempDir;
+    use time::OffsetDateTime;
+
+    use yw_app::fakes::{Fakes, ScriptedVerifier};
+    use yw_app::ports::{Store, TokenTools, TrackerTokens};
+    use yw_app::tracker_token::TrackerToken;
+    use yw_app::use_cases::{
+        ClaimItemInput, CompleteInput, CreateItemInput, CreateMemberInput, GiveEvidenceInput,
+        InitProjectInput, NewMember, PrReport, RegisterSessionInput, ReportedEnd, SetStageInput,
+        StartReviewInput, UseCases,
+    };
+    use yw_app::{Actor, Dependencies};
+    use yw_domain::handle::Handle;
+    use yw_domain::ids::{ItemId, NoteId, ProjectId, SessionId};
+    use yw_domain::item::{ChangeReason, Evidence, ExternalRef, Stage, Title};
+    use yw_domain::member::{DisplayName, Role};
+    use yw_domain::message::SessionLabel;
+    use yw_domain::project::ProjectSlug;
+    use yw_domain::review::PrRef;
+    use yw_domain::session::{AgentLabel, HostName};
+    use yw_domain::settings::SettingsDocument;
+    use yw_domain::tracker::{
+        Action, ActionKind, ActionPayload, ActionState, CloseReason, Comment, CommentBody,
+        CommentMarker, NewAction, RowProjection, blockers,
+    };
+    use yw_store_sqlite::SqliteStore;
+    use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
+
+    /// A project of two GitHub repositories, `widgets` tracked and `gadgets` not, whose board
+    /// maps every column, with alice its reader and issues closing `on` completion or evidence.
+    fn settings(on: &str) -> SettingsDocument {
+        serde_json::from_str(&format!(
+            r#"{{"repos":[{{"id":"widgets","remote":"https://github.com/acme/widgets"}},
+                         {{"id":"gadgets","remote":"https://github.com/acme/gadgets"}}],
+                "tracker":{{"kind":"github",
+                            "board":{{"owner":"acme","number":3,"owner_type":"organization"}},
+                            "repos":["acme/widgets"],"default_repo":"acme/widgets",
+                            "reader":"alice",
+                            "columns":{{"published":"Todo","claimed":"In progress",
+                                        "in_review":"Code review","ready_for_qa":"Ready for QA"}},
+                            "close":{{"on":"{on}"}}}}}}"#
+        ))
+        .unwrap()
+    }
+
+    /// The project on a fresh database file: alice its admin, bob a member with a session, and
+    /// a bot that reports pull requests.
+    struct World {
+        store: Arc<SqliteStore>,
+        verifier: Arc<ScriptedVerifier>,
+        app: UseCases,
+        alice: Actor,
+        bob: Actor,
+        bot: Actor,
+        bob_session: SessionId,
+        _dir: TempDir,
+    }
+
+    fn member(handle: &str) -> NewMember {
+        NewMember {
+            handle: Handle::parse(handle).unwrap(),
+            display_name: DisplayName::parse(handle).unwrap(),
+            external_login: None,
+        }
+    }
+
+    fn reason(text: &str) -> ChangeReason {
+        ChangeReason::parse(text).unwrap()
+    }
+
+    fn evidence(text: &str) -> Evidence {
+        Evidence::parse(text).unwrap()
+    }
+
+    impl World {
+        async fn new(on: &str) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Arc::new(SqliteStore::open(&dir.path().join("yw.db")).await.unwrap());
+            let fakes = Fakes::new(OffsetDateTime::UNIX_EPOCH);
+            let verifier = Arc::new(ScriptedVerifier::default());
+            let deps = Dependencies {
+                store: store.clone(),
+                tracker_tokens: TrackerTokens::On(TokenTools {
+                    sealer: Arc::new(XChaChaSealer::new(
+                        TokenKey::from_bytes(&[7; 32]).unwrap(),
+                        Arc::new(OsNonces),
+                    )),
+                    verifier: verifier.clone(),
+                }),
+                ..fakes.dependencies()
+            };
+            let app = UseCases::new(&deps);
+            let created = app
+                .init_project
+                .execute(InitProjectInput {
+                    slug: ProjectSlug::parse("widgets").unwrap(),
+                    admin: member("alice"),
+                })
+                .await
+                .unwrap();
+            let alice = app
+                .authenticate
+                .execute(created.token.expose())
+                .await
+                .unwrap();
+            let mut tx = store.begin().await.unwrap();
+            tx.put_settings(alice.project, &settings(on)).await.unwrap();
+            tx.commit().await.unwrap();
+            let mut signed_in = Vec::new();
+            for (handle, role) in [("bob", Role::Member), ("bot", Role::Importer)] {
+                let token = app
+                    .create_member
+                    .execute(
+                        &alice,
+                        CreateMemberInput {
+                            member: member(handle),
+                            role,
+                        },
+                    )
+                    .await
+                    .unwrap()
+                    .token;
+                signed_in.push(app.authenticate.execute(token.expose()).await.unwrap());
+            }
+            let bot = signed_in.pop().unwrap();
+            let bob = signed_in.pop().unwrap();
+            let bob_session = app
+                .register_session
+                .execute(
+                    &bob,
+                    RegisterSessionInput {
+                        host: HostName::parse("desktop").unwrap(),
+                        label: SessionLabel::parse("desktop/mcp").unwrap(),
+                        agent: AgentLabel::parse("agent").unwrap(),
+                        push: false,
+                    },
+                )
+                .await
+                .unwrap()
+                .id;
+            Self {
+                store,
+                verifier,
+                app,
+                alice,
+                bob,
+                bot,
+                bob_session,
+                _dir: dir,
+            }
+        }
+
+        fn project(&self) -> ProjectId {
+            self.alice.project
+        }
+
+        async fn item(&self, reference: Option<&str>) -> ItemId {
+            self.app
+                .create_item
+                .execute(
+                    &self.alice,
+                    CreateItemInput::new(
+                        reference.map(|text| ExternalRef::parse(text).unwrap()),
+                        Title::parse("Rounding in invoices").unwrap(),
+                    ),
+                )
+                .await
+                .unwrap()
+                .item
+                .item
+                .id
+        }
+
+        async fn claim(&self, item: ItemId) {
+            self.app
+                .claim_item
+                .execute(
+                    &self.bob,
+                    ClaimItemInput {
+                        branches: Default::default(),
+                        wide: None,
+                        item,
+                        session: self.bob_session,
+                        areas: Vec::new(),
+                        kind: None,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        async fn review(&self, item: ItemId, pr: &PrRef) {
+            self.app
+                .start_review
+                .execute(
+                    &self.bob,
+                    StartReviewInput {
+                        item,
+                        pr: pr.clone(),
+                        more: false,
+                        head: None,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        async fn merge(&self, pr: &PrRef) {
+            self.app
+                .report_pr
+                .execute(
+                    &self.bot,
+                    PrReport {
+                        pr: pr.clone(),
+                        end: ReportedEnd::Merged {
+                            base: "main".to_owned(),
+                            merged_at: OffsetDateTime::UNIX_EPOCH,
+                            files: None,
+                            head: None,
+                        },
+                    },
+                )
+                .await
+                .unwrap();
+        }
+
+        async fn actions(&self, item: ItemId) -> Vec<Action> {
+            let mut tx = self.store.read().await.unwrap();
+            tx.tracker_actions_of(self.project(), item).await.unwrap()
+        }
+
+        async fn kinds(&self, item: ItemId) -> Vec<(ActionKind, ActionState)> {
+            self.actions(item)
+                .await
+                .iter()
+                .map(|action| (action.payload.kind(), action.state))
+                .collect()
+        }
+
+        /// What the worker's next pass does with the item's waiting board update: it shows the
+        /// row as the item is then, and the update is done.
+        async fn pass(&self, item: ItemId) -> Option<String> {
+            let mut tx = self.store.begin().await.unwrap();
+            let state = tx.item_state(self.project(), item).await.unwrap().unwrap();
+            let document = tx.settings(self.project()).await.unwrap().unwrap();
+            let tracker = yw_domain::settings::TrackerSettings::from_document(&document)
+                .unwrap()
+                .unwrap();
+            let mut shown = None;
+            for mut action in tx.tracker_actions_of(self.project(), item).await.unwrap() {
+                if action.payload == ActionPayload::SetFields && action.state == ActionState::Queued
+                {
+                    shown = RowProjection::of(&state, &tracker)
+                        .column
+                        .map(|column| column.as_str().to_owned());
+                    let version = action.version;
+                    action.state = ActionState::Done;
+                    assert!(
+                        tx.update_tracker_action(self.project(), &action, version)
+                            .await
+                            .unwrap()
+                    );
+                }
+            }
+            tx.commit().await.unwrap();
+            shown
+        }
+
+        /// Files an action of `author` on the item, in `state`.
+        async fn filed(
+            &self,
+            item: ItemId,
+            author: &Actor,
+            payload: ActionPayload,
+            state: ActionState,
+        ) {
+            let mut tx = self.store.begin().await.unwrap();
+            let id = tx
+                .insert_tracker_action(
+                    self.project(),
+                    &NewAction {
+                        item,
+                        author: Some(author.member),
+                        payload,
+                        login: None,
+                        held: false,
+                        at: OffsetDateTime::UNIX_EPOCH,
+                    },
+                )
+                .await
+                .unwrap();
+            let mut action = tx
+                .tracker_action(self.project(), id)
+                .await
+                .unwrap()
+                .unwrap();
+            let version = action.version;
+            action.state = state;
+            assert!(
+                tx.update_tracker_action(self.project(), &action, version)
+                    .await
+                    .unwrap()
+            );
+            tx.commit().await.unwrap();
+        }
+    }
+
+    fn note() -> ActionPayload {
+        ActionPayload::Comment(Comment {
+            body: CommentBody::parse("Seen again in production.").unwrap(),
+            marker: CommentMarker::note(ItemId(7), NoteId(1)),
+        })
+    }
+
+    fn pr() -> PrRef {
+        PrRef::parse("acme/widgets#70").unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_published_items_row_follows_its_stage_and_its_evidence_is_posted_before_it_closes() {
+        let world = World::new("completion").await;
+        let item = world.item(Some("gh:acme/widgets#7")).await;
+        assert_eq!(world.actions(item).await, vec![]);
+
+        world.claim(item).await;
+        assert_eq!(world.pass(item).await.as_deref(), Some("In progress"));
+        world.review(item, &pr()).await;
+        assert_eq!(world.pass(item).await.as_deref(), Some("Code review"));
+        world
+            .app
+            .set_stage
+            .execute(
+                &world.bob,
+                SetStageInput {
+                    item,
+                    stage: Stage::ReadyForQa,
+                    only_from: None,
+                    reason: reason("deployed to staging"),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(world.pass(item).await.as_deref(), Some("Ready for QA"));
+        let set_fields = world.actions(item).await;
+        assert!(
+            set_fields
+                .iter()
+                .all(|action| action.author == Some(world.bob.member))
+        );
+
+        world
+            .app
+            .complete
+            .execute(
+                &world.bob,
+                CompleteInput {
+                    item,
+                    evidence: Some(evidence("Checked the totals on staging.")),
+                },
+            )
+            .await
+            .unwrap();
+        let actions = world.actions(item).await;
+        let after: Vec<&Action> = actions.iter().skip(set_fields.len()).collect();
+        assert_eq!(
+            after
+                .iter()
+                .map(|action| action.payload.kind())
+                .collect::<Vec<_>>(),
+            [ActionKind::Comment, ActionKind::Close],
+            "{after:?}"
+        );
+        let ActionPayload::Comment(comment) = &after[0].payload else {
+            panic!("{after:?}")
+        };
+        let (first, rest) = comment.body.as_str().split_once('\n').unwrap();
+        assert!(first.contains("bob"), "{first}");
+        assert!(rest.ends_with("Checked the totals on staging."), "{rest}");
+        let ActionPayload::Close(close) = &after[1].payload else {
+            panic!("{after:?}")
+        };
+        assert_eq!(close.reason, CloseReason::Completed);
+        assert_eq!(
+            blockers(after[1], &actions)
+                .iter()
+                .map(|action| action.id)
+                .collect::<Vec<_>>(),
+            [after[0].id],
+            "the issue closes only once its evidence is posted"
+        );
+    }
+
+    #[tokio::test]
+    async fn closing_on_evidence_a_merged_claim_queues_no_close_until_its_evidence_comes() {
+        let world = World::new("evidence").await;
+        let item = world.item(Some("gh:acme/widgets#7")).await;
+        world.claim(item).await;
+        world.review(item, &pr()).await;
+        world.merge(&pr()).await;
+        assert!(
+            !world
+                .kinds(item)
+                .await
+                .iter()
+                .any(|(kind, _)| *kind == ActionKind::Close),
+            "{:?}",
+            world.kinds(item).await
+        );
+
+        world
+            .app
+            .give_evidence
+            .execute(
+                &world.bob,
+                GiveEvidenceInput {
+                    item,
+                    evidence: evidence("Verified in production."),
+                },
+            )
+            .await
+            .unwrap();
+        let kinds = world.kinds(item).await;
+        assert_eq!(
+            kinds[kinds.len() - 2..],
+            [
+                (ActionKind::Comment, ActionState::Queued),
+                (ActionKind::Close, ActionState::Queued)
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn closing_on_completion_a_merged_claim_closes_its_issue() {
+        let world = World::new("completion").await;
+        let item = world.item(Some("gh:acme/widgets#7")).await;
+        world.claim(item).await;
+        world.review(item, &pr()).await;
+        world.merge(&pr()).await;
+        let actions = world.actions(item).await;
+        let closes: Vec<&Action> = actions
+            .iter()
+            .filter(|action| action.payload.kind() == ActionKind::Close)
+            .collect();
+        assert_eq!(closes.len(), 1, "{actions:?}");
+        assert_eq!(
+            closes[0].author, None,
+            "nobody caused the merge's completion"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_change_of_an_unpublished_item_or_of_an_untracked_repositorys_writes_nothing() {
+        let world = World::new("completion").await;
+        let local = world.item(None).await;
+        let untracked = world.item(Some("gh:acme/gadgets#7")).await;
+        for item in [local, untracked] {
+            world.claim(item).await;
+            world
+                .app
+                .complete
+                .execute(&world.bob, CompleteInput::from(item))
+                .await
+                .unwrap();
+            assert_eq!(world.actions(item).await, vec![], "{item}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stored_token_puts_its_members_waiting_actions_back_in_the_queue_and_no_one_elses() {
+        let world = World::new("completion").await;
+        let item = world.item(Some("gh:acme/widgets#7")).await;
+        let waiting = ActionState::WaitingForToken;
+        world
+            .filed(item, &world.bob, ActionPayload::SetFields, waiting)
+            .await;
+        world
+            .filed(item, &world.alice, ActionPayload::SetFields, waiting)
+            .await;
+
+        world
+            .verifier
+            .accepts("bob-token", "bob-gh", Some(&["repo", "project"]));
+        world
+            .app
+            .set_tracker_token
+            .execute(&world.bob, TrackerToken::parse("bob-token").unwrap())
+            .await
+            .unwrap();
+        let states: Vec<(Option<u64>, ActionState)> = world
+            .actions(item)
+            .await
+            .iter()
+            .map(|action| (action.author.map(|m| m.get()), action.state))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                (Some(world.bob.member.get()), ActionState::Queued),
+                (Some(world.alice.member.get()), ActionState::WaitingForToken),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_removed_members_unfinished_actions_end_blocked_and_the_rest_stay_as_they_were() {
+        let world = World::new("completion").await;
+        let item = world.item(Some("gh:acme/widgets#7")).await;
+        let (bob, alice) = (&world.bob, &world.alice);
+        world.filed(item, bob, note(), ActionState::Done).await;
+        world
+            .filed(item, bob, note(), ActionState::WaitingForToken)
+            .await;
+        world.filed(item, bob, note(), ActionState::Queued).await;
+        world.filed(item, alice, note(), ActionState::Queued).await;
+        let before = world.actions(item).await;
+
+        world
+            .app
+            .remove_member
+            .execute(&world.alice, &Handle::parse("bob").unwrap())
+            .await
+            .unwrap();
+        let after = world.actions(item).await;
+        assert_eq!(after[0], before[0], "a finished action stays as it ended");
+        for ended in &after[1..3] {
+            assert_eq!(ended.state, ActionState::Blocked, "{ended:?}");
+            assert_eq!(ended.last_error.as_deref(), Some("member_removed"));
+        }
+        assert_eq!(after[3], before[3], "alice's action is not bob's");
+        assert_eq!(after.len(), 4);
+    }
+}
