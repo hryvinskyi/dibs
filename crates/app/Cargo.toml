@@ -19,6 +19,7 @@ thiserror = "2.0.21"
 time = "0.3.55"
 tracing = "0.1.44"
 sha2 = "0.11.1"
+zeroize = "1.9.2"
 
 [features]
 # In-memory implementations of every port, for tests of this crate and of the crates that drive it.

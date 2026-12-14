@@ -56,6 +56,7 @@ use crate::api::{
     MemberRemoved, ReleaseSlotRequest, SlotAnswer, SlotForced, SlotReleased, SlotTakenOver, Slots,
     TakeOverSlotRequest, TakeSlotRequest, ThreadDeleted, Took,
 };
+use crate::api::{TrackerSecret, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokens};
 use crate::error::{ClientError, Response, decode};
 use crate::server_url::ServerUrl;
 use crate::sse::{Frame, FrameReader};
@@ -1030,6 +1031,49 @@ impl Client {
     /// [`ClientError::ServerTooOld`] from a server that has no outside channels; [`ClientError`].
     pub async fn remove_channel(&self, kind: ChannelKind) -> Result<(), ClientError> {
         let request = self.request(Method::DELETE, &format!("/v1/me/notify/{}", kind.key()));
+        self.newer_route(self.send_repeatable(request).await)
+    }
+
+    /// `PUT /v1/tracker/token`: stores the caller's GitHub token, sent as plain text, once GitHub
+    /// says whose it is.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that keeps no tracker tokens; [`ClientError`].
+    pub async fn set_tracker_token(
+        &self,
+        token: &TrackerSecret,
+    ) -> Result<TrackerTokenAnswer, ClientError> {
+        let request = self
+            .request(Method::PUT, "/v1/tracker/token")
+            .header(CONTENT_TYPE, HeaderValue::from_static("text/plain"))
+            .body(token.expose().to_owned());
+        self.newer_route(self.send(request).await)
+    }
+
+    /// `GET /v1/tracker/token`: where the caller's GitHub token stands.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that keeps no tracker tokens; [`ClientError`].
+    pub async fn tracker_token(&self) -> Result<TrackerTokenAnswer, ClientError> {
+        let request = self.request(Method::GET, "/v1/tracker/token");
+        self.newer_route(self.send_repeatable(request).await)
+    }
+
+    /// `DELETE /v1/tracker/token`: deletes the caller's GitHub token.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that keeps no tracker tokens; [`ClientError`].
+    pub async fn clear_tracker_token(&self) -> Result<TrackerTokenCleared, ClientError> {
+        let request = self.request(Method::DELETE, "/v1/tracker/token");
+        self.newer_route(self.send_repeatable(request).await)
+    }
+
+    /// `GET /v1/tracker/tokens`: where every person's GitHub token stands, for an admin.
+    ///
+    /// # Errors
+    /// [`ClientError::ServerTooOld`] from a server that keeps no tracker tokens; [`ClientError`].
+    pub async fn tracker_tokens(&self) -> Result<TrackerTokens, ClientError> {
+        let request = self.request(Method::GET, "/v1/tracker/tokens");
         self.newer_route(self.send_repeatable(request).await)
     }
 

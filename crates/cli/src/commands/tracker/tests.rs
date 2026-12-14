@@ -1,0 +1,144 @@
+use std::cell::RefCell;
+use std::io;
+
+use time::macros::datetime;
+use yw_client::api::TrackerTokenStatus;
+use yw_domain::member::ExternalLogin;
+
+use super::*;
+
+const SECRET: &str = "ghp_SwMFLZDefrESQedUStPKRCsTyQwbDwkNhFdn";
+
+/// A runner that answers what the test scripted and remembers what it was asked to run.
+struct Scripted {
+    answer: RefCell<Option<io::Result<Ran>>>,
+    ran: RefCell<Vec<String>>,
+}
+
+impl Scripted {
+    fn answering(answer: io::Result<Ran>) -> Self {
+        Self {
+            answer: RefCell::new(Some(answer)),
+            ran: RefCell::new(Vec::new()),
+        }
+    }
+}
+
+impl CommandRunner for Scripted {
+    fn run(&self, program: &str, args: &[&str]) -> io::Result<Ran> {
+        self.ran
+            .borrow_mut()
+            .push(format!("{program} {}", args.join(" ")));
+        self.answer
+            .borrow_mut()
+            .take()
+            .unwrap_or_else(|| Err(io::Error::other("asked twice")))
+    }
+}
+
+#[test]
+fn with_from_gh_the_token_is_what_gh_auth_token_prints() {
+    let runner = Scripted::answering(Ok(Ran {
+        success: true,
+        stdout: format!("{SECRET}\n").into_bytes(),
+    }));
+    let token = token_from_gh(&runner).unwrap();
+    assert_eq!(token.expose(), SECRET);
+    assert_eq!(*runner.ran.borrow(), ["gh auth token"]);
+}
+
+#[test]
+fn gh_that_fails_is_missing_or_prints_nothing_is_a_sentence_saying_what_to_do() {
+    let cases: [(&str, io::Result<Ran>, &str); 3] = [
+        (
+            "gh is not signed in",
+            Ok(Ran {
+                success: false,
+                stdout: Vec::new(),
+            }),
+            "gh auth login",
+        ),
+        (
+            "gh is not installed",
+            Err(io::Error::new(io::ErrorKind::NotFound, "no such file")),
+            "yw tracker token set <",
+        ),
+        (
+            "gh prints nothing",
+            Ok(Ran {
+                success: true,
+                stdout: b"\n".to_vec(),
+            }),
+            "gh auth login",
+        ),
+    ];
+    for (case, answer, advice) in cases {
+        let failure = token_from_gh(&Scripted::answering(answer)).unwrap_err();
+        assert!(
+            failure.message.contains(advice),
+            "{case}: {}",
+            failure.message
+        );
+    }
+}
+
+fn status(state: &str) -> TrackerTokenStatus {
+    TrackerTokenStatus {
+        state: state.to_owned(),
+        login: Some(ExternalLogin::parse("bob-gh").unwrap()),
+        scopes: Some(vec!["repo".to_owned(), "project".to_owned()]),
+        set_at: Some(datetime!(2026-03-02 09:00:00 UTC)),
+        last_used_at: None,
+        refused_at: None,
+        refused_reason: None,
+    }
+}
+
+#[test]
+fn each_standing_of_a_token_reads_as_what_it_means_and_what_to_do() {
+    let refused = TrackerTokenStatus {
+        refused_at: Some(datetime!(2026-03-02 10:00:00 UTC)),
+        refused_reason: Some("refused".to_owned()),
+        ..status("refused")
+    };
+    let narrow = TrackerTokenStatus {
+        refused_reason: Some("missing_permission".to_owned()),
+        ..refused.clone()
+    };
+    let unreported = TrackerTokenStatus {
+        scopes: None,
+        ..status("usable")
+    };
+    let none = TrackerTokenStatus {
+        login: None,
+        scopes: None,
+        set_at: None,
+        ..status("none")
+    };
+    let cases: [(&str, TrackerTokenStatus, &[&str]); 6] = [
+        ("usable", status("usable"), &["bob-gh", "repo, project"]),
+        (
+            "scopes not reported",
+            unreported,
+            &["bob-gh", "does not report"],
+        ),
+        ("refused", refused, &["refused", "yw tracker token set"]),
+        (
+            "a permission missing",
+            narrow,
+            &["permission", "yw tracker token set"],
+        ),
+        (
+            "under another key",
+            status("set_again"),
+            &["set it again", "yw tracker token set"],
+        ),
+        ("none", none, &["No GitHub token", "yw tracker token set"]),
+    ];
+    for (case, given, parts) in cases {
+        let text = status_text(&given);
+        for part in parts {
+            assert!(text.contains(part), "{case}: {text}");
+        }
+    }
+}

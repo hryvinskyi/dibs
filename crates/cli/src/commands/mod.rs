@@ -11,9 +11,11 @@ pub mod item;
 pub mod login;
 pub mod messages;
 pub mod notify;
+mod secret_input;
 pub mod self_update;
 pub mod slot;
 pub mod sync;
+pub mod tracker;
 pub mod work;
 pub mod worktree;
 
@@ -62,6 +64,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Thread(args) => messages::thread(args, ctx).await,
         Command::Read(args) => messages::read(args, ctx).await,
         Command::Slot(command) => slot::run(command, ctx).await,
+        Command::Tracker(command) => tracker::run(command, ctx).await,
         Command::Worktree(command) => worktree::run(command, ctx).await,
         Command::Sync(args) => sync::sync(args, ctx).await,
         Command::Mcp(args) => crate::mcp::serve(args, ctx).await,

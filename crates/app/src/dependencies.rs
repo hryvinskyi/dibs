@@ -7,8 +7,9 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
     ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, PublicUrl, Store,
-    TokenGenerator, TokenHasher,
+    TokenGenerator, TokenHasher, TrackerCredentials, TrackerTokens,
 };
+use crate::use_cases::StoredCredentials;
 
 /// Everything a use case may be built from. Each use case keeps only the parts it uses.
 #[derive(Clone)]
@@ -40,4 +41,14 @@ pub struct Dependencies {
     /// The address members open yw at, which every notice links below; `None` when no channel
     /// is configured.
     pub public_url: Option<PublicUrl>,
+    /// Whether members' tokens for the outside tracker are kept, and the cipher and tracker they
+    /// are kept with.
+    pub tracker_tokens: TrackerTokens,
+}
+
+impl Dependencies {
+    /// The members' tokens for the outside tracker, as the rest of yw reads and marks them.
+    pub fn credentials(&self) -> Arc<dyn TrackerCredentials> {
+        Arc::new(StoredCredentials::new(self))
+    }
 }

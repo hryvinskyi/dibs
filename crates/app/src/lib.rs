@@ -19,6 +19,7 @@ pub mod ports;
 pub mod records;
 mod source_key;
 pub mod token;
+pub mod tracker_token;
 pub mod use_cases;
 mod work;
 
@@ -28,4 +29,4 @@ pub mod fakes;
 pub use actor::Actor;
 pub use authority::{AdminAuthority, Operator};
 pub use dependencies::Dependencies;
-pub use error::AppError;
+pub use error::{AppError, TrackerTokenRefused};

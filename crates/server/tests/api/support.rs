@@ -16,8 +16,11 @@ use time::OffsetDateTime;
 use time::macros::datetime;
 use tower::ServiceExt;
 
-use yw_app::fakes::Fakes;
-use yw_app::ports::{ItemSimilarity, Meaning, PublicUrl, TokenGenerator};
+use yw_app::fakes::{Fakes, ScriptedVerifier};
+use yw_app::ports::{
+    ItemSimilarity, Meaning, PublicUrl, TokenGenerator, TokenTools, TrackerCredentials, TrackerOff,
+    TrackerTokens,
+};
 use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
 use yw_app::{Actor, Dependencies};
 use yw_domain::handle::Handle;
@@ -33,6 +36,7 @@ use yw_server::http::{HttpOptions, router};
 use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
 use yw_store_sqlite::SqliteStore;
+use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
 
 /// When every test starts.
 pub const START: OffsetDateTime = datetime!(2026-03-02 09:00:00 UTC);
@@ -183,7 +187,22 @@ pub struct World {
     pub shutdown: Arc<Shutdown>,
     /// Whether items are matched by meaning, and by which model.
     pub meaning: Meaning,
-    _dir: TempDir,
+    /// The tracker tokens the use cases read.
+    pub credentials: Arc<dyn TrackerCredentials>,
+    notifier: Arc<BroadcastNotifier>,
+    _dir: Arc<TempDir>,
+}
+
+/// The tracker tokens of a server that encrypts them under a key of 32 bytes `key` and checks
+/// them with `verifier`.
+pub fn tracker(key: u8, verifier: &Arc<ScriptedVerifier>) -> TrackerTokens {
+    TrackerTokens::On(TokenTools {
+        sealer: Arc::new(XChaChaSealer::new(
+            TokenKey::from_bytes(&[key; 32]).unwrap(),
+            Arc::new(OsNonces),
+        )),
+        verifier: verifier.clone(),
+    })
 }
 
 /// An answer: status, headers and JSON body (`Null` when the body is empty).
@@ -217,8 +236,51 @@ impl World {
             None,
             None,
             meaning,
+            TrackerTokens::Off(TrackerOff::NoKey),
         )
         .await
+    }
+
+    /// A world whose server keeps members' tracker tokens as `tracker` says.
+    pub async fn with_tracker(tracker: TrackerTokens) -> Self {
+        Self::built(
+            HttpOptions::default(),
+            StreamOptions::default(),
+            None,
+            None,
+            Meaning::Off,
+            tracker,
+        )
+        .await
+    }
+
+    /// The same database, clock and ids, wired again with the tracker tokens `tracker` says: a
+    /// server restarted with another key, say.
+    pub fn rewired(&self, tracker: TrackerTokens) -> Self {
+        let (app, credentials, router) = Wiring {
+            fakes: &self.fakes,
+            store: &self.store,
+            notifier: &self.notifier,
+            shutdown: &self.shutdown,
+            options: HttpOptions::default(),
+            stream: StreamOptions::default(),
+            notify: None,
+            tokens: self.fakes.tokens.clone(),
+            meaning: self.meaning.clone(),
+            tracker: &tracker,
+        }
+        .wire();
+        Self {
+            fakes: self.fakes.clone(),
+            store: self.store.clone(),
+            app,
+            router,
+            shutdown: self.shutdown.clone(),
+            meaning: self.meaning.clone(),
+            credentials,
+            notifier: self.notifier.clone(),
+            _dir: self._dir.clone(),
+        }
     }
 
     /// A world whose Slack, Telegram and mail channels are the endpoints answered beside it.
@@ -246,6 +308,7 @@ impl World {
             None,
             Some(tokens),
             Meaning::Off,
+            TrackerTokens::Off(TrackerOff::NoKey),
         )
         .await
     }
@@ -255,7 +318,15 @@ impl World {
         stream: StreamOptions,
         notify: Option<&NotifyConfig>,
     ) -> Self {
-        Self::built(options, stream, notify, None, Meaning::Off).await
+        Self::built(
+            options,
+            stream,
+            notify,
+            None,
+            Meaning::Off,
+            TrackerTokens::Off(TrackerOff::NoKey),
+        )
+        .await
     }
 
     async fn built(
@@ -264,35 +335,27 @@ impl World {
         notify: Option<&NotifyConfig>,
         tokens: Option<Arc<dyn TokenGenerator>>,
         meaning: Meaning,
+        tracker: TrackerTokens,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let fakes = Fakes::new(START);
         let tokens: Arc<dyn TokenGenerator> = tokens.unwrap_or_else(|| fakes.tokens.clone());
-        let options = HttpOptions {
-            clock: fakes.clock.clone(),
-            tokens: tokens.clone(),
-            ..options
-        };
         let store = Arc::new(SqliteStore::open(&dir.path().join("yw.db")).await.unwrap());
         let notifier = Arc::new(BroadcastNotifier::new(64));
-        let notify = notify_parts(notify).unwrap();
-        let similarity: Arc<dyn ItemSimilarity> =
-            Arc::new(StoredSimilarity::new(store.clone(), meaning.clone()));
-        let deps = Dependencies {
-            store: store.clone(),
-            similarity,
-            notifier: notifier.clone(),
-            channels: notify.channels,
-            link_inbox: notify.link_inbox,
-            public_url: notify.public_url,
-            tokens,
-            ..fakes.dependencies()
-        };
-        let app = Arc::new(UseCases::new(&deps));
         let shutdown = Arc::new(Shutdown::new());
-        let streams = EventStreams::new(notifier, shutdown.signal(), stream);
-        let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
-        let router = router(app.clone(), search, streams, options);
+        let (app, credentials, router) = Wiring {
+            fakes: &fakes,
+            store: &store,
+            notifier: &notifier,
+            shutdown: &shutdown,
+            options,
+            stream,
+            notify,
+            tokens,
+            meaning: meaning.clone(),
+            tracker: &tracker,
+        }
+        .wire();
         Self {
             fakes,
             store,
@@ -300,7 +363,9 @@ impl World {
             router,
             shutdown,
             meaning,
-            _dir: dir,
+            credentials,
+            notifier,
+            _dir: Arc::new(dir),
         }
     }
 
@@ -354,7 +419,8 @@ impl World {
             .unwrap();
     }
 
-    async fn sign_in(&self, token: &str) -> Person {
+    /// Signs in with a member's token.
+    pub async fn sign_in(&self, token: &str) -> Person {
         let actor = self.app.authenticate.execute(token).await.unwrap();
         Person {
             token: token.to_owned(),
@@ -481,6 +547,54 @@ impl World {
         let answer = self.post(who, "/v1/items", body).await;
         assert!(answer.status.is_success(), "{}", answer.body);
         answer.body["item"]["id"].as_u64().unwrap()
+    }
+}
+
+/// What a world's router is wired from.
+struct Wiring<'a> {
+    fakes: &'a Fakes,
+    store: &'a Arc<SqliteStore>,
+    notifier: &'a Arc<BroadcastNotifier>,
+    shutdown: &'a Shutdown,
+    options: HttpOptions,
+    stream: StreamOptions,
+    notify: Option<&'a NotifyConfig>,
+    tokens: Arc<dyn TokenGenerator>,
+    meaning: Meaning,
+    tracker: &'a TrackerTokens,
+}
+
+impl Wiring<'_> {
+    /// The use cases, the tracker tokens they read and the router over the store, the fakes
+    /// behind the clock, ids and secrets.
+    fn wire(self) -> (Arc<UseCases>, Arc<dyn TrackerCredentials>, Router) {
+        let options = HttpOptions {
+            clock: self.fakes.clock.clone(),
+            tokens: self.tokens.clone(),
+            ..self.options
+        };
+        let notify = notify_parts(self.notify).unwrap();
+        let similarity: Arc<dyn ItemSimilarity> = Arc::new(StoredSimilarity::new(
+            self.store.clone(),
+            self.meaning.clone(),
+        ));
+        let deps = Dependencies {
+            store: self.store.clone(),
+            similarity,
+            notifier: self.notifier.clone(),
+            channels: notify.channels,
+            link_inbox: notify.link_inbox,
+            public_url: notify.public_url,
+            tokens: self.tokens,
+            tracker_tokens: self.tracker.clone(),
+            ..self.fakes.dependencies()
+        };
+        let credentials = deps.credentials();
+        let app = Arc::new(UseCases::new(&deps));
+        let streams = EventStreams::new(self.notifier.clone(), self.shutdown.signal(), self.stream);
+        let search = Arc::new(SearchItems::new(self.store.clone(), self.meaning));
+        let router = router(app.clone(), search, streams, options);
+        (app, credentials, router)
     }
 }
 

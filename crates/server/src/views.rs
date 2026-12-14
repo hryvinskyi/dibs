@@ -43,6 +43,7 @@ use crate::error::ApiError;
 pub mod items;
 pub mod notify;
 pub mod slots;
+pub mod tracker;
 pub mod worktrees;
 
 /// A JSON answer of this status. A value that cannot be written answers the internal error.

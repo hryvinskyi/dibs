@@ -1,0 +1,243 @@
+//! `yw tracker token`: the member's own GitHub token, which yw acts on GitHub with in their name.
+//! The token is read from standard input — at a terminal without showing it — or taken from
+//! `gh auth token`; it is never an argument, and never printed.
+
+use std::io;
+use std::process::{Command, Stdio};
+
+use zeroize::Zeroizing;
+
+use yw_client::api::{TrackerSecret, TrackerTokenLine, TrackerTokenStatus};
+
+use super::secret_input::{Prompts, StandardInput, read_secret};
+use crate::cli::{TrackerCommand, TrackerTokenCommand};
+use crate::context::Context;
+use crate::failure::Failure;
+
+/// What a person pasting a token at a terminal is asked.
+const PROMPT: &str = "Paste your GitHub token and press Enter (it is not shown): ";
+
+/// What they are asked where the token cannot be read without showing it.
+const VISIBLE_PROMPT: &str = "Paste your GitHub token and press Enter: ";
+
+/// The warning before a token is read visibly at a terminal.
+const VISIBLE_WARNING: &str = "yw cannot read the token without showing it here, so what you paste will be visible; to keep it off the screen, run yw tracker token set < <file holding the token>, or yw tracker token set --from-gh.";
+
+/// What one run of a program gave back.
+#[derive(Debug)]
+pub struct Ran {
+    /// Whether it exited with success.
+    pub success: bool,
+    /// What it wrote on its standard output.
+    pub stdout: Vec<u8>,
+}
+
+/// Runs a program on this machine.
+pub trait CommandRunner {
+    /// Runs `program` with `args`, its standard input closed and its errors shown to the person.
+    ///
+    /// # Errors
+    /// When it cannot be started.
+    fn run(&self, program: &str, args: &[&str]) -> io::Result<Ran>;
+}
+
+/// The programs of this machine, run as child processes.
+pub struct SystemRunner;
+
+impl CommandRunner for SystemRunner {
+    fn run(&self, program: &str, args: &[&str]) -> io::Result<Ran> {
+        let output = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::inherit())
+            .output()?;
+        Ok(Ran {
+            success: output.status.success(),
+            stdout: output.stdout,
+        })
+    }
+}
+
+/// Runs `yw tracker`.
+///
+/// # Errors
+/// The [`Failure`] of the call.
+pub async fn run(command: TrackerCommand, ctx: &Context) -> Result<(), Failure> {
+    match command {
+        TrackerCommand::Token(TrackerTokenCommand::Set(args)) => {
+            let token = if args.from_gh {
+                token_from_gh(&SystemRunner)?
+            } else {
+                token_from_input(ctx)?
+            };
+            set(&token, ctx).await
+        }
+        TrackerCommand::Token(TrackerTokenCommand::Clear) => clear(ctx).await,
+        TrackerCommand::Token(TrackerTokenCommand::Status(args)) if args.all => list(ctx).await,
+        TrackerCommand::Token(TrackerTokenCommand::Status(_)) => status(ctx).await,
+    }
+}
+
+/// The token gh is signed in with, as `gh auth token` prints it.
+///
+/// # Errors
+/// A [`Failure`] saying what to do when gh is not there, is not signed in, or prints no token.
+pub fn token_from_gh(runner: &impl CommandRunner) -> Result<TrackerSecret, Failure> {
+    let not_signed_in = || {
+        Failure::config(
+            "gh_no_token",
+            "gh gave no token; sign in with gh auth login -s project, then run yw tracker token set --from-gh again.",
+        )
+    };
+    let ran = runner
+        .run("gh", &["auth", "token"])
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::NotFound => Failure::config(
+                "gh_missing",
+                "gh is not installed here; install it, or run yw tracker token set < <file holding the token>.",
+            ),
+            _ => Failure::config(
+                "gh_failed",
+                "gh could not be run; run yw tracker token set < <file holding the token> instead.",
+            ),
+        })?;
+    if !ran.success {
+        return Err(not_signed_in());
+    }
+    let stdout = Zeroizing::new(ran.stdout);
+    let text = std::str::from_utf8(&stdout).map_err(|_| not_signed_in())?;
+    TrackerSecret::parse(text).ok_or_else(not_signed_in)
+}
+
+/// The token on standard input.
+fn token_from_input(ctx: &Context) -> Result<TrackerSecret, Failure> {
+    let prompts = Prompts {
+        hidden: PROMPT,
+        visible: VISIBLE_PROMPT,
+        warning: VISIBLE_WARNING,
+    };
+    let mut input = StandardInput::new(&|name| ctx.var(name));
+    let text = Zeroizing::new(read_secret(&mut input, &prompts).map_err(|_| {
+        Failure::config(
+            "no_token",
+            "The token could not be read from standard input.",
+        )
+    })?);
+    TrackerSecret::parse(&text).ok_or_else(|| {
+        Failure::config(
+            "no_token",
+            "Standard input holds no token; paste it at the prompt, or run yw tracker token set --from-gh.",
+        )
+    })
+}
+
+/// Stores the token and says whose it is.
+async fn set(token: &TrackerSecret, ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let answer = connection
+        .client
+        .set_tracker_token(token)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer
+        .show(&answer.token, || status_text(&answer.token));
+    Ok(())
+}
+
+/// Deletes the token.
+async fn clear(ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let cleared = connection
+        .client
+        .clear_tracker_token()
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer.show(&cleared, || {
+        if cleared.removed {
+            "Your GitHub token is deleted from yw; nothing is done on GitHub in your name until you store one again with yw tracker token set.".to_owned()
+        } else {
+            "You stored no GitHub token in yw.".to_owned()
+        }
+    });
+    Ok(())
+}
+
+/// Shows where the caller's token stands.
+async fn status(ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let answer = connection
+        .client
+        .tracker_token()
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer
+        .show(&answer.token, || status_text(&answer.token));
+    Ok(())
+}
+
+/// Shows where every person's token stands.
+async fn list(ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let tokens = connection
+        .client
+        .tracker_tokens()
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer.show(&tokens, || {
+        tokens
+            .members
+            .iter()
+            .map(token_line)
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    Ok(())
+}
+
+/// One member's token as a line: `bob: bob-gh (usable)`.
+fn token_line(line: &TrackerTokenLine) -> String {
+    match &line.login {
+        Some(login) => format!("{}: {login} ({})", line.handle, state_words(&line.state)),
+        None => format!("{}: no token", line.handle),
+    }
+}
+
+/// A state as the lines name it.
+fn state_words(state: &str) -> &str {
+    match state {
+        "usable" => "usable",
+        "refused" => "refused by GitHub",
+        "set_again" => "to be set again",
+        other => other,
+    }
+}
+
+/// Where the token stands, as sentences: whose it is, its scopes, and what to do when it is not
+/// usable.
+pub fn status_text(status: &TrackerTokenStatus) -> String {
+    let Some(login) = &status.login else {
+        return "No GitHub token is stored; store yours with yw tracker token set.".to_owned();
+    };
+    let scopes = match &status.scopes {
+        Some(scopes) if scopes.is_empty() => "no scopes".to_owned(),
+        Some(scopes) => format!("scopes {}", scopes.join(", ")),
+        None => "a token that does not report its permissions".to_owned(),
+    };
+    let lead = format!("Your GitHub token signs in as {login}, with {scopes}.");
+    let standing = match (status.state.as_str(), status.refused_reason.as_deref()) {
+        ("usable", _) => "yw can use it.",
+        ("refused", Some("missing_permission")) => {
+            "GitHub said it may not do what yw asked, so yw does not use it: give it the permission (gh auth refresh -s repo,project) and run yw tracker token set again."
+        }
+        ("refused", _) => {
+            "GitHub refused it, so yw does not use it: store a new one with yw tracker token set."
+        }
+        _ => {
+            "It was stored under another key of the server and cannot be read: set it again with yw tracker token set."
+        }
+    };
+    format!("{lead} {standing}")
+}
+
+#[cfg(test)]
+mod tests;

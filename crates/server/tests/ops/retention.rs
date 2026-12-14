@@ -13,7 +13,7 @@ use tracing::instrument::WithSubscriber;
 use yw_app::Dependencies;
 use yw_app::actor::Actor;
 use yw_app::fakes::FixedClock;
-use yw_app::ports::{Meaning, Store};
+use yw_app::ports::{Meaning, Store, TrackerOff, TrackerTokens};
 use yw_app::use_cases::{
     Addressees, InitProject, InitProjectInput, NewMember, StartThread, StartThreadInput, UseCases,
 };
@@ -65,6 +65,7 @@ impl Served {
             channels: notify.channels,
             link_inbox: notify.link_inbox,
             public_url: notify.public_url,
+            tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
         };
         let created = InitProject::new(&deps)
             .execute(InitProjectInput {

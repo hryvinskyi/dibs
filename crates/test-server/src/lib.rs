@@ -31,8 +31,8 @@ use time::macros::datetime;
 use time::{Duration, OffsetDateTime};
 use tokio::runtime::Runtime;
 
-use yw_app::fakes::Fakes;
-use yw_app::ports::{Clock, Meaning, PublicUrl};
+use yw_app::fakes::{Fakes, ScriptedVerifier};
+use yw_app::ports::{Clock, Meaning, PublicUrl, TokenTools, TrackerOff, TrackerTokens};
 use yw_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
     InitProjectInput, LinkReport, NewMember, NotifySweep, SendReport, StartThreadInput, UseCases,
@@ -56,6 +56,7 @@ use yw_server::notify::notify_parts;
 use yw_server::stream::{EventStreams, Shutdown, StreamOptions};
 use yw_server::versions::ClientVersions;
 use yw_store_sqlite::SqliteStore;
+use yw_token_cipher::{OsNonces, TokenKey, XChaChaSealer};
 
 pub use yw_fake_endpoints::Mail;
 
@@ -214,6 +215,7 @@ pub struct TestServer {
     address: SocketAddr,
     traffic: Arc<Traffic>,
     endpoints: Option<Endpoints>,
+    verifier: Option<Arc<ScriptedVerifier>>,
     _dir: TempDir,
 }
 
@@ -264,7 +266,7 @@ impl TestServer {
     /// # Errors
     /// When the runtime, the database or the port cannot be set up.
     pub fn start() -> Setup<Self> {
-        Self::serving(ClientVersions::default(), None)
+        Self::serving(ClientVersions::default(), None, None)
     }
 
     /// Starts a server, as [`start`](Self::start) does, whose members can be told through Slack,
@@ -277,7 +279,7 @@ impl TestServer {
     /// # Errors
     /// When a stand-in, the runtime, the database or the port cannot be set up.
     pub fn with_channels() -> Setup<Self> {
-        Self::serving(ClientVersions::default(), Some(Endpoints::start()?))
+        Self::serving(ClientVersions::default(), Some(Endpoints::start()?), None)
     }
 
     /// Starts a server that serves `yw` clients from `min` on and recommends `latest`, each a
@@ -293,11 +295,58 @@ impl TestServer {
         };
         let versions = ClientVersions::new(parse(min)?, parse(latest)?)
             .map_err(failed("the client versions"))?;
-        Self::serving(versions, None)
+        Self::serving(versions, None, None)
     }
 
-    fn serving(versions: ClientVersions, endpoints: Option<Endpoints>) -> Setup<Self> {
+    /// Starts a server, as [`start`](Self::start) does, that keeps its members' tracker tokens,
+    /// encrypted under a key of its own, and checks each with a stand-in for GitHub that refuses
+    /// every token until [`accept_tracker_token`](Self::accept_tracker_token) names it.
+    ///
+    /// # Errors
+    /// When the runtime, the database or the port cannot be set up.
+    pub fn with_tracker() -> Setup<Self> {
+        Self::serving(
+            ClientVersions::default(),
+            None,
+            Some(Arc::new(ScriptedVerifier::default())),
+        )
+    }
+
+    /// Has the stand-in for GitHub accept `token` as signing in as `login` with these `scopes`
+    /// (`None`: it reports none, as for a fine-grained token).
+    ///
+    /// # Errors
+    /// When the server was not started [with a tracker](Self::with_tracker).
+    pub fn accept_tracker_token(
+        &self,
+        token: &str,
+        login: &str,
+        scopes: Option<&[&str]>,
+    ) -> Setup<()> {
+        let verifier = self
+            .verifier
+            .as_ref()
+            .ok_or_else(|| SetupError("this server keeps no tracker tokens".to_owned()))?;
+        verifier.accepts(token, login, scopes);
+        Ok(())
+    }
+
+    fn serving(
+        versions: ClientVersions,
+        endpoints: Option<Endpoints>,
+        verifier: Option<Arc<ScriptedVerifier>>,
+    ) -> Setup<Self> {
         let config = endpoints.as_ref().map(Endpoints::config).transpose()?;
+        let tracker_tokens = match &verifier {
+            Some(verifier) => TrackerTokens::On(TokenTools {
+                sealer: Arc::new(XChaChaSealer::new(
+                    TokenKey::from_bytes(&[42; 32]).map_err(failed("the token key"))?,
+                    Arc::new(OsNonces),
+                )),
+                verifier: verifier.clone(),
+            }),
+            None => TrackerTokens::Off(TrackerOff::NoKey),
+        };
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -326,6 +375,7 @@ impl TestServer {
                     channels: notify.channels,
                     link_inbox: notify.link_inbox,
                     public_url: notify.public_url,
+                    tracker_tokens,
                     ..fakes.dependencies()
                 };
                 let app = Arc::new(UseCases::new(&deps));
@@ -358,6 +408,7 @@ impl TestServer {
             address,
             traffic,
             endpoints,
+            verifier,
             _dir: dir,
         })
     }

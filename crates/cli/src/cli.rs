@@ -150,6 +150,9 @@ pub enum Command {
     /// migration) that one member does at a time.
     #[command(subcommand)]
     Slot(SlotCommand),
+    /// Store, check or clear the GitHub token yw acts on GitHub with in your name.
+    #[command(subcommand)]
+    Tracker(TrackerCommand),
     /// Take, release, list and prepare the worktrees this checkout lends its agents: a fixed pool
     /// beside it, one holder each, declared by the [worktrees] table of .git/yw/worktrees.toml.
     #[command(subcommand)]
@@ -1176,6 +1179,44 @@ fn worktree_wait(text: &str) -> Result<Duration, String> {
         return Err("wait at most 14m, under the time a hook may run".to_owned());
     }
     Ok(wait)
+}
+
+/// `yw tracker`.
+#[derive(Debug, Subcommand)]
+pub enum TrackerCommand {
+    /// Your GitHub token, which yw acts on GitHub with in your name.
+    #[command(subcommand)]
+    Token(TrackerTokenCommand),
+}
+
+/// `yw tracker token`.
+#[derive(Debug, Subcommand)]
+pub enum TrackerTokenCommand {
+    /// Store your GitHub token: pasted at the prompt (not shown), piped in on standard input, or
+    /// with --from-gh taken from `gh auth token`. Never give it as an argument. GitHub is asked
+    /// whose it is first; it needs the repo and project scopes.
+    Set(TrackerTokenSetArgs),
+    /// Delete your GitHub token from yw; nothing is done on GitHub in your name until you store
+    /// one again.
+    Clear,
+    /// Show whose your stored token is, its scopes, and whether yw can use it.
+    Status(TrackerTokenStatusArgs),
+}
+
+/// `yw tracker token set`.
+#[derive(Debug, Args)]
+pub struct TrackerTokenSetArgs {
+    /// Take the token gh is signed in with (`gh auth token`) instead of reading it.
+    #[arg(long)]
+    pub from_gh: bool,
+}
+
+/// `yw tracker token status`.
+#[derive(Debug, Args)]
+pub struct TrackerTokenStatusArgs {
+    /// Show every member's token instead of yours (admins only).
+    #[arg(long)]
+    pub all: bool,
 }
 
 /// `yw slot`.

@@ -4,6 +4,7 @@ members = [
     "crates/domain",
     "crates/app",
     "crates/store-sqlite",
+    "crates/token-cipher",
     "crates/search",
     "crates/embed-candle",
     "crates/server",

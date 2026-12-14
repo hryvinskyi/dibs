@@ -22,6 +22,7 @@ mod slots;
 mod store_steps;
 mod threads;
 mod tokens;
+mod tracker_tokens;
 mod ui_sessions;
 mod wide_asks;
 mod work_items;

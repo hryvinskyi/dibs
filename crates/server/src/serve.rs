@@ -1,8 +1,9 @@
 //! The composition root: the store, the adapters and the use cases built once from the
 //! configuration, and the router served until the process is told to stop.
 //!
-//! The outside channels are built first, so a channel that cannot be set up is refused before the
-//! database is touched. The embedding model, when one is configured, is loaded before the address
+//! The outside channels are built first, and the key members' tracker tokens are encrypted under
+//! is read next, so a channel that cannot be set up or a key file that breaks its rules is refused
+//! before the database is touched. The embedding model, when one is configured, is loaded before the address
 //! is bound; a model that cannot be loaded leaves items matched by their words. A server holds its
 //! database file for as long as it runs (see [`crate::hold`]), so a second server, a restore or a
 //! migration refuses that file meanwhile.
@@ -22,7 +23,7 @@ use thiserror::Error;
 use tokio::net::TcpListener;
 
 use yw_app::Dependencies;
-use yw_app::ports::Meaning;
+use yw_app::ports::{Meaning, TrackerOff, TrackerTokens};
 use yw_app::use_cases::UseCases;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
@@ -42,6 +43,7 @@ use crate::retention::{RETAIN_EVERY, run_retention};
 use crate::snapshot::{Snapshots, run_schedule};
 use crate::stream::{EventStreams, Shutdown, StreamOptions};
 use crate::sweep::{SWEEP_EVERY, run_sweeper};
+use crate::token_key::{TokenKeyError, load, tracker_tokens};
 
 /// How many wake-ups a slow follower of the event log may fall behind before it misses some.
 const WAKEUP_BACKLOG: usize = 1024;
@@ -55,6 +57,9 @@ pub enum ServeError {
     /// A configured notification channel could not be set up.
     #[error(transparent)]
     Channel(ChannelSetupError),
+    /// The key file members' tracker tokens are encrypted under cannot be used.
+    #[error(transparent)]
+    TokenKey(TokenKeyError),
     /// Another process holds the database file.
     #[error("another server, a restore or a migration holds the database named by YW_DATABASE")]
     Held(#[source] HoldError),
@@ -73,8 +78,8 @@ pub enum ServeError {
 }
 
 /// The use cases over a store, with the production adapters of every other port and the reference
-/// schemes this crate ships, sending on no outside channel and finding similar items by their
-/// words alone.
+/// schemes this crate ships, sending on no outside channel, finding similar items by their
+/// words alone and keeping no tracker tokens.
 pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> UseCases {
     use_cases_with_schemes(
         store,
@@ -82,18 +87,21 @@ pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> U
         Arc::new(RefSchemeRegistry::standard()),
         NotifyParts::default(),
         Meaning::Off,
+        TrackerTokens::Off(TrackerOff::NoKey),
     )
 }
 
 /// The use cases over a store, with the production adapters of every other port, reading
 /// references through `ref_schemes`, telling members through the channels of `notify`, which
-/// [`notify_parts`] builds, and finding similar items through the index by `meaning`.
+/// [`notify_parts`] builds, finding similar items through the index by `meaning`, and keeping
+/// members' tracker tokens as `tracker` says.
 pub fn use_cases_with_schemes(
     store: Arc<SqliteStore>,
     notifier: Arc<BroadcastNotifier>,
     ref_schemes: Arc<RefSchemeRegistry>,
     notify: NotifyParts,
     meaning: Meaning,
+    tracker: TrackerTokens,
 ) -> UseCases {
     let deps = Dependencies {
         similarity: Arc::new(StoredSimilarity::new(store.clone(), meaning)),
@@ -108,6 +116,7 @@ pub fn use_cases_with_schemes(
         channels: notify.channels,
         link_inbox: notify.link_inbox,
         public_url: notify.public_url,
+        tracker_tokens: tracker,
     };
     UseCases::new(&deps)
 }
@@ -135,6 +144,13 @@ pub async fn serve(
             "no notification channel is configured; members are told only in their sessions"
         );
     }
+    let key = config
+        .token_key
+        .as_deref()
+        .map(load)
+        .transpose()
+        .map_err(ServeError::TokenKey)?;
+    let tracker = tracker_tokens(key, None);
     let hold = DatabaseHold::take(&config.database).map_err(|error| match error {
         HoldError::Held { .. } => ServeError::Held(error),
         HoldError::Io { .. } => ServeError::Lock(error),
@@ -160,6 +176,7 @@ pub async fn serve(
         ref_schemes.clone(),
         notify,
         meaning.clone(),
+        tracker,
     ));
     let search = Arc::new(SearchItems::new(store.clone(), meaning.clone()));
     let stopping = Shutdown::new();

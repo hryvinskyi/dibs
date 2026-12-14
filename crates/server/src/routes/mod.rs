@@ -25,6 +25,7 @@ pub mod sessions;
 pub mod slots;
 pub mod status;
 pub mod threads;
+pub mod tracker;
 pub mod version;
 pub mod worktrees;
 

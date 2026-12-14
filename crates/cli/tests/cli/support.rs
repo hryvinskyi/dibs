@@ -34,6 +34,12 @@ impl Setup {
         Self::on(TestServer::with_channels().unwrap())
     }
 
+    /// As [`new`](Self::new), on a server that keeps its members' tracker tokens and checks each
+    /// with a stand-in for GitHub.
+    pub fn with_tracker() -> Self {
+        Self::on(TestServer::with_tracker().unwrap())
+    }
+
     fn on(server: TestServer) -> Self {
         let alice = server.project("acme", "alice").unwrap();
         let bob = server.member(&alice, "bob", Role::Member).unwrap();

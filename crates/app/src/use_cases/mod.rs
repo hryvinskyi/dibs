@@ -80,6 +80,7 @@ mod take_over;
 mod tick_claims;
 mod tick_grants;
 mod tick_overlaps;
+mod tracker_tokens;
 mod unacked;
 mod upsert_items;
 mod wide_asks;
@@ -190,6 +191,10 @@ pub use take_over::{TakeOver, TakeOverInput, TakenOverClaim};
 pub use tick_claims::{ClaimSweep, TickClaims};
 pub use tick_grants::{GrantSweep, TickGrants};
 pub use tick_overlaps::{OverlapSweep, TickOverlaps};
+pub use tracker_tokens::{
+    ClearTrackerToken, ListTrackerTokens, ReadTrackerToken, SetTrackerToken, StoredCredentials,
+    TokenLine, TokenState, TokenStatus,
+};
 pub use unacked::{Unacked, UnackedMessage};
 pub use upsert_items::{UpsertItems, UpsertReport};
 pub use wide_asks::Announced;
@@ -332,6 +337,14 @@ pub struct UseCases {
     pub rotate_token: RotateToken,
     /// See [`RemoveMember`].
     pub remove_member: RemoveMember,
+    /// See [`SetTrackerToken`].
+    pub set_tracker_token: SetTrackerToken,
+    /// See [`ClearTrackerToken`].
+    pub clear_tracker_token: ClearTrackerToken,
+    /// See [`ReadTrackerToken`].
+    pub tracker_token_status: ReadTrackerToken,
+    /// See [`ListTrackerTokens`].
+    pub list_tracker_tokens: ListTrackerTokens,
     /// See [`DeleteThread`].
     pub delete_thread: DeleteThread,
     /// See [`Prune`].
@@ -466,6 +479,10 @@ impl UseCases {
             create_member: CreateMember::new(deps),
             rotate_token: RotateToken::new(deps),
             remove_member: RemoveMember::new(deps),
+            set_tracker_token: SetTrackerToken::new(deps),
+            clear_tracker_token: ClearTrackerToken::new(deps),
+            tracker_token_status: ReadTrackerToken::new(deps),
+            list_tracker_tokens: ListTrackerTokens::new(deps),
             delete_thread: DeleteThread::new(deps),
             prune: Prune::new(deps),
             revoke_token: RevokeToken::new(deps),
@@ -512,6 +529,7 @@ mod integration_refusals {
     use super::testing::Env;
     use super::*;
     use crate::AppError;
+    use crate::tracker_token::TrackerToken;
 
     #[tokio::test]
     async fn an_integration_is_refused_what_only_a_person_does() {
@@ -590,6 +608,15 @@ mod integration_refusals {
                 .execute(bot, MessageId(9_999))
                 .await
                 .map(|_| ()),
+            app.set_tracker_token
+                .execute(
+                    bot,
+                    TrackerToken::parse("ghp_ujzPdeIgxLdGncfBAepfJBdKhoOOLdKLzdoc").unwrap(),
+                )
+                .await
+                .map(|_| ()),
+            app.clear_tracker_token.execute(bot).await.map(|_| ()),
+            app.tracker_token_status.execute(bot).await.map(|_| ()),
         ];
         for (n, refusal) in refusals.into_iter().enumerate() {
             assert_eq!(refusal.unwrap_err().code(), "forbidden", "case {n}");

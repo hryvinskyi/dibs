@@ -46,7 +46,8 @@ pub struct RemovedMember {
 /// Removes a member from a project, for an admin of it — never the admin themself — or for the
 /// operator of the service, in one transaction: they are marked removed first, so whatever the
 /// rest of the removal tells other members already treats them as gone; every token of theirs is
-/// revoked and every browser session ended; their outside channels go and every notification
+/// revoked and every browser session ended; the token they stored for the outside tracker is
+/// deleted, so nothing is done there in their name; their outside channels go and every notification
 /// still to be sent to them is withdrawn, so nothing more reaches them there; each of their claims is released, its item open again
 /// (`force_released`); their holds on slots end and their places in queues and the offers to them
 /// go, the freed slots offered on (`slot_force_released`); every hold of their worktree pools ends
@@ -106,6 +107,7 @@ impl RemoveMember {
         }
         let ui_sessions_ended = work.delete_ui_sessions_of(project, member.id).await?;
         work.delete_channels_of(project, member.id).await?;
+        work.delete_tracker_token(project, member.id).await?;
         for notification in work.pending_notifications(project).await? {
             if notification.member == member.id {
                 work.set_notification_state(

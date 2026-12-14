@@ -34,6 +34,7 @@ semver = "1.0.28"
 rand = "0.10.3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 rpassword = "7.5.4"
+zeroize = "1.9.2"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"

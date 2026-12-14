@@ -23,6 +23,7 @@ use yw_client::api::{
     SetChannel, SetChannelAnswer, SlotAnswer, SlotReleased, Slots, TakeSlotRequest, Took,
     WorktreeRelease, WorktreeReleased,
 };
+use yw_client::api::{TrackerTokenCleared, TrackerTokenStatus};
 use yw_client::locations::Locations;
 use yw_client::state::WorktreeHoldRecord;
 use yw_domain::escalation::EscalationSubject;
@@ -54,6 +55,7 @@ use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
     NoteInput, PageInput, Place, StageInput, Wait,
 };
+use crate::mcp::inputs::{TrackerTokenInput, TrackerTokenRequest};
 
 /// The kind of agent the sessions of a tool server that pushes nothing report.
 const AGENT: &str = "mcp";
@@ -76,6 +78,16 @@ pub enum NotifyAnswer {
     Confirmed(ConfirmAnswer),
     /// A channel removed.
     Removed(ChannelRemoved),
+}
+
+/// What `yw_tracker_token` answered: the answer of the call its action made.
+#[derive(Debug, serde::Serialize)]
+#[serde(untagged)]
+pub enum TrackerTokenAnswer {
+    /// Where the token stands.
+    Status(TrackerTokenStatus),
+    /// Whether there was a token to delete.
+    Cleared(TrackerTokenCleared),
 }
 
 /// A worktree taken for an agent of the tool server's session: the worktree made ready, and what
@@ -693,6 +705,27 @@ impl Link {
                     state: "none",
                 }))
             }
+        }
+    }
+
+    /// Where the caller's GitHub token stands, or deletes it.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, or of the call.
+    pub async fn tracker_token(
+        &self,
+        input: TrackerTokenInput,
+    ) -> Result<TrackerTokenAnswer, Failure> {
+        let client = &self.connection.client;
+        match input.request()? {
+            TrackerTokenRequest::Status => self
+                .call(client.tracker_token())
+                .await
+                .map(|answer| TrackerTokenAnswer::Status(answer.token)),
+            TrackerTokenRequest::Clear => self
+                .call(client.clear_tracker_token())
+                .await
+                .map(TrackerTokenAnswer::Cleared),
         }
     }
 

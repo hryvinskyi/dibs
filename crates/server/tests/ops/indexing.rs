@@ -8,7 +8,7 @@ use time::macros::datetime;
 
 use yw_app::Dependencies;
 use yw_app::fakes::FixedClock;
-use yw_app::ports::Meaning;
+use yw_app::ports::{Meaning, TrackerOff, TrackerTokens};
 use yw_app::use_cases::{CreateItemInput, InitProjectInput, NewMember, UseCases};
 use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
@@ -44,6 +44,7 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
         channels: notify.channels,
         link_inbox: notify.link_inbox,
         public_url: notify.public_url,
+        tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
     };
     let app = UseCases::new(&deps);
     let created = app

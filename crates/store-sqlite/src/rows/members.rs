@@ -109,6 +109,21 @@ impl MemberRows for SqliteTx {
         self.all(statement).await?.iter().map(member).collect()
     }
 
+    async fn set_external_login(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        login: &ExternalLogin,
+    ) -> StoreResult<()> {
+        let statement =
+            sqlx::query("UPDATE members SET external_login = ?3 WHERE project_id = ?1 AND id = ?2")
+                .bind(int(project.get())?)
+                .bind(int(member.get())?)
+                .bind(login.as_str().to_owned());
+        self.run(statement).await?;
+        Ok(())
+    }
+
     async fn remove_member(
         &mut self,
         project: ProjectId,

@@ -36,6 +36,7 @@ use yw_domain::ids::{
     ThreadId,
 };
 use yw_domain::item::{ExternalRef, Hold, ItemState, ItemStatus, Link, Note, Stage};
+use yw_domain::member::ExternalLogin;
 use yw_domain::message::{Ack, SessionLabel};
 use yw_domain::notify::{ChannelKind, NotifySubject};
 use yw_domain::paths::RelPath;
@@ -51,6 +52,7 @@ use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
 use super::search::ItemIndexRows;
+use super::tracker::TrackerTokenRows;
 use crate::item_facts::ComputedLinks;
 use crate::records::{
     AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
@@ -131,6 +133,7 @@ pub trait Tx:
     + ReportRows
     + SettingsRows
     + UiSessionRows
+    + TrackerTokenRows
     + Send
 {
     /// Makes every write of the transaction durable and visible, all at once. A transaction whose
@@ -172,6 +175,13 @@ pub trait MemberRows: Send {
     ) -> StoreResult<Option<MemberRecord>>;
     /// Every member, removed ones included, ordered by handle.
     async fn members(&mut self, project: ProjectId) -> StoreResult<Vec<MemberRecord>>;
+    /// Records the login the member is known by in the outside tracker, in place of any before.
+    async fn set_external_login(
+        &mut self,
+        project: ProjectId,
+        member: MemberId,
+        login: &ExternalLogin,
+    ) -> StoreResult<()>;
     /// Marks the member removed at `at`; a member removed before keeps their first time.
     async fn remove_member(
         &mut self,

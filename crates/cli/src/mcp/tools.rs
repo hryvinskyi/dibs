@@ -26,7 +26,7 @@ use crate::mcp::inputs::{
     AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, FeedbackInput, GrantInput,
     InboxInput, ItemsInput, KeyInput, NarrowInput, NewInput, NotifyInput, ReadInput, ReviewInput,
     RevokeGrantInput, SearchInput, SendInput, SlotInput, SlotTakeInput, TakeoverInput, ThreadInput,
-    WorktreeReleaseInput, WorktreeTakeInput,
+    TrackerTokenInput, WorktreeReleaseInput, WorktreeTakeInput,
 };
 use crate::mcp::inputs::{
     DoneInput, DropInput, EditInput, HistoryInput, HoldInput, LiftInput, LinkInput, MoveInput,
@@ -421,6 +421,17 @@ impl Tools {
     }
 
     #[tool(
+        description = "See or delete the GitHub token your person stored in yw, which yw acts on GitHub with in their name. action status shows whose it is (its GitHub login), its scopes, when it was set and last used, and its state: usable, refused (GitHub refused it or said it may not do what was asked), set_again (the server's key changed) or none. action clear deletes it. You never store a token: when it is none, refused or set_again, ask your person to run yw tracker token set in their terminal (or yw tracker token set --from-gh), and never ask them to paste a token to you."
+    )]
+    async fn yw_tracker_token(
+        &self,
+        Parameters(input): Parameters<TrackerTokenInput>,
+    ) -> CallToolResult {
+        self.perform(|link| async move { link.tracker_token(input).await })
+            .await
+    }
+
+    #[tool(
         description = "Tell the project's admins what you think of yw, in two cases. kind false_refusal: a refusal of yw was wrong (the area was free, the claim was there); give refusal, the id its reason ends with (r-7f3a), and the reason. kind conflict: you resolved a conflict by hand while rebasing; give path, the file, and the reason. Only the area of the file is kept, never its path. The reason, one line of at most 280 characters, is kept as written for 90 days and read by your member and the project's admins: never quote a path, a command line or a secret in it. It is not a message to anyone and changes nothing: when you need an answer, use yw_send or yw_escalate."
     )]
     async fn yw_feedback(&self, Parameters(input): Parameters<FeedbackInput>) -> CallToolResult {
@@ -798,6 +809,7 @@ mod tests {
                 "yw_status",
                 "yw_takeover",
                 "yw_thread",
+                "yw_tracker_token",
                 "yw_worktree_release",
                 "yw_worktree_take",
                 "yw_worktrees",

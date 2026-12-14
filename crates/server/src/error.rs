@@ -11,9 +11,9 @@ use serde_json::{Map, Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use yw_app::AppError;
 use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
+use yw_app::{AppError, TrackerTokenRefused};
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
 use yw_domain::dependency::DependencyRefused;
@@ -452,7 +452,25 @@ fn status_of(error: &AppError) -> StatusCode {
         AppError::ImportanceLimited(_) | AppError::CodeTooSoon { .. } => {
             StatusCode::TOO_MANY_REQUESTS
         }
-        AppError::StoredSettings(_) | AppError::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        AppError::TrackerToken(refused) => tracker_token_status(refused),
+        AppError::StoredSettings(_) | AppError::TokenSeal(_) | AppError::Store(_) => {
+            StatusCode::INTERNAL_SERVER_ERROR
+        }
+    }
+}
+
+/// The HTTP status of a refused tracker token: a server that keeps none, and a login taken or
+/// another than the member's, conflict with the request; a token GitHub refuses or one that lacks
+/// a scope cannot be processed; a GitHub that cannot be reached makes the service unavailable.
+const fn tracker_token_status(refused: &TrackerTokenRefused) -> StatusCode {
+    match refused {
+        TrackerTokenRefused::Off(_)
+        | TrackerTokenRefused::LoginTaken { .. }
+        | TrackerTokenRefused::LoginMismatch { .. } => StatusCode::CONFLICT,
+        TrackerTokenRefused::Refused | TrackerTokenRefused::ScopeMissing { .. } => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        TrackerTokenRefused::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     }
 }
 
@@ -546,6 +564,13 @@ fn details_of(error: &AppError) -> Map<String, Value> {
             details.time("frees_at", limited.frees_at);
         }
         AppError::ConfirmWrong { left } => details.put("left", left),
+        AppError::TrackerToken(TrackerTokenRefused::ScopeMissing { missing }) => {
+            details.put("missing", missing);
+        }
+        AppError::TrackerToken(
+            TrackerTokenRefused::LoginTaken { login }
+            | TrackerTokenRefused::LoginMismatch { login, .. },
+        ) => details.put("login", login),
         AppError::CodeTooSoon { retry_at } => details.time("retry_at", *retry_at),
         AppError::Batch(BatchRefused::Duplicate { reference }) => details.put("ref", reference),
         AppError::Batch(BatchRefused::TooMany { max }) => details.put("max", max),

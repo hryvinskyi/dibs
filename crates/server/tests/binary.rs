@@ -169,6 +169,35 @@ mod binary {
     }
 
     #[test]
+    fn a_token_key_file_of_another_length_exits_2_naming_it_before_the_database_is_opened() {
+        let dir = tempfile::tempdir().unwrap();
+        let database = dir.path().join("yw.db");
+        let key = dir.path().join("token.key");
+        std::fs::write(&key, [7u8; 16]).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o400)).unwrap();
+        }
+        let server = Running(
+            Command::new(BINARY)
+                .env_clear()
+                .env("YW_DATABASE", &database)
+                .env("YW_LISTEN", "127.0.0.1:0")
+                .env("YW_TOKEN_KEY_FILE", &key)
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let (status, stderr) = stopped(server);
+        assert_eq!(status, Some(2), "{stderr}");
+        assert!(stderr.contains(&key.display().to_string()), "{stderr}");
+        assert!(stderr.contains("32 bytes"), "{stderr}");
+        assert!(!database.exists());
+    }
+
+    #[test]
     fn the_older_name_of_the_database_is_read_and_named_in_the_log() {
         let dir = tempfile::tempdir().unwrap();
         let database = dir.path().join("x.db");

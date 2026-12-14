@@ -22,6 +22,9 @@ mod notify;
 #[cfg(test)]
 mod embed_tests;
 
+#[cfg(test)]
+mod token_key_tests;
+
 pub use embed::EmbedConfig;
 pub use notify::{DEFAULT_SMTP_PORT, NotifyConfig, SlackConfig, TelegramConfig};
 
@@ -70,6 +73,9 @@ pub struct Config {
     /// The local embedding model items are matched by meaning with, when it is configured
     /// (`YW_EMBED_MODEL_DIR`, `YW_EMBED_THREADS`).
     pub embed: Option<EmbedConfig>,
+    /// The file of the key members' tracker tokens are encrypted under, when the server keeps
+    /// them (`YW_TOKEN_KEY_FILE`).
+    pub token_key: Option<PathBuf>,
 }
 
 /// Where snapshots of the database are written, how often, and how many are kept.
@@ -199,6 +205,7 @@ impl Config {
         let versions = parse_versions(&get)?;
         let notify = notify::parse_notify(&get)?;
         let embed = embed::parse_embed(&get)?;
+        let token_key = get("YW_TOKEN_KEY_FILE").map(|text| PathBuf::from(text.trim()));
         Ok(Self {
             database,
             listen,
@@ -208,6 +215,7 @@ impl Config {
             versions,
             notify,
             embed,
+            token_key,
         })
     }
 }

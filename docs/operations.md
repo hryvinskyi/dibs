@@ -150,6 +150,7 @@ variable, or remove it.
 | `YW_SMTP_FROM` | none; required with `YW_SMTP_HOST` | The sender of the mails, such as `yw <yw@example.com>`. |
 | `YW_EMBED_MODEL_DIR` | none (matching by meaning off); the image sets it | The directory holding the embedding model's files. See [Matching by meaning](#matching-by-meaning). |
 | `YW_EMBED_THREADS` | half the host's cores, at least 1 | How many threads the embedding model's work takes, a whole number of at least 1. Needs `YW_EMBED_MODEL_DIR`. |
+| `YW_TOKEN_KEY_FILE` | none (no GitHub tokens kept) | The file of the key members' GitHub tokens are encrypted under: exactly 32 bytes, readable by its owner alone. See [GitHub tokens of members](#github-tokens-of-members). |
 
 `YW_SNAPSHOT_EVERY` and `YW_SNAPSHOT_KEEP` without `YW_SNAPSHOT_DIR` are refused, and so are `YW_EMBED_THREADS`
 without `YW_EMBED_MODEL_DIR` and a channel without
@@ -217,6 +218,29 @@ member, who sees it in `yw notify`, and nothing more goes there until they set i
 bot's token, or the mail server the login, the notification is given up and the log has an `ERROR` naming the
 channel: renew the token or the password, and restart the server. A notification may arrive twice if the server stops
 between sending it and recording that it did.
+
+## GitHub tokens of members
+
+yw acts on GitHub in a member's name with the member's own token, which they store with `yw tracker token set`. The
+server keeps the tokens in its database, each encrypted (XChaCha20-Poly1305) under the key in `YW_TOKEN_KEY_FILE` and
+bound to its project and member, so a row copied to another member does not open. Without the variable the server
+keeps no token, and the token routes answer `tracker_off`, saying so. The same holds, with a warning at start, for a
+server that has the key but cannot check a token with GitHub.
+
+Make the key once, and keep it beside your backups of the database, but never inside a snapshot directory:
+
+```sh
+head -c 32 /dev/urandom > /srv/yw/token.key
+chmod 600 /srv/yw/token.key
+```
+
+The server refuses to start, and exits `2` naming the file, when the file cannot be read, holds another number of
+bytes than 32, or can be read by its group or by others. When it keeps tokens it logs at start the key's id (the
+first 8 bytes of its SHA-256, in hex), never the key; every stored token carries the id of the key it was sealed with.
+
+A token sealed under another key, after the key file changed or was lost, cannot be read. yw then does nothing in
+that member's name, tells them once to set their token again, and `yw tracker token status` says `set_again`; nothing
+else fails. A database restored with its own key file reads its tokens as before.
 
 ## Client versions
 

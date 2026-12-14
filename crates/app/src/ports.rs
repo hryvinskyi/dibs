@@ -4,6 +4,7 @@
 mod notify;
 mod search;
 mod store;
+mod tracker;
 
 pub use notify::{
     ChannelRegistry, ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, PublicUrl,
@@ -19,6 +20,11 @@ pub use store::{
     NotifyRows, ProjectRows, RadarRows, RaisedRows, ReportRows, SessionRows, SettingsRows,
     SlotRows, Store, StoreError, StoreResult, ThreadRows, TokenRows, Tx, UiSessionRows,
     WideAskRows, WorktreeRows,
+};
+pub use tracker::{
+    CredentialsError, KeyId, RefusedReason, SealError, SealedToken, StoredTrackerToken, TokenOwner,
+    TokenRefusal, TokenSealer, TokenTools, TokenVerifier, TrackerCredentials, TrackerOff,
+    TrackerTokenRows, TrackerTokens, Verified, VerifyError,
 };
 
 use time::OffsetDateTime;

@@ -158,6 +158,16 @@ pub fn router(
             "/v1/me/notify/{kind}",
             put(routes::notify::set).delete(routes::notify::remove),
         )
+        .route(
+            "/v1/tracker/token",
+            get(routes::tracker::status)
+                .delete(routes::tracker::clear)
+                .merge(
+                    put(routes::tracker::set)
+                        .layer(DefaultBodyLimit::max(routes::tracker::TOKEN_BODY_LIMIT)),
+                ),
+        )
+        .route("/v1/tracker/tokens", get(routes::tracker::list))
         .route("/v1/members", get(routes::members::list))
         .route("/v1/sessions", post(routes::sessions::register))
         .route("/v1/sessions/{id}/end", post(routes::sessions::end))

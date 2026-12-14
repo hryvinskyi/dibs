@@ -208,6 +208,7 @@ mod contract {
 
     mod item_index;
     mod item_reads;
+    mod tracker_tokens;
     mod work_items;
 
     const A: ProjectId = ProjectId(1);

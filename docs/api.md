@@ -102,20 +102,20 @@ cause of an internal failure and answers `internal`.
 
 | Status | Codes |
 |---|---|
-| `400` | `invalid_json` (the body is not JSON of the shape the route expects), `invalid_query` |
+| `400` | `invalid_json` (the body is not JSON of the shape the route expects), `invalid_query`, `invalid_token_body` |
 | `401` | `unauthorized` |
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted` |
+| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `tracker_off`, `token_login_taken` (`login`), `token_login_mismatch` (`login`) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself` |
+| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself`, `token_refused`, `token_scope_missing` (`missing`) |
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
 | `500` | `internal` |
-| `503` | `timeout`, `too_many_streams` |
+| `503` | `timeout`, `too_many_streams`, `tracker_unavailable` |
 
 ## Routes
 
@@ -131,6 +131,10 @@ cause of an internal failure and answers `internal`.
 | `PUT /v1/me/notify/{kind}` | people | Set your channel of a kind; yw hands out the code that confirms it. |
 | `POST /v1/me/notify/confirm` | people | Confirm a channel with the code yw sent to it. |
 | `DELETE /v1/me/notify/{kind}` | people | Remove your channel of a kind. |
+| `PUT /v1/tracker/token` | people | Store your GitHub token, once GitHub says whose it is. |
+| `GET /v1/tracker/token` | people | Whose your stored GitHub token is, its scopes, and whether yw can use it. |
+| `DELETE /v1/tracker/token` | people | Delete your GitHub token. |
+| `GET /v1/tracker/tokens` | admin | Where every person's GitHub token stands. |
 | `POST /v1/sessions` | people | Register a session, or update the one of the same label. |
 | `POST /v1/heartbeat` | people | A session's sign of life, the checkout it works in and its branch, the edits its machine let through unchecked, and what it counted. |
 | `POST /v1/sessions/{id}/end` | people | A session of yours ended: the worktree holds it and its agents have end. |
@@ -347,6 +351,55 @@ pending channels), `confirm_exhausted` (`422`: that was the fifth wrong code; th
 
 `DELETE /v1/me/notify/{kind}` removes the caller's channel of the kind and everything waiting to be sent there, and
 answers `204`, whether or not there was one.
+
+### Tracker tokens
+
+yw acts on GitHub in a member's name with the member's own token: each person stores theirs, and nobody else's is
+used for them. The server keeps tokens only when its operator gave it a key file (`YW_TOKEN_KEY_FILE`, see the
+operations guide) and it can check a token with GitHub. Otherwise each route below answers `409 tracker_off`, and its
+message says which of the two is missing. No answer, event, message or log line carries a token.
+
+`PUT /v1/tracker/token` takes the token alone as the body, as plain text (`Content-Type: text/plain`): at most 512
+letters, digits, `_`, `-` or `.`, with blanks around it ignored. Any other body is refused with `400 invalid_token_body`,
+and a body above 1 KiB with `413 body_too_large`. GitHub is asked whose the token is before anything is stored, and it
+must carry the `repo` and `project` scopes. When the caller has no GitHub login recorded, the token's login becomes it.
+A token replaces the caller's earlier one, a refused one included. It answers `200 { "token": status }`:
+
+```json
+{ "token": {
+  "state": "usable", "login": "bob-gh", "scopes": ["repo", "project"],
+  "set_at": "2026-03-02T09:00:00Z", "last_used_at": null, "refused_at": null, "refused_reason": null
+} }
+```
+
+Refusals, each with nothing stored:
+
+| Code | Status | When |
+|---|---|---|
+| `token_refused` | `422` | GitHub refused the token. |
+| `tracker_unavailable` | `503` | GitHub could not be asked; try again later. |
+| `token_scope_missing` | `422` | The token lacks a scope (details: `missing`); the message names `gh auth refresh -s project`. |
+| `token_login_taken` | `409` | Another member of the project signs in to GitHub as that login (details: `login`). |
+| `token_login_mismatch` | `409` | The token signs in as another login than the one recorded for the caller (details: `login`); the message names both. Logins are compared ignoring case. |
+
+`GET /v1/tracker/token` answers the same `{ "token": status }`. `state` is `none` (no token: every other field is
+null), `usable`, `refused` (GitHub refused the token, or said it may not do what yw asked of it, when yw used it;
+`refused_reason` is `refused` or `missing_permission`) or `set_again` (the token was stored under another key of the
+server, or cannot be read; `refused_reason` is `unreadable`). A token that is not usable is not used again until the
+member stores a new one, and yw tells the member once, in a `high` message. `scopes` is null when GitHub reports none,
+as for a fine-grained token. `last_used_at` is written at most once a minute.
+
+`DELETE /v1/tracker/token` deletes the caller's token and answers `200 { "removed": true }`, or `{ "removed": false }`
+when there was none. Removing a member deletes their token too.
+
+`GET /v1/tracker/tokens` (admins) answers every person of the project, by handle, never a token:
+
+```json
+{ "members": [
+  { "handle": "alice", "login": null, "state": "none", "usable": false },
+  { "handle": "bob", "login": "bob-gh", "state": "usable", "usable": true }
+] }
+```
 
 ### Sessions
 

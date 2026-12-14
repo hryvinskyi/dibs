@@ -12,6 +12,7 @@ use yw_domain::handle::Handle;
 use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
 use yw_domain::import::BatchRefused;
 use yw_domain::item::{CreateRefused, ItemError, ItemStatus};
+use yw_domain::member::ExternalLogin;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
 use yw_domain::repo::RepoId;
@@ -22,7 +23,7 @@ use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
 
 use crate::named::Refusal;
-use crate::ports::{SimilarityError, StoreError};
+use crate::ports::{SealError, SimilarityError, StoreError, TrackerOff};
 use crate::token::TokenPrefix;
 use crate::use_cases::SimilarCandidate;
 use yw_domain::project::ProjectSlug;
@@ -72,6 +73,75 @@ pub enum Duplicate {
     /// A member of that handle exists in the project.
     #[error("the handle '{0}' is taken in this project")]
     Handle(Handle),
+}
+
+/// Why a member's token for the outside tracker was not stored, or cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TrackerTokenRefused {
+    /// The server keeps no tokens.
+    #[error(transparent)]
+    Off(#[from] TrackerOff),
+    /// GitHub refused the token.
+    #[error(
+        "GitHub refused this token, so nothing was stored; make a new one, or sign in again with gh auth login, and set it again"
+    )]
+    Refused,
+    /// GitHub could not be asked about the token.
+    #[error(
+        "yw could not reach GitHub to check this token, so nothing was stored; try again in a minute"
+    )]
+    Unavailable,
+    /// The token reports its scopes and lacks some yw needs.
+    #[error(
+        "this token lacks the {} yw needs, so nothing was stored; add {} with gh auth refresh -s {} and set the token again",
+        scopes_named(missing),
+        if missing.len() == 1 { "it" } else { "them" },
+        missing.join(",")
+    )]
+    ScopeMissing {
+        /// The scopes it lacks.
+        missing: Vec<&'static str>,
+    },
+    /// Another member of the project stores a token of the same login.
+    #[error(
+        "another member of this project stores a token that signs in to GitHub as {login}; each member stores a token of their own"
+    )]
+    LoginTaken {
+        /// The login.
+        login: ExternalLogin,
+    },
+    /// The token signs in as another login than the one the member is known by.
+    #[error(
+        "this token signs in to GitHub as {login}, but you are known here as {recorded}; set a token of {recorded}"
+    )]
+    LoginMismatch {
+        /// The login the token signs in as.
+        login: ExternalLogin,
+        /// The login the member is known by.
+        recorded: ExternalLogin,
+    },
+}
+
+impl TrackerTokenRefused {
+    /// The cause in a stable `snake_case` form.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::Off(_) => "tracker_off",
+            Self::Refused => "token_refused",
+            Self::Unavailable => "tracker_unavailable",
+            Self::ScopeMissing { .. } => "token_scope_missing",
+            Self::LoginTaken { .. } => "token_login_taken",
+            Self::LoginMismatch { .. } => "token_login_mismatch",
+        }
+    }
+}
+
+/// The scopes as a sentence names them: `the project scope`, `the repo and project scopes`.
+fn scopes_named(missing: &[&str]) -> String {
+    match missing {
+        [one] => format!("the {one} scope"),
+        more => format!("the {} scopes", more.join(" and ")),
+    }
 }
 
 /// Why a use case refused or failed. [`AppError::code`] names each cause in a stable form; the
@@ -260,6 +330,12 @@ pub enum AppError {
     /// The stored settings no longer parse with the rule kinds this deployment knows.
     #[error("the service could not complete the request; an admin needs to check the settings")]
     StoredSettings(#[source] SettingsError),
+    /// A member's token for the outside tracker was refused, or the server keeps none.
+    #[error(transparent)]
+    TrackerToken(#[from] TrackerTokenRefused),
+    /// A token could not be encrypted for the store.
+    #[error("the service could not complete the request; try again")]
+    TokenSeal(#[source] SealError),
     /// The store failed.
     #[error("the service could not complete the request; try again")]
     Store(#[from] StoreError),
@@ -392,7 +468,8 @@ impl AppError {
             Self::ConfirmExhausted => "confirm_exhausted",
             Self::NothingToConfirm => "nothing_to_confirm",
             Self::CodeTooSoon { .. } => "code_too_soon",
-            Self::StoredSettings(_) | Self::Store(_) => "internal",
+            Self::TrackerToken(refused) => refused.code(),
+            Self::StoredSettings(_) | Self::TokenSeal(_) | Self::Store(_) => "internal",
         }
     }
 }

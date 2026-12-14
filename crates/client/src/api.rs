@@ -37,6 +37,7 @@ use crate::token::Token;
 
 mod notify;
 mod slots;
+mod tracker;
 mod worktrees;
 
 pub use notify::{
@@ -46,6 +47,10 @@ pub use slots::{
     ForceReleaseSlotRequest, HoldMode, PendingOffer, ReleaseSlotRequest, Slot, SlotAnswer,
     SlotForced, SlotHold, SlotOffer, SlotReleased, SlotTakenOver, SlotWaiter, Slots, TakeOutcome,
     TakeOverSlotRequest, TakeSlotRequest, Took,
+};
+pub use tracker::{
+    TrackerSecret, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokenLine, TrackerTokenStatus,
+    TrackerTokens,
 };
 pub use worktrees::{
     BeatWorktreesRequest, BeatenWorktree, BoardWorktreeHold, ForceReleaseWorktreeRequest,
