@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::io;
 
 use time::macros::datetime;
-use yw_client::api::TrackerTokenStatus;
+use yw_client::api::{TrackerPass, TrackerTokenStatus};
 use yw_domain::member::ExternalLogin;
 
 use super::*;
@@ -139,6 +139,51 @@ fn each_standing_of_a_token_reads_as_what_it_means_and_what_to_do() {
         let text = status_text(&given);
         for part in parts {
             assert!(text.contains(part), "{case}: {text}");
+        }
+    }
+}
+
+/// The status of a project whose ingest last stopped for `reason`.
+fn stopped(reason: &str) -> TrackerStatus {
+    TrackerStatus {
+        actions: std::collections::BTreeMap::new(),
+        paused: Vec::new(),
+        passes: [(
+            "ingest".to_owned(),
+            TrackerPass {
+                last_ended_at: Some(datetime!(2026-03-02 09:00:00 UTC)),
+                stopped: Some(TrackerPassStop {
+                    reason: reason.to_owned(),
+                    at: datetime!(2026-03-02 09:00:00 UTC),
+                    resumes_at: Some("comments acme/widgets".to_owned()),
+                }),
+            },
+        )]
+        .into(),
+        needs_attention: Vec::new(),
+    }
+}
+
+#[test]
+fn a_reading_pass_that_stopped_early_says_why_and_what_to_do() {
+    for (reason, parts) in [
+        (
+            "no_reader_token",
+            &[
+                "ingest",
+                "stopped",
+                "no usable token",
+                "yw tracker token set",
+            ][..],
+        ),
+        (
+            "reader_allowance",
+            &["ingest", "stopped", "allowance", "comments acme/widgets"][..],
+        ),
+    ] {
+        let text = writes_text(&stopped(reason));
+        for part in parts {
+            assert!(text.contains(part), "{reason}: {text}");
         }
     }
 }

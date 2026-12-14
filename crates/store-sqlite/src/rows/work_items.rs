@@ -15,6 +15,7 @@ use yw_domain::item::{
     Evidence, EvidenceDigest, ExternalRef, Hold, HoldText, ItemState, Link, LinkKind, Note,
     NoteText, Priority, Rank, Stage,
 };
+use yw_domain::member::ExternalLogin;
 
 use crate::SqliteTx;
 use crate::codec::{Fields, int, json, name, nanos};
@@ -52,6 +53,7 @@ fn note(row: &SqliteRow) -> StoreResult<Note> {
         by: MemberId(f.number("author")?),
         at: f.time("at")?,
         publish: f.flag("published")?,
+        tracker_author: f.opt_parse("tracker_author", ExternalLogin::parse)?,
     })
 }
 
@@ -69,7 +71,7 @@ fn link(row: &SqliteRow) -> StoreResult<Link> {
 /// The columns a note is read from.
 macro_rules! note_columns {
     () => {
-        "id, item_id, author, at, text, published"
+        "id, item_id, author, at, text, published, tracker_author"
     };
 }
 
@@ -303,7 +305,7 @@ impl ItemAggregateRows for SqliteTx {
         self.run(
             sqlx::query(
                 "INSERT INTO item_notes (project_id, id, item_id, author, at, text, published, \
-                 source_key) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                 source_key, tracker_author) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )
             .bind(int(project.get())?)
             .bind(int(note.id.get())?)
@@ -312,7 +314,12 @@ impl ItemAggregateRows for SqliteTx {
             .bind(nanos(note.at)?)
             .bind(note.text.as_str().to_owned())
             .bind(i64::from(note.publish))
-            .bind(key.map(|key| key.as_str().to_owned())),
+            .bind(key.map(|key| key.as_str().to_owned()))
+            .bind(
+                note.tracker_author
+                    .as_ref()
+                    .map(|login| login.as_str().to_owned()),
+            ),
         )
         .await?;
         Ok(())

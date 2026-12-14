@@ -631,7 +631,8 @@ that would be larger than 16 KiB holds fewer items and says `"shrunk": true`.
     "summary": "Refunds round half-cents down.", "link": "https://github.com/acme/widgets/issues/42",
     "holds": [{ "id": 3, "kind": "needs_person", "text": "Finance decides the rule", "set_at": "…" }],
     "holds_left_out": 0,
-    "pull_requests": [{ "pr": "acme/widgets#7", "state": "merged" }, { "pr": "acme/widgets#8", "state": "open" }],
+    "pull_requests": [{ "pr": "acme/widgets#7", "state": "merged", "merge_commit": "2222…", "deployed_to": ["staging"] },
+                      { "pr": "acme/widgets#8", "state": "open" }],
     "pull_requests_left_out": 0,
     "links": [{ "from": 42, "to": 40, "kind": "follow_up", "at": "…" }],
     "links_left_out": 0,
@@ -647,7 +648,12 @@ that would be larger than 16 KiB holds fewer items and says `"shrunk": true`.
 
 `item` and `claim` keep every key they have always had. A hold's `kind` is `until_item` (with `item` and `reaches`,
 `merged` or `deployed:<environment>`), `until_commit` (`repo`, `commit`, `environment`) or `needs_person`. A pull
-request is `open` until it is reported merged or closed. `evidence` holds the first 1,000 bytes of each piece and its
+request is `open` until it is reported merged or closed. In a project that reads its tracker, a merged one gains
+`merge_commit` once the ingest has read it from GitHub, and `deployed_to` names the environments a successful
+deployment of a commit containing it reached; both are worked out when the item is read, and left out while there is
+none. A note written on GitHub by
+someone who is no member carries `tracker_author`, their GitHub login, and its `author` is the project's tracker
+reader; the key is left out otherwise. `evidence` holds the first 1,000 bytes of each piece and its
 whole `size`, oldest first; `notes` are the newest first. The answer never holds more than 8 KiB: it leaves out the
 oldest notes first, then the oldest evidence, the last footprints, the last links, the oldest pull requests and the last
 holds, one at a time until it fits, and each `…_left_out` says how many of its list were left out.
@@ -860,7 +866,10 @@ second issue and posts no second comment.
   "actions": { "queued": 2, "held": 0, "running": 0, "waiting_for_token": 1, "unknown": 0,
                "done": 40, "blocked": 1, "failed": 0, "cancelled": 0 },
   "paused": [ { "member": "bob", "until": "2026-03-02T10:15:00Z" } ],
-  "passes": { "worker": { "last_ended_at": "2026-03-02T10:14:30Z" }, "ingest": { "last_ended_at": null } },
+  "passes": { "worker": { "last_ended_at": "2026-03-02T10:14:30Z", "stopped": null },
+              "ingest": { "last_ended_at": "2026-03-02T10:14:00Z",
+                          "stopped": { "reason": "reader_allowance", "at": "2026-03-02T10:14:00Z",
+                                       "resumes_at": "comments acme/widgets" } } },
   "needs_attention": [
     { "id": 17, "kind": "set_fields", "state": "blocked", "item": { "id": 12, "ref": "gh:acme/widgets#3" },
       "author": "bob", "attempts": 1, "reason": "…", "updated_at": "…" }
@@ -868,7 +877,10 @@ second issue and posts no second comment.
 ```
 
 `actions` counts every state, zero included; `paused` lists the tokens resting while GitHub's allowance for them
-renews; `passes` says when the worker and the ingest last finished a pass over the project; `needs_attention` lists the
+renews; `passes` says when the worker and the ingest last finished a pass over the project, and `stopped`, `null` when the
+last one ran to its end, why the ingest's last pass stopped early: `no_reader_token` (the tracker's reader has no
+token GitHub takes, so nothing was read) or `reader_allowance` (little was left of the reader's allowance), with the
+step the next pass starts from in `resumes_at`; `needs_attention` lists the
 `blocked` and `failed` writes, in the order queued. `tracker_off` (`409`) refuses it in a project that writes to no
 tracker. An admin acts on such a write with `POST /v1/admin/tracker/actions/{id}/retry` or `…/cancel` (see
 [Admin routes](#admin-routes)).

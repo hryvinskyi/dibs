@@ -128,7 +128,7 @@ async fn a_rest_answer_reports_the_rest_allowance_and_a_graph_answer_the_graph_o
         .allowance;
     assert_eq!(rest.rest_remaining, Some(4999));
     assert_eq!(rest.graphql_remaining, None);
-    assert_eq!(rest.reset_at, Some(datetime!(2026-12-15 10:00:00 UTC)));
+    assert_eq!(rest.reset_at, Some(datetime!(2026-12-14 11:00:00 UTC)));
     github.fake.then_graphql(
         graph(&json!({ "repository": { "issue": { "timelineItems": { "nodes": [] } } } }))
             .with_header("x-ratelimit-remaining", "4200")
@@ -222,10 +222,16 @@ async fn the_deployments_since_a_time_are_read_with_their_statuses() {
     ));
     let statuses = github
         .tracker
-        .deployment_statuses(&token(ALICE), &repo(), 21)
+        .deployment_statuses(&token(ALICE), &repo(), 21, None)
         .await
         .unwrap()
         .value;
+    let Conditional::Changed {
+        value: statuses, ..
+    } = statuses
+    else {
+        panic!("a first read is never unchanged");
+    };
     let states: Vec<DeploymentState> = statuses.iter().map(|status| status.state).collect();
     assert_eq!(
         states,

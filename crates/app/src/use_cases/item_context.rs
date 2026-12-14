@@ -10,6 +10,7 @@ use yw_domain::ids::ItemId;
 use yw_domain::item::{ExternalRef, ItemState, Link, Note};
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::settings::TrackerSettings;
+use yw_domain::tracker::{IssueNumber, TrackerRepo};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -112,7 +113,23 @@ impl GetItemContext {
         let links = work.links_of(project, id).await?;
         let given = work.evidence_given(project, id).await?;
         let notes = work.notes_of(project, id).await?;
-        let computed = work.computed_links(project, id).await?;
+        let mut computed = work.computed_links(project, id).await?;
+        for reported in &mut computed.pull_requests {
+            let repo = TrackerRepo::parse(reported.pr.repo_path()).ok();
+            let number = IssueNumber::new(reported.pr.number()).ok();
+            let (Some(repo), Some(number)) = (repo, number) else {
+                continue;
+            };
+            let Some(commit) = work
+                .tracker_pull(project, &repo, number)
+                .await?
+                .and_then(|pull| pull.merge_commit)
+            else {
+                continue;
+            };
+            reported.deployed_to = work.tracker_reached(project, &repo, &commit).await?;
+            reported.merge_commit = Some(commit);
+        }
         let document = work.settings(project).await?.unwrap_or_default();
         let published = TrackerSettings::from_document(&document)
             .map_err(AppError::StoredSettings)?

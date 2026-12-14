@@ -122,12 +122,28 @@ pub struct PausedToken {
     pub until: OffsetDateTime,
 }
 
-/// When a scheduled pass last ended.
+/// When a scheduled pass last ended, and how it stopped when it stopped before its end.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrackerPass {
     /// When it last ended; `None` before it first did.
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub last_ended_at: Option<OffsetDateTime>,
+    /// How its last run stopped before its end; `None` when it ran to its end.
+    #[serde(default)]
+    pub stopped: Option<TrackerPassStop>,
+}
+
+/// How a pass that reads the tracker stopped before its end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrackerPassStop {
+    /// `no_reader_token` or `reader_allowance`.
+    pub reason: String,
+    /// When.
+    #[serde(with = "time::serde::rfc3339")]
+    pub at: OffsetDateTime,
+    /// The step the next pass starts from; `None` for its first.
+    #[serde(default)]
+    pub resumes_at: Option<String>,
 }
 
 /// One write to the tracker.

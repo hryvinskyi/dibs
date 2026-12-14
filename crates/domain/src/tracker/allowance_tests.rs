@@ -62,3 +62,35 @@ fn a_token_is_short_of_graph_points_below_500_until_its_allowance_starts_again()
     assert!(with(499, None).graphql_low(at(0)));
     assert!(!TokenAllowance::fresh(ALICE).graphql_low(at(0)));
 }
+
+#[test]
+fn a_token_is_too_short_to_read_with_below_1000_of_either_allowance_until_it_starts_again() {
+    let with = |rest: Option<u32>, graph: Option<u32>, reset: Option<i64>| TokenAllowance {
+        rest_remaining: rest,
+        graphql_remaining: graph,
+        reset_at: reset.map(at),
+        ..TokenAllowance::fresh(ALICE)
+    };
+    let rows = [
+        (
+            "requests below",
+            with(Some(999), Some(4000), Some(10)),
+            true,
+        ),
+        ("points below", with(Some(4000), Some(999), Some(10)), true),
+        (
+            "1000 of each is enough",
+            with(Some(1000), Some(1000), Some(10)),
+            false,
+        ),
+        (
+            "the allowance started again",
+            with(Some(999), None, Some(0)),
+            false,
+        ),
+        ("nothing known", TokenAllowance::fresh(ALICE), false),
+    ];
+    for (case, allowance, low) in rows {
+        assert_eq!(allowance.reading_low(at(0)), low, "{case}");
+    }
+}

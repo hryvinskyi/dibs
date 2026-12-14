@@ -1,6 +1,7 @@
 //! The stand-in's boards, answered as GitHub's graph interface answers the queries yw sends: a
 //! board's fields and their options, an issue's node id, adding an issue to a board, setting or
-//! clearing a row's values, the rows with their values, and an issue's status changes (none).
+//! clearing a row's values, the rows with their values, and an issue's status changes, of which
+//! only the moves the test made by hand carry an actor.
 
 use serde_json::{Value, json};
 
@@ -84,7 +85,7 @@ pub(super) fn answer(state: &mut State, user: &User, body: &Value) -> Option<Htt
         "AddRow" => add_row(state, &variables),
         "SetRow" => return Some(set_row(state, user, &variables)),
         "BoardRows" => rows(state, &variables),
-        "StatusActor" => json!({"repository": {"issue": {"timelineItems": {"nodes": []}}}}),
+        "StatusActor" => status_actor(state, &variables),
         _ => return None,
     };
     Some(HttpAnswer::new(200, &json!({ "data": data }).to_string()))
@@ -306,4 +307,93 @@ fn rows(state: &State, variables: &Value) -> Value {
         "pageInfo": {"hasNextPage": false, "endCursor": null},
         "nodes": nodes,
     }}}})
+}
+
+/// The status changes of an issue's timeline, oldest first: one for each move the test made by
+/// hand, each naming who moved it and on which board.
+fn status_actor(state: &State, variables: &Value) -> Value {
+    let repo =
+        format!("{}/{}", text(variables, "owner"), text(variables, "name")).to_ascii_lowercase();
+    let wanted = number(variables, "number");
+    let nodes: Vec<Value> = state
+        .status_moves
+        .iter()
+        .filter(|moved| moved.repo == repo && moved.number == wanted)
+        .map(|moved| {
+            json!({
+                "__typename": "ProjectV2ItemStatusChangedEvent",
+                "createdAt": state.now,
+                "actor": {"login": moved.login},
+                "project": {"number": moved.board},
+            })
+        })
+        .collect();
+    json!({"repository": {"issue": {"timelineItems": {"nodes": nodes}}}})
+}
+
+/// Sets the status of the row of issue `number` of `repo` on board `board` of `owner` to
+/// `column`, adding the row when the board does not hold it.
+pub(super) fn move_row(
+    state: &mut State,
+    owner: &str,
+    board: u64,
+    repo: &str,
+    number: u64,
+    column: &str,
+) {
+    let field = state
+        .boards
+        .iter()
+        .find(|known| known.owner == owner && known.number == board)
+        .and_then(|known| known.fields.first().map(|(name, _)| name.clone()))
+        .unwrap_or_else(|| "Status".to_owned());
+    let at = match state.rows.iter().position(|row| {
+        row.owner == owner && row.board == board && row.repo == repo && row.number == number
+    }) {
+        Some(at) => at,
+        None => {
+            state.rows.push(GitHubBoardRow {
+                owner: owner.to_owned(),
+                board,
+                repo: repo.to_owned(),
+                number,
+                values: Vec::new(),
+                writes: Vec::new(),
+            });
+            state.rows.len() - 1
+        }
+    };
+    if let Some(row) = state.rows.get_mut(at) {
+        row.values.retain(|(known, _)| *known != field);
+        row.values.push((field, column.to_owned()));
+    }
+}
+
+/// Sets the value of field `field` of the row of issue `number` of `repo` on board `board` of
+/// `owner`, as someone does on the board itself, adding the row when the board does not hold it.
+pub(super) fn set_value(
+    state: &mut State,
+    (owner, board): (&str, u64),
+    (repo, number): (&str, u64),
+    field: &str,
+    value: &str,
+) {
+    if !state.rows.iter().any(|row| {
+        row.owner == owner && row.board == board && row.repo == repo && row.number == number
+    }) {
+        state.rows.push(GitHubBoardRow {
+            owner: owner.to_owned(),
+            board,
+            repo: repo.to_owned(),
+            number,
+            values: Vec::new(),
+            writes: Vec::new(),
+        });
+    }
+    if let Some(row) = state.rows.iter_mut().find(|row| {
+        row.owner == owner && row.board == board && row.repo == repo && row.number == number
+    }) {
+        row.values.retain(|(known, _)| known != field);
+        row.values.push((field.to_owned(), value.to_owned()));
+    }
 }

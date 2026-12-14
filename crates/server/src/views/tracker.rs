@@ -187,12 +187,26 @@ pub struct PausedView {
     pub until: OffsetDateTime,
 }
 
-/// When a scheduled pass last ended.
+/// When a scheduled pass last ended, and how it stopped when it stopped before its end.
 #[derive(Debug, Serialize)]
 pub struct PassView {
     /// When it last ended; null before it first did.
     #[serde(serialize_with = "time::serde::rfc3339::option::serialize")]
     pub last_ended_at: Option<OffsetDateTime>,
+    /// How its last run stopped before its end; null when it ran to its end.
+    pub stopped: Option<PassStopView>,
+}
+
+/// How a pass that reads the tracker stopped before its end.
+#[derive(Debug, Serialize)]
+pub struct PassStopView {
+    /// Why: `no_reader_token` or `reader_allowance`.
+    pub reason: &'static str,
+    /// When.
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    pub at: OffsetDateTime,
+    /// The step the next pass starts from; null for its first.
+    pub resumes_at: Option<String>,
 }
 
 /// Where a project's writes to the tracker stand.
@@ -233,6 +247,11 @@ impl TrackerStatusView {
                         ended.pass.key(),
                         PassView {
                             last_ended_at: ended.at,
+                            stopped: ended.stopped.map(|stop| PassStopView {
+                                reason: stop.reason.key(),
+                                at: stop.at,
+                                resumes_at: stop.resume_at,
+                            }),
                         },
                     )
                 })

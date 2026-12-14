@@ -1,7 +1,7 @@
 //! What reading the outside tracker needs from it, for the two that read it on a schedule: the
 //! ingest, which reads a repository's issues and comments, its board's rows and who moved them,
-//! its deployments and whether a commit reached one; and the forge, which reads a merged pull
-//! request's merge commit and comments on pull requests. Every answer says what the tracker said
+//! a merged pull request's merge commit, its deployments and whether a commit reached one; and
+//! the forge, which comments on pull requests. Every answer says what the tracker said
 //! was left of the token's allowance, and a read the tracker can answer "unchanged" is sent with
 //! the version tag of the answer the caller holds.
 
@@ -298,7 +298,8 @@ pub trait TrackerIngest: Send + Sync {
         etag: Option<&Etag>,
     ) -> ConditionalRead<Vec<Deployment>>;
 
-    /// The statuses of deployment `deployment` of `repo`, newest first.
+    /// The statuses of deployment `deployment` of `repo`, newest first. Unchanged when `etag`
+    /// still holds.
     ///
     /// # Errors
     /// [`TrackerError`] when the tracker cannot be asked.
@@ -307,7 +308,20 @@ pub trait TrackerIngest: Send + Sync {
         token: &TrackerToken,
         repo: &TrackerRepo,
         deployment: u64,
-    ) -> Result<Read<Vec<DeploymentStatus>>, TrackerError>;
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Vec<DeploymentStatus>>;
+
+    /// The commit pull request `pull` was merged as; `None` while it is not merged. Unchanged
+    /// when `etag` still holds.
+    ///
+    /// # Errors
+    /// [`TrackerError`]; [`TrackerError::Refused`] when the number names no pull request.
+    async fn merge_commit(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Option<CommitSha>>;
 
     /// Whether `commit` is contained in `within` in `repo`: `within` is that commit, or one made
     /// after it on its line.
@@ -326,18 +340,6 @@ pub trait TrackerIngest: Send + Sync {
 /// What the forge reads from the outside tracker and writes there, with a member's token.
 #[async_trait]
 pub trait TrackerForge: Send + Sync {
-    /// The commit pull request `pull` was merged as; `None` while it is not merged. Unchanged
-    /// when `etag` still holds.
-    ///
-    /// # Errors
-    /// [`TrackerError`]; [`TrackerError::Refused`] when the number names no pull request.
-    async fn merge_commit(
-        &self,
-        token: &TrackerToken,
-        pull: &IssueAt,
-        etag: Option<&Etag>,
-    ) -> ConditionalRead<Option<CommitSha>>;
-
     /// Posts `body` on pull request `pull`, ending with `marker`.
     ///
     /// # Errors

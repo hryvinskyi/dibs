@@ -41,6 +41,7 @@ fn notes(newest: u64, len: usize) -> Vec<NoteView> {
             at: datetime!(2026-03-02 09:00:00 UTC),
             text: "n".repeat(len),
             published: false,
+            tracker_author: None,
         })
         .collect()
 }

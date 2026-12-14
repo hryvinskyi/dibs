@@ -9,7 +9,8 @@ use time::OffsetDateTime;
 use yw_app::ports::{PassRecord, StoreResult, TrackerStateRows};
 use yw_domain::ids::{ItemId, MemberId, ProjectId};
 use yw_domain::tracker::{
-    BoardFieldName, ColumnName, RowProjection, TokenAllowance, TrackerPass, WrittenRow,
+    BoardFieldName, ColumnName, PassStop, RowProjection, StopReason, TokenAllowance, TrackerPass,
+    WrittenRow,
 };
 
 use crate::SqliteTx;
@@ -256,16 +257,21 @@ impl TrackerStateRows for SqliteTx {
         project: ProjectId,
         pass: TrackerPass,
         at: OffsetDateTime,
+        stopped: Option<&PassStop>,
     ) -> StoreResult<()> {
         let statement = sqlx::query(
-            "INSERT INTO tracker_passes (project_id, pass, leased_until, last_ended_at) \
-             VALUES (?1, ?2, NULL, ?3) \
+            "INSERT INTO tracker_passes (project_id, pass, leased_until, last_ended_at, stopped, \
+             stopped_at, resume_at) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6) \
              ON CONFLICT (project_id, pass) DO UPDATE SET leased_until = NULL, \
-             last_ended_at = excluded.last_ended_at",
+             last_ended_at = excluded.last_ended_at, stopped = excluded.stopped, \
+             stopped_at = excluded.stopped_at, resume_at = excluded.resume_at",
         )
         .bind(int(project.get())?)
         .bind(pass.key())
-        .bind(nanos(at)?);
+        .bind(nanos(at)?)
+        .bind(stopped.map(|stop| stop.reason.key()))
+        .bind(opt_nanos(stopped.map(|stop| stop.at))?)
+        .bind(stopped.and_then(|stop| stop.resume_at.clone()));
         self.run(statement).await?;
         Ok(())
     }
@@ -276,8 +282,8 @@ impl TrackerStateRows for SqliteTx {
         pass: TrackerPass,
     ) -> StoreResult<Option<PassRecord>> {
         let statement = sqlx::query(
-            "SELECT leased_until, last_ended_at FROM tracker_passes \
-             WHERE project_id = ?1 AND pass = ?2",
+            "SELECT leased_until, last_ended_at, stopped, stopped_at, resume_at \
+             FROM tracker_passes WHERE project_id = ?1 AND pass = ?2",
         )
         .bind(int(project.get())?)
         .bind(pass.key());
@@ -286,9 +292,18 @@ impl TrackerStateRows for SqliteTx {
             .as_ref()
             .map(|row| {
                 let f = Fields::of(row, "tracker_passes");
+                let stopped = match f.opt_text("stopped")? {
+                    Some(key) => Some(PassStop {
+                        reason: StopReason::of_key(&key).ok_or_else(|| f.bad("stopped", &key))?,
+                        at: f.time("stopped_at")?,
+                        resume_at: f.opt_text("resume_at")?,
+                    }),
+                    None => None,
+                };
                 Ok(PassRecord {
                     leased_until: f.opt_time("leased_until")?,
                     last_ended_at: f.opt_time("last_ended_at")?,
+                    stopped,
                 })
             })
             .transpose()

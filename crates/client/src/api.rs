@@ -49,9 +49,9 @@ pub use slots::{
     TakeOverSlotRequest, TakeSlotRequest, Took,
 };
 pub use tracker::{
-    PausedToken, TrackerAction, TrackerActionAnswer, TrackerActionItem, TrackerPass, TrackerSecret,
-    TrackerStatus, TrackerStatusAnswer, TrackerTokenAnswer, TrackerTokenCleared, TrackerTokenLine,
-    TrackerTokenStatus, TrackerTokens,
+    PausedToken, TrackerAction, TrackerActionAnswer, TrackerActionItem, TrackerPass,
+    TrackerPassStop, TrackerSecret, TrackerStatus, TrackerStatusAnswer, TrackerTokenAnswer,
+    TrackerTokenCleared, TrackerTokenLine, TrackerTokenStatus, TrackerTokens,
 };
 pub use worktrees::{
     BeatWorktreesRequest, BeatenWorktree, BoardWorktreeHold, ForceReleaseWorktreeRequest,
@@ -870,6 +870,12 @@ pub struct ItemPullRequest {
     pub pr: PrRef,
     /// Its state as last reported.
     pub state: String,
+    /// The commit it was merged as, once the tracker said so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merge_commit: Option<String>,
+    /// The environments that commit reached, by name; empty when none did.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub deployed_to: Vec<String>,
 }
 
 /// A link between two items.
@@ -927,6 +933,10 @@ pub struct ItemNote {
     pub text: String,
     /// Whether it is also posted on the item's issue in the tracker.
     pub published: bool,
+    /// The tracker login it was written under, when its writer there is no member; its author is
+    /// then the project's tracker reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker_author: Option<String>,
 }
 
 /// `PATCH /v1/items/{id}`: the fields to change, and why. A field left `None` is not touched; a

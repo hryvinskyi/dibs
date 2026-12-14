@@ -1,23 +1,28 @@
 //! The rows the store keeps of yw's writes to the outside tracker: the actions waiting to be made
 //! or made, what is left of each token's allowance and the writes made under it, the row last
-//! written for each item, where each reading of the tracker left off, and the hold and last end
-//! of each pass that runs on a schedule.
+//! written for each item, where each reading of the tracker left off, and the hold, last end and
+//! early stop of each pass that runs on a schedule.
 
 use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
-use yw_domain::tracker::{Action, ActionState, NewAction, TokenAllowance, TrackerPass, WrittenRow};
+use yw_domain::tracker::{
+    Action, ActionState, NewAction, PassStop, TokenAllowance, TrackerPass, WrittenRow,
+};
 
 use super::store::StoreResult;
 
-/// Where a pass over a project stands: who holds the project, and when it last ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Where a pass over a project stands: who holds the project, when it last ended, and how it
+/// stopped when its last run stopped before its end.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PassRecord {
     /// Until when a running pass holds the project; `None` while none runs.
     pub leased_until: Option<OffsetDateTime>,
     /// When the pass last ended; `None` before it first ended.
     pub last_ended_at: Option<OffsetDateTime>,
+    /// How its last run stopped before its end; `None` when it ran to its end.
+    pub stopped: Option<PassStop>,
 }
 
 /// The tracker actions. An action is filed in the transaction of the change that asked for it,
@@ -139,12 +144,15 @@ pub trait TrackerStateRows: Send {
         now: OffsetDateTime,
         until: OffsetDateTime,
     ) -> StoreResult<bool>;
-    /// Ends the run of `pass` over the project at `at`: its hold is let go.
+    /// Ends the run of `pass` over the project at `at`: its hold is let go, and `stopped` is kept
+    /// as how it stopped before its end, in place of the one stored; `None` for a run that went
+    /// to its end.
     async fn end_tracker_pass(
         &mut self,
         project: ProjectId,
         pass: TrackerPass,
         at: OffsetDateTime,
+        stopped: Option<&PassStop>,
     ) -> StoreResult<()>;
     /// Where `pass` over the project stands; `None` before it first ran.
     async fn tracker_pass(

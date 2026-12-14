@@ -7,7 +7,8 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
     BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Pacer,
-    PublicUrl, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerTokens,
+    PublicUrl, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerIngest,
+    TrackerTokens,
 };
 use crate::use_cases::StoredCredentials;
 
@@ -50,6 +51,9 @@ pub struct Dependencies {
     /// Reads the outside tracker's boards, to check a project's tracker settings against its
     /// board; `None` when the server cannot read one.
     pub board_catalog: Option<Arc<dyn BoardCatalog>>,
+    /// Reads what changed in the outside tracker, for the ingest that brings it into yw; `None`
+    /// when the server cannot read one, so nothing is read.
+    pub tracker_ingest: Option<Arc<dyn TrackerIngest>>,
     /// Waits between two writes under one token, for the worker that writes to the tracker.
     pub pacer: Arc<dyn Pacer>,
 }

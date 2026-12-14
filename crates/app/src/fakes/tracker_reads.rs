@@ -1,4 +1,4 @@
-//! Stand-ins for the outside tracker's reads by the ingest and the forge. Each answers from what
+//! Stand-ins for the outside tracker's reads by the ingest and the forge's comments. Each answers from what
 //! the test put in, filtered and ordered as the real adapter promises (by state, by time, newest
 //! first), records every call with the token's text, gives every answer the allowance the test
 //! set, and answers the next call with the failure the test queued. A listing's version tag
@@ -44,6 +44,7 @@ struct IngestState {
     deployments: Vec<(TrackerRepo, Deployment)>,
     statuses: Vec<(u64, Vec<DeploymentStatus>)>,
     contained: Vec<(CommitSha, CommitSha)>,
+    merged: Vec<(IssueAt, CommitSha)>,
     failures: VecDeque<TrackerError>,
     allowance: Allowance,
     version: u64,
@@ -107,6 +108,14 @@ impl FakeIngest {
     /// `commit` is contained in `within`.
     pub fn contains_commit(&self, commit: CommitSha, within: CommitSha) {
         self.with(|state| state.contained.push((commit, within)));
+    }
+
+    /// Pull request `pull` was merged as `commit`.
+    pub fn merged(&self, pull: IssueAt, commit: CommitSha) {
+        self.with(|state| {
+            state.merged.retain(|(held, _)| *held != pull);
+            state.merged.push((pull, commit));
+        });
     }
 
     /// The next call answers `failure`.
@@ -279,17 +288,35 @@ impl TrackerIngest for FakeIngest {
         token: &TrackerToken,
         repo: &TrackerRepo,
         deployment: u64,
-    ) -> Result<Read<Vec<DeploymentStatus>>, TrackerError> {
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Vec<DeploymentStatus>> {
         let what = format!("statuses {repo} {deployment}");
-        self.call(token, what, None, |state| {
+        let read = self.call(token, what, etag, |state| {
             state
                 .statuses
                 .iter()
                 .find(|(id, _)| *id == deployment)
                 .map(|(_, statuses)| statuses.clone())
                 .unwrap_or_default()
-        })
-        .map(|(read, _)| read)
+        });
+        conditional(read, etag)
+    }
+
+    async fn merge_commit(
+        &self,
+        token: &TrackerToken,
+        pull: &IssueAt,
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Option<CommitSha>> {
+        let what = format!("pull {}#{}", pull.repo, pull.number);
+        let read = self.call(token, what, etag, |state| {
+            state
+                .merged
+                .iter()
+                .find(|(held, _)| held == pull)
+                .map(|(_, commit)| commit.clone())
+        });
+        conditional(read, etag)
     }
 
     async fn contains(
@@ -314,11 +341,9 @@ impl TrackerIngest for FakeIngest {
 /// What the forge's stand-in holds.
 #[derive(Debug, Default)]
 struct ForgeState {
-    merged: Vec<(IssueAt, CommitSha)>,
     comments: Vec<(IssueAt, String)>,
     failures: VecDeque<TrackerError>,
     calls: Vec<ReadCall>,
-    version: u64,
 }
 
 /// The stand-in for what the forge reads and writes. A comment it is asked to post is kept, its
@@ -331,14 +356,6 @@ pub struct FakeForge {
 impl FakeForge {
     fn lock(&self) -> std::sync::MutexGuard<'_, ForgeState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Pull request `pull` was merged as `commit`.
-    pub fn merged(&self, pull: IssueAt, commit: CommitSha) {
-        let mut state = self.lock();
-        state.version += 1;
-        state.merged.retain(|(held, _)| *held != pull);
-        state.merged.push((pull, commit));
     }
 
     /// The next call answers `failure`.
@@ -382,33 +399,6 @@ impl FakeForge {
 
 #[async_trait]
 impl TrackerForge for FakeForge {
-    async fn merge_commit(
-        &self,
-        token: &TrackerToken,
-        pull: &IssueAt,
-        etag: Option<&Etag>,
-    ) -> ConditionalRead<Option<CommitSha>> {
-        let what = format!("pull {}#{}", pull.repo, pull.number);
-        let state = self.record(token, what, etag)?;
-        let current = format!("v{}", state.version);
-        let value = if etag.is_some_and(|etag| etag.as_str() == current) {
-            Conditional::Unchanged
-        } else {
-            Conditional::Changed {
-                value: state
-                    .merged
-                    .iter()
-                    .find(|(held, _)| held == pull)
-                    .map(|(_, commit)| commit.clone()),
-                etag: Etag::parse(&current).ok(),
-            }
-        };
-        Ok(Read {
-            value,
-            allowance: Allowance::default(),
-        })
-    }
-
     async fn comment_on_pull_request(
         &self,
         token: &TrackerToken,

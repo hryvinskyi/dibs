@@ -5,6 +5,7 @@
 mod action;
 mod allowance;
 mod board;
+mod ingest;
 mod kinds;
 mod pacing;
 mod passes;
@@ -21,14 +22,18 @@ pub use board::{
     BoardMismatch, OfferedField, OptionMatch, STATUS_FIELD, board_mismatch, match_field,
     match_option,
 };
+pub use ingest::{
+    RowSeen, RowVerdict, adopted_stage, comment_note, issue_summary, issue_title, listed_name,
+    marked_item, resume_order, row_verdict, shown_severity, written_by_yw,
+};
 pub use kinds::{
     Arrival, CloseRules, CommentRules, CreateIssueRules, KindRules, Needs, SetFieldsRules, blockers,
 };
 pub use pacing::{
-    LOWEST_GRAPH_POINTS, MOST_ACTIONS_A_PASS, MOST_ATTEMPTS, MOST_WRITES_AN_HOUR, PASS_HOLD,
-    WRITE_SPACING, Waiting, pause_wait, retry_wait, take_turns,
+    LOWEST_GRAPH_POINTS, LOWEST_READING_ALLOWANCE, MOST_ACTIONS_A_PASS, MOST_ATTEMPTS,
+    MOST_WRITES_AN_HOUR, PASS_HOLD, WRITE_SPACING, Waiting, pause_wait, retry_wait, take_turns,
 };
-pub use passes::TrackerPass;
+pub use passes::{PassStop, StopReason, TrackerPass};
 pub use projection::{Effect, RowProjection, WrittenRow, effects};
 pub use publish::{Publication, PublishCase, PublishDecision, decide_publish};
 pub(crate) use values::is_github_account;
@@ -43,6 +48,8 @@ mod action_tests;
 mod allowance_tests;
 #[cfg(test)]
 mod board_tests;
+#[cfg(test)]
+mod ingest_tests;
 #[cfg(test)]
 mod kinds_tests;
 #[cfg(test)]

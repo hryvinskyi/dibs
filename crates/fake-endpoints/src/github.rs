@@ -1,10 +1,14 @@
-//! A stand-in for GitHub's API: the signed-in user, and the issues and comments of repositories,
-//! kept as GitHub keeps them and answered as its REST interface answers them; its graph interface
-//! answers what the test queued for it, or else from the boards the test made.
+//! A stand-in for GitHub's API: the signed-in user, and the issues, comments, deployments and
+//! merges of repositories, kept as GitHub keeps them and answered as its REST interface answers
+//! them; its graph interface answers what the test queued for it, or else from the boards the
+//! test made.
 
 mod board;
+mod deploys;
 
 use std::collections::VecDeque;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -16,6 +20,7 @@ use crate::lock;
 
 use board::FakeBoard;
 pub use board::{BoardWrite, GitHubBoardRow};
+use deploys::{FakeDeployment, FakeMerge};
 
 /// How many entries a page holds when the request names no size, as GitHub's default.
 const DEFAULT_PAGE: usize = 30;
@@ -26,11 +31,11 @@ const LARGEST_PAGE: usize = 100;
 /// The time every record is made at until the test sets another.
 const START: &str = "2026-12-14T10:00:00Z";
 
-/// What the stand-in says is left of every token's allowance.
-const REMAINING: &str = "4999";
+/// What the stand-in says is left of every token's allowance until the test says otherwise.
+const REMAINING: u32 = 4999;
 
-/// When the stand-in says every allowance starts again, in seconds since the epoch.
-const RESET: &str = "1797328800";
+/// How long after the stand-in's time it says every allowance starts again, in seconds.
+const RESET_AFTER: i64 = 3600;
 
 /// An issue or a pull request, as the stand-in keeps it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,15 +111,31 @@ struct State {
     boards: Vec<FakeBoard>,
     rows: Vec<GitHubBoardRow>,
     failures: Vec<Failure>,
+    remaining: u32,
+    deployments: Vec<FakeDeployment>,
+    lines: Vec<(String, Vec<String>)>,
+    merges: Vec<FakeMerge>,
+    status_moves: Vec<StatusMove>,
+}
+
+/// A row someone moved from one column to another by hand.
+#[derive(Debug, Clone)]
+struct StatusMove {
+    board: u64,
+    repo: String,
+    number: u64,
+    login: String,
 }
 
 /// A stand-in for GitHub on an ephemeral port of the loopback address. It takes the tokens the
 /// test names and refuses any other with a 401, opens and closes issues, posts and lists
-/// comments, lists a repository's issues by creator, state and time with GitHub's paging, and
-/// answers its graph interface from a queue, or else from the boards the test made: their
-/// fields, their rows and the values written on them. Every answer says what is left of the
-/// allowance. An answer queued with [`FakeGitHub::then_answer`] is given to the next request,
-/// whatever it asks.
+/// comments, lists a repository's issues and comments by creator, state and time with GitHub's
+/// paging, lists deployments and their statuses, compares commits, reads a pull request's merge,
+/// and answers its graph interface from a queue, or else from the boards the test made: their
+/// fields, their rows, the values written on them and who moved a row by hand. Every answer says
+/// what is left of the allowance; every listing carries a version tag, and a read sent with the
+/// tag of what it would answer now is answered `304` with no body. An answer queued with
+/// [`FakeGitHub::then_answer`] is given to the next request, whatever it asks.
 pub struct FakeGitHub {
     http: FakeHttp,
     state: Arc<Mutex<State>>,
@@ -138,6 +159,11 @@ impl FakeGitHub {
             boards: Vec::new(),
             rows: Vec::new(),
             failures: Vec::new(),
+            remaining: REMAINING,
+            deployments: Vec::new(),
+            lines: Vec::new(),
+            merges: Vec::new(),
+            status_moves: Vec::new(),
         }));
         let serving = Arc::clone(&state);
         let http = FakeHttp::responding(Arc::new(move |request: &HttpRequest| {
@@ -215,6 +241,141 @@ impl FakeGitHub {
             issue.state_reason = Some("completed".to_owned());
             issue.updated_at = now;
         }
+    }
+
+    /// Opens issue `number` of `repo` again.
+    pub fn reopen_issue(&self, repo: &str, number: u64) {
+        let mut state = lock(&self.state);
+        let now = state.now.clone();
+        if let Some(issue) = find(&mut state.issues, repo, number) {
+            issue.state = "open".to_owned();
+            issue.state_reason = Some("reopened".to_owned());
+            issue.updated_at = now;
+        }
+    }
+
+    /// Posts `body` on issue or pull request `number` of `repo` as `author`, now, and answers the
+    /// comment's id.
+    pub fn comment_as(&self, repo: &str, number: u64, author: &str, body: &str) -> u64 {
+        let mut state = lock(&self.state);
+        state.next_id += 1;
+        let comment = GitHubComment {
+            id: state.next_id,
+            repo: repo.to_ascii_lowercase(),
+            number,
+            body: body.to_owned(),
+            author: author.to_owned(),
+            created_at: state.now.clone(),
+        };
+        state.comments.push(comment);
+        state.next_id
+    }
+
+    /// Lays down the commits of `repo` on one line, oldest first: a later one contains every
+    /// earlier one.
+    pub fn commits(&self, repo: &str, line: &[&str]) {
+        let mut state = lock(&self.state);
+        let repo = repo.to_ascii_lowercase();
+        state.lines.retain(|(held, _)| *held != repo);
+        state
+            .lines
+            .push((repo, line.iter().map(|sha| (*sha).to_owned()).collect()));
+    }
+
+    /// Records a deployment of commit `sha` of `repo` to `environment`, now, whose one status is
+    /// `status` (`success`, `failure`, `pending`, …), and answers its id.
+    pub fn deploy(&self, repo: &str, environment: &str, sha: &str, status: &str) -> u64 {
+        let mut state = lock(&self.state);
+        state.next_id += 1;
+        let id = state.next_id;
+        let now = state.now.clone();
+        state.deployments.push(FakeDeployment {
+            id,
+            repo: repo.to_ascii_lowercase(),
+            environment: environment.to_owned(),
+            sha: sha.to_owned(),
+            created_at: now.clone(),
+            statuses: vec![(status.to_owned(), now)],
+        });
+        id
+    }
+
+    /// Gives deployment `id` one more status, now.
+    pub fn deployment_status(&self, id: u64, status: &str) {
+        let mut state = lock(&self.state);
+        let now = state.now.clone();
+        if let Some(deployment) = state.deployments.iter_mut().find(|known| known.id == id) {
+            deployment.statuses.push((status.to_owned(), now));
+        }
+    }
+
+    /// Merges pull request `number` of `repo` as commit `sha`, now.
+    pub fn merge_pull_request(&self, repo: &str, number: u64, sha: &str) {
+        let mut state = lock(&self.state);
+        let repo = repo.to_ascii_lowercase();
+        let now = state.now.clone();
+        if let Some(issue) = find(&mut state.issues, &repo, number) {
+            issue.state = "closed".to_owned();
+            issue.updated_at = now;
+        }
+        state
+            .merges
+            .retain(|merge| merge.repo != repo || merge.number != number);
+        state.merges.push(FakeMerge {
+            repo,
+            number,
+            sha: sha.to_owned(),
+        });
+    }
+
+    /// Every answer says from now on that `remaining` requests and points are left of the
+    /// allowance.
+    pub fn allowance_left(&self, remaining: u32) {
+        lock(&self.state).remaining = remaining;
+    }
+
+    /// Puts issue `number` of `repo` on board `board` of `owner` in `column` of its status
+    /// field, as `login` moving it by hand: the row is added when the board does not hold it, and
+    /// the move is the newest status change of the issue's timeline.
+    pub fn move_row(
+        &self,
+        owner: &str,
+        board: u64,
+        repo: &str,
+        number: u64,
+        column: &str,
+        login: &str,
+    ) {
+        let mut state = lock(&self.state);
+        let owner = owner.to_ascii_lowercase();
+        let repo = repo.to_ascii_lowercase();
+        board::move_row(&mut state, &owner, board, &repo, number, column);
+        state.status_moves.push(StatusMove {
+            board,
+            repo,
+            number,
+            login: login.to_owned(),
+        });
+    }
+
+    /// Sets field `field` of the row of issue `number` of `repo` on board `board` of `owner` to
+    /// `value`, as someone does on the board itself; the row is added when the board does not
+    /// hold it.
+    pub fn set_row_value(
+        &self,
+        (owner, board): (&str, u64),
+        (repo, number): (&str, u64),
+        field: &str,
+        value: &str,
+    ) {
+        let mut state = lock(&self.state);
+        board::set_value(
+            &mut state,
+            (&owner.to_ascii_lowercase(), board),
+            (&repo.to_ascii_lowercase(), number),
+            field,
+            value,
+        );
     }
 
     /// The issues and pull requests of `repo`, oldest first.
@@ -323,8 +484,8 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
             }),
         };
         return answer
-            .with_header("x-ratelimit-remaining", REMAINING)
-            .with_header("x-ratelimit-reset", RESET);
+            .with_header("x-ratelimit-remaining", &state.remaining.to_string())
+            .with_header("x-ratelimit-reset", &reset_at(&state.now));
     }
     let Some(user) = signed_in(state, request) else {
         return refused_token();
@@ -361,6 +522,35 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
         }
         ("GET", ["repos", owner, name, "issues"]) => {
             list_issues(state, &format!("{owner}/{name}"), path, &query)
+        }
+        ("GET", ["repos", owner, name, "issues", "comments"]) => {
+            list_comments(state, &format!("{owner}/{name}"), path, &query)
+        }
+        ("GET", ["repos", owner, name, "deployments"]) => {
+            let listed =
+                deploys::deployments(state, &format!("{owner}/{name}").to_ascii_lowercase());
+            paged(state, listed, path, &query)
+        }
+        ("GET", ["repos", owner, name, "deployments", id, "statuses"]) => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            match deploys::statuses(state, &repo, id.parse().unwrap_or(0)) {
+                Some(listed) => paged(state, listed, path, &query),
+                None => not_found(),
+            }
+        }
+        ("GET", ["repos", owner, name, "compare", range]) => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            match range.split_once("...") {
+                Some((base, head)) => deploys::compare(state, &repo, base, head),
+                None => not_found(),
+            }
+        }
+        ("GET", ["repos", owner, name, "pulls", number]) => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            match deploys::pull(state, &repo, number.parse().unwrap_or(0)) {
+                Some(shown) => json_answer(200, &shown),
+                None => not_found(),
+            }
         }
         ("GET", ["repos", owner, name, "issues", number]) => {
             let repo = format!("{owner}/{name}");
@@ -429,11 +619,33 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
         }
         _ => not_found(),
     };
-    answer = answer
-        .with_header("x-ratelimit-remaining", REMAINING)
-        .with_header("x-ratelimit-reset", RESET)
-        .with_header("x-ratelimit-resource", "core");
+    if request.method == "GET" {
+        answer = tagged(request, answer);
+    }
     answer
+        .with_header("x-ratelimit-remaining", &state.remaining.to_string())
+        .with_header("x-ratelimit-reset", &reset_at(&state.now))
+        .with_header("x-ratelimit-resource", "core")
+}
+
+/// `answer` with a version tag of what it says, or `304` with no body when the request carries
+/// that tag already.
+fn tagged(request: &HttpRequest, answer: HttpAnswer) -> HttpAnswer {
+    if answer.status != 200 {
+        return answer;
+    }
+    let mut hasher = DefaultHasher::new();
+    answer.body.hash(&mut hasher);
+    answer
+        .headers
+        .iter()
+        .filter(|(name, _)| name == "link")
+        .for_each(|header| header.hash(&mut hasher));
+    let etag = format!("W/\"{:016x}\"", hasher.finish());
+    if request.header("if-none-match") == Some(etag.as_str()) {
+        return HttpAnswer::new(304, "").with_header("etag", &etag);
+    }
+    answer.with_header("etag", &etag)
 }
 
 /// The user whose token `request` carries, if the stand-in takes it.
@@ -493,6 +705,34 @@ fn list_issues(state: &State, repo: &str, path: &str, query: &[(String, String)]
     paged(state, shown, path, query)
 }
 
+/// The comments on the issues and pull requests of `repo` changed at the query's `since` or
+/// later, newest change first when it asks so, one page of them.
+fn list_comments(state: &State, repo: &str, path: &str, query: &[(String, String)]) -> HttpAnswer {
+    let repo = repo.to_ascii_lowercase();
+    let since = query
+        .iter()
+        .find(|(key, _)| key == "since")
+        .map(|(_, value)| value.as_str());
+    let mut listed: Vec<&GitHubComment> = state
+        .comments
+        .iter()
+        .filter(|comment| comment.repo == repo)
+        .filter(|comment| since.is_none_or(|since| comment.created_at.as_str() >= since))
+        .collect();
+    listed.sort_by(|a, b| a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)));
+    let ascending = query
+        .iter()
+        .any(|(key, value)| key == "direction" && value == "asc");
+    if !ascending {
+        listed.reverse();
+    }
+    let shown = listed
+        .into_iter()
+        .map(|comment| comment_json(state, comment))
+        .collect();
+    paged(state, shown, path, query)
+}
+
 /// The page of `all` the query asks for, with a `Link` header naming the next one when there is
 /// one.
 fn paged(state: &State, all: Vec<Value>, path: &str, query: &[(String, String)]) -> HttpAnswer {
@@ -544,13 +784,17 @@ fn issue_json(state: &State, issue: &GitHubIssue) -> Value {
 }
 
 fn comment_json(state: &State, comment: &GitHubComment) -> Value {
+    let on_pull = state.issues.iter().any(|issue| {
+        issue.repo == comment.repo && issue.number == comment.number && issue.pull_request
+    });
+    let kind = if on_pull { "pull" } else { "issues" };
     json!({
         "id": comment.id,
         "body": comment.body,
         "user": { "login": comment.author },
         "created_at": comment.created_at,
         "updated_at": comment.created_at,
-        "html_url": format!("{}/{}/issues/{}#issuecomment-{}", state.base, comment.repo, comment.number, comment.id),
+        "html_url": format!("{}/{}/{kind}/{}#issuecomment-{}", state.base, comment.repo, comment.number, comment.id),
         "issue_url": format!("{}/repos/{}/issues/{}", state.base, comment.repo, comment.number),
     })
 }
@@ -620,4 +864,27 @@ fn decode(text: &str) -> String {
         }
     }
     String::from_utf8_lossy(&out).into_owned()
+}
+
+/// When every allowance starts again, an hour after `now` (`YYYY-MM-DDTHH:MM:SSZ`), in seconds
+/// since the epoch; the time of the stand-in's default `now` when `now` does not read so.
+fn reset_at(now: &str) -> String {
+    unix_seconds(now)
+        .or_else(|| unix_seconds(START))
+        .map_or_else(String::new, |at| (at + RESET_AFTER).to_string())
+}
+
+/// The seconds since the epoch of a UTC time written `YYYY-MM-DDTHH:MM:SSZ`.
+fn unix_seconds(text: &str) -> Option<i64> {
+    let number = |range: std::ops::Range<usize>| text.get(range)?.parse::<i64>().ok();
+    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
+    let (hour, minute, second) = (number(11..13)?, number(14..16)?, number(17..19)?);
+    let shifted = if month <= 2 { year - 1 } else { year };
+    let era = shifted.div_euclid(400);
+    let of_era = shifted - era * 400;
+    let month_index = (month + 9) % 12;
+    let of_year = (153 * month_index + 2) / 5 + day - 1;
+    let of_era_days = of_era * 365 + of_era / 4 - of_era / 100 + of_year;
+    let days = era * 146_097 + of_era_days - 719_468;
+    Some(days * 86_400 + hour * 3600 + minute * 60 + second)
 }

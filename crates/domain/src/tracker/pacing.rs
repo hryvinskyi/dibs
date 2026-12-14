@@ -19,6 +19,10 @@ pub const MOST_WRITES_AN_HOUR: u32 = 400;
 /// The points of the tracker's query interface a token must have left for its writes to go on.
 pub const LOWEST_GRAPH_POINTS: u32 = 500;
 
+/// What a token must have left of both its requests and its query points for a pass that reads
+/// the tracker to go on reading: below it the pass stops, leaving the rest to the writes.
+pub const LOWEST_READING_ALLOWANCE: u32 = 1000;
+
 /// The time between two writes under one token.
 pub const WRITE_SPACING: Duration = Duration::milliseconds(1500);
 

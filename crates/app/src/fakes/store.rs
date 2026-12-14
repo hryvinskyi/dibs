@@ -43,10 +43,12 @@ use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
 mod index;
+mod ingest;
 mod outbox;
 mod tracker_tokens;
 
 use index::IndexState;
+use ingest::IngestState;
 use outbox::OutboxState;
 use tracker_tokens::TrackerTokenState;
 
@@ -138,6 +140,7 @@ struct State {
     index: IndexState,
     tracker_tokens: TrackerTokenState,
     outbox: OutboxState,
+    ingest: IngestState,
 }
 
 /// What an item holds beyond the facts of its record: the fields members set, its place in the
@@ -354,7 +357,7 @@ impl State {
         let member = |p: ProjectId, m: MemberId| self.members.contains_key(&(p, m));
         let item = |p: ProjectId, i: ItemId| self.items.contains_key(&(p, i));
         let thread = |p: ProjectId, t: ThreadId| self.threads.contains_key(&(p, t));
-        let checks: [(&'static str, bool); 43] = [
+        let checks: [(&'static str, bool); 44] = [
             ("a member", self.members.keys().all(|(p, _)| project(p))),
             (
                 "a token",
@@ -404,6 +407,10 @@ impl State {
             (
                 "a written board row",
                 self.outbox.row_items().all(|(p, i)| item(p, i)),
+            ),
+            (
+                "a merged pull request",
+                self.ingest.pull_items().all(|(p, i)| item(p, i)),
             ),
             (
                 "an item's index row",

@@ -23,6 +23,7 @@ mod store_steps;
 mod threads;
 mod tokens;
 mod tracker_actions;
+mod tracker_ingest;
 mod tracker_state;
 mod tracker_tokens;
 mod ui_sessions;

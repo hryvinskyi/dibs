@@ -68,6 +68,7 @@ impl Served {
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
             tracker: None,
             board_catalog: None,
+            tracker_ingest: None,
             pacer: Arc::new(TimerPacer),
         };
         let created = InitProject::new(&deps)

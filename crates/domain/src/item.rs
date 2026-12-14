@@ -220,6 +220,11 @@ impl Title {
         }
         Ok(Self(value.to_owned()))
     }
+
+    /// `Issue #<number>`: the title of an item made from an issue whose own title gives none.
+    pub(crate) fn of_issue(number: u64) -> Self {
+        Self(format!("Issue #{number}"))
+    }
 }
 
 string_value!(Title, TitleError);

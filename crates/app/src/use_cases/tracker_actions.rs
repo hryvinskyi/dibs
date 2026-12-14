@@ -9,7 +9,7 @@ use yw_domain::handle::Handle;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ActionId;
 use yw_domain::item::ExternalRef;
-use yw_domain::tracker::{Action, ActionState, TrackerPass};
+use yw_domain::tracker::{Action, ActionState, PassStop, TrackerPass};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
@@ -21,13 +21,16 @@ use crate::work::Work;
 /// Why an admin's cancel leaves an action.
 const CANCELLED_BY_ADMIN: &str = "cancelled by an admin";
 
-/// When a scheduled pass over the project last ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// When a scheduled pass over the project last ended, and how it stopped when it stopped before
+/// its end.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PassEnded {
     /// The pass.
     pub pass: TrackerPass,
     /// When it last ended; `None` before it first did.
     pub at: Option<OffsetDateTime>,
+    /// How its last run stopped before its end; `None` when it ran to its end.
+    pub stopped: Option<PassStop>,
 }
 
 /// An action, with whom and what it names.
@@ -110,11 +113,12 @@ impl TrackerStatus {
         }
         let mut passes = Vec::new();
         for pass in TrackerPass::ALL {
-            let at = work
-                .tracker_pass(project, pass)
-                .await?
-                .and_then(|record| record.last_ended_at);
-            passes.push(PassEnded { pass, at });
+            let record = work.tracker_pass(project, pass).await?;
+            passes.push(PassEnded {
+                pass,
+                at: record.as_ref().and_then(|record| record.last_ended_at),
+                stopped: record.and_then(|record| record.stopped),
+            });
         }
         let mut needs_attention = Vec::new();
         for action in work

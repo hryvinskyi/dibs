@@ -194,7 +194,7 @@ impl TrackerWorker {
         work.commit_quietly().await?;
         let ran = self.run(project, tracker, &settings).await;
         let mut work = Work::begin_unattended(&*self.store, project).await?;
-        work.end_tracker_pass(project, TrackerPass::Worker, self.clock.now())
+        work.end_tracker_pass(project, TrackerPass::Worker, self.clock.now(), None)
             .await?;
         work.commit_quietly().await?;
         ran.map(Some)

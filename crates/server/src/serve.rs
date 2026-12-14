@@ -51,6 +51,7 @@ use crate::snapshot::{Snapshots, run_schedule};
 use crate::stream::{EventStreams, Shutdown, StreamOptions};
 use crate::sweep::{SWEEP_EVERY, run_sweeper};
 use crate::token_key::{TokenKeyError, load, tracker_tokens};
+use crate::tracker_ingest::{READ_EVERY, run_tracker_ingest};
 use crate::tracker_worker::{WRITE_EVERY, run_tracker_worker};
 
 /// How many wake-ups a slow follower of the event log may fall behind before it misses some.
@@ -135,7 +136,10 @@ pub fn use_cases_with_schemes(
         tracker: github
             .clone()
             .map(|github| -> Arc<dyn yw_app::ports::Tracker> { github }),
-        board_catalog: github.map(|github| -> Arc<dyn yw_app::ports::BoardCatalog> { github }),
+        board_catalog: github
+            .clone()
+            .map(|github| -> Arc<dyn yw_app::ports::BoardCatalog> { github }),
+        tracker_ingest: github.map(|github| -> Arc<dyn yw_app::ports::TrackerIngest> { github }),
         pacer: Arc::new(TimerPacer),
     };
     UseCases::new(&deps)
@@ -214,6 +218,11 @@ pub async fn serve(
         WRITE_EVERY,
         stopping.signal(),
     ));
+    let reader = tokio::spawn(run_tracker_ingest(
+        app.clone(),
+        READ_EVERY,
+        stopping.signal(),
+    ));
     let indexer = tokio::spawn(run_indexer(
         Arc::new(Indexer::new(store.clone(), meaning)),
         INDEX_EVERY,
@@ -281,6 +290,9 @@ pub async fn serve(
     }
     if let Err(error) = writer.await {
         tracing::error!(error = %error, "the tracker worker ended abnormally");
+    }
+    if let Err(error) = reader.await {
+        tracing::error!(error = %error, "the tracker ingest ended abnormally");
     }
     if let Err(error) = indexer.await {
         tracing::error!(error = %error, "the search indexer ended abnormally");

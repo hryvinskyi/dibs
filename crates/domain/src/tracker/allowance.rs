@@ -3,7 +3,7 @@
 
 use time::{Duration, OffsetDateTime};
 
-use super::pacing::{LOWEST_GRAPH_POINTS, pause_wait};
+use super::pacing::{LOWEST_GRAPH_POINTS, LOWEST_READING_ALLOWANCE, pause_wait};
 use crate::ids::MemberId;
 
 /// A member's token as the tracker last answered it: whether yw pauses before calling under it
@@ -81,6 +81,15 @@ impl TokenAllowance {
     pub fn graphql_low(&self, now: OffsetDateTime) -> bool {
         self.graphql_remaining
             .is_some_and(|left| left < LOWEST_GRAPH_POINTS)
+            && self.reset_at.is_none_or(|reset| now < reset)
+    }
+
+    /// Whether the token has too little left at `now` to go on reading the tracker: fewer than
+    /// [`LOWEST_READING_ALLOWANCE`] requests or query points, and the allowance not started
+    /// again since.
+    pub fn reading_low(&self, now: OffsetDateTime) -> bool {
+        let low = |left: Option<u32>| left.is_some_and(|left| left < LOWEST_READING_ALLOWANCE);
+        (low(self.rest_remaining) || low(self.graphql_remaining))
             && self.reset_at.is_none_or(|reset| now < reset)
     }
 }

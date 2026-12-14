@@ -9,7 +9,9 @@ use async_trait::async_trait;
 use time::OffsetDateTime;
 
 use yw_domain::ids::{ActionId, ItemId, MemberId, ProjectId};
-use yw_domain::tracker::{Action, ActionState, NewAction, TokenAllowance, TrackerPass, WrittenRow};
+use yw_domain::tracker::{
+    Action, ActionState, NewAction, PassStop, TokenAllowance, TrackerPass, WrittenRow,
+};
 
 use super::MemoryTx;
 use crate::ports::{PassRecord, StoreResult, TrackerActionRows, TrackerStateRows};
@@ -316,6 +318,7 @@ impl TrackerStateRows for MemoryTx {
                 PassRecord {
                     leased_until: Some(until),
                     last_ended_at: None,
+                    stopped: None,
                 },
             )),
         }
@@ -327,10 +330,12 @@ impl TrackerStateRows for MemoryTx {
         project: ProjectId,
         pass: TrackerPass,
         at: OffsetDateTime,
+        stopped: Option<&PassStop>,
     ) -> StoreResult<()> {
         let ended = PassRecord {
             leased_until: None,
             last_ended_at: Some(at),
+            stopped: stopped.cloned(),
         };
         let passes = &mut self.work.outbox.passes;
         match passes
@@ -354,6 +359,6 @@ impl TrackerStateRows for MemoryTx {
             .passes
             .iter()
             .find(|(p, kind, _)| *p == project && *kind == pass)
-            .map(|(_, _, record)| *record))
+            .map(|(_, _, record)| record.clone()))
     }
 }

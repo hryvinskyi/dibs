@@ -58,6 +58,8 @@ mod tenancy;
 #[cfg(test)]
 mod threads;
 #[cfg(test)]
+mod tracker_ingest;
+#[cfg(test)]
 mod tracker_publish;
 #[cfg(test)]
 mod tracker_tokens;

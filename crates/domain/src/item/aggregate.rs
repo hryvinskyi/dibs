@@ -21,6 +21,7 @@ use crate::event::{
     NoteAdded, StageChanged,
 };
 use crate::ids::{HoldId, ItemId, MemberId, NoteId};
+use crate::member::ExternalLogin;
 
 /// Everything an item holds, as it is stored. [`Item::restore`] checks it before any change is
 /// made to it.
@@ -158,6 +159,9 @@ pub struct Note {
     pub at: OffsetDateTime,
     /// Whether it is also posted on the item's issue in the tracker.
     pub publish: bool,
+    /// The login it was written under on the tracker, when its writer there is no member: its
+    /// author is then the member who reads the tracker for the project.
+    pub tracker_author: Option<ExternalLogin>,
 }
 
 /// An open item as the queue holds it.
@@ -438,6 +442,7 @@ impl Item {
             by,
             at: now,
             publish,
+            tracker_author: None,
         };
         let event = EventKind::NoteAdded(NoteAdded {
             item: self.state.id,

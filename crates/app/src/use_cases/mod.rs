@@ -61,6 +61,7 @@ mod radar;
 mod read_stats;
 mod read_thread;
 mod readable;
+mod reader_pass;
 mod ready;
 mod register_session;
 mod release;
@@ -82,6 +83,7 @@ mod tick_claims;
 mod tick_grants;
 mod tick_overlaps;
 mod tracker_actions;
+mod tracker_ingest;
 mod tracker_tokens;
 mod tracker_worker;
 mod unacked;
@@ -200,6 +202,7 @@ pub use tracker_actions::{
     ActionLine, CancelTrackerAction, PassEnded, RetryTrackerAction, TrackerStatus,
     TrackerStatusReport,
 };
+pub use tracker_ingest::{IngestReport, TrackerIngestPass};
 pub use tracker_tokens::{
     ClearTrackerToken, ListTrackerTokens, ReadTrackerToken, SetTrackerToken, StoredCredentials,
     TokenLine, TokenState, TokenStatus,
@@ -411,6 +414,8 @@ pub struct UseCases {
     pub tick_claims: TickClaims,
     /// See [`TrackerWorker`].
     pub tracker_worker: TrackerWorker,
+    /// See [`TrackerIngestPass`].
+    pub tracker_ingest: TrackerIngestPass,
     /// See [`TrackerStatus`].
     pub tracker_status: TrackerStatus,
     /// See [`RetryTrackerAction`].
@@ -531,6 +536,7 @@ impl UseCases {
             tick_handovers: TickHandovers::new(deps),
             tick_claims: TickClaims::new(deps),
             tracker_worker: TrackerWorker::new(deps),
+            tracker_ingest: TrackerIngestPass::new(deps),
             tracker_status: TrackerStatus::new(deps),
             retry_tracker_action: RetryTrackerAction::new(deps),
             cancel_tracker_action: CancelTrackerAction::new(deps),

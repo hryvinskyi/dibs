@@ -13,6 +13,7 @@ fn note(id: u64, text: &str) -> Note {
         by: MemberId(2),
         at: OffsetDateTime::UNIX_EPOCH,
         publish: false,
+        tracker_author: None,
     }
 }
 

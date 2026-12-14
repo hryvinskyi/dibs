@@ -57,6 +57,7 @@ fn note(id: u64, item: ItemId, by: MemberId, written: i64, publish: bool) -> Not
         by,
         at: at(written),
         publish,
+        tracker_author: None,
     }
 }
 

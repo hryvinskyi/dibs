@@ -361,14 +361,8 @@ async fn an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_f
     assert_eq!(
         links.pull_requests,
         [
-            ReportedPr {
-                pr: pr("acme/widgets#7"),
-                state: PrState::Merged,
-            },
-            ReportedPr {
-                pr: pr("acme/widgets#8"),
-                state: PrState::Open,
-            },
+            ReportedPr::new(pr("acme/widgets#7"), PrState::Merged),
+            ReportedPr::new(pr("acme/widgets#8"), PrState::Open),
         ]
     );
     assert_eq!(links.footprints, [api]);

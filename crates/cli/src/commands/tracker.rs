@@ -11,7 +11,8 @@ use std::process::{Command, Stdio};
 use zeroize::Zeroizing;
 
 use yw_client::api::{
-    TrackerAction, TrackerSecret, TrackerStatus, TrackerTokenLine, TrackerTokenStatus,
+    TrackerAction, TrackerPassStop, TrackerSecret, TrackerStatus, TrackerTokenLine,
+    TrackerTokenStatus,
 };
 
 use super::secret_input::{Prompts, StandardInput, read_secret};
@@ -270,12 +271,38 @@ pub fn writes_text(status: &TrackerStatus) -> String {
             Some(at) => format!("The {pass} pass last ended at {at}."),
             None => format!("The {pass} pass has not run yet."),
         });
+        if let Some(stopped) = &ended.stopped {
+            lines.push(stop_text(pass, stopped));
+        }
     }
     if !status.needs_attention.is_empty() {
         lines.push("Needs a person (yw tracker retry <id> or yw tracker cancel <id>):".to_owned());
         lines.extend(status.needs_attention.iter().map(action_line));
     }
     lines.join("\n")
+}
+
+/// Why a reading pass stopped before its end, and what to do about it.
+fn stop_text(pass: &str, stopped: &TrackerPassStop) -> String {
+    let resumes = stopped
+        .resumes_at
+        .as_deref()
+        .map(|step| format!(" The next one starts at \"{step}\"."))
+        .unwrap_or_default();
+    match stopped.reason.as_str() {
+        "no_reader_token" => format!(
+            "The {pass} pass stopped at {at} before reading anything: the tracker's reader has no usable token. The reader sets one with yw tracker token set, and the next pass reads again.",
+            at = stopped.at,
+        ),
+        "reader_allowance" => format!(
+            "The {pass} pass stopped at {at} because little was left of the reader's GitHub allowance. It goes on by itself once the allowance starts again.{resumes}",
+            at = stopped.at,
+        ),
+        other => format!(
+            "The {pass} pass stopped at {at} ({other}).{resumes}",
+            at = stopped.at,
+        ),
+    }
 }
 
 /// One write as a line: `#7 comment on item 12 (gh:acme/api#3), failed after 5 attempts: …`.

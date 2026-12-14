@@ -79,7 +79,11 @@ fn context_text(text: &mut String, context: &ItemContext) {
     }
     left_out(text, "holds", context.holds_left_out);
     for pr in &context.pull_requests {
-        let _ = write!(text, "\nPull request {} ({})", pr.pr, pr.state);
+        let _ = write!(text, "\nPull request {} ({}", pr.pr, pr.state);
+        if !pr.deployed_to.is_empty() {
+            let _ = write!(text, ", deployed to {}", pr.deployed_to.join(", "));
+        }
+        text.push(')');
     }
     left_out(text, "pull requests", context.pull_requests_left_out);
     for link in &context.links {
@@ -95,7 +99,14 @@ fn context_text(text: &mut String, context: &ItemContext) {
         text.push_str("\nNotes, newest first:");
     }
     for note in &context.notes {
-        let _ = write!(text, "\n  {}: {}", note.author, note.text);
+        match &note.tracker_author {
+            Some(login) => {
+                let _ = write!(text, "\n  {login} on GitHub: {}", note.text);
+            }
+            None => {
+                let _ = write!(text, "\n  {}: {}", note.author, note.text);
+            }
+        }
     }
     left_out(text, "older notes", context.notes_left_out);
 }
@@ -431,3 +442,6 @@ pub async fn history(args: HistoryArgs, ctx: &Context) -> Result<(), Failure> {
     });
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

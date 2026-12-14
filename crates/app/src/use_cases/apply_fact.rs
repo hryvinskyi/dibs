@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use time::OffsetDateTime;
+
 use yw_domain::event::EventKind;
 use yw_domain::ids::{HoldId, ItemId, ProjectId};
 use yw_domain::item::{DeploymentContents, Environment, Fact};
@@ -78,26 +80,40 @@ impl ApplyFact {
     ) -> Result<FactApplied, AppError> {
         let now = self.clock.now();
         let mut work = Work::begin_unattended(&*self.store, project).await?;
-        let mut applied = FactApplied::default();
-        for id in work.held_items(project).await? {
-            let mut item = work.aggregate(id).await?;
-            let events = item.apply_fact(&Fact::Deployed {
-                repo: deployment.repo.clone(),
-                environment: deployment.environment.clone(),
-                commit: deployment.commit.clone(),
-                contents: &deployment,
-            });
-            applied
-                .lifted
-                .extend(events.iter().filter_map(|event| match event {
-                    EventKind::HoldLifted(lifted) => Some((lifted.item, lifted.hold)),
-                    _ => None,
-                }));
-            if !events.is_empty() {
-                work.save_item(&item, now, events).await?;
-            }
-        }
+        let applied = lift_by_deployment(&mut work, project, &deployment, now).await?;
         work.commit(&*self.notifier).await?;
         Ok(applied)
     }
+}
+
+/// Lifts, in `work`, every hold of `project` that `deployment` meets, at `now`.
+///
+/// # Errors
+/// [`AppError::Store`] when the store fails.
+pub(crate) async fn lift_by_deployment(
+    work: &mut Work,
+    project: ProjectId,
+    deployment: &DeploymentFact,
+    now: OffsetDateTime,
+) -> Result<FactApplied, AppError> {
+    let mut applied = FactApplied::default();
+    for id in work.held_items(project).await? {
+        let mut item = work.aggregate(id).await?;
+        let events = item.apply_fact(&Fact::Deployed {
+            repo: deployment.repo.clone(),
+            environment: deployment.environment.clone(),
+            commit: deployment.commit.clone(),
+            contents: deployment,
+        });
+        applied
+            .lifted
+            .extend(events.iter().filter_map(|event| match event {
+                EventKind::HoldLifted(lifted) => Some((lifted.item, lifted.hold)),
+                _ => None,
+            }));
+        if !events.is_empty() {
+            work.save_item(&item, now, events).await?;
+        }
+    }
+    Ok(applied)
 }

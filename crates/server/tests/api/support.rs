@@ -656,7 +656,8 @@ impl Wiring<'_> {
         let deps = if let Some(github) = self.github {
             Dependencies {
                 tracker: Some(github.clone()),
-                board_catalog: Some(github),
+                board_catalog: Some(github.clone()),
+                tracker_ingest: Some(github),
                 ..deps
             }
         } else if self.connected {
@@ -665,6 +666,7 @@ impl Wiring<'_> {
             Dependencies {
                 tracker: None,
                 board_catalog: None,
+                tracker_ingest: None,
                 ..deps
             }
         };

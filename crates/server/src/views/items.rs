@@ -19,10 +19,11 @@ use yw_app::use_cases::{
 use yw_domain::handle::Handle;
 use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
-    ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Severity, Stage, Summary,
-    Title,
+    Environment, ExternalRef, Hold, HoldKind, ItemState, ItemStatus, Link, LinkKind, Severity,
+    Stage, Summary, Title,
 };
-use yw_domain::radar::{BranchName, Footprint};
+use yw_domain::member::ExternalLogin;
+use yw_domain::radar::{BranchName, CommitSha, Footprint};
 use yw_domain::repo::RepoId;
 use yw_domain::review::PrRef;
 
@@ -233,6 +234,12 @@ pub struct PullRequestView {
     pub pr: PrRef,
     /// Its state as last reported.
     pub state: &'static str,
+    /// The commit it was merged as, once the tracker said so; left out before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_commit: Option<CommitSha>,
+    /// The environments that commit reached, by name; left out when none did.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deployed_to: Vec<Environment>,
 }
 
 impl PullRequestView {
@@ -245,6 +252,8 @@ impl PullRequestView {
                 PrState::Merged => "merged",
                 PrState::Closed => "closed",
             },
+            merge_commit: reported.merge_commit,
+            deployed_to: reported.deployed_to,
         }
     }
 }
@@ -340,6 +349,10 @@ pub struct NoteView {
     pub text: String,
     /// Whether it is also posted on the item's issue in the tracker.
     pub published: bool,
+    /// The tracker login it was written under, when its writer there is no member; its author is
+    /// then the project's tracker reader. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tracker_author: Option<ExternalLogin>,
 }
 
 impl NoteView {
@@ -351,6 +364,7 @@ impl NoteView {
             at: named.note.at,
             text: named.note.text.as_str().to_owned(),
             published: named.note.publish,
+            tracker_author: named.note.tracker_author,
         }
     }
 }

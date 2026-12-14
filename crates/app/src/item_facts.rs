@@ -1,9 +1,11 @@
 //! What yw computes about an item from what it was told, rather than what members wrote on it:
-//! the pull requests reported for it with the state last reported, and the footprints of its
-//! claim's branches. None of it is stored on the item; it is worked out each time it is read.
+//! the pull requests reported for it with the state last reported, the commit each was merged as
+//! and the environments that commit reached, and the footprints of its claim's branches. None of
+//! it is stored on the item; it is worked out each time it is read.
 
 use yw_domain::event::{EventKind, PrReported, ReviewStarted};
-use yw_domain::radar::Footprint;
+use yw_domain::item::Environment;
+use yw_domain::radar::{CommitSha, Footprint};
 use yw_domain::review::PrRef;
 
 /// What is computed about an item.
@@ -22,6 +24,22 @@ pub struct ReportedPr {
     pub pr: PrRef,
     /// Its state.
     pub state: PrState,
+    /// The commit it was merged as, once the tracker said so.
+    pub merge_commit: Option<CommitSha>,
+    /// The environments that commit reached, by name.
+    pub deployed_to: Vec<Environment>,
+}
+
+impl ReportedPr {
+    /// A pull request in `state`, its merge commit not known.
+    pub const fn new(pr: PrRef, state: PrState) -> Self {
+        Self {
+            pr,
+            state,
+            merge_commit: None,
+            deployed_to: Vec::new(),
+        }
+    }
 }
 
 /// The state of a pull request as last reported.
@@ -51,10 +69,7 @@ pub fn pull_requests(events: &[EventKind]) -> Vec<ReportedPr> {
             EventKind::ReviewStarted(ReviewStarted { prs, .. }) => {
                 for pr in prs {
                     if !known.iter().any(|reported| reported.pr == *pr) {
-                        known.push(ReportedPr {
-                            pr: pr.clone(),
-                            state: PrState::Open,
-                        });
+                        known.push(ReportedPr::new(pr.clone(), PrState::Open));
                     }
                 }
             }
@@ -73,10 +88,7 @@ pub fn pull_requests(events: &[EventKind]) -> Vec<ReportedPr> {
 fn set(known: &mut Vec<ReportedPr>, pr: &PrRef, state: PrState) {
     match known.iter_mut().find(|reported| reported.pr == *pr) {
         Some(reported) => reported.state = state,
-        None => known.push(ReportedPr {
-            pr: pr.clone(),
-            state,
-        }),
+        None => known.push(ReportedPr::new(pr.clone(), state)),
     }
 }
 

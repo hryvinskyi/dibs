@@ -462,6 +462,8 @@ pub struct Fakes {
     pub tracker: Arc<FakeTracker>,
     /// The tracker's boards.
     pub boards: Arc<FakeBoardCatalog>,
+    /// The stand-in for what the ingest reads from the tracker.
+    pub ingest: Arc<FakeIngest>,
     /// The waits between writes under one token, which move the clock.
     pub pacer: Arc<FakePacer>,
 }
@@ -481,6 +483,7 @@ impl Fakes {
             similarity: Arc::new(ScriptedSimilarity::default()),
             tracker: Arc::new(FakeTracker::default()),
             boards: Arc::new(FakeBoardCatalog::default()),
+            ingest: Arc::new(FakeIngest::default()),
         }
     }
 
@@ -503,6 +506,7 @@ impl Fakes {
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
             tracker: Some(self.tracker.clone()),
             board_catalog: Some(self.boards.clone()),
+            tracker_ingest: Some(self.ingest.clone()),
             pacer: self.pacer.clone(),
         }
     }

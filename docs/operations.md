@@ -285,6 +285,53 @@ A write blocked because its member left the project is made under the admin's ow
 `waiting_for_token` needs no admin: it is made at the first pass after its member stores a token GitHub takes
 (`yw tracker token set`). Agents see the same through the `yw_tracker` tool.
 
+## Reading from GitHub
+
+A project with a `tracker` table also reads GitHub: the server's tracker ingest passes over each such project every
+60 seconds and brings in what people did there. Every read is made with the own token (`yw tracker token set`) of the
+member the table names as its `reader`, and every change it brings in is recorded in one short transaction per item, after the reads
+it needs. What it reads, in this order, each repository in turn:
+
+- **Issues** updated since the last pass, read again from 5 minutes before it, so an update GitHub was slow to list
+  is not missed. An issue already known by its reference has its open or closed state brought in, whatever made the
+  item. A close completes the claim on it and tells its holder; a reopen lets the item be claimed again. An issue
+  whose body carries the marker yw writes into the issues it opens becomes that item's issue, and makes no second
+  item. Any other new open issue becomes an item with `source` `tracker`: its title is the issue's first 200
+  characters on one line, its summary the first 600 characters of the body, and nothing checks it against similar
+  items. A pull request in the listing is passed over.
+- **Comments** made since the last pass, each once: it becomes a note by the member whose GitHub login it was written
+  under, or, written by someone who is no member, a note by the reader that keeps that login. A comment over 2,000
+  characters is cut and ends saying the full text is on the issue. yw's own comments, and comments on pull requests,
+  are passed over.
+- **The board's rows.** A row yw has never seen is taken as it stands: its values fill the fields its item lacks,
+  and a value that names nothing the project lists becomes a note instead. A claimed item whose row is in the
+  `ready_for_qa` column moves to that stage. A row someone later moved out of the column yw wrote is put back, through
+  a write the worker makes, and the member who moved it is told once a pass that the board follows yw and that
+  `yw stage` moves the work. A row is never put back when its issue is closed, when it is in a column the `columns`
+  table does not map (`Done`, the board's own), or when a write of its fields is still waiting.
+- **Merge commits** of the pull requests yw heard were merged, read once each and kept.
+- **Deployments** and their statuses. A deployment that succeeded is the newest of its environment until another
+  succeeds there. For each, yw asks GitHub once whether its commit contains each commit a hold waits for there and
+  each merge commit not seen there yet, keeps every answer, and lifts the holds it meets: a hold until a commit is
+  deployed to that environment, and a hold until another item's work is deployed there, once every merged pull
+  request of that item reached it. The statuses of a deployment are read for a day at most.
+
+The first pass over a project reads every open issue and those closed in the last 30 days, completing the items of
+the closed ones, and makes no note of a comment written before it. It writes no board row back.
+
+A pass reads only while the reader's token has 1,000 or more of both GitHub allowances (REST and GraphQL) left. Below
+that, it stops before its next step, records where, and the next pass after GitHub renews the allowance starts
+there. A listing of issues, comments, deployments or a deployment's statuses, and a pull request's merge commit, is
+asked for again with the tag GitHub gave it, so an unchanged one costs nothing. A pass holds its project for 15 minutes at most, as the worker does.
+
+When the reader has left the project, has stored no token, or has one GitHub no longer takes, a pass stops before any
+call. The reader and every
+admin get one message while it lasts, saying the reader sets a token with `yw tracker token set`; the next pass that
+reads ends it, and another outage sends another message.
+
+`yw tracker status` shows, beside the writes, when the ingest last ended and, when it stopped early, why and where the
+next pass starts; `--json` gives the same as `GET /v1/tracker/status`.
+
 ## Client versions
 
 Every `yw` client names its version in its `User-Agent` (`yw/0.4.2`). Two settings decide what the server does with

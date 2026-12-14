@@ -259,14 +259,15 @@ impl TrackerIngest for GitHubTracker {
         token: &TrackerToken,
         repo: &TrackerRepo,
         deployment: u64,
-    ) -> Result<Read<Vec<DeploymentStatus>>, TrackerError> {
+        etag: Option<&Etag>,
+    ) -> ConditionalRead<Vec<DeploymentStatus>> {
         let mut statuses = Vec::new();
         let listed = self
             .list(
                 token,
                 &format!("/repos/{repo}/deployments/{deployment}/statuses"),
                 &[("per_page", PAGE.to_owned())],
-                None,
+                etag,
                 "a deployment's statuses",
                 |wire: WireDeploymentStatus| {
                     statuses.push(DeploymentStatus {
@@ -277,37 +278,9 @@ impl TrackerIngest for GitHubTracker {
                 },
             )
             .await?;
-        let allowance = match listed {
-            Listed::Read { allowance, .. } | Listed::Unchanged(allowance) => allowance,
-        };
-        Ok(Read {
-            value: statuses,
-            allowance,
-        })
+        Ok(conditional(listed, statuses))
     }
 
-    async fn contains(
-        &self,
-        token: &TrackerToken,
-        repo: &TrackerRepo,
-        commit: &CommitSha,
-        within: &CommitSha,
-    ) -> Result<Read<bool>, TrackerError> {
-        let url = self.transport.url(
-            &format!("/repos/{repo}/compare/{commit}...{within}"),
-            &[("per_page", "1".to_owned())],
-        );
-        let answer = self.transport.rest(token, Call::read(url)).await?;
-        let compared: WireCompare = decode(&answer.body, "a comparison of commits")?;
-        Ok(Read {
-            value: contained(&compared.status)?,
-            allowance: answer.allowance,
-        })
-    }
-}
-
-#[async_trait]
-impl TrackerForge for GitHubTracker {
     async fn merge_commit(
         &self,
         token: &TrackerToken,
@@ -344,6 +317,28 @@ impl TrackerForge for GitHubTracker {
         })
     }
 
+    async fn contains(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        commit: &CommitSha,
+        within: &CommitSha,
+    ) -> Result<Read<bool>, TrackerError> {
+        let url = self.transport.url(
+            &format!("/repos/{repo}/compare/{commit}...{within}"),
+            &[("per_page", "1".to_owned())],
+        );
+        let answer = self.transport.rest(token, Call::read(url)).await?;
+        let compared: WireCompare = decode(&answer.body, "a comparison of commits")?;
+        Ok(Read {
+            value: contained(&compared.status)?,
+            allowance: answer.allowance,
+        })
+    }
+}
+
+#[async_trait]
+impl TrackerForge for GitHubTracker {
     async fn comment_on_pull_request(
         &self,
         token: &TrackerToken,
