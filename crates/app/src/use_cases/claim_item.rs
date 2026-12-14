@@ -11,6 +11,7 @@ use yw_domain::handle::Handle;
 use yw_domain::handover::ClaimKind;
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::{ItemId, MessageId, SessionId};
+use yw_domain::item::ExternalRef;
 use yw_domain::item::{ClaimOpening, ItemStatus};
 use yw_domain::radar::{BranchName, BranchSource};
 use yw_domain::ref_scheme::RefSchemeRegistry;
@@ -24,6 +25,7 @@ use crate::error::AppError;
 use crate::item_facts::ReportedPr;
 use crate::named::{ItemName, Names, refuse};
 use crate::ports::{Clock, EventNotifier, IdGen, ItemScope, ItemSimilarity, SimilarTo, Store};
+use crate::publishing::{Held, IssueState, OnTokenRefused, Plan, Publisher};
 use crate::records::ItemRecord;
 use crate::use_cases::common::{existing_item, own_session, resolve_areas};
 use crate::use_cases::grant_endings::end_orphaned_grants;
@@ -124,6 +126,29 @@ pub struct ClaimMade {
     /// Up to [`MOST_SIMILAR_CLOSED`] done or dropped items similar to the claimed one, most
     /// similar first: earlier work the claimant may learn from.
     pub similar_closed: Vec<SimilarClosed>,
+    /// The item's issue, when the claim published it or its opening is under way; `None` when
+    /// the claim does not publish it.
+    pub issue: Option<IssueState>,
+}
+
+/// What a claim decided before it changed anything.
+struct Decided {
+    item: ItemRecord,
+    opening: ClaimOpening,
+    settings: ProjectSettings,
+    named: BTreeMap<RepoId, BranchName>,
+    current: Option<Claim>,
+    outcome: ClaimOutcome,
+}
+
+/// What publishing the item did before the claim's transaction opened.
+enum Published {
+    /// Nothing.
+    Nothing,
+    /// Its opening is under way elsewhere.
+    Pending,
+    /// The tracker opened this issue for the held opening.
+    Opened(Held, ExternalRef),
 }
 
 /// Claims a work item for the caller, or renews the caller's own claim on it.
@@ -154,6 +179,14 @@ pub struct ClaimMade {
 /// The answer names the closed items similar to the claimed one, with their pull requests. They are
 /// found by the vector the index stores of the item, so the claim embeds nothing, and read before
 /// the claim's transaction opens.
+///
+/// In a project that writes to a tracker, a claim of an item its rule publishes at a claim opens
+/// the item's issue first, under the claimant's own token, while they wait. The claim is decided
+/// once before, without the write lock, so a claim that would be refused opens nothing; the issue
+/// is opened outside any transaction; then the claim is decided again with its outcome. A claim
+/// refused at that point keeps the issue's reference, and says so. A claimant with no usable
+/// token, or whose token is paused, changes nothing; a call that fails leaves only its filed
+/// opening behind, and refuses the claim.
 pub struct ClaimItem {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -162,6 +195,7 @@ pub struct ClaimItem {
     hot_rules: Arc<HotRuleRegistry>,
     ref_schemes: Arc<RefSchemeRegistry>,
     similarity: Arc<dyn ItemSimilarity>,
+    publisher: Publisher,
 }
 
 impl ClaimItem {
@@ -175,6 +209,7 @@ impl ClaimItem {
             hot_rules: deps.hot_rules.clone(),
             ref_schemes: deps.ref_schemes.clone(),
             similarity: deps.similarity.clone(),
+            publisher: Publisher::new(deps),
         }
     }
 
@@ -233,11 +268,106 @@ impl ClaimItem {
     ) -> Result<ClaimMade, AppError> {
         actor.require_person()?;
         let similar_closed = self.similar_closed(actor, input.item).await?;
+        let published = self.publish_first(actor, &input).await?;
+        let mut work = Work::begin_for(&*self.store, actor).await?;
+        let issue = match &published {
+            Published::Nothing => None,
+            Published::Pending => Some(IssueState::Pending),
+            Published::Opened(held, reference) => {
+                self.publisher
+                    .record_opened(&mut work, held, reference)
+                    .await?;
+                Some(IssueState::Opened(reference.clone()))
+            }
+        };
+        let made = self.claim_in(&mut work, actor, &input).await;
+        let opened = match published {
+            Published::Opened(_, reference) => Some(reference),
+            Published::Nothing | Published::Pending => None,
+        };
+        let made = match (made, opened) {
+            (Ok(made), opened) => {
+                work.commit(&*self.notifier).await?;
+                if opened.is_some() {
+                    self.publisher.mark_used(actor).await;
+                }
+                made
+            }
+            (Err(refusal), Some(reference)) => {
+                work.commit(&*self.notifier).await?;
+                self.publisher.mark_used(actor).await;
+                return Err(AppError::PublishedThenRefused {
+                    issue: reference,
+                    refusal: Box::new(refusal),
+                });
+            }
+            (Err(refusal), None) => return Err(refusal),
+        };
+        Ok(ClaimMade {
+            similar_closed,
+            issue,
+            ..made
+        })
+    }
+
+    /// Opens the item's issue before the claim's transaction, when the project's rule publishes
+    /// it at a claim and the claim, decided as things stand, would be made.
+    ///
+    /// # Errors
+    /// The claim's refusal as things stand; [`crate::TrackerRefused`] when the claimant has no
+    /// usable token, their token is paused, or the call failed; [`AppError::Store`] when the
+    /// store fails.
+    async fn publish_first(
+        &self,
+        actor: &Actor,
+        input: &ClaimItemInput,
+    ) -> Result<Published, AppError> {
+        let mut read = Work::begin_reading_for(&*self.store, actor).await?;
+        let settings = self.publisher.settings(&mut read).await?;
+        if settings.tracker().is_none() {
+            return Ok(Published::Nothing);
+        }
+        self.decide(&mut read, actor, input).await?;
+        let Some(state) = read.item_state(actor.project, input.item).await? else {
+            return Ok(Published::Nothing);
+        };
+        let plan = self
+            .publisher
+            .plan(&mut read, actor, &settings, &state, true, false)
+            .await?;
+        drop(read);
+        let due = match plan {
+            Plan::Nothing => return Ok(Published::Nothing),
+            Plan::Pending => return Ok(Published::Pending),
+            Plan::Due(due) => due,
+        };
+        let token = self.publisher.token(actor, due.handle()).await?;
+        let Some(held) = self.publisher.hold(actor, due, token).await? else {
+            return Ok(Published::Pending);
+        };
+        match self.publisher.call(&held).await {
+            Ok(reference) => Ok(Published::Opened(held, reference)),
+            Err(error) => Err(self
+                .publisher
+                .record_failed(actor, &held, &error, OnTokenRefused::Block)
+                .await?),
+        }
+    }
+
+    /// Decides the claim in `work` as things stand there, changing nothing.
+    ///
+    /// # Errors
+    /// As [`execute`](Self::execute), for every refusal decided before anything is written.
+    async fn decide(
+        &self,
+        work: &mut Work,
+        actor: &Actor,
+        input: &ClaimItemInput,
+    ) -> Result<Decided, AppError> {
         let now = self.clock.now();
         let project = actor.project;
-        let mut work = Work::begin_for(&*self.store, actor).await?;
-        let session = own_session(&mut work, actor, input.session).await?;
-        let item = existing_item(&mut work, input.item).await?;
+        let session = own_session(work, actor, input.session).await?;
+        let item = existing_item(work, input.item).await?;
         let opening = item.claim_opening().map_err(|shut| AppError::ItemClosed {
             status: shut.status,
         })?;
@@ -249,17 +379,47 @@ impl ClaimItem {
             session: session.id,
             host: session.host,
             areas: resolve_areas(&settings, &input.areas)?,
-            wide: wide_scope(&settings, input.wide)?,
+            wide: wide_scope(&settings, input.wide.clone())?,
             kind: input.kind,
         };
         let current = work.claim(project, item.id).await?;
         let others = work.claims(project).await?;
         let outcome = match decide_claim(current.as_ref(), &others, &request, now, &settings) {
             Ok(outcome) => outcome,
-            Err(reason) => return Err(refuse(&mut work, reason).await),
+            Err(reason) => return Err(refuse(work, reason).await),
         };
+        Ok(Decided {
+            item,
+            opening,
+            settings,
+            named,
+            current,
+            outcome,
+        })
+    }
+
+    /// Decides and makes the claim in `work`, which the caller commits.
+    ///
+    /// # Errors
+    /// As [`execute`](Self::execute).
+    async fn claim_in(
+        &self,
+        work: &mut Work,
+        actor: &Actor,
+        input: &ClaimItemInput,
+    ) -> Result<ClaimMade, AppError> {
+        let now = self.clock.now();
+        let project = actor.project;
+        let Decided {
+            item,
+            opening,
+            settings,
+            named,
+            current,
+            outcome,
+        } = self.decide(work, actor, input).await?;
         let claim = outcome.claim();
-        save_claimed(&mut work, claim).await?;
+        save_claimed(work, claim).await?;
         let event = match &outcome {
             ClaimOutcome::New { claim } => {
                 work.set_item_status(project, item.id, ItemStatus::Claimed)
@@ -303,17 +463,17 @@ impl ClaimItem {
         let mut recorded = claim.clone();
         for (repo, branch) in &named {
             recorded = radar
-                .record_branch(&mut work, &recorded, repo, branch, BranchSource::Named)
+                .record_branch(work, &recorded, repo, branch, BranchSource::Named)
                 .await?;
         }
-        end_orphaned_grants(&mut work, now).await?;
+        end_orphaned_grants(work, now).await?;
         let sent = Announcer {
             ids: &*self.ids,
             schemes: &self.ref_schemes,
             settings: &settings,
             now,
         }
-        .announce_due(&mut work)
+        .announce_due(work)
         .await?;
         Handovers {
             ids: &*self.ids,
@@ -321,21 +481,20 @@ impl ClaimItem {
             settings: &settings,
             now,
         }
-        .settle(&mut work)
+        .settle(work)
         .await?;
         let outcome = match work.claim(project, item.id).await? {
             Some(stored) => outcome.with_claim(stored),
             None => outcome,
         };
         let claim = outcome.claim();
-        let names = Names::load(&mut work).await?;
+        let names = Names::load(work).await?;
         let holder = names.handle(actor.member)?;
         let inside_wide = self
-            .wide_notes(&mut work, &names, claim, &sent, &settings, now)
+            .wide_notes(work, &names, claim, &sent, &settings, now)
             .await?;
-        let pending = self.pending_notes(&mut work, &names, claim).await?;
-        let blocked_by = self.blockers_of(&mut work, item.id).await?;
-        work.commit(&*self.notifier).await?;
+        let pending = self.pending_notes(work, &names, claim).await?;
+        let blocked_by = self.blockers_of(work, item.id).await?;
         let announced = sent
             .into_iter()
             .filter(|announced| announced.ask.from == actor.member)
@@ -348,7 +507,8 @@ impl ClaimItem {
             announced,
             inside_wide,
             pending,
-            similar_closed,
+            similar_closed: Vec::new(),
+            issue: None,
         })
     }
 

@@ -331,6 +331,12 @@ impl TestServer {
         Ok(())
     }
 
+    /// Has the stand-in for GitHub's writes and boards take `token` as signing in as `login`; it
+    /// refuses every token it was not told about.
+    pub fn tracker_signs_in(&self, token: &str, login: &str) {
+        self.fakes.tracker.signs_in(token, login);
+    }
+
     fn serving(
         versions: ClientVersions,
         endpoints: Option<Endpoints>,

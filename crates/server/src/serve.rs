@@ -94,7 +94,8 @@ pub fn use_cases(store: Arc<SqliteStore>, notifier: Arc<BroadcastNotifier>) -> U
 /// The use cases over a store, with the production adapters of every other port, reading
 /// references through `ref_schemes`, telling members through the channels of `notify`, which
 /// [`notify_parts`] builds, finding similar items through the index by `meaning`, and keeping
-/// members' tracker tokens as `tracker` says.
+/// members' tracker tokens as `tracker` says. It has no connection that writes to the tracker or
+/// reads its boards, so a project's tracker settings are refused.
 pub fn use_cases_with_schemes(
     store: Arc<SqliteStore>,
     notifier: Arc<BroadcastNotifier>,
@@ -117,6 +118,8 @@ pub fn use_cases_with_schemes(
         link_inbox: notify.link_inbox,
         public_url: notify.public_url,
         tracker_tokens: tracker,
+        tracker: None,
+        board_catalog: None,
     };
     UseCases::new(&deps)
 }

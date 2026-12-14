@@ -1,6 +1,7 @@
 //! The contract of what is read of work items beside their aggregate: the items in queue order
-//! after a position and filtered by what they hold, an item's import key, the evidence given on
-//! it, every hold of a project, and what is computed about an item from what was reported of it.
+//! after a position and filtered by what they hold, an item's import key, the reference it is
+//! given later, the evidence given on it, every hold of a project, and what is computed about an
+//! item from what was reported of it.
 
 use super::*;
 
@@ -16,6 +17,7 @@ use yw_domain::item::{
 contract!(
     items_are_read_in_queue_order_after_a_position_and_by_what_they_hold,
     an_import_key_finds_its_item_and_is_held_once_in_a_project,
+    a_reference_given_to_an_item_finds_it_and_is_held_once_in_a_project,
     evidence_is_kept_once_per_item_and_digest_and_read_in_the_order_given,
     every_hold_of_a_project_is_read_with_its_item,
     an_items_computed_links_are_the_pull_requests_reported_for_it_and_its_footprints,
@@ -225,6 +227,29 @@ async fn an_import_key_finds_its_item_and_is_held_once_in_a_project(store: Arc<d
     assert_eq!(tx.item_by_import_key(B, &key).await.unwrap(), Some(GADGET));
     assert!(is_duplicate(tx.set_item_import_key(A, SECOND, &key).await));
     assert_eq!(tx.item_by_import_key(A, &key).await.unwrap(), Some(FIRST));
+}
+
+async fn a_reference_given_to_an_item_finds_it_and_is_held_once_in_a_project(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let reference = ExternalRef::parse("gh:acme/widgets#41").unwrap();
+    let mut tx = store.begin().await.unwrap();
+    tx.set_item_ref(A, SECOND, &reference).await.unwrap();
+    let found = tx.item_by_ref(A, &reference).await.unwrap().unwrap();
+    assert_eq!(found.id, SECOND);
+    assert_eq!(found.external_ref, Some(reference.clone()));
+    assert_eq!(
+        tx.item_by_ref(B, &reference).await.unwrap(),
+        None,
+        "another project's items are not given it"
+    );
+    let taken = ExternalRef::parse("gh:acme/widgets#3").unwrap();
+    assert!(is_duplicate(tx.set_item_ref(A, SECOND, &taken).await));
+    assert_eq!(
+        tx.item_by_ref(A, &taken).await.unwrap().map(|item| item.id),
+        Some(THIRD)
+    );
 }
 
 fn evidence(item: ItemId, by: MemberId, given: i64, text: &str, digit: char) -> GivenEvidence {

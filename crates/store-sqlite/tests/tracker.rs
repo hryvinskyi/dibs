@@ -14,14 +14,14 @@ mod tracker {
     use yw_app::ports::{Store, TokenTools, TrackerTokens};
     use yw_app::tracker_token::TrackerToken;
     use yw_app::use_cases::{
-        ClaimItemInput, CompleteInput, CreateItemInput, CreateMemberInput, GiveEvidenceInput,
-        InitProjectInput, NewMember, PrReport, RegisterSessionInput, ReportedEnd, SetStageInput,
-        StartReviewInput, UseCases,
+        ClaimItemInput, CompleteInput, CreateItemInput, CreateMemberInput, DropItemInput,
+        GiveEvidenceInput, InitProjectInput, NewMember, PrReport, RegisterSessionInput,
+        ReportedEnd, SetStageInput, StartReviewInput, UseCases,
     };
     use yw_app::{Actor, Dependencies};
     use yw_domain::handle::Handle;
     use yw_domain::ids::{ItemId, NoteId, ProjectId, SessionId};
-    use yw_domain::item::{ChangeReason, Evidence, ExternalRef, Stage, Title};
+    use yw_domain::item::{ChangeReason, DropReason, Evidence, ExternalRef, Stage, Title};
     use yw_domain::member::{DisplayName, Role};
     use yw_domain::message::SessionLabel;
     use yw_domain::project::ProjectSlug;
@@ -461,17 +461,32 @@ mod tracker {
     async fn a_change_of_an_unpublished_item_or_of_an_untracked_repositorys_writes_nothing() {
         let world = World::new("completion").await;
         let local = world.item(None).await;
+        world
+            .app
+            .drop_item
+            .execute(
+                &world.alice,
+                DropItemInput {
+                    item: local,
+                    reason: DropReason::parse("nobody needs it").unwrap(),
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(world.actions(local).await, vec![], "an unpublished item");
         let untracked = world.item(Some("gh:acme/gadgets#7")).await;
-        for item in [local, untracked] {
-            world.claim(item).await;
-            world
-                .app
-                .complete
-                .execute(&world.bob, CompleteInput::from(item))
-                .await
-                .unwrap();
-            assert_eq!(world.actions(item).await, vec![], "{item}");
-        }
+        world.claim(untracked).await;
+        world
+            .app
+            .complete
+            .execute(&world.bob, CompleteInput::from(untracked))
+            .await
+            .unwrap();
+        assert_eq!(
+            world.actions(untracked).await,
+            vec![],
+            "an untracked repository's"
+        );
     }
 
     #[tokio::test]

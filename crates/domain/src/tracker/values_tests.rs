@@ -3,10 +3,10 @@
 
 use crate::handle::Handle;
 use crate::ids::{ItemId, NoteId};
-use crate::item::{Evidence, EvidenceDigest, ExternalRef};
+use crate::item::{Evidence, EvidenceDigest, ExternalRef, Summary};
 use crate::tracker::{
-    ColumnName, CommentBody, CommentMarker, IssueNumber, TrackerRepo, TrackerValueError,
-    issue_marker,
+    ColumnName, CommentBody, CommentMarker, IssueBody, IssueNumber, TrackerRepo, TrackerValueError,
+    issue_marker, issue_number,
 };
 
 fn reference(text: &str) -> ExternalRef {
@@ -140,4 +140,26 @@ fn the_markers_name_the_item_and_what_was_posted_in_one_form_each() {
             .as_str()
             .contains(&issue_marker(ItemId(12)))
     );
+}
+
+#[test]
+fn an_items_issue_says_what_the_item_is_about_and_ends_with_its_marker() {
+    let summary = Summary::parse("Totals round down on refunds").unwrap();
+    assert_eq!(
+        IssueBody::of_summary(&summary).marked(ItemId(12)),
+        "Totals round down on refunds\n\n<!-- yw item 12 -->"
+    );
+    assert_eq!(
+        IssueBody::of_summary(&Summary::parse("").unwrap()).marked(ItemId(12)),
+        "<!-- yw item 12 -->"
+    );
+}
+
+#[test]
+fn the_number_of_an_issue_is_read_from_its_reference_and_another_scheme_names_none() {
+    assert_eq!(
+        issue_number(&reference("gh:acme/widgets#41")),
+        Some(IssueNumber::new(41).unwrap())
+    );
+    assert_eq!(issue_number(&reference("jira:WID-41")), None);
 }

@@ -6,8 +6,8 @@ use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
-    ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, PublicUrl, Store,
-    TokenGenerator, TokenHasher, TrackerCredentials, TrackerTokens,
+    BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox,
+    PublicUrl, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerTokens,
 };
 use crate::use_cases::StoredCredentials;
 
@@ -44,6 +44,12 @@ pub struct Dependencies {
     /// Whether members' tokens for the outside tracker are kept, and the cipher and tracker they
     /// are kept with.
     pub tracker_tokens: TrackerTokens,
+    /// The outside tracker yw writes items to; `None` when the server cannot write to one, so no
+    /// project may turn its tracker on.
+    pub tracker: Option<Arc<dyn Tracker>>,
+    /// Reads the outside tracker's boards, to check a project's tracker settings against its
+    /// board; `None` when the server cannot read one.
+    pub board_catalog: Option<Arc<dyn BoardCatalog>>,
 }
 
 impl Dependencies {

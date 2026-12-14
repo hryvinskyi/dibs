@@ -271,6 +271,20 @@ impl Action {
         Ok(())
     }
 
+    /// The tracker refused its author's token, so it waits until they store another. Waiting
+    /// spends no attempt.
+    ///
+    /// # Errors
+    /// [`ActionTransitionError`] unless it is held or running.
+    pub fn wait_for_token(&mut self, at: OffsetDateTime) -> Result<(), ActionTransitionError> {
+        self.only_from(
+            &[ActionState::Held, ActionState::Running],
+            ActionState::WaitingForToken,
+        )?;
+        self.moved(at, ActionState::WaitingForToken);
+        Ok(())
+    }
+
     /// Its author stored a token, so it goes back in the queue.
     ///
     /// # Errors

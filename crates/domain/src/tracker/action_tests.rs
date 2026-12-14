@@ -150,3 +150,21 @@ fn an_action_that_has_not_started_can_be_cancelled_and_a_running_one_cannot() {
         })
     );
 }
+
+#[test]
+fn a_write_whose_token_the_tracker_refused_waits_for_its_authors_token_spending_no_attempt() {
+    for state in [ActionState::Held, ActionState::Running] {
+        let mut waiting = action(state);
+        waiting.wait_for_token(at(4)).unwrap();
+        assert_eq!(waiting.state, ActionState::WaitingForToken, "{state:?}");
+        assert_eq!(waiting.attempts, 2, "{state:?}");
+        assert_eq!(waiting.version, 4);
+    }
+    assert_eq!(
+        action(ActionState::Queued).wait_for_token(at(4)),
+        Err(ActionTransitionError {
+            from: ActionState::Queued,
+            to: ActionState::WaitingForToken
+        })
+    );
+}

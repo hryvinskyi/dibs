@@ -9,7 +9,7 @@ use thiserror::Error;
 
 use crate::handle::Handle;
 use crate::ids::{ItemId, NoteId};
-use crate::item::{Evidence, EvidenceDigest, ExternalRef, NoteText};
+use crate::item::{Evidence, EvidenceDigest, ExternalRef, NoteText, Summary};
 use crate::text::{has_control, string_value};
 
 /// Why a text is not one of the values of this module.
@@ -294,6 +294,22 @@ impl IssueBody {
             Ok(Self(text.to_owned()))
         }
     }
+
+    /// The text of an item's issue: what the item is about. A summary is far shorter than an
+    /// issue's text may be.
+    pub fn of_summary(summary: &Summary) -> Self {
+        Self(summary.as_str().to_owned())
+    }
+
+    /// The text as written to the issue of the item `item`: the text, then the item's marker on
+    /// a line of its own; the marker alone when the text is empty.
+    pub fn marked(&self, item: ItemId) -> String {
+        if self.0.is_empty() {
+            issue_marker(item)
+        } else {
+            format!("{}\n\n{}", self.0, issue_marker(item))
+        }
+    }
 }
 
 string_value!(IssueBody, TrackerValueError);
@@ -306,6 +322,16 @@ pub enum CloseReason {
     Completed,
     /// Its work will not be done.
     NotPlanned,
+}
+
+/// The number of the issue `reference` names; `None` for a reference of another scheme than
+/// GitHub's, or one that names no number.
+pub fn issue_number(reference: &ExternalRef) -> Option<IssueNumber> {
+    if reference.scheme() != "gh" {
+        return None;
+    }
+    let (_, number) = reference.value().rsplit_once('#')?;
+    IssueNumber::new(number.parse().ok()?).ok()
 }
 
 /// The marker yw writes into the body of an issue it opens for the item `item`, by which a retry

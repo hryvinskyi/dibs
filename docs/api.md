@@ -107,15 +107,15 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `tracker_off`, `token_login_taken` (`login`), `token_login_mismatch` (`login`) |
+| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `tracker_off`, `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
-| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself`, `token_refused`, `token_scope_missing` (`missing`) |
+| `422` | `invalid_request` (details: `field`), `unknown_area` (`area`), `invalid_area`, `ambiguous_area` (`candidates`), `unknown_repo` (`repo`), `unlisted_repository` (`remote`; `pr` for a review; `repo` for a claim's `branches`), `self_grant`, `not_a_recipient`, `no_recipients`, `invalid_settings`, `self_dependency`, `batch_too_large` (`max`), `invalid_batch`, `duplicate_ref` (`ref`), `worktree_names_invalid` (`worktree`, for a name given twice), `channel_address_invalid`, `channel_unreachable`, `confirm_wrong` (`left`), `confirm_expired`, `confirm_exhausted`, `unknown_module`, `unknown_environment`, `unknown_work_type` (each message names the names the project's settings list), `link_to_itself`, `token_refused`, `token_scope_missing` (`missing`), `unknown_board_option` (`kind`, `name`, `options`; `field` for a value) |
 | `426` | `client_too_old` (details: `min_client`) |
 | `429` | `too_many_attempts` (details: `retry_after`), `importance_limited` (`limit`, `frees_at`), `code_too_soon` (`retry_at`) |
 | `500` | `internal` |
-| `503` | `timeout`, `too_many_streams`, `tracker_unavailable` |
+| `503` | `timeout`, `too_many_streams`, `tracker_unavailable` (`until` while the caller's token is paused) |
 
 ## Routes
 
@@ -150,6 +150,7 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/items/{id}/notes` | people | Add a note to an item. |
 | `POST /v1/items/{id}/stage` | people | Move a claimed item's work to another stage, for a reason. |
 | `POST /v1/items/{id}/drop` | people | Drop an open item nobody will do, for a reason. |
+| `POST /v1/items/{id}/publish` | people | Open the item's issue in the project's tracker now, under your own token. |
 | `POST /v1/items/{id}/evidence` | people | Give evidence to a completed item. |
 | `POST /v1/items/{id}/links` | people | Link an item to another. |
 | `GET /v1/items/{id}/history` | any | A page of an item's history, newest first. |
@@ -540,7 +541,8 @@ that does not read pages (a `yw` client before 0.3.0, or any caller whose `User-
 answered as before pages: every item that matches `status` and `holder`, by id, as `{ "items": [item, …] }`, with no
 other key. Otherwise it answers a page of the items in queue order (by rank, then id), every filter given matching: `stage` (one stage or several, comma-separated: `open`, `claimed`, `in_review`, `ready_for_qa`,
 `closed`), `status` (`open`, `claimed`, `done`, `dropped`), `module`, `severity`, `holder` (a handle; one no member has
-matches nothing) and `held` (`true` or `false`). `limit` is the number of items a page holds, 1 to 100, 20 unless given;
+matches nothing), `held` (`true` or `false`) and `published` (`true`: only items whose issue is published in the
+project's tracker; `false`: only the others). `limit` is the number of items a page holds, 1 to 100, 20 unless given;
 `cursor` is the `next` of the page before.
 
 ```json
@@ -558,7 +560,7 @@ Each entry is an item with every key it has always had, and beside them its work
 page; a cursor is opaque: pass it on as it came. A page never holds more than 16 KiB: one that would holds fewer items,
 says `"shrunk": true`, and its cursor continues after the last item it holds. `status=done` and `status=dropped` both
 read the `closed` stage, so such a page may hold fewer items than `limit` and still have a `next`. Refusals:
-`invalid_request` naming `stage`, `status`, `severity`, `held`, `limit` or `cursor`; `unknown_module`.
+`invalid_request` naming `stage`, `status`, `severity`, `held`, `published`, `limit` or `cursor`; `unknown_module`.
 
 `POST /v1/items`, body `{ "ref": "gh:acme/widgets#42", "title": "Refund rounding" }` (`title` required, the rest
 optional; an item without a reference is local). It also takes `priority` (0 to 4, default 2; it places the item in
@@ -574,7 +576,10 @@ never opens a second item beside the real one); an integration is not refused. `
 item belongs to, by its id (`api`) or its remote's path (`acme/api`): a name the project does not list is refused with
 `unlisted_repository` (`422`, `details.repo` the name as written), and one that is not the repository the reference
 names with `repository_differs_from_ref` (`422`, `details.repo`). `publish: true` asks for the item to be published in
-the tracker at once.
+the tracker at once. In a project that writes to a tracker (see [Publishing to the tracker](#publishing-to-the-tracker)),
+a creation the project's rule publishes at once answers with `issue`: `{ "ref": "gh:acme/widgets#7", "number": 7 }`
+when its issue was opened before the answer, or `"pending"` when it is being opened and follows; an item that is not
+published yet has no `issue`.
 
 **Similar open items.** A member's new local item is compared with the project's open items first: up to five similar
 ones, by meaning when the server has a model (a vector close enough, ordered by meaning and words together) and by
@@ -691,6 +696,14 @@ says so with `from` equal to `to`. It answers `{ "item": 42, "from": "claimed", 
 `POST /v1/items/{id}/drop`, body `{ "reason": "nobody needs it" }`, drops an open item and answers `{ "item": 42 }`.
 An item somebody holds is `claimed_item_cannot_be_dropped` (`409`); a closed one is `item_not_open`.
 
+`POST /v1/items/{id}/publish`, with no body, opens the item's issue in the project's tracker now, whatever the
+project's rule says, under the caller's own GitHub token, and answers `200 { "item": …, "issue": { "ref":
+"gh:acme/widgets#7", "number": 7 }, "outcome": "opened" }`. An item that has its issue answers the same with `"outcome":
+"existing"` and opens nothing; one whose issue another request is opening answers `202` with `"issue": "pending"` and
+`"outcome": "pending"`. Refusals: `not_publishable` (`409`) when the project writes to no tracker, the item is done or
+dropped, or its reference names an issue in another tracker (`details.ref`); the refusals of
+[Publishing to the tracker](#publishing-to-the-tracker).
+
 `POST /v1/items/{id}/evidence`, body `{ "evidence": "Checked in production." }` (1 byte to 60,000), gives evidence to a
 completed item and answers `{ "item": 42, "recorded": true }`, with `recorded: false` when the item holds the same
 evidence already. An item that is not done is `evidence_not_accepted` (`409`).
@@ -789,6 +802,31 @@ It answers `200`:
 `outcome` is `created`, `updated`, `unchanged`, `skipped_closed` or `refused` (with `refusal: { code, message }`, an
 admin naming a repository the project does not list); `dropped_hints` lists `{ area, reason }` with `reason`
 `undeclared`, `ambiguous` or `malformed`; `closed` holds the ids a complete batch closed.
+
+### Publishing to the tracker
+
+A project whose settings hold a `tracker` table (see [Settings](#settings)) writes its items to GitHub: each published
+item has an issue, and a board card that follows its stage. An item is published when it is claimed, when a member
+asks for it (`POST /v1/items/{id}/publish`, or `publish: true` on a creation), and, before that, when its severity is
+the table's `min_severity` or worse (`S3` unless given; `S1` is the worst). With `when = "always"` every item is
+published as it is created. Switching to `always`, or applying a `tracker` table for the first time, queues the issue
+of each open item that is not published and that the new rule publishes; switching back unpublishes nothing.
+
+The issue is opened under the token of the member whose request publishes the item, before the request is answered:
+GitHub is given 3 seconds. The claim's answer then carries `issue`, as a creation's does (see [Items](#items)). Each
+refusal below leaves the item, its claim and its fields as they were:
+
+| Code | Status | When |
+|---|---|---|
+| `tracker_token_missing` | `409` | The caller has no usable GitHub token (details: `member`); the message names `yw tracker token set`. A token GitHub refuses at the call is marked refused, and the message says so. |
+| `tracker_unavailable` | `503` | The caller's token is paused while GitHub's allowance for it renews (details: `until`), the issue could not be opened in time, or the server has no connection to GitHub. Try again later. |
+
+A claim whose issue could not be opened is refused with `tracker_unavailable`, and yw keeps only the request to open
+it. When GitHub may have opened the issue all the same (its answer did not come in time), that request stays
+unfinished, so claiming again opens no second issue: the claim is made with `"issue": "pending"`. A claim refused after its issue was
+opened (another member claimed the item meanwhile) keeps the issue: the refusal carries `details.issue`. A creation
+whose issue could not be opened keeps the item and answers `"issue": "pending"`; yw opens the issue later. An admin's
+scripted creation (`check_similar: false`) and an importer's batch never wait for GitHub: their issues are queued.
 
 ### Ready work and dependencies
 
@@ -1934,6 +1972,8 @@ rule is `422 invalid_settings`, naming the setting at fault; a body that is no s
 | `repos` | For a project with several: `[{ "id", "remote", "areas", "hot", "protected_refs", "pr_status", "contracts", "area_deps" }]`. The two layouts are never mixed. |
 | `slots` | The shared actions one member does at a time; see below. |
 | `arbiters` | The handles of the members who settle what agents do not agree on (`POST /v1/escalations`). A handle that is no person of the project, or a member removed since, settles nothing. |
+| `lists` | The names an item's module, environment and work type take: `{ "modules": […], "environments": […], "work_types": […] }`. |
+| `tracker` | The GitHub board and repositories items are published to; see below. |
 
 A path glob is matched against a path relative to the repository root: `*` and `?` never cross a `/`, `**` as a whole
 segment crosses any number of them, `[…]` and `{a,b}` work as in shells, and matching is case-sensitive. The first area
@@ -2061,6 +2101,41 @@ repository, as `repo:area` in another; an area never depends on itself. A team m
 packages' manifests. A path's area is the first in declaration order that contains it. Both feed the radar's `contract`
 overlaps (see [Branches and overlaps](#branches-and-overlaps)). Refusals name the contract by its position or the area
 at fault.
+
+**The tracker.** A `tracker` table makes yw write the project's items to a GitHub board (see
+[Publishing to the tracker](#publishing-to-the-tracker)). In the TOML `yw admin settings apply` reads:
+
+```toml
+[lists]
+modules = ["billing", "search"]
+
+[tracker]
+kind = "github"
+board = { owner = "acme", number = 1, owner_type = "organization" }
+repos = ["acme/widgets"]          # each a repository the settings list, by its GitHub remote
+default_repo = "acme/widgets"     # where an item of no tracked repository gets its issue
+reader = "alice"                  # the member whose token reads the board
+publish = { when = "claimed_or_severity", min_severity = "S3" }
+columns = { published = "Todo", claimed = "In progress", in_review = "Code review", ready_for_qa = "Ready for QA" }
+fields = { severity = "Severity", module = "Module" }
+close = { on = "completion" }     # or "evidence": an issue closes once its item has evidence
+```
+
+`kind` is `github`. `when` is `claimed_or_severity` (the default) or `always`. A column is never `Done`: GitHub moves a
+closed issue there itself. A column or field left out is not written.
+
+Before a changed `tracker` table is saved, yw reads the board with the admin's own token and checks that it offers
+every column and field the table names, and, for a field with options, every severity (`S1` to `S4`) and every name of
+`lists` it carries. A name matches an option that reads the same in any case, or else the one option that starts
+with it (`code` matches `Code review`). Applying the same table again reads no board. Refusals, each with nothing
+saved:
+
+| Code | Status | When |
+|---|---|---|
+| `tracker_token_missing` | `409` | The admin, or the `reader`, has no usable GitHub token (details: `member`). |
+| `invalid_settings` | `422` | The `reader` is no member of the project (details: `member`). |
+| `unknown_board_option` | `422` | The board lacks a column, a field or a field's option (details: `kind` — `column`, `field` or `value` —, `name`, `options` the board offers, and `field` for a value). |
+| `tracker_unavailable` | `503` | GitHub could not be asked, or the server has no connection to it. |
 
 ### Admin routes
 

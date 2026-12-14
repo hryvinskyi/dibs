@@ -1,11 +1,14 @@
 //! Stand-ins for the outside tracker's writes and boards. The tracker knows the tokens the test
 //! names, numbers each repository's issues from 1 in the order it opens them, keeps what it was
 //! asked to write, records every call, and answers the next calls as the test scripts; it can
-//! lose its answer after it opened an issue, as a timed-out request does. It keeps no clock, so
-//! an issue of any age is found by its marker.
+//! lose its answer after it opened an issue, as a timed-out request does, and it can hold the
+//! next opening of an issue until the test lets it go, so a test can act while a call is under
+//! way. It keeps no clock, so an issue of any age is found by its marker.
 
 use std::collections::VecDeque;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use async_lock::Semaphore;
 
 use async_trait::async_trait;
 use time::{Duration, OffsetDateTime};
@@ -112,6 +115,26 @@ struct TrackerState {
     script: VecDeque<Scripted>,
     issues: Vec<FakeIssue>,
     calls: Vec<TrackerCall>,
+    gate: Option<Gate>,
+}
+
+/// An opening of an issue held until the test lets it go.
+#[derive(Debug, Clone)]
+pub struct Gate {
+    arrived: Arc<Semaphore>,
+    released: Arc<Semaphore>,
+}
+
+impl Gate {
+    /// Waits until the held call has reached the stand-in.
+    pub async fn arrived(&self) {
+        self.arrived.acquire().await.forget();
+    }
+
+    /// Lets the held call go on.
+    pub fn release(&self) {
+        self.released.add_permits(1);
+    }
 }
 
 /// The stand-in for the tracker's writes.
@@ -131,6 +154,16 @@ impl FakeTracker {
     /// Answers the next call that writes or reads as `answer`; answers queue in the order given.
     pub fn answer_next(&self, answer: Scripted) {
         self.lock().script.push_back(answer);
+    }
+
+    /// Holds the next call that opens an issue until the gate answered is released.
+    pub fn hold_next_create(&self) -> Gate {
+        let gate = Gate {
+            arrived: Arc::new(Semaphore::new(0)),
+            released: Arc::new(Semaphore::new(0)),
+        };
+        self.lock().gate = Some(gate.clone());
+        gate
     }
 
     /// Every call made, in order.
@@ -206,6 +239,11 @@ impl Tracker for FakeTracker {
         issue: &NewIssue,
         deadline: Duration,
     ) -> Result<IssueNumber, TrackerError> {
+        let gate = self.lock().gate.take();
+        if let Some(gate) = gate {
+            gate.arrived.add_permits(1);
+            gate.released.acquire().await.forget();
+        }
         let call = TrackerCall::CreateIssue {
             token: token.expose().to_owned(),
             issue: issue.clone(),

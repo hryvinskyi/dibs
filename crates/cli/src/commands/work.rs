@@ -119,6 +119,7 @@ pub async fn items(args: ItemsArgs, ctx: &Context) -> Result<(), Failure> {
                 .collect::<Vec<_>>()
                 .join(",")
         }),
+        published: (args.published || args.unpublished).then_some(args.published),
         holder: if args.mine {
             Some(connection.me.member.handle.clone())
         } else {

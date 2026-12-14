@@ -35,6 +35,7 @@ use crate::fields::{
 };
 use crate::http::AppState;
 use crate::views::items::PullRequestView;
+use crate::views::tracker::IssueView;
 use crate::views::{ClaimView, ItemNameView, reply};
 
 /// The body of `POST /v1/items/{id}/claim`.
@@ -136,6 +137,10 @@ struct ClaimAnswer {
     pending: Vec<PendingNoteView>,
     /// Up to five done or dropped items similar to the one claimed, most similar first.
     similar_closed: Vec<SimilarClosedView>,
+    /// The issue the claim published the item in, or `pending` while its opening is under way;
+    /// left out when the claim publishes nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issue: Option<IssueView>,
 }
 
 /// A closed item similar to the claimed one.
@@ -197,13 +202,21 @@ impl PendingNoteView {
 /// `similar_closed` names up to five done or dropped items similar to the one claimed, with their
 /// pull requests: earlier work to read before starting.
 ///
+/// In a project that writes to a tracker, a claim of an item its rule publishes at a claim opens
+/// the item's issue first, under the caller's own GitHub token: `issue` names it
+/// (`{ref, number}`) and `item.ref` is that issue; `issue` is `pending` while another request
+/// opens it. A claim refused after the issue was opened answers its refusal with `details.issue`.
+///
 /// # Errors
 /// `held`, `stale`, `area_held` or `wide_overlap` (`409`, naming the member in the way; an area
 /// another claim waits for is `area_held` with `waiting`); `kind_fixed` (`409`);
 /// `wide_and_held`, `invalid_wide`, `item_closed`, `unknown_area`, `invalid_area`,
 /// `ambiguous_area`, `unlisted_repository` (naming the repository of `branches` as given),
 /// `not_found`, `forbidden` for an integration; `invalid_request` for a malformed body, a
-/// malformed branch or two names of one repository with two branches (naming `branches`).
+/// malformed branch or two names of one repository with two branches (naming `branches`);
+/// `tracker_token_missing` (`409`) when the item is published and the caller has no usable
+/// GitHub token, or GitHub refused it; `tracker_unavailable` (`503`) when the caller's token is
+/// paused (`details.until`) or the issue could not be opened.
 pub async fn claim(
     State(state): State<AppState>,
     Authed(actor): Authed,
@@ -251,6 +264,7 @@ pub async fn claim(
             .into_iter()
             .map(SimilarClosedView::of)
             .collect(),
+        issue: made.issue.as_ref().map(IssueView::of),
     };
     Ok(reply(StatusCode::OK, &answer))
 }

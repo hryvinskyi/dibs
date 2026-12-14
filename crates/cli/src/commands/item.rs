@@ -4,8 +4,8 @@
 use std::fmt::Write as _;
 
 use yw_client::api::{
-    EditRequest, HoldRecorded, HoldRequest, HoldUntil, ItemContext, ItemDetail, LinkRequest,
-    MoveRequest, NoteRequest, PageRequest, ReasonRequest, StageRequest,
+    EditRequest, HoldRecorded, HoldRequest, HoldUntil, Issue, ItemContext, ItemDetail, LinkRequest,
+    MoveRequest, NoteRequest, PageRequest, PublishOutcome, Published, ReasonRequest, StageRequest,
 };
 use yw_domain::ids::HoldId;
 
@@ -334,6 +334,36 @@ pub async fn drop(args: ReasonArgs, ctx: &Context) -> Result<(), Failure> {
     ctx.printer
         .show(&dropped, || format!("Dropped #{}.", dropped.item));
     Ok(())
+}
+
+/// Publishes an item in the project's tracker: opens its issue under the caller's token.
+///
+/// # Errors
+/// The [`Failure`] of the call.
+pub async fn publish(args: KeyArgs, ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let item = connection.resolve(&args.key).await?;
+    let published = connection
+        .client
+        .publish(item)
+        .await
+        .map_err(|error| connection.failed(error))?;
+    ctx.printer.show(&published, || published_text(&published));
+    Ok(())
+}
+
+/// What publishing an item did, as a sentence.
+fn published_text(published: &Published) -> String {
+    let id = published.item.id;
+    match (&published.issue, published.outcome) {
+        (Issue::Opened { reference, .. }, PublishOutcome::Opened) => {
+            format!("Published #{id} as {reference}.")
+        }
+        (Issue::Opened { reference, .. }, _) => format!("#{id} already has its issue {reference}."),
+        (Issue::Pending(_), _) => {
+            format!("The issue of #{id} is being opened; it follows in a moment.")
+        }
+    }
 }
 
 /// Links an item to another.

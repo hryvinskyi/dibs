@@ -12,8 +12,8 @@ use yw_app::records::{GivenEvidence, QueueFilter, QueuePosition, QueuedItem, Sou
 use yw_domain::event::Event;
 use yw_domain::ids::{EventId, HoldId, ItemId, MemberId, NoteId, ProjectId};
 use yw_domain::item::{
-    Evidence, EvidenceDigest, Hold, HoldText, ItemState, Link, LinkKind, Note, NoteText, Priority,
-    Rank, Stage,
+    Evidence, EvidenceDigest, ExternalRef, Hold, HoldText, ItemState, Link, LinkKind, Note,
+    NoteText, Priority, Rank, Stage,
 };
 
 use crate::SqliteTx;
@@ -489,6 +489,22 @@ impl ItemAggregateRows for SqliteTx {
                 .bind(int(project.get())?)
                 .bind(int(id.get())?)
                 .bind(key.as_str().to_owned()),
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn set_item_ref(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+        reference: &ExternalRef,
+    ) -> StoreResult<()> {
+        self.run(
+            sqlx::query("UPDATE items SET external_ref = ?3 WHERE project_id = ?1 AND id = ?2")
+                .bind(int(project.get())?)
+                .bind(int(id.get())?)
+                .bind(reference.to_string()),
         )
         .await?;
         Ok(())

@@ -15,7 +15,7 @@ use yw_app::records::SourceKey;
 use yw_app::use_cases::{
     AddNoteInput, DependencyChange, DropItemInput, EditItemInput, EditedItem, GiveEvidenceInput,
     HoldAsk, HoldItemInput, HoldMade, LiftHoldInput, LinkItemsInput, MoveItemInput, MoveTo,
-    SetStageInput,
+    PublishOutcome, SetStageInput,
 };
 use yw_domain::ids::{HoldId, ItemId, NoteId};
 use yw_domain::item::{
@@ -31,6 +31,7 @@ use crate::fields::{hold_in_path, item_in_body, item_in_path, parse, parse_requi
 use crate::http::AppState;
 use crate::routes::pages::{asked, fitted};
 use crate::views::items::{HistoryPageView, HoldView, LIST_ANSWER_LIMIT, LinkView};
+use crate::views::tracker::IssueView;
 use crate::views::{ItemView, reply};
 
 /// A field a body may set to `null`: absent is `None`, `null` is `Some(None)`.
@@ -555,6 +556,46 @@ pub async fn drop(
     };
     let dropped = state.app.drop_item.execute(&actor, input).await?;
     Ok(reply(StatusCode::OK, &DroppedAnswer { item: dropped.item }))
+}
+
+#[derive(Serialize)]
+struct PublishedAnswer {
+    item: ItemView,
+    issue: IssueView,
+    /// `opened` when this request opened the issue, `existing` when the item had it, `pending`
+    /// while another request opens it.
+    outcome: &'static str,
+}
+
+/// Publishes the item in the project's tracker, whatever the project's rule for publishing says:
+/// its issue is opened under the caller's own GitHub token before the answer. `200` with `issue`
+/// (`{ref, number}`) and `outcome: "opened"`, or `outcome: "existing"` for an item that has its
+/// issue; `202` with `issue: "pending"` while another request opens it. The request takes no body.
+///
+/// # Errors
+/// `forbidden` for an integration; `not_found`; `not_publishable` (`409`) when the project writes
+/// to no tracker, the item is done or dropped, or its reference names an issue elsewhere;
+/// `tracker_token_missing` (`409`) when the caller has no usable GitHub token, or GitHub refused
+/// it; `tracker_unavailable` (`503`) while the caller's token is paused (`details.until`), when the
+/// issue could not be opened, or when the server is not connected to GitHub.
+pub async fn publish(
+    State(state): State<AppState>,
+    Authed(actor): Authed,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<Response, ApiError> {
+    let item = path_item(path)?;
+    let published = state.app.publish_item.execute(&actor, item).await?;
+    let (status, outcome) = match published.outcome {
+        PublishOutcome::Opened => (StatusCode::OK, "opened"),
+        PublishOutcome::Existing => (StatusCode::OK, "existing"),
+        PublishOutcome::Pending => (StatusCode::ACCEPTED, "pending"),
+    };
+    let answer = PublishedAnswer {
+        item: ItemView::of(published.item),
+        issue: IssueView::of(&published.issue),
+        outcome,
+    };
+    Ok(reply(status, &answer))
 }
 
 /// The body of `POST /v1/items/{id}/evidence`.

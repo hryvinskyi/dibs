@@ -56,6 +56,7 @@ mod open_ui_session;
 mod operate_project;
 mod post_message;
 mod prune;
+mod publish_item;
 mod radar;
 mod read_stats;
 mod read_thread;
@@ -90,6 +91,7 @@ mod writing;
 #[cfg(test)]
 pub(crate) mod testing;
 
+pub use crate::publishing::IssueState;
 pub use ack::{AckMessage, Acknowledged};
 pub use add_dependency::{AddDependency, DependencyChange, DependencyInput};
 pub use add_note::{AddNote, AddNoteInput, NoteMade};
@@ -158,6 +160,7 @@ pub use open_ui_session::{OpenUiSession, OpenedUiSession, UI_SESSION_LIFETIME};
 pub use operate_project::OperateProject;
 pub use post_message::{PostMessage, PostMessageInput, PostedMessage};
 pub use prune::{NOTIFICATIONS_KEPT, Prune, PruneReport};
+pub use publish_item::{PublishItem, PublishOutcome, PublishedItem};
 pub use radar::{
     FootprintInput, FootprintRecorded, FromCheckout, NamedOverlap, OnBranch, RecordFootprint,
 };
@@ -247,6 +250,8 @@ pub struct UseCases {
     pub link_items: LinkItems,
     /// See [`DropItem`].
     pub drop_item: DropItem,
+    /// See [`PublishItem`].
+    pub publish_item: PublishItem,
     /// See [`SetStage`].
     pub set_stage: SetStage,
     /// See [`ApplyFact`].
@@ -434,6 +439,7 @@ impl UseCases {
             add_note: AddNote::new(deps),
             link_items: LinkItems::new(deps),
             drop_item: DropItem::new(deps),
+            publish_item: PublishItem::new(deps),
             set_stage: SetStage::new(deps),
             apply_fact: ApplyFact::new(deps),
             ready: Ready::new(deps),

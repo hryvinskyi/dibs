@@ -49,7 +49,7 @@ use crate::api::{ConfirmAnswer, ConfirmChannel, NotifyChannels, SetChannel, SetC
 use crate::api::{
     Dropped, EditRequest, Edited, EvidenceGiven, EvidenceRequest, Finished, History, HoldRecorded,
     HoldRequest, ItemsPage, ItemsQuery, Lifted, LinkRequest, Linked, MoveRequest, Moved,
-    NoteRequest, Noted, PageRequest, ReasonRequest, StageRequest, Staged,
+    NoteRequest, Noted, PageRequest, Published, ReasonRequest, StageRequest, Staged,
 };
 use crate::api::{
     Escalated, EscalationRequest, FeedbackGiven, FeedbackRequest, ForceReleaseSlotRequest,
@@ -586,6 +586,15 @@ impl Client {
                 .json(reason),
         )
         .await
+    }
+
+    /// `POST /v1/items/{id}/publish`: opens the item's issue in the project's tracker.
+    ///
+    /// # Errors
+    /// [`ClientError`].
+    pub async fn publish(&self, id: ItemId) -> Result<Published, ClientError> {
+        self.send(self.request(Method::POST, &format!("/v1/items/{id}/publish")))
+            .await
     }
 
     /// `POST /v1/items/{id}/links`: links the item to another.

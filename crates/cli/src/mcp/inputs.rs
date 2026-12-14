@@ -106,6 +106,9 @@ pub struct ItemsInput {
     pub mine: Option<bool>,
     /// Only the items this member holds, by handle.
     pub holder: Option<String>,
+    /// true: only the items whose issue is published in the project's tracker; false: only the
+    /// others.
+    pub published: Option<bool>,
     /// How many items the page holds, 1 to 100; 20 unless given.
     pub limit: Option<usize>,
     /// The `next` cursor the page before answered; leave it out for the first page.
@@ -145,6 +148,7 @@ impl ItemsInput {
             status: self.status.map(Into::into),
             stage,
             holder,
+            published: self.published,
             page: PageRequest {
                 limit: self.limit,
                 cursor: self.cursor,
@@ -466,7 +470,7 @@ impl ReviewInput {
     }
 }
 
-/// `yw_release` and `yw_item`.
+/// `yw_release`, `yw_item` and `yw_publish`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KeyInput {

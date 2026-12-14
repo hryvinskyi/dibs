@@ -4,6 +4,7 @@
 
 mod action;
 mod allowance;
+mod board;
 mod kinds;
 mod projection;
 mod publish;
@@ -14,6 +15,10 @@ pub use action::{
     CreateIssue, MEMBER_REMOVED, NewAction,
 };
 pub use allowance::TokenAllowance;
+pub use board::{
+    BoardMismatch, OfferedField, OptionMatch, STATUS_FIELD, board_mismatch, match_field,
+    match_option,
+};
 pub use kinds::{
     Arrival, CloseRules, CommentRules, CreateIssueRules, KindRules, Needs, SetFieldsRules, blockers,
 };
@@ -22,13 +27,15 @@ pub use publish::{Publication, PublishCase, PublishDecision, decide_publish};
 pub(crate) use values::is_github_account;
 pub use values::{
     BoardFieldName, CloseReason, ColumnName, CommentBody, CommentMarker, IssueBody, IssueNumber,
-    TrackerRepo, TrackerValueError, issue_marker,
+    TrackerRepo, TrackerValueError, issue_marker, issue_number,
 };
 
 #[cfg(test)]
 mod action_tests;
 #[cfg(test)]
 mod allowance_tests;
+#[cfg(test)]
+mod board_tests;
 #[cfg(test)]
 mod kinds_tests;
 #[cfg(test)]

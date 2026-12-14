@@ -94,6 +94,8 @@ pub enum Command {
     Stage(StageArgs),
     /// Drop an open work item nobody will do, for a reason.
     Drop(ReasonArgs),
+    /// Publish a work item in the project's tracker: open its issue now, under your own token.
+    Publish(KeyArgs),
     /// Link a work item to another: same, follow_up, sibling, twin, found_at or differs.
     Link(LinkArgs),
     /// Show a work item's history, newest first, a page at a time.
@@ -301,6 +303,12 @@ pub struct ItemsArgs {
     /// `ready_for_qa`, `closed`.
     #[arg(long, value_parser = Stage::parse, value_delimiter = ',')]
     pub stage: Vec<Stage>,
+    /// Only the items whose issue is published in the project's tracker.
+    #[arg(long, conflicts_with = "unpublished")]
+    pub published: bool,
+    /// Only the items not published in the project's tracker.
+    #[arg(long)]
+    pub unpublished: bool,
     /// The page.
     #[command(flatten)]
     pub page: PageArgs,

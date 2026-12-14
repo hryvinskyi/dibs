@@ -45,6 +45,8 @@ async fn a_write_wakes_the_indexer_long_before_its_schedule_and_it_stops_when_to
         link_inbox: notify.link_inbox,
         public_url: notify.public_url,
         tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
+        tracker: None,
+        board_catalog: None,
     };
     let app = UseCases::new(&deps);
     let created = app

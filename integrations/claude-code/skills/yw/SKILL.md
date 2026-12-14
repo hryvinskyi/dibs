@@ -73,6 +73,12 @@ a list is cut short, its `…_left_out` count says so; `yw history <item>` shows
 - A claim's answer lists, in `similar_closed`, done or dropped items like the one you claimed, with their pull
   requests. Read them before you start: the work may have been done, or tried, before.
 - Claiming again renews your claim; it does not take a second one.
+- In a project that writes its items to GitHub, claiming an item that has no issue yet opens it first, under your own
+  GitHub token: the claim's answer names it in `issue`. Without a usable token the claim is refused with
+  `tracker_token_missing`; store one with `yw tracker token set` and claim again. While GitHub cannot be reached the
+  claim is refused with `tracker_unavailable`, and nothing is claimed: try again later. To publish an item without
+  claiming it, so others see it on the board, run `yw_publish` (or `yw publish <item>`): it answers the issue, or
+  `pending` while another request opens it.
 - Name the branch your work will be on when you claim: `yw_claim` with `branch`, or
   `yw claim <item> --branch <branch>`. Write it as `<repo>:<branch>` for another repository than your checkout's
   (`web:bob/42-refund-rounding`, the repository by its id or its remote's path); repeat `--branch` for each repository

@@ -15,8 +15,8 @@ use yw_client::api::{
 use yw_client::api::{
     Dropped, Edited, EvidenceRequest, Finished, History, HoldRecorded, HoldRequest, HoldUntil,
     ItemDetail, ItemsPage, Lifted, LinkRequest, Linked, MoveRequest, Moved, NoteRequest, Noted,
-    PageRequest, ReasonRequest, SearchFound, SearchRequest, SimilarAnswerRequest, StageRequest,
-    Staged,
+    PageRequest, Published, ReasonRequest, SearchFound, SearchRequest, SimilarAnswerRequest,
+    StageRequest, Staged,
 };
 use yw_client::api::{
     Escalated, EscalationRequest, FeedbackGiven, HoldMode, NotifyChannels, ReleaseSlotRequest,
@@ -351,6 +351,15 @@ impl Link {
         let item = self.resolve(&input.key.key("key")?).await?;
         self.call(self.connection.client.drop_item(item, &reason))
             .await
+    }
+
+    /// Publishes an item in the project's tracker.
+    ///
+    /// # Errors
+    /// A [`Failure`] for an invalid input, a refusal, or of the call.
+    pub async fn publish(&self, input: KeyInput) -> Result<Published, Failure> {
+        let item = self.resolve(&input.key.key("key")?).await?;
+        self.call(self.connection.client.publish(item)).await
     }
 
     /// Links an item to another.

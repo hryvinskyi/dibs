@@ -11,7 +11,7 @@ use yw_domain::grant::{AskRefused, GrantRefused, RevokeRefused};
 use yw_domain::handle::Handle;
 use yw_domain::ids::{EventId, GrantId, ItemId, MessageId, SessionId, ThreadId};
 use yw_domain::import::BatchRefused;
-use yw_domain::item::{CreateRefused, ItemError, ItemStatus};
+use yw_domain::item::{CreateRefused, ExternalRef, ItemError, ItemStatus};
 use yw_domain::member::ExternalLogin;
 use yw_domain::message::{AckRefused, ImportanceLimited, RecipientsError};
 use yw_domain::notify::{AddressError, ConfirmRefused};
@@ -19,6 +19,7 @@ use yw_domain::repo::RepoId;
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::{AreaLookupError, SettingsError};
 use yw_domain::slot::{BeatRefused, SlotRefused};
+use yw_domain::tracker::BoardMismatch;
 use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
 
@@ -133,6 +134,131 @@ impl TrackerTokenRefused {
             Self::LoginTaken { .. } => "token_login_taken",
             Self::LoginMismatch { .. } => "token_login_mismatch",
         }
+    }
+}
+
+/// Why an item was not published in the outside tracker, or tracker settings were not applied.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub enum TrackerRefused {
+    /// The member whose token the write needs has no token yw can use.
+    #[error(
+        "this project writes to GitHub under each member's own token, and yw has no token of yours it can use, so nothing changed; store one with yw tracker token set"
+    )]
+    NoToken {
+        /// The member.
+        member: Handle,
+    },
+    /// GitHub refused the member's token as yw used it.
+    #[error(
+        "GitHub refused your token, so nothing changed; make a new one, or sign in again with gh auth login, and store it with yw tracker token set"
+    )]
+    TokenRefusedNow {
+        /// The member.
+        member: Handle,
+    },
+    /// The member the settings name to read the board has no token yw can use.
+    #[error(
+        "the reader {member} has no GitHub token yw can use, so the settings were not saved; {member} stores one with yw tracker token set, or the settings name another reader"
+    )]
+    ReaderWithoutToken {
+        /// The reader.
+        member: Handle,
+    },
+    /// The member the settings name to read the board is not a member of the project.
+    #[error(
+        "the reader {member} is not a member of this project, so the settings were not saved; name a member as the reader"
+    )]
+    ReaderUnknown {
+        /// The handle the settings name.
+        member: Handle,
+    },
+    /// GitHub asked yw to slow down for the member's token.
+    #[error(
+        "GitHub asked yw to slow down for your token, so nothing changed; try again after {}",
+        utc_time(*until)
+    )]
+    Paused {
+        /// When yw uses the token again.
+        until: time::OffsetDateTime,
+    },
+    /// The item's issue could not be opened.
+    #[error(
+        "yw could not open the item's issue on GitHub, so nothing changed; try again in a minute"
+    )]
+    CallFailed,
+    /// This server has no connection that writes to the tracker or reads its boards.
+    #[error(
+        "this server cannot write to GitHub or read its boards, so a project's tracker cannot be turned on; its operator connects it to GitHub first"
+    )]
+    NoConnection,
+    /// The board could not be read.
+    #[error(
+        "yw could not read the GitHub board, so the settings were not saved; try again in a minute"
+    )]
+    BoardUnreachable,
+    /// The settings name a column, a field or a value the board does not offer.
+    #[error("{}", mismatch_sentence(.0))]
+    UnknownOption(BoardMismatch),
+    /// The project writes to no tracker.
+    #[error("this project writes its items to no tracker, so the item cannot be published")]
+    NoTracker,
+    /// The item is closed.
+    #[error("this work item is closed, so it is not published")]
+    ItemClosed,
+    /// The item's reference names something yw does not write to.
+    #[error(
+        "this item's reference {reference} names no issue of a repository the tracker settings list, so yw does not publish it"
+    )]
+    Untracked {
+        /// The reference.
+        reference: ExternalRef,
+    },
+}
+
+impl TrackerRefused {
+    /// The cause in a stable `snake_case` form.
+    pub const fn code(&self) -> &'static str {
+        match self {
+            Self::NoToken { .. }
+            | Self::TokenRefusedNow { .. }
+            | Self::ReaderWithoutToken { .. } => "tracker_token_missing",
+            Self::Paused { .. }
+            | Self::CallFailed
+            | Self::NoConnection
+            | Self::BoardUnreachable => "tracker_unavailable",
+            Self::UnknownOption(_) => "unknown_board_option",
+            Self::ReaderUnknown { .. } => "invalid_settings",
+            Self::NoTracker | Self::ItemClosed | Self::Untracked { .. } => "not_publishable",
+        }
+    }
+}
+
+/// The sentence of a name the board does not offer, with what it offers.
+fn mismatch_sentence(mismatch: &BoardMismatch) -> String {
+    let listed = |offered: &[String]| {
+        if offered.is_empty() {
+            "none".to_owned()
+        } else {
+            offered.join(", ")
+        }
+    };
+    match mismatch {
+        BoardMismatch::Column { column, offered } => format!(
+            "the board has no column '{column}', so the settings were not saved; its columns are {}",
+            listed(offered)
+        ),
+        BoardMismatch::Field { field, offered } => format!(
+            "the board has no field '{field}', so the settings were not saved; its fields are {}",
+            listed(offered)
+        ),
+        BoardMismatch::Value {
+            field,
+            value,
+            offered,
+        } => format!(
+            "the board's field '{field}' has no option for '{value}', so the settings were not saved; its options are {}",
+            listed(offered)
+        ),
     }
 }
 
@@ -333,6 +459,17 @@ pub enum AppError {
     /// A member's token for the outside tracker was refused, or the server keeps none.
     #[error(transparent)]
     TrackerToken(#[from] TrackerTokenRefused),
+    /// The item was not published in the tracker, or the tracker settings were not applied.
+    #[error(transparent)]
+    Tracker(#[from] TrackerRefused),
+    /// The item's issue was opened and stored, and then the request was refused for `refusal`.
+    #[error("{refusal}; the item's issue {issue} was opened all the same")]
+    PublishedThenRefused {
+        /// The issue.
+        issue: ExternalRef,
+        /// Why the request was refused.
+        refusal: Box<AppError>,
+    },
     /// A token could not be encrypted for the store.
     #[error("the service could not complete the request; try again")]
     TokenSeal(#[source] SealError),
@@ -469,6 +606,8 @@ impl AppError {
             Self::NothingToConfirm => "nothing_to_confirm",
             Self::CodeTooSoon { .. } => "code_too_soon",
             Self::TrackerToken(refused) => refused.code(),
+            Self::Tracker(refused) => refused.code(),
+            Self::PublishedThenRefused { refusal, .. } => refusal.code(),
             Self::StoredSettings(_) | Self::TokenSeal(_) | Self::Store(_) => "internal",
         }
     }

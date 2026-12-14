@@ -444,6 +444,14 @@ pub trait ItemAggregateRows: Send {
         id: ItemId,
         key: &SourceKey,
     ) -> StoreResult<()>;
+    /// Gives an item its reference in an outside tracker in place of the one it had;
+    /// [`StoreError::Duplicate`] when another item of the project has it.
+    async fn set_item_ref(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+        reference: &ExternalRef,
+    ) -> StoreResult<()>;
     /// Keeps evidence given on an item; [`StoreError::Duplicate`] when the item already holds
     /// evidence of that digest.
     async fn insert_evidence(

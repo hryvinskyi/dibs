@@ -1431,6 +1431,24 @@ impl ItemAggregateRows for MemoryTx {
         Ok(())
     }
 
+    async fn set_item_ref(
+        &mut self,
+        project: ProjectId,
+        id: ItemId,
+        reference: &ExternalRef,
+    ) -> StoreResult<()> {
+        let taken = self.work.items.iter().any(|((p, other), item)| {
+            *p == project && *other != id && item.external_ref.as_ref() == Some(reference)
+        });
+        if taken {
+            return Err(StoreError::Duplicate);
+        }
+        if let Some(item) = self.work.items.get_mut(&(project, id)) {
+            item.external_ref = Some(reference.clone());
+        }
+        Ok(())
+    }
+
     async fn insert_evidence(
         &mut self,
         project: ProjectId,

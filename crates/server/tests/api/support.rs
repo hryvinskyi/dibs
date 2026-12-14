@@ -254,22 +254,21 @@ impl World {
         .await
     }
 
+    /// A world whose server keeps members' tracker tokens as `tracker` says and has no connection
+    /// to the tracker itself, as a server built before it can write to one.
+    pub async fn unconnected(tracker: TrackerTokens) -> Self {
+        let mut world = Self::with_tracker(tracker.clone()).await;
+        let (app, credentials, router) = world.wiring(&tracker, false).wire();
+        world.app = app;
+        world.credentials = credentials;
+        world.router = router;
+        world
+    }
+
     /// The same database, clock and ids, wired again with the tracker tokens `tracker` says: a
     /// server restarted with another key, say.
     pub fn rewired(&self, tracker: TrackerTokens) -> Self {
-        let (app, credentials, router) = Wiring {
-            fakes: &self.fakes,
-            store: &self.store,
-            notifier: &self.notifier,
-            shutdown: &self.shutdown,
-            options: HttpOptions::default(),
-            stream: StreamOptions::default(),
-            notify: None,
-            tokens: self.fakes.tokens.clone(),
-            meaning: self.meaning.clone(),
-            tracker: &tracker,
-        }
-        .wire();
+        let (app, credentials, router) = self.wiring(&tracker, true).wire();
         Self {
             fakes: self.fakes.clone(),
             store: self.store.clone(),
@@ -280,6 +279,24 @@ impl World {
             credentials,
             notifier: self.notifier.clone(),
             _dir: self._dir.clone(),
+        }
+    }
+
+    /// The wiring of this world's database, clock and ids with the tracker tokens `tracker` says,
+    /// connected to the stand-in for the tracker or to none.
+    fn wiring<'a>(&'a self, tracker: &'a TrackerTokens, connected: bool) -> Wiring<'a> {
+        Wiring {
+            fakes: &self.fakes,
+            store: &self.store,
+            notifier: &self.notifier,
+            shutdown: &self.shutdown,
+            options: HttpOptions::default(),
+            stream: StreamOptions::default(),
+            notify: None,
+            tokens: self.fakes.tokens.clone(),
+            meaning: self.meaning.clone(),
+            tracker,
+            connected,
         }
     }
 
@@ -354,6 +371,7 @@ impl World {
             tokens,
             meaning: meaning.clone(),
             tracker: &tracker,
+            connected: true,
         }
         .wire();
         Self {
@@ -562,11 +580,13 @@ struct Wiring<'a> {
     tokens: Arc<dyn TokenGenerator>,
     meaning: Meaning,
     tracker: &'a TrackerTokens,
+    connected: bool,
 }
 
 impl Wiring<'_> {
     /// The use cases, the tracker tokens they read and the router over the store, the fakes
-    /// behind the clock, ids and secrets.
+    /// behind the clock, ids, secrets and the tracker (none when the world is not connected to
+    /// one).
     fn wire(self) -> (Arc<UseCases>, Arc<dyn TrackerCredentials>, Router) {
         let options = HttpOptions {
             clock: self.fakes.clock.clone(),
@@ -588,6 +608,15 @@ impl Wiring<'_> {
             tokens: self.tokens,
             tracker_tokens: self.tracker.clone(),
             ..self.fakes.dependencies()
+        };
+        let deps = if self.connected {
+            deps
+        } else {
+            Dependencies {
+                tracker: None,
+                board_catalog: None,
+                ..deps
+            }
         };
         let credentials = deps.credentials();
         let app = Arc::new(UseCases::new(&deps));

@@ -7,18 +7,23 @@ use yw_domain::event::{EventKind, ItemCreated};
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::ids::ItemId;
 use yw_domain::item::{
-    ChangeReason, ExternalRef, ItemStatus, LinkKind, Listed, NameList, Priority, Severity,
-    SimilarAnswer, Stage, Summary, Title, decide_create_item,
+    ChangeReason, ExternalRef, ItemRepository, ItemStatus, LinkKind, Listed, NameList, Priority,
+    Severity, SimilarAnswer, Stage, Summary, Title, decide_create_item,
 };
+use yw_domain::member::ExternalLogin;
 use yw_domain::ref_scheme::RefSchemeRegistry;
-use yw_domain::settings::ItemLists;
+use yw_domain::settings::{ItemLists, ProjectSettings};
+use yw_domain::tracker::{Publication, PublishCase, PublishDecision, decide_publish};
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, Missing};
 use crate::named::{NamedItem, Names};
+use crate::outbox;
 use crate::ports::{Clock, EventNotifier, IdGen, ItemScope, ItemSimilarity, SimilarTo, Store};
+use crate::publishing::{Held, IssueState, OnTokenRefused, Plan, Publisher};
 use crate::records::{ItemRecord, SourceKey};
+use crate::tracker_token::TrackerToken;
 use crate::use_cases::link_items::record_link;
 use crate::use_cases::open_queue::OpenQueue;
 use crate::work::Work;
@@ -129,6 +134,26 @@ pub struct CreatedItem {
     pub item: NamedItem,
     /// What the creation did.
     pub outcome: CreateOutcome,
+    /// The new item's issue, when the creation published it or filed its opening; `None` when
+    /// the creation does not publish it, and for an item answered as it is.
+    pub issue: Option<IssueState>,
+}
+
+/// A member's token, read before the creation's transaction opens, for an item whose issue is
+/// opened while they wait.
+struct Ready {
+    token: TrackerToken,
+    login: Option<ExternalLogin>,
+}
+
+/// What the creation's transaction did about the new item's issue.
+enum Opening {
+    /// Nothing.
+    Nothing,
+    /// It filed the opening for the worker.
+    Filed,
+    /// It filed the opening as held, for the call that follows.
+    Held(Held),
 }
 
 impl CreatedItem {
@@ -174,6 +199,15 @@ pub struct SimilarCandidate {
 /// record that exists elsewhere already, whose duplicates were that tracker's to find. Nor is the
 /// importer's, nor an admin's that skips the question with a reason, which the creation's event
 /// keeps.
+///
+/// In a project that writes to a tracker, a member's new local work that the project's rule
+/// publishes at once, or that its creator asks to publish, gets its issue while they wait: their
+/// token is read first, and a member with no usable token, or whose token is paused, creates
+/// nothing; the item is created with its opening filed as held, the issue is opened outside any
+/// transaction, and a second transaction stores its reference. When that call fails the item
+/// stays, unpublished, and its opening is left to the worker. Every other creation the rule
+/// publishes — the importer's, an admin's scripted one — files its opening for the worker in the
+/// transaction that creates the item.
 pub struct CreateItem {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -182,6 +216,7 @@ pub struct CreateItem {
     hot_rules: Arc<HotRuleRegistry>,
     ref_schemes: Arc<RefSchemeRegistry>,
     similarity: Arc<dyn ItemSimilarity>,
+    publisher: Publisher,
 }
 
 impl CreateItem {
@@ -195,6 +230,7 @@ impl CreateItem {
             hot_rules: deps.hot_rules.clone(),
             ref_schemes: deps.ref_schemes.clone(),
             similarity: deps.similarity.clone(),
+            publisher: Publisher::new(deps),
         }
     }
 
@@ -206,8 +242,9 @@ impl CreateItem {
     /// [`AppError::UnlistedRepository`] for a repository the project does not list;
     /// [`AppError::Create`] for a person naming an unlisted repository by reference, or a
     /// reference naming another repository than the one asked for; [`AppError::Item`] for a
-    /// listed field naming what the project's list does not hold; [`AppError::Store`] when the
-    /// store fails.
+    /// listed field naming what the project's list does not hold; [`crate::TrackerRefused`] when
+    /// a member's item is published at once and they have no usable token or theirs is paused;
+    /// [`AppError::Store`] when the store fails.
     pub async fn execute(
         &self,
         actor: &Actor,
@@ -267,6 +304,7 @@ impl CreateItem {
         Ok(Some(CreatedItem {
             item,
             outcome: CreateOutcome::Existing,
+            issue: None,
         }))
     }
 
@@ -317,27 +355,60 @@ impl CreateItem {
         Ok(CreatedItem {
             item: Names::load(&mut work).await?.item(record)?,
             outcome: CreateOutcome::Same,
+            issue: None,
         })
     }
 
-    /// Creates the item, linked to each item in `links`, in one transaction; an item a concurrent
-    /// creation made with the same import key or reference is answered instead.
-    async fn create(
+    /// The member's token, read before anything is created, when the new item is a member's local
+    /// work whose issue the project's rule opens at once or its creator asks for.
+    ///
+    /// # Errors
+    /// [`crate::TrackerRefused::NoToken`] when the member has no usable token; the creation's
+    /// refusal of the repository it names; [`AppError::Store`] when the store fails.
+    async fn ready(
         &self,
         actor: &Actor,
-        input: CreateItemInput,
-        links: &[(ItemId, LinkKind)],
-    ) -> Result<CreatedItem, AppError> {
-        let now = self.clock.now();
-        let mut work = Work::begin_for(&*self.store, actor).await?;
-        if let Some(found) = existing(&mut work, &input).await? {
-            let item = Names::load(&mut work).await?.item(found)?;
-            return Ok(CreatedItem {
-                item,
-                outcome: CreateOutcome::Existing,
-            });
+        input: &CreateItemInput,
+    ) -> Result<Option<Ready>, AppError> {
+        if !asks(actor, input) || input.import_key.is_some() || !self.publisher.connected() {
+            return Ok(None);
         }
-        let settings = work.project_settings(&self.hot_rules).await?;
+        let mut read = Work::begin_reading_for(&*self.store, actor).await?;
+        let settings = self.publisher.settings(&mut read).await?;
+        let Some(tracker) = settings.tracker() else {
+            return Ok(None);
+        };
+        let repository = self.repository(actor, &settings, input)?;
+        let case = PublishCase {
+            publication: &Publication::Unpublished,
+            stage: Stage::Open,
+            claiming: false,
+            severity: input.severity,
+            asked: input.publish,
+            repository: &repository,
+        };
+        if !matches!(decide_publish(&case, tracker), PublishDecision::Now(_)) {
+            return Ok(None);
+        }
+        let handle = Names::load(&mut read).await?.handle(actor.member)?;
+        drop(read);
+        let token = self.publisher.token(actor, &handle).await?;
+        let login = self.publisher.login(actor).await?;
+        Ok(Some(Ready { token, login }))
+    }
+
+    /// The repository the new item belongs to, as the settings and its reference say.
+    ///
+    /// # Errors
+    /// [`AppError::UnlistedRepository`] for a repository the project does not list;
+    /// [`AppError::Create`] for a person naming an unlisted repository by reference, or a
+    /// reference naming another repository than the one asked for.
+    fn repository(
+        &self,
+        actor: &Actor,
+        settings: &ProjectSettings,
+        input: &CreateItemInput,
+    ) -> Result<ItemRepository, AppError> {
         let asked = input
             .repo
             .as_deref()
@@ -350,13 +421,37 @@ impl CreateItem {
                     })
             })
             .transpose()?;
-        let repository = decide_create_item(
+        Ok(decide_create_item(
             input.external_ref.as_ref(),
             actor.role,
-            &settings,
+            settings,
             &self.ref_schemes,
         )?
-        .asked(asked)?;
+        .asked(asked)?)
+    }
+
+    /// Creates the item, linked to each item in `links`, in one transaction, then opens its issue
+    /// when the transaction filed its opening as held; an item a concurrent creation made with
+    /// the same import key or reference is answered instead.
+    async fn create(
+        &self,
+        actor: &Actor,
+        input: CreateItemInput,
+        links: &[(ItemId, LinkKind)],
+    ) -> Result<CreatedItem, AppError> {
+        let ready = self.ready(actor, &input).await?;
+        let now = self.clock.now();
+        let mut work = Work::begin_for(&*self.store, actor).await?;
+        if let Some(found) = existing(&mut work, &input).await? {
+            let item = Names::load(&mut work).await?.item(found)?;
+            return Ok(CreatedItem {
+                item,
+                outcome: CreateOutcome::Existing,
+                issue: None,
+            });
+        }
+        let settings = work.project_settings(&self.hot_rules).await?;
+        let repository = self.repository(actor, &settings, &input)?;
         let lists = settings.lists();
         let module = listed(input.module.as_deref(), lists)?;
         let environment = listed(input.environment.as_deref(), lists)?;
@@ -406,12 +501,90 @@ impl CreateItem {
         for (to, kind) in links {
             record_link(&mut work, item.id, *to, *kind, actor.member, now).await?;
         }
-        let item = Names::load(&mut work).await?.item(item)?;
+        let plan = self
+            .publisher
+            .plan(&mut work, actor, &settings, &state, false, input.publish)
+            .await?;
+        let opening = match (plan, ready) {
+            (Plan::Nothing, _) => Opening::Nothing,
+            (Plan::Pending, _) => Opening::Filed,
+            (Plan::Due(due), Some(ready)) => {
+                match self
+                    .publisher
+                    .hold_in(&mut work, due, ready.token, ready.login)
+                    .await?
+                {
+                    Some(held) => Opening::Held(held),
+                    None => Opening::Filed,
+                }
+            }
+            (Plan::Due(due), None) => {
+                let author = actor.role.is_person().then_some(actor.member);
+                outbox::open_later(
+                    &mut *work,
+                    actor.project,
+                    item.id,
+                    due.into_issue(),
+                    author,
+                    now,
+                )
+                .await?;
+                Opening::Filed
+            }
+        };
+        let named = Names::load(&mut work).await?.item(item.clone())?;
         work.commit(&*self.notifier).await?;
+        let (item, issue) = match opening {
+            Opening::Nothing => (named, None),
+            Opening::Filed => (named, Some(IssueState::Pending)),
+            Opening::Held(held) => self.open(actor, &held, item.id, named).await?,
+        };
         Ok(CreatedItem {
             item,
             outcome: CreateOutcome::Created,
+            issue,
         })
+    }
+
+    /// Opens the held issue of the new item `id`, named `named` until then, and answers the item
+    /// as it is after: with its reference when the issue was opened, unpublished and its issue
+    /// pending when the call failed.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    async fn open(
+        &self,
+        actor: &Actor,
+        held: &Held,
+        id: ItemId,
+        named: NamedItem,
+    ) -> Result<(NamedItem, Option<IssueState>), AppError> {
+        let reference = match self.publisher.call(held).await {
+            Ok(reference) => reference,
+            Err(error) => {
+                let refusal = self
+                    .publisher
+                    .record_failed(actor, held, &error, OnTokenRefused::Wait)
+                    .await?;
+                tracing::info!(
+                    code = refusal.code(),
+                    "a new item's issue is left to the worker"
+                );
+                return Ok((named, Some(IssueState::Pending)));
+            }
+        };
+        let mut work = Work::begin_for(&*self.store, actor).await?;
+        self.publisher
+            .record_opened(&mut work, held, &reference)
+            .await?;
+        let record = work
+            .item(actor.project, id)
+            .await?
+            .ok_or(AppError::NotFound(Missing::Item(id)))?;
+        let named = Names::load(&mut work).await?.item(record)?;
+        work.commit(&*self.notifier).await?;
+        self.publisher.mark_used(actor).await;
+        Ok((named, Some(IssueState::Opened(reference))))
     }
 }
 

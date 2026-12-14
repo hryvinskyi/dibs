@@ -66,6 +66,8 @@ impl Served {
             link_inbox: notify.link_inbox,
             public_url: notify.public_url,
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
+            tracker: None,
+            board_catalog: None,
         };
         let created = InitProject::new(&deps)
             .execute(InitProjectInput {

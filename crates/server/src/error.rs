@@ -13,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 
 use yw_app::error::Duplicate;
 use yw_app::named::Refusal;
-use yw_app::{AppError, TrackerTokenRefused};
+use yw_app::{AppError, TrackerRefused, TrackerTokenRefused};
 use yw_domain::claim::{ClaimRefused, ForceReleaseRefused, HolderOnly, TakeoverRefused};
 use yw_domain::delivery::DeliveryRefused;
 use yw_domain::dependency::DependencyRefused;
@@ -27,10 +27,12 @@ use yw_domain::message::{AckRefused, RecipientsError};
 use yw_domain::review::{DropRefused, ReviewRefused};
 use yw_domain::settings::AreaLookupError;
 use yw_domain::slot::{BeatRefused, SlotRefused};
+use yw_domain::tracker::BoardMismatch;
 use yw_domain::wide::WideScopeError;
 use yw_domain::worktree::WorktreeRefused;
 
 use crate::views::items::SimilarItemView;
+use crate::views::tracker::IssueView;
 
 /// A refusal or failure as the client receives it.
 #[derive(Debug, Clone, PartialEq)]
@@ -453,6 +455,8 @@ fn status_of(error: &AppError) -> StatusCode {
             StatusCode::TOO_MANY_REQUESTS
         }
         AppError::TrackerToken(refused) => tracker_token_status(refused),
+        AppError::Tracker(refused) => tracker_status(refused),
+        AppError::PublishedThenRefused { refusal, .. } => status_of(refusal),
         AppError::StoredSettings(_) | AppError::TokenSeal(_) | AppError::Store(_) => {
             StatusCode::INTERNAL_SERVER_ERROR
         }
@@ -474,10 +478,74 @@ const fn tracker_token_status(refused: &TrackerTokenRefused) -> StatusCode {
     }
 }
 
+/// The HTTP status of a refused publication or tracker table: a missing token, a closed issue or
+/// an item yw does not publish conflict with the request; a name the board does not offer, and a
+/// reader who is no member, cannot be processed; a tracker that is paused, unreachable or not
+/// connected makes the service unavailable.
+const fn tracker_status(refused: &TrackerRefused) -> StatusCode {
+    match refused {
+        TrackerRefused::NoToken { .. }
+        | TrackerRefused::TokenRefusedNow { .. }
+        | TrackerRefused::ReaderWithoutToken { .. }
+        | TrackerRefused::NoTracker
+        | TrackerRefused::ItemClosed
+        | TrackerRefused::Untracked { .. } => StatusCode::CONFLICT,
+        TrackerRefused::UnknownOption(_) | TrackerRefused::ReaderUnknown { .. } => {
+            StatusCode::UNPROCESSABLE_ENTITY
+        }
+        TrackerRefused::Paused { .. }
+        | TrackerRefused::CallFailed
+        | TrackerRefused::NoConnection
+        | TrackerRefused::BoardUnreachable => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
+/// What a refused publication or tracker table names that the caller can act on.
+fn tracker_details(refused: &TrackerRefused, details: &mut Details) {
+    match refused {
+        TrackerRefused::NoToken { member }
+        | TrackerRefused::TokenRefusedNow { member }
+        | TrackerRefused::ReaderWithoutToken { member }
+        | TrackerRefused::ReaderUnknown { member } => details.put("member", member),
+        TrackerRefused::Paused { until } => details.time("until", *until),
+        TrackerRefused::UnknownOption(BoardMismatch::Column { column, offered }) => {
+            details.put("kind", "column");
+            details.put("name", column);
+            details.put("options", offered);
+        }
+        TrackerRefused::UnknownOption(BoardMismatch::Field { field, offered }) => {
+            details.put("kind", "field");
+            details.put("name", field);
+            details.put("options", offered);
+        }
+        TrackerRefused::UnknownOption(BoardMismatch::Value {
+            field,
+            value,
+            offered,
+        }) => {
+            details.put("kind", "value");
+            details.put("field", field);
+            details.put("name", value);
+            details.put("options", offered);
+        }
+        TrackerRefused::Untracked { reference } => details.put("ref", reference),
+        TrackerRefused::CallFailed
+        | TrackerRefused::NoConnection
+        | TrackerRefused::BoardUnreachable
+        | TrackerRefused::NoTracker
+        | TrackerRefused::ItemClosed => {}
+    }
+}
+
 /// What a refusal names that the caller can act on.
 fn details_of(error: &AppError) -> Map<String, Value> {
     let mut details = Details::default();
     match error {
+        AppError::PublishedThenRefused { issue, refusal } => {
+            details = Details(details_of(refusal));
+            details.put("issue", IssueView::opened(issue));
+        }
+        AppError::Tracker(refused) => tracker_details(refused, &mut details),
         AppError::SimilarItems { similar } => {
             let similar: Vec<SimilarItemView> =
                 similar.iter().cloned().map(SimilarItemView::of).collect();

@@ -383,6 +383,9 @@ pub struct ItemsQuery {
     /// Only items this member holds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub holder: Option<Handle>,
+    /// Only items whose issue is published in the project's tracker (`true`), or only the others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub published: Option<bool>,
     /// The page.
     #[serde(flatten)]
     pub page: PageRequest,
@@ -508,6 +511,57 @@ pub struct CreatedItem {
     /// What the creation did; absent from a server that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outcome: Option<CreateOutcome>,
+    /// The issue the creation published the item in, or pending; absent when it published none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<Issue>,
+}
+
+/// An item's issue in the project's tracker, as an answer names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Issue {
+    /// The issue.
+    Opened {
+        /// Its reference, which the item carries.
+        #[serde(rename = "ref")]
+        reference: ExternalRef,
+        /// Its number.
+        #[serde(default)]
+        number: Option<u64>,
+    },
+    /// Its opening is under way; the issue follows.
+    Pending(IssuePending),
+}
+
+/// The word an issue under way is answered with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IssuePending {
+    /// `pending`.
+    Pending,
+}
+
+/// What publishing an item did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublishOutcome {
+    /// It opened the item's issue.
+    Opened,
+    /// The item had its issue.
+    Existing,
+    /// Another request opens it; it follows.
+    Pending,
+}
+
+/// `POST /v1/items/{id}/publish`'s answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Published {
+    /// The item as it is now.
+    pub item: Item,
+    /// Its issue.
+    pub issue: Issue,
+    /// What publishing it did.
+    pub outcome: PublishOutcome,
 }
 
 /// An open item similar to a new one, which a creation waits for an answer about, or an item a
@@ -1258,6 +1312,9 @@ pub struct Claimed {
     /// Done or dropped items similar to the claimed one, most similar first.
     #[serde(default)]
     pub similar_closed: Vec<SimilarClosed>,
+    /// The issue the claim published the item in, or pending; absent when it published none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<Issue>,
 }
 
 /// An area a claim waits for, with the debt claim that holds it.

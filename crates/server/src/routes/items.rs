@@ -36,6 +36,7 @@ use crate::http::AppState;
 use crate::routes::pages::{asked, fitted};
 use crate::versions::ClientReads;
 use crate::views::items::{ITEM_ANSWER_LIMIT, ItemAnswer, ItemsPageView, LIST_ANSWER_LIMIT};
+use crate::views::tracker::IssueView;
 use crate::views::{ItemView, reply};
 
 /// The query of `GET /v1/items`.
@@ -47,6 +48,7 @@ pub struct ListQuery {
     severity: Option<String>,
     holder: Option<String>,
     held: Option<String>,
+    published: Option<String>,
     #[serde(rename = "ref")]
     external_ref: Option<String>,
     limit: Option<String>,
@@ -65,6 +67,7 @@ impl ListQuery {
                 &self.module,
                 &self.severity,
                 &self.held,
+                &self.published,
             ]
             .iter()
             .any(|given| given.is_some())
@@ -82,8 +85,10 @@ struct ItemsAnswer {
 /// `{ "items": [...] }`. Otherwise a page of the items in queue order: `limit` items (20 unless
 /// asked, at most 100) after `cursor`, each filter given matching — `stage` (one or several,
 /// comma-separated), `status` (`open`, `claimed`, `done`, `dropped`), `module`, `severity`,
-/// `holder` (a handle; one no member has matches nothing) and `held` (`true` or `false`). A page
-/// never holds more than 16 KiB; one that would holds fewer items and says `shrunk: true`.
+/// `holder` (a handle; one no member has matches nothing), `held` (`true` or `false`) and
+/// `published` (`true` for the items whose reference names an issue of a repository the tracker
+/// settings list, `false` for the others; in a project with no tracker no item is published). A
+/// page never holds more than 16 KiB; one that would holds fewer items and says `shrunk: true`.
 ///
 /// # Errors
 /// `invalid_query` or `invalid_request` for a malformed filter; `unknown_module` for a module
@@ -155,7 +160,11 @@ pub async fn list(
             .as_deref()
             .map(|text| parse("held", text, parse_flag))
             .transpose()?,
-        published: None,
+        published: query
+            .published
+            .as_deref()
+            .map(|text| parse("published", text, parse_flag))
+            .transpose()?,
     };
     let page = asked(
         query.limit.as_deref(),
@@ -246,6 +255,10 @@ struct CreatedAnswer {
     /// `created`, `existing` (its import key or reference named it) or `same` (an open item was
     /// answered the same work).
     outcome: &'static str,
+    /// The issue the creation published the item in, or `pending` when its opening is left to
+    /// the worker; left out when the creation publishes nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    issue: Option<IssueView>,
 }
 
 /// Creates a work item, or answers the one its reference or import key already names: `201` with
@@ -261,12 +274,21 @@ struct CreatedAnswer {
 /// answer is stored as a link of the new item; `same` creates nothing and answers `200` with that
 /// item and `outcome: "same"`.
 ///
+/// In a project that writes to a tracker, a member's new local item that the project's rule
+/// publishes at once, or that asks for `publish: true`, gets its issue under the member's own
+/// GitHub token before the answer: `issue` names it (`{ref, number}`) and `item.ref` is that
+/// issue. When the issue could not be opened the item is created all the same, `issue` is
+/// `pending`, and the issue follows. The importer's and an admin's scripted creations the rule
+/// publishes answer `pending` too: their issues are opened in the background.
+///
 /// # Errors
 /// `invalid_json` for a field the body does not take; `invalid_request` naming a missing or
 /// invalid field, or a skipped check without its reason; `forbidden` for an import key or a
 /// skipped check from a member who is not an admin; `similar_items_need_answers` (`409`) naming
 /// the similar open items unanswered; `unknown_module`, `unknown_environment` or
-/// `unknown_work_type`; the answer for the use case's refusal (`unlisted_repository`,
+/// `unknown_work_type`; `tracker_token_missing` (`409`) when the item is published at once and the
+/// caller has no usable GitHub token; `tracker_unavailable` (`503`) while the caller's token is
+/// paused; the answer for the use case's refusal (`unlisted_repository`,
 /// `repository_differs_from_ref`) or failure.
 pub async fn create(
     State(state): State<AppState>,
@@ -327,6 +349,7 @@ pub async fn create(
     };
     let answer = CreatedAnswer {
         created: created.created(),
+        issue: created.issue.as_ref().map(IssueView::of),
         item: ItemView::of(created.item),
         outcome,
     };

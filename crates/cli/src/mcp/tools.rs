@@ -250,6 +250,14 @@ impl Tools {
     }
 
     #[tool(
+        description = "Publish a work item in the project's tracker now, whatever the project's rule for publishing says: its issue is opened on GitHub under your own token while you wait. It returns the item, its issue ({ref, number}) and outcome: opened, existing (it had its issue) or pending (another request opens it; the issue follows). Refused with tracker_token_missing when you have no usable GitHub token: store one with yw tracker token set."
+    )]
+    async fn yw_publish(&self, Parameters(input): Parameters<KeyInput>) -> CallToolResult {
+        self.perform(|link| async move { link.publish(input).await })
+            .await
+    }
+
+    #[tool(
         description = "Link a work item to another: same (the same work; the newer of the two is dropped, and the answer names it in dropped), follow_up, sibling (related work beside it), twin (the same work in another repository), found_at (found while working on it) or differs (looks alike, is not the same work). It returns the link, and existing: true when the two were linked so already."
     )]
     async fn yw_link(&self, Parameters(input): Parameters<LinkInput>) -> CallToolResult {
@@ -794,6 +802,7 @@ mod tests {
                 "yw_new",
                 "yw_note",
                 "yw_notify",
+                "yw_publish",
                 "yw_read",
                 "yw_ready",
                 "yw_release",

@@ -193,6 +193,7 @@ pub fn router(
         .route("/v1/items/{id}/notes", post(routes::item_work::note))
         .route("/v1/items/{id}/stage", post(routes::item_work::stage))
         .route("/v1/items/{id}/drop", post(routes::item_work::drop))
+        .route("/v1/items/{id}/publish", post(routes::item_work::publish))
         .route("/v1/items/{id}/evidence", post(routes::item_work::evidence))
         .route("/v1/items/{id}/links", post(routes::item_work::link))
         .route("/v1/items/{id}/history", get(routes::item_work::history))

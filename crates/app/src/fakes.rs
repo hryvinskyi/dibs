@@ -9,7 +9,7 @@ mod store;
 mod tracker;
 
 pub use store::MemoryStore;
-pub use tracker::{FakeBoardCatalog, FakeIssue, FakeTracker, Scripted, TrackerCall};
+pub use tracker::{FakeBoardCatalog, FakeIssue, FakeTracker, Gate, Scripted, TrackerCall};
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -420,6 +420,10 @@ pub struct Fakes {
     pub notifier: Arc<RecordingNotifier>,
     /// The similar items, as the test scripts them; none until it does.
     pub similarity: Arc<ScriptedSimilarity>,
+    /// The tracker's writes.
+    pub tracker: Arc<FakeTracker>,
+    /// The tracker's boards.
+    pub boards: Arc<FakeBoardCatalog>,
 }
 
 impl Fakes {
@@ -433,11 +437,13 @@ impl Fakes {
             hasher: Arc::new(ReversingHasher),
             notifier: Arc::new(RecordingNotifier::default()),
             similarity: Arc::new(ScriptedSimilarity::default()),
+            tracker: Arc::new(FakeTracker::default()),
+            boards: Arc::new(FakeBoardCatalog::default()),
         }
     }
 
     /// The fakes as the use cases take them, with the standard hot-rule kinds and reference
-    /// schemes.
+    /// schemes, the stand-ins for the tracker's writes and boards, and no tracker tokens kept.
     pub fn dependencies(&self) -> Dependencies {
         Dependencies {
             store: self.store.clone(),
@@ -453,6 +459,8 @@ impl Fakes {
             link_inbox: None,
             public_url: None,
             tracker_tokens: TrackerTokens::Off(TrackerOff::NoKey),
+            tracker: Some(self.tracker.clone()),
+            board_catalog: Some(self.boards.clone()),
         }
     }
 }
