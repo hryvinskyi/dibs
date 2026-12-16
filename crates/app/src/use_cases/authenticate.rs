@@ -10,12 +10,14 @@ use crate::error::AppError;
 use crate::ports::{Clock, Store, TokenHasher, Tx};
 use crate::records::MemberRecord;
 use crate::token::SecretToken;
+use crate::work::Work;
 
 /// Finds the member a token authenticates. A malformed, unknown or revoked token, and a token whose
 /// member is gone or was removed from the project, are all refused the same way. The calls that are
 /// an integration's sign of life — every call of an integration's token, and an admin's calls that
 /// only an integration's job makes — are recorded, at most one a minute, so the project can tell
-/// when its integrations fall silent without a write on every request of a worker that polls.
+/// when its integrations fall silent without a write on every request of a worker that polls. A
+/// project that moved to another server records none, and its tokens authenticate all the same.
 pub struct Authenticate {
     store: Arc<dyn Store>,
     hasher: Arc<dyn TokenHasher>,
@@ -53,8 +55,9 @@ impl Authenticate {
             let now = self.clock.now();
             let last = tx.last_call(actor.project, actor.member).await?;
             if call_due(last, now) {
-                tx.record_call(actor.project, actor.member, now).await?;
-                tx.commit().await?;
+                let mut work = Work::adopt(tx, actor.project);
+                work.record_call(actor.project, actor.member, now).await?;
+                work.commit_reading_quietly().await?;
             }
         }
         Ok(actor)

@@ -10,7 +10,9 @@
 //! for every server on that pair. The snapshot is copied
 //! under a hidden temporary name beside the target, opened there and brought up to the current
 //! schema, closed, and only then renamed to the target, so the target appears whole and migrated
-//! or not at all. The snapshot itself is never written to.
+//! or not at all. The snapshot itself is never written to. A project exported to be imported by
+//! another server is no snapshot and is refused: the database would keep the mark of an export, and
+//! so would every snapshot of it.
 
 use std::ffi::OsString;
 use std::io;
@@ -18,11 +20,11 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use yw_store_sqlite::{OpenError, SqliteStore};
+use yw_store_sqlite::files::{remove_database, sync_parent, with_suffix};
+use yw_store_sqlite::{OpenError, SqliteStore, is_export};
 
 use crate::database_file::DatabaseFile;
 use crate::hold::{DatabaseHold, HoldError};
-use crate::snapshot::sync_parent;
 
 /// A database restored.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +41,11 @@ pub enum RestoreError {
     /// The snapshot is not a file that can be read.
     #[error("there is no snapshot file at {0}")]
     NoSnapshot(PathBuf),
+    /// The file is one exported project, not a whole database.
+    #[error(
+        "{0} is an export of one project, not a snapshot; bring the project into a server's database with yw-server admin project import"
+    )]
+    AnExport(PathBuf),
     /// The target, or a journal file of a database by its name, exists.
     #[error(
         "{0} exists; a restore writes a new database and never replaces one, so move it away first"
@@ -84,6 +91,9 @@ pub async fn restore(snapshot: &Path, target: &Path) -> Result<Restored, Restore
     if !snapshot.is_file() {
         return Err(RestoreError::NoSnapshot(snapshot.to_owned()));
     }
+    if is_export(snapshot).map_err(|error| RestoreError::Copy(target.to_owned(), error))? {
+        return Err(RestoreError::AnExport(snapshot.to_owned()));
+    }
     let temporary = temporary_beside(target);
     remove_database(&temporary);
     let restored = restore_into(snapshot, &temporary, target).await;
@@ -128,35 +138,12 @@ async fn restore_into(
     })
 }
 
-fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
-    let mut name: OsString = path.as_os_str().to_owned();
-    name.push(suffix);
-    PathBuf::from(name)
-}
-
 /// The hidden name beside `target` a restore writes under.
 fn temporary_beside(target: &Path) -> PathBuf {
     let mut name = OsString::from(".");
     name.push(target.file_name().unwrap_or_default());
     name.push(".restoring");
     target.with_file_name(name)
-}
-
-/// Removes a database file and its journal files, if they exist.
-fn remove_database(path: &Path) {
-    for file in [
-        path.to_owned(),
-        with_suffix(path, "-wal"),
-        with_suffix(path, "-shm"),
-    ] {
-        match std::fs::remove_file(&file) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                tracing::warn!(file = %file.display(), error = %error, "a file of an unfinished restore could not be removed");
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -168,10 +155,6 @@ mod tests {
         assert_eq!(
             temporary_beside(Path::new("/data/yw.db")),
             PathBuf::from("/data/.yw.db.restoring")
-        );
-        assert_eq!(
-            with_suffix(Path::new("/data/yw.db"), "-wal"),
-            PathBuf::from("/data/yw.db-wal")
         );
     }
 }

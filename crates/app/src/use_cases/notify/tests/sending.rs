@@ -1,82 +1,51 @@
 //! What becomes of a send as the channel answers it, and how many messages a channel takes.
 
-use std::collections::BTreeMap;
-use std::fmt;
+use std::pin::Pin;
 use std::sync::Mutex;
 
+use async_trait::async_trait;
 use time::{Duration, OffsetDateTime};
-use tracing::field::{Field, Visit};
-use tracing::subscriber::DefaultGuard;
-use tracing::{Event, Level, Subscriber};
-use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+use tracing::Level;
 
 use yw_domain::message::Importance;
-use yw_domain::notify::{ChannelKind, NotifySubject, RETRY_AFTER, SendFailureKind};
+use yw_domain::notify::{ChannelKind, NotifySubject, RETRY_AFTER, SEND_LEASE, SendFailureKind};
+use yw_domain::project::ProjectSlug;
 
 use super::*;
 use crate::records::SendState;
-use crate::use_cases::{ChannelStanding, ManageChannels};
+use crate::use_cases::testing::log::{Log, Logged};
+use crate::use_cases::testing::move_away;
+use crate::use_cases::{ChannelStanding, ManageChannels, MarkRead, ReopenProject, SendReport};
 
-/// One event the code logged: its level and each of its fields, as it would print.
-#[derive(Debug, Clone)]
-struct Logged {
-    level: Level,
-    fields: BTreeMap<String, String>,
+/// A channel that answers as `channel` does, once something else happened while it was asked for
+/// the first time.
+struct Meanwhile {
+    channel: Arc<RecordingSender>,
+    happens: Mutex<Option<Pin<Box<dyn Future<Output = ()> + Send>>>>,
 }
 
-impl Logged {
-    fn field(&self, name: &str) -> Option<&str> {
-        self.fields.get(name).map(String::as_str)
+#[async_trait]
+impl ChannelSender for Meanwhile {
+    fn kind(&self) -> ChannelKind {
+        self.channel.kind()
     }
 
-    fn names(&self) -> Vec<&str> {
-        self.fields.keys().map(String::as_str).collect()
-    }
-
-    /// Whether any field's printed value holds `text`.
-    fn mentions(&self, text: &str) -> bool {
-        self.fields.values().any(|value| value.contains(text))
-    }
-}
-
-/// Every event logged on this thread while its guard lives.
-#[derive(Clone, Default)]
-struct Log(Arc<Mutex<Vec<Logged>>>);
-
-impl Log {
-    /// Starts the capture. A call site another thread first reached while no subscriber listened
-    /// is cached as uninteresting for every thread; rebuilding the cache once the capture listens
-    /// makes it log here.
-    fn capture(&self) -> DefaultGuard {
-        let guard =
-            tracing::subscriber::set_default(tracing_subscriber::registry().with(self.clone()));
-        tracing::callsite::rebuild_interest_cache();
-        guard
-    }
-
-    fn events(&self) -> Vec<Logged> {
-        self.0.lock().unwrap().clone()
+    async fn send(&self, to: &ChannelAddress, what: &Outgoing) -> Result<(), SendFailure> {
+        let happens = self.happens.lock().unwrap().take();
+        if let Some(happens) = happens {
+            happens.await;
+        }
+        self.channel.send(to, what).await
     }
 }
 
-impl<S: Subscriber> Layer<S> for Log {
-    fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
-        let mut fields = Fields::default();
-        event.record(&mut fields);
-        self.0.lock().unwrap().push(Logged {
-            level: *event.metadata().level(),
-            fields: fields.0,
-        });
-    }
-}
-
-#[derive(Default)]
-struct Fields(BTreeMap<String, String>);
-
-impl Visit for Fields {
-    fn record_debug(&mut self, field: &Field, value: &dyn fmt::Debug) {
-        self.0.insert(field.name().to_owned(), format!("{value:?}"));
-    }
+/// Makes `happens` happen while Slack is asked to take the next notice.
+fn while_slack_answers(world: &mut World, happens: impl Future<Output = ()> + Send + 'static) {
+    let slack: Arc<dyn ChannelSender> = Arc::new(Meanwhile {
+        channel: world.slack.clone(),
+        happens: Mutex::new(Some(Box::pin(happens))),
+    });
+    world.deps.channels = Arc::new(ChannelRegistry::new([slack]));
 }
 
 /// alice with a confirmed Slack channel, and a notification of bob's urgent message to her, due
@@ -301,6 +270,97 @@ async fn a_refusal_of_the_servers_own_credentials_gives_up_and_leaves_the_channe
         matches!(channel.state, ChannelState::Confirmed { .. }),
         "{channel:?}"
     );
+}
+
+#[tokio::test]
+async fn a_notice_taken_while_its_project_is_marked_as_moved_is_not_sent_again_once_it_is_reopened()
+{
+    let (mut world, made) = due_for_alice().await;
+    let (store, project) = (world.deps.store.clone(), world.env.project);
+    while_slack_answers(&mut world, async move {
+        move_away(&*store, project, None).await;
+    });
+
+    let report = world.send().await;
+
+    assert!(world.env.moved().await.is_some());
+    let send = only_send(&world, &made).await;
+    assert!(matches!(send.state, SendState::Sent { .. }), "{send:?}");
+    assert_eq!(report.sent, 1);
+    ReopenProject::new(world.deps.store.clone())
+        .execute(&ProjectSlug::parse("widgets").unwrap())
+        .await
+        .unwrap();
+    world.advance(Duration::hours(2));
+    world.pass().await;
+    assert_eq!(world.slack.calls().len(), 1);
+}
+
+/// What a pass finds of a send that is due.
+#[derive(Debug, Clone, Copy)]
+enum Finds {
+    /// The channel answers so.
+    Answer(Result<(), SendFailure>),
+    /// Its message was read since the sweep.
+    Read,
+    /// The server sends on its kind of channel no more.
+    KindStopped,
+}
+
+#[tokio::test]
+async fn what_became_of_a_notice_is_counted_only_once_it_is_stored() {
+    let counts = |report: &SendReport| {
+        [
+            report.notices,
+            report.sent,
+            report.retried,
+            report.given_up,
+            report.broken,
+            report.withdrawn,
+            report.dropped,
+        ]
+    };
+    let timeout = failure(SendFailureKind::Transient, FailureReason::Timeout);
+    let gone = failure(SendFailureKind::AddressGone, FailureReason::UnknownAddress);
+    let mut early = Vec::new();
+    for (finds, counted) in [
+        (Finds::Answer(Ok(())), [1, 1, 0, 0, 0, 0, 0]),
+        (Finds::Answer(Err(timeout)), [0, 0, 1, 0, 0, 0, 0]),
+        (Finds::Answer(Err(gone)), [0, 0, 0, 1, 1, 0, 0]),
+        (Finds::Read, [0, 0, 0, 0, 0, 1, 0]),
+        (Finds::KindStopped, [0, 0, 0, 0, 0, 0, 1]),
+    ] {
+        let (mut world, made) = due_for_alice().await;
+        let store = world.env.fakes.store.clone();
+        match finds {
+            Finds::Answer(answer) => {
+                world.slack.answer([answer, answer]);
+                while_slack_answers(&mut world, async move { store.fail_next_commit() });
+            }
+            Finds::Read => {
+                MarkRead::new(&world.deps)
+                    .execute(&world.env.alice.actor, made.thread)
+                    .await
+                    .unwrap();
+                store.fail_next_commit();
+            }
+            Finds::KindStopped => {
+                let others: [Arc<dyn ChannelSender>; 1] = [world.telegram.clone()];
+                world.deps.channels = Arc::new(ChannelRegistry::new(others));
+                store.fail_next_commit();
+            }
+        }
+
+        let unstored = SendNotifications::new(&world.deps).execute().await.unwrap();
+        assert_eq!(unstored.failed.len(), 1, "{unstored:?}");
+        if counts(&unstored) != [0; 7] {
+            early.push((finds, counts(&unstored)));
+        }
+
+        world.advance(SEND_LEASE);
+        assert_eq!(counts(&world.send().await), counted, "{finds:?}");
+    }
+    assert!(early.is_empty(), "counted, though not stored: {early:?}");
 }
 
 #[tokio::test]

@@ -45,7 +45,7 @@ impl ListClaims {
             .filter(|claim| claim.is_live(now, stale_after))
             .map(|claim| names.claim(claim))
             .collect::<Result<Vec<_>, _>>()?;
-        work.commit_quietly().await?;
+        work.commit_reading_quietly().await?;
         Ok(live)
     }
 }

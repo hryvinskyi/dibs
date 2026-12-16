@@ -6,7 +6,9 @@
 //! stopped runs out and the next run takes it. It reads under the reader's token and no other.
 //! With no token yw can use for the reader the pass stops before it calls the tracker, and the
 //! reader and every admin are told once: no message follows while the outage lasts, and the next
-//! outage, after a pass that read again, is told again. The reader's allowance is shared with
+//! outage, after a pass that read again, is told again. Each step runs under the token the reader
+//! stores when it begins: one they deleted meanwhile stops the pass there, and one they replaced
+//! gives way to the new one. The reader's allowance is shared with
 //! every other pass that reads under that token: before each step the pass looks at what the
 //! tracker last said was left, and stops when it is too little, saying which step the next pass
 //! starts from; a step once begun reads to its end. Steps run in a fixed order, a pass starting
@@ -21,7 +23,8 @@
 //! it never moves past what that step left unread: when that step failed, the step is not run
 //! and is kept as unread beside it; when that step has not run yet, because the pass started where
 //! the last one stopped, the step is only left for the next pass, which reaches that step first.
-//! A limit on the token and a refused token stop the pass instead.
+//! A limit on the token and a refused token stop the pass instead, unless the reader replaced the
+//! refused one by then.
 
 pub(crate) mod cursor;
 pub(crate) mod logins;
@@ -45,6 +48,7 @@ use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{
     Allowance, Clock, EventNotifier, IdGen, Store, TokenStamp, TrackerCredentials, TrackerError,
+    UsableToken,
 };
 use crate::publishing::from_credentials;
 use crate::records::MemberRecord;
@@ -82,10 +86,10 @@ impl From<crate::ports::StoreError> for StepFault {
 /// What a step may return.
 pub(crate) type StepResult = Result<(), StepFault>;
 
-/// Whether the tracker's answer `error` stops the whole pass rather than the one read it
-/// answered: a refused token, and a limit on it. A step that reads many things on its own keeps
-/// any other failed read as unread and goes on.
-pub(crate) const fn stops_the_pass(error: &TrackerError) -> bool {
+/// Whether the tracker's answer `error` ends the whole step rather than the one read it answered:
+/// a refused token, and a limit on it, under which no other read would be answered either. A step
+/// that reads many things on its own keeps any other failed read as unread and goes on.
+pub(crate) const fn ends_the_step(error: &TrackerError) -> bool {
     matches!(
         error,
         TrackerError::TokenRefused(_) | TrackerError::RateLimited { .. }
@@ -130,10 +134,10 @@ pub(crate) struct PassRun<'a> {
     pub(crate) tracker: &'a TrackerSettings,
     /// The member who reads the tracker for it.
     pub(crate) reader: &'a MemberRecord,
-    /// Their token.
-    pub(crate) token: &'a TrackerToken,
+    /// Their token, as they stored it when the step began.
+    pub(crate) token: TrackerToken,
     /// Which stored token it is, the one a refusal of it marks.
-    stamp: &'a TokenStamp,
+    stamp: TokenStamp,
     /// When the pass started.
     pub(crate) started: OffsetDateTime,
     allowance: TokenAllowance,
@@ -144,6 +148,18 @@ impl PassRun<'_> {
     /// Keeps that the tracker did not answer the read of `what`.
     pub(crate) fn could_not_read(&mut self, what: String) {
         self.unread.push(what);
+    }
+
+    /// Whether the token the step runs under is still the reader's, as `credentials` know it: a
+    /// step asks before each write it makes in the reader's name.
+    pub(crate) async fn token_still_usable(
+        &self,
+        credentials: &dyn TrackerCredentials,
+    ) -> Result<bool, AppError> {
+        credentials
+            .is_still_usable(self.project, self.reader.id, &self.stamp)
+            .await
+            .map_err(from_credentials)
     }
 
     /// Keeps what an answer said is left of the token's allowance.
@@ -173,7 +189,7 @@ struct Ending<'a> {
     unread: &'a [String],
 }
 
-/// What one run of a reading pass over every project did.
+/// What one run of a reading pass over every project served here did.
 #[derive(Debug, Default)]
 pub struct PassesReport {
     /// How many projects that name a tracker were read.
@@ -195,27 +211,27 @@ pub(crate) struct ReaderPasses {
 }
 
 impl ReaderPasses {
-    /// Builds the frame.
-    pub(crate) fn new(deps: &Dependencies) -> Self {
+    /// Builds the frame, its passes reading under the members' tokens as `credentials` know them.
+    pub(crate) fn new(deps: &Dependencies, credentials: Arc<dyn TrackerCredentials>) -> Self {
         Self {
             store: deps.store.clone(),
             clock: deps.clock.clone(),
             hot_rules: deps.hot_rules.clone(),
-            credentials: deps.credentials(),
+            credentials,
             ids: deps.ids.clone(),
             notifier: deps.notifier.clone(),
         }
     }
 
-    /// One run of `job` over every project, each on its own: a project the run fails in is in
-    /// the report, and the others are read all the same.
+    /// One run of `job` over every project served here, each on its own: a project the run fails in
+    /// is in the report, and the others are read all the same.
     ///
     /// # Errors
     /// [`AppError::Store`] when the projects cannot be listed.
     pub(crate) async fn run_all(&self, job: &dyn ReadingPass) -> Result<PassesReport, AppError> {
         let mut report = PassesReport::default();
         let mut tx = self.store.read().await?;
-        let projects = tx.project_ids().await?;
+        let projects = tx.live_project_ids().await?;
         drop(tx);
         for project in projects {
             match self.run(job, project).await {
@@ -225,6 +241,7 @@ impl ReaderPasses {
                     report.projects += 1;
                     report.stopped += 1;
                 }
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }
@@ -235,7 +252,9 @@ impl ReaderPasses {
     ///
     /// # Errors
     /// [`AppError`] when the store fails, or a step's findings cannot be stored; the hold is let
-    /// go all the same, and the next run starts from its first step.
+    /// go all the same, and the next run starts from its first step. [`AppError::ProjectMoved`]
+    /// when the project moved to another server meanwhile: nothing more of it is stored, the hold
+    /// and the stop included.
     pub(crate) async fn run(
         &self,
         job: &dyn ReadingPass,
@@ -294,8 +313,8 @@ impl ReaderPasses {
             settings: &settings,
             tracker: &tracker,
             reader: &reader,
-            token: &token.token,
-            stamp: &token.stamp,
+            token: token.token,
+            stamp: token.stamp,
             started: now,
             allowance,
             unread: Vec::new(),
@@ -317,6 +336,17 @@ impl ReaderPasses {
                     continue;
                 }
             }
+            match self.renew_token(&mut run).await {
+                Ok(true) => {}
+                Ok(false) => {
+                    outcome = Ok(Some(self.stop(StopReason::NoReaderToken, &name)));
+                    break;
+                }
+                Err(error) => {
+                    outcome = Err((error, name));
+                    break;
+                }
+            }
             if run.allowance.reading_low(self.clock.now()) {
                 outcome = Ok(Some(self.stop(StopReason::ReaderAllowance, &name)));
                 break;
@@ -330,9 +360,16 @@ impl ReaderPasses {
                     break;
                 }
                 Err(StepFault::Tracker(error)) => {
-                    if let Some(stop) = self.tracker_fault(&mut run, error, &name).await? {
-                        outcome = Ok(Some(stop));
-                        break;
+                    match self.tracker_fault(&mut run, error, &name).await {
+                        Ok(None) => {}
+                        Ok(Some(stop)) => {
+                            outcome = Ok(Some(stop));
+                            break;
+                        }
+                        Err(error) => {
+                            outcome = Err((error, name));
+                            break;
+                        }
                     }
                 }
             }
@@ -348,6 +385,10 @@ impl ReaderPasses {
                 };
                 self.end(project, pass, &ending, &tracker).await?;
                 Ok(stop.map_or(PassEnd::Ran, PassEnd::Stopped))
+            }
+            Err((error, step)) if error.is_project_moved() => {
+                tracing::debug!(project = %project, step, "the project moved while it was read");
+                Err(error)
             }
             Err((error, step)) => {
                 tracing::warn!(error = ?error, step, "a tracker reading step failed");
@@ -384,10 +425,26 @@ impl ReaderPasses {
         }
     }
 
-    /// What follows when the tracker did not answer a read of `step`: a refused token stops the
-    /// pass as having none, and is marked so unless the reader stored another since; a limit
+    /// Puts the run under the token the reader stores now; answers whether they store a usable one.
+    async fn renew_token(&self, run: &mut PassRun<'_>) -> Result<bool, AppError> {
+        let stored = self
+            .credentials
+            .usable_token(run.project, run.reader.id)
+            .await
+            .map_err(from_credentials)?;
+        let Some(UsableToken { token, stamp }) = stored else {
+            return Ok(false);
+        };
+        run.token = token;
+        run.stamp = stamp;
+        Ok(true)
+    }
+
+    /// What follows when the tracker did not answer a read of `step`: a refused token is marked
+    /// so and stops the pass as having none, unless the reader stored another since, when the step
+    /// is kept as a read not answered and the next one runs under the new token; a limit
     /// pauses the token and stops the pass as out of allowance; any other answer, one
-    /// [`stops_the_pass`] does not name, is logged and kept as a read not answered, and stops
+    /// [`ends_the_step`] does not name, is logged and kept as a read not answered, and stops
     /// nothing.
     async fn tracker_fault(
         &self,
@@ -399,9 +456,14 @@ impl ReaderPasses {
         match error {
             TrackerError::TokenRefused(reason) => {
                 self.credentials
-                    .mark_token_refused(run.project, run.reader.id, run.stamp, now, reason)
+                    .mark_token_refused(run.project, run.reader.id, &run.stamp, now, reason)
                     .await
                     .map_err(from_credentials)?;
+                let refused = run.stamp.clone();
+                if self.renew_token(run).await? && run.stamp != refused {
+                    run.could_not_read(step.to_owned());
+                    return Ok(None);
+                }
                 Ok(Some(self.stop(StopReason::NoReaderToken, step)))
             }
             TrackerError::RateLimited {
@@ -492,12 +554,18 @@ impl ReaderPasses {
 }
 
 #[cfg(test)]
+mod moved_tests;
+
+#[cfg(test)]
+mod token_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::ports::RefusedReason;
 
     #[test]
-    fn only_a_refused_token_and_a_limit_stop_the_pass() {
+    fn only_a_refused_token_and_a_limit_end_the_step() {
         let rows = [
             (TrackerError::TokenRefused(RefusedReason::Refused), true),
             (
@@ -521,8 +589,8 @@ mod tests {
             ),
             (TrackerError::TimedOut, false),
         ];
-        for (error, stops) in rows {
-            assert_eq!(stops_the_pass(&error), stops, "{error:?}");
+        for (error, ends) in rows {
+            assert_eq!(ends_the_step(&error), ends, "{error:?}");
         }
     }
 }

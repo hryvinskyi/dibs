@@ -63,7 +63,7 @@ impl<'a> IssuesStep<'a> {
             };
             let mut issues = Vec::new();
             for listing in [open, closed] {
-                let read = reads.issues(run.token, &self.repo, &listing, None).await?;
+                let read = reads.issues(&run.token, &self.repo, &listing, None).await?;
                 run.spent(read.allowance);
                 if let Conditional::Changed { value, .. } = read.value {
                     issues.extend(value);
@@ -77,7 +77,7 @@ impl<'a> IssuesStep<'a> {
             since: Some(last.read_from(cursor::OVERLAP)),
         };
         let read = reads
-            .issues(run.token, &self.repo, &listing, last.etag.as_ref())
+            .issues(&run.token, &self.repo, &listing, last.etag.as_ref())
             .await?;
         run.spent(read.allowance);
         match read.value {

@@ -7,9 +7,10 @@ use yw_domain::ref_scheme::RefSchemeRegistry;
 
 use crate::ports::{
     BoardCatalog, ChannelRegistry, Clock, EventNotifier, IdGen, ItemSimilarity, LinkInbox, Pacer,
-    PublicUrl, Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerForge,
-    TrackerIngest, TrackerTokens,
+    Store, TokenGenerator, TokenHasher, Tracker, TrackerCredentials, TrackerForge, TrackerIngest,
+    TrackerTokens,
 };
+use crate::public_url::PublicUrl;
 use crate::use_cases::StoredCredentials;
 
 /// Everything a use case may be built from. Each use case keeps only the parts it uses.

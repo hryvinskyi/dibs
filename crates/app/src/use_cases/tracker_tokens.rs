@@ -238,7 +238,8 @@ impl SetTrackerToken {
     }
 }
 
-/// Deletes the token a member stores.
+/// Deletes the token a member stores, also where their project moved to another server: the
+/// encrypted token stays there beside the key that opens it, so its owner can still withdraw it.
 pub struct ClearTrackerToken {
     store: Arc<dyn Store>,
     tracker: TrackerTokens,
@@ -265,7 +266,7 @@ impl ClearTrackerToken {
         let removed = work
             .delete_tracker_token(actor.project, actor.member)
             .await?;
-        work.commit_quietly().await?;
+        work.commit_despite_move().await?;
         Ok(removed)
     }
 }
@@ -349,7 +350,8 @@ impl ListTrackerTokens {
 /// The members' tokens as the store keeps them, opened with the server's key. A token found not
 /// to open is marked so; a token marked not usable, for any reason, is told to its member once,
 /// in a message from yw, and is not used again until they store a new one. A refusal marks only
-/// the stored token it names, never one stored in its place since.
+/// the stored token it names, never one stored in its place since. A project that moved to another
+/// server has neither a refusal nor a use of its tokens recorded.
 pub struct StoredCredentials {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -379,6 +381,9 @@ impl StoredCredentials {
         Ok(tx.tracker_token(project, member).await?)
     }
 
+    /// Marks the token `used` as not usable and tells the member, once. A project that moved to
+    /// another server keeps its token unmarked and tells nobody: whoever asked for the token goes
+    /// on without one.
     async fn refuse(
         &self,
         project: ProjectId,
@@ -404,7 +409,7 @@ impl StoredCredentials {
             .send(&mut work, self.clock.now())
             .await?;
         }
-        work.commit(&*self.notifier).await
+        work.commit_reading(&*self.notifier).await
     }
 }
 
@@ -511,9 +516,13 @@ impl TrackerCredentials for StoredCredentials {
         if recent {
             return Ok(());
         }
-        let mut tx = self.store.begin().await?;
-        tx.mark_tracker_token_used(project, member, at).await?;
-        tx.commit().await?;
-        Ok(())
+        let mut work = Work::adopt(self.store.begin().await?, project);
+        work.mark_tracker_token_used(project, member, at).await?;
+        work.commit_reading_quietly()
+            .await
+            .map_err(credentials_error)
     }
 }
+
+#[cfg(test)]
+mod tests;

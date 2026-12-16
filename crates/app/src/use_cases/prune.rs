@@ -34,14 +34,14 @@ pub struct PruneReport {
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
-/// Removes, in every project and each project in a transaction of its own, the conversations quiet
-/// for longer than they are kept — but never one about a work item that is still open, nor one
-/// carrying an escalation no arbiter has settled — with their messages, and the events older than
-/// the log keeps, with the reports of days before them and what integrations last said of pull
-/// requests before them; then records what went in one `pruned` event per project that lost
-/// anything. A reader whose cursor is behind what went is told so. The checkouts sessions reported
-/// longer ago than a report counts ([`SHARED_FOR`]) go too, without counting in that event: no
-/// rule reads them any more. Every notification still waiting to be sent
+/// Removes, in every project served here and each project in a transaction of its own, the
+/// conversations quiet for longer than they are kept — but never one about a work item that is
+/// still open, nor one carrying an escalation no arbiter has settled — with their messages, and the
+/// events older than the log keeps, with the reports of days before them and what integrations last
+/// said of pull requests before them; then records what went in one `pruned` event per project that
+/// lost anything. A reader whose cursor is behind what went is told so. The checkouts sessions
+/// reported longer ago than a report counts ([`SHARED_FOR`]) go too, without counting in that
+/// event: no rule reads them any more. Every notification still waiting to be sent
 /// [`yw_domain::notify::NOTIFY_LOOKBACK`] after it was made is withdrawn, its waiting sends with
 /// it, whether or not its project has a channel left to send on; and the notifications settled
 /// longer ago than [`NOTIFICATIONS_KEPT`] go, with their sends, as do the channels whose
@@ -74,7 +74,7 @@ impl Prune {
     pub async fn execute(&self) -> Result<PruneReport, AppError> {
         let now = self.clock.now();
         let mut tx = self.store.begin().await?;
-        let projects = tx.project_ids().await?;
+        let projects = tx.live_project_ids().await?;
         let ui_sessions = tx.delete_expired_ui_sessions(now).await?;
         tx.commit().await?;
         let mut report = PruneReport {
@@ -89,6 +89,7 @@ impl Prune {
                         report.pruned.push((project, counts));
                     }
                 }
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

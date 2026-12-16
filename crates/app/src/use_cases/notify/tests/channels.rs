@@ -391,3 +391,25 @@ async fn changing_a_confirmed_channel_drops_what_waited_for_it_and_only_the_code
         );
     }
 }
+
+#[tokio::test]
+async fn a_member_removes_their_address_from_where_the_project_moved_and_sets_none_there_again() {
+    let world = World::new().await;
+    let alice = &world.env.alice.actor;
+    let channels = world.channels();
+    world
+        .confirmed(alice.member, ChannelKind::Slack, "U0ALICE01")
+        .await;
+    world.env.move_away(None).await;
+
+    assert!(channels.remove(alice, ChannelKind::Slack).await.unwrap());
+
+    let mut tx = world.deps.store.read().await.unwrap();
+    let left = tx.channels_of(alice.project, alice.member).await.unwrap();
+    assert!(left.is_empty(), "{left:?}");
+    let refused = channels
+        .set(alice, ChannelKind::Slack, Some("U0ALICE01"))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), "project_moved");
+}

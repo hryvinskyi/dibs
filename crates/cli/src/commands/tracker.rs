@@ -169,9 +169,9 @@ async fn clear(ctx: &Context) -> Result<(), Failure> {
         .map_err(|error| connection.failed(error))?;
     ctx.printer.show(&cleared, || {
         if cleared.removed {
-            "Your GitHub token is deleted from yw; nothing is done on GitHub in your name until you store one again with yw tracker token set.".to_owned()
+            "Your GitHub token for this project is deleted from this yw server, which finishes the call or the reading it has already begun and then does nothing on GitHub in your name for the project unless you store one again with yw tracker token set.".to_owned()
         } else {
-            "You stored no GitHub token in yw.".to_owned()
+            "You have no GitHub token for this project on this yw server.".to_owned()
         }
     });
     Ok(())
@@ -371,7 +371,7 @@ fn stop_text(pass: &str, stopped: &TrackerPassStop) -> String {
         .unwrap_or_default();
     match stopped.reason.as_str() {
         "no_reader_token" => format!(
-            "The {pass} pass stopped at {at} before reading anything: the tracker's reader has no usable token. The reader sets one with yw tracker token set, and the next pass reads again.",
+            "The {pass} pass stopped at {at}: the tracker's reader has no usable token. The reader sets one with yw tracker token set, and the next pass reads again.{resumes}",
             at = stopped.at,
         ),
         "reader_allowance" => format!(

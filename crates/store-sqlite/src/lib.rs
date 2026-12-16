@@ -6,13 +6,17 @@
 //! start, so a use case decides against state no other writer changes until it commits or drops. A
 //! transaction for reading is opened with `BEGIN DEFERRED` and takes no write lock.
 //!
-//! Every query is scoped by the project it is given; the lookups the port lets run without one
-//! (a token or a browser session by its hash, a project by its id or slug, the sweep of expired
-//! browser sessions, the projects whose slots are in use, the worktree pools with a hold) are the
-//! only ones that do not filter by it.
+//! Every query is scoped by the project it is given. The lookups the port lets run without one are
+//! the only ones that do not filter by it: a project by its id or slug, a token or a browser session
+//! by its hash, and the pending notification link a code belongs to; and what finds work across
+//! projects: the projects served here, those with claims waiting for an area, with slots in use or
+//! with a confirmed notification channel, the worktree pools with a hold, whether any Telegram link
+//! still waits, the notifications due to be sent, and the sweep of expired browser sessions.
 
+mod archive;
 mod codec;
 mod error;
+pub mod files;
 mod maintenance;
 mod rows;
 
@@ -28,6 +32,7 @@ use sqlx::{Sqlite, Transaction};
 
 use yw_app::ports::{Store, StoreResult, Tx};
 
+pub use archive::{SqliteArchives, is_export};
 pub use error::{MaintenanceError, OpenError};
 pub use maintenance::Checkpoint;
 
@@ -38,6 +43,17 @@ pub const POOL_SIZE: u32 = 8;
 pub const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
+
+/// How every connection to a database of this program is made: it keeps a write-ahead log, flushes
+/// each commit, checks foreign keys and waits for a lock.
+fn connection(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Full)
+        .foreign_keys(true)
+        .busy_timeout(BUSY_TIMEOUT)
+}
 
 /// The store kept in one SQLite file.
 #[derive(Debug, Clone)]
@@ -54,16 +70,9 @@ impl SqliteStore {
     /// [`OpenError::Connect`] when the file cannot be opened as a database, [`OpenError::Migrate`]
     /// when its schema or its rows cannot be brought up to date.
     pub async fn open(path: &Path) -> Result<Self, OpenError> {
-        let options = SqliteConnectOptions::new()
-            .filename(path)
-            .create_if_missing(true)
-            .journal_mode(SqliteJournalMode::Wal)
-            .synchronous(SqliteSynchronous::Full)
-            .foreign_keys(true)
-            .busy_timeout(BUSY_TIMEOUT);
         let pool = SqlitePoolOptions::new()
             .max_connections(POOL_SIZE)
-            .connect_with(options)
+            .connect_with(connection(path).create_if_missing(true))
             .await
             .map_err(|error| OpenError::Connect(Box::new(error)))?;
         MIGRATOR
@@ -82,25 +91,15 @@ impl SqliteStore {
     /// it done, so a step that fails is run again at the next open.
     async fn run_pending_steps(&self) -> StoreResult<()> {
         let pending = {
-            let mut tx = self.writing().await?;
+            let mut tx = SqliteTx::writing_on(&self.pool).await?;
             tx.pending_steps().await?
         };
         for name in pending {
-            let mut tx = self.writing().await?;
+            let mut tx = SqliteTx::writing_on(&self.pool).await?;
             tx.run_step(&name).await?;
             tx.tx.commit().await.map_err(error::store_error)?;
         }
         Ok(())
-    }
-
-    /// A transaction that takes the write lock at its start.
-    async fn writing(&self) -> StoreResult<SqliteTx> {
-        let tx = self
-            .pool
-            .begin_with("BEGIN IMMEDIATE")
-            .await
-            .map_err(error::store_error)?;
-        Ok(SqliteTx { tx, reading: false })
     }
 
     /// Waits for every transaction to end, then closes every connection.
@@ -112,16 +111,11 @@ impl SqliteStore {
 #[async_trait]
 impl Store for SqliteStore {
     async fn begin(&self) -> StoreResult<Box<dyn Tx>> {
-        Ok(Box::new(self.writing().await?))
+        Ok(Box::new(SqliteTx::writing_on(&self.pool).await?))
     }
 
     async fn read(&self) -> StoreResult<Box<dyn Tx>> {
-        let tx = self
-            .pool
-            .begin_with("BEGIN DEFERRED")
-            .await
-            .map_err(error::store_error)?;
-        Ok(Box::new(SqliteTx { tx, reading: true }))
+        Ok(Box::new(SqliteTx::reading_on(&self.pool).await?))
     }
 }
 
@@ -131,6 +125,22 @@ impl Store for SqliteStore {
 pub(crate) struct SqliteTx {
     tx: Transaction<'static, Sqlite>,
     reading: bool,
+}
+
+impl SqliteTx {
+    /// A transaction that takes the write lock at its start.
+    async fn writing_on(pool: &SqlitePool) -> StoreResult<Self> {
+        let begun = pool.begin_with("BEGIN IMMEDIATE").await;
+        let tx = begun.map_err(error::store_error)?;
+        Ok(Self { tx, reading: false })
+    }
+
+    /// A transaction that takes no write lock and commits nothing.
+    async fn reading_on(pool: &SqlitePool) -> StoreResult<Self> {
+        let begun = pool.begin_with("BEGIN DEFERRED").await;
+        let tx = begun.map_err(error::store_error)?;
+        Ok(Self { tx, reading: true })
+    }
 }
 
 #[async_trait]

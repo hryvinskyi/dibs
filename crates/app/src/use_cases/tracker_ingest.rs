@@ -77,7 +77,7 @@ impl TrackerIngestPass {
     /// Builds the use case.
     pub fn new(deps: &Dependencies) -> Self {
         Self {
-            passes: ReaderPasses::new(deps),
+            passes: ReaderPasses::new(deps, deps.credentials()),
             ingest: deps.tracker_ingest.clone().map(|reads| Ingest {
                 store: deps.store.clone(),
                 clock: deps.clock.clone(),
@@ -89,8 +89,8 @@ impl TrackerIngestPass {
         }
     }
 
-    /// Reads every project that names a tracker once. A server that cannot read the tracker
-    /// reads none.
+    /// Reads every project served here that names a tracker once. A server that cannot read the
+    /// tracker reads none.
     ///
     /// # Errors
     /// [`AppError::Store`] when the projects cannot be listed; a project the pass fails in is in

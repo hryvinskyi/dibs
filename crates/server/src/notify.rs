@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use yw_app::ports::{ChannelRegistry, ChannelSender, LinkInbox, PublicUrl};
+use yw_app::ports::{ChannelRegistry, ChannelSender, LinkInbox};
+use yw_app::public_url::PublicUrl;
 use yw_domain::notify::ChannelKind;
 use yw_notify::{EmailSender, NotifyError, SlackSender, TelegramBot};
 

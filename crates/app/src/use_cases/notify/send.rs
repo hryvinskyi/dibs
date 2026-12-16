@@ -15,9 +15,9 @@ use super::facts::{Scene, subject_message, withdrawals};
 use crate::dependencies::Dependencies;
 use crate::error::AppError;
 use crate::ports::{
-    ChannelRegistry, ChannelSender, Clock, IdGen, Outgoing, PublicUrl, SendFailure, Store,
-    StoreError,
+    ChannelRegistry, ChannelSender, Clock, IdGen, Outgoing, SendFailure, Store, StoreError,
 };
+use crate::public_url::PublicUrl;
 use crate::records::{
     ChannelRecord, ChannelState, NotificationState, SendGroup, SendRecord, SendState,
 };
@@ -30,7 +30,7 @@ pub const GROUPS_PER_PASS: usize = 10;
 /// The window the hourly cap counts over.
 const CAP_WINDOW: Duration = Duration::hours(1);
 
-/// What one pass did.
+/// What one pass did. What became of a send is counted once it is stored.
 #[derive(Debug, Default)]
 pub struct SendReport {
     /// How many groups were claimed.
@@ -71,6 +71,10 @@ pub struct SendReport {
 /// waiting for it dropped. A notification with no send left waiting, once its notice is recorded
 /// or its sends that could not go out are dropped, is done, unless it was withdrawn meanwhile.
 ///
+/// No group is claimed in a project that moved to another server. The answer to a notice claimed
+/// before the project moved is recorded there all the same: notifications do not move with it, and
+/// the notice would otherwise go out again should the project be reopened.
+///
 /// Nothing is retried here: the next pass is the retry. A notice whose answer could not be
 /// recorded is sent again once its lease ends. Nothing is sent while the server has no public
 /// address to link to. The service runs it on a schedule; it acts for nobody and records no event.
@@ -88,6 +92,31 @@ struct Claimed {
     address: ChannelAddress,
     text: NoticeText,
     sends: Vec<SendRecord>,
+}
+
+/// What one transaction of a pass stores of a group's sends, as the report counts it.
+#[derive(Default)]
+struct Recorded {
+    notices: usize,
+    sent: usize,
+    retried: usize,
+    given_up: usize,
+    broken: usize,
+    withdrawn: usize,
+    dropped: usize,
+}
+
+impl Recorded {
+    /// Adds it to what the pass did.
+    fn count_in(self, report: &mut SendReport) {
+        report.notices += self.notices;
+        report.sent += self.sent;
+        report.retried += self.retried;
+        report.given_up += self.given_up;
+        report.broken += self.broken;
+        report.withdrawn += self.withdrawn;
+        report.dropped += self.dropped;
+    }
 }
 
 /// What claiming a group came to.
@@ -132,8 +161,10 @@ impl SendNotifications {
         drop(tx);
         for group in groups {
             report.groups += 1;
-            if let Err(error) = self.handle(group, &base, &mut report).await {
-                report.failed.push((group.project, error));
+            match self.handle(group, &base, &mut report).await {
+                Ok(()) => {}
+                Err(error) if error.is_project_moved() => {}
+                Err(error) => report.failed.push((group.project, error)),
             }
         }
         Ok(report)
@@ -159,24 +190,38 @@ impl SendNotifications {
             base: base.clone(),
         };
         let answer = claimed.sender.send(&claimed.address, &outgoing).await;
-        self.record(group, &claimed, answer, report).await
+        self.record(group, &claimed, answer).await?.count_in(report);
+        Ok(())
     }
 
-    /// Claims the group's due sends: withdraws, drops, holds back for the cap, or leases them and
-    /// builds their notice.
+    /// Claims the group's due sends in a transaction of its own.
     async fn claim(&self, group: SendGroup, report: &mut SendReport) -> Result<Claim, AppError> {
+        let mut work = Work::begin_unattended(&*self.store, group.project).await?;
+        let mut recorded = Recorded::default();
+        let claim = self.claim_in(&mut work, group, &mut recorded).await?;
+        work.commit_quietly().await?;
+        recorded.count_in(report);
+        Ok(claim)
+    }
+
+    /// What claiming the group's due sends comes to inside `work`: withdraws, drops, holds back
+    /// for the cap, or leases them and builds their notice.
+    async fn claim_in(
+        &self,
+        work: &mut Work,
+        group: SendGroup,
+        recorded: &mut Recorded,
+    ) -> Result<Claim, AppError> {
         let now = self.clock.now();
         let project = group.project;
-        let mut work = Work::begin_unattended(&*self.store, project).await?;
         let due = work
             .due_sends_of(project, group.member, group.kind, now)
             .await?;
         if due.is_empty() {
-            work.commit_quietly().await?;
             return Ok(Claim::Nothing);
         }
-        let scene = Scene::load(&mut work).await?;
-        let address = confirmed_address(&mut work, group).await?;
+        let scene = Scene::load(work).await?;
+        let address = confirmed_address(work, group).await?;
         let sender = self.channels.get(group.kind).cloned();
         let (Some(sender), Some(address), true) = (sender, address, scene.is_present(group.member))
         else {
@@ -185,15 +230,14 @@ impl SendNotifications {
                     .await?;
             }
             for due in &due {
-                settle_if_over(&mut work, due.send.notification, now).await?;
+                settle_if_over(work, due.send.notification, now).await?;
             }
-            report.dropped += due.len();
-            work.commit_quietly().await?;
+            recorded.dropped += due.len();
             return Ok(Claim::Nothing);
         };
 
         let notifications: Vec<_> = due.iter().map(|d| d.notification.clone()).collect();
-        let (mut withdrawn, raised) = withdrawals(&mut work, &scene, &notifications, now).await?;
+        let (mut withdrawn, raised) = withdrawals(work, &scene, &notifications, now).await?;
         let mut lines = Vec::new();
         let mut kept = Vec::new();
         for due in due {
@@ -215,9 +259,8 @@ impl SendNotifications {
             work.set_notification_state(project, *id, NotificationState::Withdrawn { at: now })
                 .await?;
         }
-        report.withdrawn += withdrawn.len();
+        recorded.withdrawn += withdrawn.len();
         if kept.is_empty() {
-            work.commit_quietly().await?;
             return Ok(Claim::Nothing);
         }
 
@@ -233,7 +276,6 @@ impl SendNotifications {
             work.update_send(project, send).await?;
         }
         if hold_until.is_some() {
-            work.commit_quietly().await?;
             return Ok(Claim::Waiting);
         }
         let slug = work
@@ -243,7 +285,6 @@ impl SendNotifications {
                 what: "the project of a due send is not stored".to_owned(),
             })?
             .slug;
-        work.commit_quietly().await?;
         Ok(Claim::Send(Claimed {
             sender,
             address,
@@ -258,11 +299,11 @@ impl SendNotifications {
         group: SendGroup,
         claimed: &Claimed,
         answer: Result<(), SendFailure>,
-        report: &mut SendReport,
-    ) -> Result<(), AppError> {
+    ) -> Result<Recorded, AppError> {
         let now = self.clock.now();
         let project = group.project;
         let mut work = Work::begin_unattended(&*self.store, project).await?;
+        let mut recorded = Recorded::default();
         match answer {
             Ok(()) => {
                 let batch = BatchId(self.ids.next());
@@ -273,13 +314,13 @@ impl SendNotifications {
                         ..send.clone()
                     };
                     if work.update_send(project, &sent).await? {
-                        report.sent += 1;
+                        recorded.sent += 1;
                     }
                 }
-                report.notices += 1;
+                recorded.notices += 1;
             }
             Err(failure) => {
-                self.record_failure(&mut work, group, claimed, failure, now, report)
+                self.record_failure(&mut work, group, claimed, failure, now, &mut recorded)
                     .await?;
             }
         }
@@ -288,7 +329,8 @@ impl SendNotifications {
         for id in notifications {
             settle_if_over(&mut work, id, now).await?;
         }
-        work.commit_quietly().await
+        work.commit_despite_move().await?;
+        Ok(recorded)
     }
 
     /// Records a failed notice: each send tried again or given up, and the channel broken when
@@ -300,7 +342,7 @@ impl SendNotifications {
         claimed: &Claimed,
         failure: SendFailure,
         now: OffsetDateTime,
-        report: &mut SendReport,
+        recorded: &mut Recorded,
     ) -> Result<(), AppError> {
         let project = group.project;
         let mut gave_up = false;
@@ -325,16 +367,16 @@ impl SendNotifications {
             };
             if work.update_send(project, &updated).await? {
                 if retried {
-                    report.retried += 1;
+                    recorded.retried += 1;
                 } else {
-                    report.given_up += 1;
+                    recorded.given_up += 1;
                     gave_up = true;
                 }
             }
         }
         if failure.kind.breaks_channel() {
             break_channel(work, group, &claimed.address, failure, now).await?;
-            report.broken += 1;
+            recorded.broken += 1;
         }
         if failure.reason.concerns_operator() {
             tracing::error!(

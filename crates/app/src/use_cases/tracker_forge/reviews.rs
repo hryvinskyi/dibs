@@ -77,7 +77,7 @@ impl PassStep for ReviewsStep<'_> {
             };
             let read = forge
                 .reads
-                .pull_request(run.token, &at, etag.as_ref())
+                .pull_request(&run.token, &at, etag.as_ref())
                 .await?;
             run.spent(read.allowance);
             let Conditional::Changed { value, etag } = read.value else {

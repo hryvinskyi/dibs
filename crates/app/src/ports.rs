@@ -1,6 +1,7 @@
 //! The ports: what the use cases need from the world outside, as traits this crate owns. Adapters
 //! implement them and the composition roots inject them; no use case names an adapter.
 
+mod archive;
 mod forge_rows;
 mod ingest_rows;
 mod notify;
@@ -11,15 +12,17 @@ mod tracker;
 mod tracker_reads;
 mod tracker_writes;
 
+pub use archive::{
+    ArchiveError, ArrivalTx, ArrivingProject, DepartingProject, ProjectArchives, Written,
+};
 pub use forge_rows::{
     ComparedBranch, DefaultBranch, ForgeRows, ResolvedCommit, SeenPull, WrittenStatus,
 };
 pub use ingest_rows::{DeploymentProgress, MergedPull, SeenDeployment, TrackerIngestRows};
 pub use notify::{
-    ChannelRegistry, ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, PublicUrl,
-    PublicUrlError, SendFailure,
+    ChannelRegistry, ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, SendFailure,
 };
-pub use outbox::{PassRecord, TrackerActionRows, TrackerStateRows};
+pub use outbox::{PULLS_CURSOR, PassRecord, TrackerActionRows, TrackerStateRows};
 pub use search::{
     EmbedError, Embedder, IndexedText, ItemIndexRows, ItemScope, ItemSimilarity, Meaning, ModelId,
     ModelIdError, SimilarItem, SimilarTo, SimilarityError, TextRole, Vector, VectorError,

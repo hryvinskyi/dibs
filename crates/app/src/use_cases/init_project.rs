@@ -74,6 +74,7 @@ impl InitProject {
             id,
             slug: input.slug,
             created_at: now,
+            moved: None,
         };
         work.insert_project(&project).await?;
         let admin = self

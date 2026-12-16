@@ -324,6 +324,21 @@ pub trait TrackerCredentials: Send + Sync {
         member: MemberId,
     ) -> Result<Option<UsableToken>, CredentialsError>;
 
+    /// Whether `used`, a token opened earlier, is still the member's usable one. A run that makes
+    /// many writes under one token asks before each: its member may have deleted or replaced it.
+    ///
+    /// # Errors
+    /// [`CredentialsError`], as [`usable_token`](Self::usable_token).
+    async fn is_still_usable(
+        &self,
+        project: ProjectId,
+        member: MemberId,
+        used: &TokenStamp,
+    ) -> Result<bool, CredentialsError> {
+        let stored = self.usable_token(project, member).await?;
+        Ok(stored.is_some_and(|stored| stored.stamp == *used))
+    }
+
     /// The tracker's login the member's stored token signs in as, usable or not.
     ///
     /// # Errors

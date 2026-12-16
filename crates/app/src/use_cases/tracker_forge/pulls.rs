@@ -41,7 +41,7 @@ impl PassStep for PullsStep<'_> {
         let read = forge
             .reads
             .pull_requests(
-                run.token,
+                &run.token,
                 &self.repo,
                 state,
                 floor,

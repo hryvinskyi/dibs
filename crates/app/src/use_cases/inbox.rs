@@ -227,7 +227,7 @@ impl Inbox {
         let every_grant_ask = self
             .every_grant_ask(&mut work, actor, &scene.settings, &names, now)
             .await?;
-        work.commit(&*self.notifier).await?;
+        work.commit_reading(&*self.notifier).await?;
         Ok(InboxView {
             threads,
             unacked,

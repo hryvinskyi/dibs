@@ -32,7 +32,8 @@ use time::{Duration, OffsetDateTime};
 use tokio::runtime::Runtime;
 
 use yw_app::fakes::{Fakes, ScriptedVerifier};
-use yw_app::ports::{Clock, Meaning, PublicUrl, TokenTools, TrackerOff, TrackerTokens};
+use yw_app::ports::{Clock, Meaning, TokenTools, TrackerOff, TrackerTokens};
+use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{
     Addressees, ClaimItemInput, CreateMemberInput, FootprintInput, FootprintRecorded,
     InitProjectInput, LinkReport, NewMember, NotifySweep, SendReport, StartThreadInput, UseCases,

@@ -110,7 +110,7 @@ cause of an internal failure and answers `internal`.
 | `403` | `forbidden`, `not_holder` (details: `holder`; for a slot and a review too), `not_grantor`, `not_a_recipient` (an acknowledgement or a delivery for somebody a message did not reach), `not_author` |
 | `404` | `not_found` (also: a record of another project, and a conversation the caller may not read), `unknown_slot` (`slot`), `nothing_to_confirm`, `hold_not_found` |
 | `405` | `method_not_allowed` |
-| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met` |
+| `409` | `held` (details: `holder`, `since`, `last_seen`), `stale` (`holder`, `last_seen`), `area_held` (`area`, `holder`, `item`, `item_ref`; for an area another claim waits for also `waiting`, `own`), `kind_fixed` (`kind`), `not_stale` (`holder`, `last_seen`), `nothing_to_take`, `own_claim`, `no_claim`, `item_closed` (`status`), `grantee_has_no_claim`, `handle_taken`, `project_exists`, `dependency_cycle`, `ack_not_required`, `holds_other_slot` (`held`), `slot_not_held`, `not_waiting`, `own_hold`, `not_stalled` (`holder`, `last_seen`), `run_ended`, `taken_over` (`holder`), `delivered` (`session_id`, `at`), `reserved` (`until`), `offer_gone`, `no_arbiters`, `already_escalated` (`thread_id`), `self_removal`, `claim_stale`, `pr_recorded` (`item`, `item_ref`, `holder`), `pr_not_recorded` (`pr`), `worktree_not_held`, `channel_unavailable`, `claimed_item_cannot_be_dropped`, `item_not_open`, `invalid_stage_move`, `evidence_not_accepted`, `similar_items_need_answers` (`similar`), `tracker_off`, `tracker_owns_items`, `tracker_owns_forge`, `tracker_action_state` (`action`, `state`), `token_login_taken` (`login`), `token_login_mismatch` (`login`), `tracker_token_missing` (`member`), `not_publishable` (`ref` for an item whose reference names an issue elsewhere), `comment_key_taken` (`key`), `hold_already_met`, `project_moved` (`moved_to` when the address is known) |
 | `410` | `cursor_expired` (details: `pruned_through`) |
 | `413` | `body_too_large` |
 | `415` | `unsupported_media_type` |
@@ -315,6 +315,16 @@ day.
 ```
 
 `settings` is the settings document in its normal form (see [Settings](#settings)); applying it again changes nothing.
+When the operator moved the project to another server, `project` also has `moved`, with the time of the last export and,
+when the operator gave it, the address: `"moved": { "at": "2026-03-02T09:00:00Z", "to": "https://yw.example.com" }`. An
+absent `to` means the address is not known.
+
+**A project that moved** can only be read. Every request that would change it answers `409 project_moved` and stores
+nothing; its message names the new address, and `details.moved_to` holds it, when it is known. Requests that read are
+answered as before, and a read that otherwise records something, such as opening a conversation, which marks it read,
+records nothing. Three changes are still taken, each on this server alone: a member deletes their GitHub token, removes
+a notification channel, and signs in to and out of the web pages. The way on is the same request on the server at that address, with the same token.
+
 `GET /v1/members` answers `{ "members": [member, …] }`, ordered by handle.
 
 ### Outside channels
@@ -400,7 +410,8 @@ member stores a new one, and yw tells the member once, in a `high` message. `sco
 as for a fine-grained token. `last_used_at` is written at most once a minute.
 
 `DELETE /v1/tracker/token` deletes the caller's token and answers `200 { "removed": true }`, or `{ "removed": false }`
-when there was none. Removing a member deletes their token too.
+when there was none. Removing a member deletes their token too. After the project moved, each of the two servers may hold
+the token, and each deletes only its own.
 
 `GET /v1/tracker/tokens` (admins) answers every person of the project, by handle, never a token:
 
@@ -906,7 +917,7 @@ second issue and posts no second comment.
 `actions` counts every state, zero included; `paused` lists the tokens resting while GitHub's allowance for them
 renews; `passes` says when the worker, the ingest and the forge last finished a pass over the project, and `stopped`,
 `null` when the last one ran to its end, why a reading pass stopped early: `no_reader_token` (the tracker's reader has
-no token GitHub takes, so nothing was read) or `reader_allowance` (little was left of the reader's allowance), with the
+no token GitHub takes, so nothing more was read) or `reader_allowance` (little was left of the reader's allowance), with the
 step the next pass starts from in `resumes_at`. `unread` names the steps of the last pass GitHub did not answer
 (`pulls acme/widgets`, `reviews acme/widgets`, `files acme/widgets#12`); the next pass reads them again. `cursors`, for
 the forge, says by repository the newest change of a pull request it has read. A write on a pull request no item names
@@ -1781,8 +1792,8 @@ declared in the settings (below); the routes take it, wait for it and end it. A 
 session of theirs acts on it. Slots of one `group` exclude each other: one hold across the group at a time, one queue
 and one offer. Every slot route applies what time changed before it answers — a hold past its expiry ends, a run's hold
 without a heartbeat for 2 minutes is stalled, an offer past its deadline lapses and its member leaves the queue, a waiter
-silent for longer than `max_wait` loses their place — and the server does the same every 30 seconds for every project
-with a hold, a waiter or an offer, so a freed slot is offered to the first waiter even when nobody touches it. Whichever
+silent for longer than `max_wait` loses their place — and the server does the same every 30 seconds for every project it
+serves with a hold, a waiter or an offer, so a freed slot is offered to the first waiter even when nobody touches it. Whichever
 finds it, yw tells the holder whose hold expired, and the member whose offer lapsed, once, in a `high` message of
 its own. The slot name in a path is percent-encoded like any segment; a name that is no slot name is answered `404 unknown_slot`.
 
@@ -2443,7 +2454,9 @@ and removes the cookie. A session ends 12 hours after the page last used it.
 
 Every page of a signed-in browser is drawn in one frame: a rail (the project, the search box, the five screens with
 their counts, the people with their claims, the slots and the worktrees held, and the sign-out form) and a main area
-holding the screen's list and, on four screens, an inspector for the object the address selects.
+holding the screen's list and, on four screens, an inspector for the object the address selects. On every page of a
+project that moved to another server, a notice above the list says so and links to its address when that is known; a
+form posted there is refused.
 
 | Route | Answers |
 |---|---|

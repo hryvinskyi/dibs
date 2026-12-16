@@ -26,6 +26,7 @@ mod maintenance {
             id: ProjectId(id),
             slug: ProjectSlug::parse(slug).unwrap(),
             created_at: OffsetDateTime::UNIX_EPOCH,
+            moved: None,
         }
     }
 

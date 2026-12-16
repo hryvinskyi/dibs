@@ -23,6 +23,7 @@ fn project(id: u64, slug: &str) -> ProjectRecord {
         id: ProjectId(id),
         slug: ProjectSlug::parse(slug).unwrap(),
         created_at: time::OffsetDateTime::UNIX_EPOCH,
+        moved: None,
     }
 }
 

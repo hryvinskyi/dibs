@@ -18,9 +18,10 @@ use tower::ServiceExt;
 
 use yw_app::fakes::{Fakes, ScriptedVerifier};
 use yw_app::ports::{
-    ItemSimilarity, Meaning, PublicUrl, TokenGenerator, TokenTools, TrackerCredentials, TrackerOff,
+    ItemSimilarity, Meaning, TokenGenerator, TokenTools, TrackerCredentials, TrackerOff,
     TrackerTokens,
 };
+use yw_app::public_url::PublicUrl;
 use yw_app::use_cases::{CreateMemberInput, InitProjectInput, NewMember, UseCases};
 use yw_app::{Actor, Dependencies};
 use yw_domain::handle::Handle;

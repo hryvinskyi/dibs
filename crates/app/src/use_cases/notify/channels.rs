@@ -512,7 +512,8 @@ impl ManageChannels {
     }
 
     /// Removes the caller's channel of `kind` and every send that waited for it; answers whether
-    /// there was one.
+    /// there was one. It goes also where the project moved to another server: the address stays
+    /// there, and its owner can still withdraw it.
     ///
     /// # Errors
     /// [`AppError::Forbidden`] for an integration; [`AppError::Store`] when the store fails.
@@ -524,7 +525,7 @@ impl ManageChannels {
             .await?;
         work.delete_pending_sends_of(actor.project, actor.member, kind)
             .await?;
-        work.commit_quietly().await?;
+        work.commit_despite_move().await?;
         Ok(existed)
     }
 }

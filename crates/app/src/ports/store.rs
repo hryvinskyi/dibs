@@ -17,6 +17,12 @@
 //! Telegram link a code was sent for ([`NotifyRows::pending_link_by_code_any_project`]), whether
 //! any link waits for its code ([`NotifyRows::unexpired_link_pending_any_project`]), and the sends
 //! that are due ([`NotifyRows::due_send_groups_any_project`]).
+//!
+//! A project that moved to another server ([`ProjectRecord::moved`]) is left out of each of these
+//! that finds work to do, so nothing yw does on its own reaches it:
+//! [`ProjectRows::live_project_ids`], the four listings of projects and pools, and the three named
+//! for crossing projects. What finds one record by its key still finds that project's: it is read
+//! here as it was.
 
 use std::collections::BTreeSet;
 
@@ -60,10 +66,10 @@ use crate::item_facts::ComputedLinks;
 use crate::records::{
     AskedGrantRecord, ChannelRecord, ClaimThread, CompletionRecord, DueSend, EscalationRecord,
     GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord, MessageRecord,
-    NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueueFilter, QueuePosition,
-    QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord, SessionRecord, SourceKey,
-    ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord, WideAskRecord,
-    WrittenBy,
+    Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueueFilter,
+    QueuePosition, QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord, SessionRecord,
+    SourceKey, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord, UiSessionRecord,
+    WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::project::ProjectSlug;
@@ -158,8 +164,15 @@ pub trait ProjectRows: Send {
     async fn project(&mut self, id: ProjectId) -> StoreResult<Option<ProjectRecord>>;
     /// The project of this slug.
     async fn project_by_slug(&mut self, slug: &ProjectSlug) -> StoreResult<Option<ProjectRecord>>;
-    /// Every project, ordered by id.
-    async fn project_ids(&mut self) -> StoreResult<Vec<ProjectId>>;
+    /// Every project that has not moved to another server, ordered by id.
+    async fn live_project_ids(&mut self) -> StoreResult<Vec<ProjectId>>;
+    /// Marks the project as moved to another server, in place of any mark before, or as served
+    /// here again with `None`.
+    async fn set_project_moved(
+        &mut self,
+        project: ProjectId,
+        moved: Option<&Moved>,
+    ) -> StoreResult<()>;
 }
 
 /// Members.
@@ -516,7 +529,8 @@ pub trait ClaimRows: Send {
     async fn save_claim(&mut self, project: ProjectId, claim: &Claim) -> StoreResult<()>;
     /// Removes the item's claim, with the areas it waits for.
     async fn delete_claim(&mut self, project: ProjectId, item: ItemId) -> StoreResult<()>;
-    /// Every project with a claim that waits for an area, ordered by id.
+    /// Every project with a claim that waits for an area, ordered by id, leaving out those that
+    /// moved to another server.
     async fn pending_projects(&mut self) -> StoreResult<Vec<ProjectId>>;
     /// Every path recorded as shared, ordered by claim and path.
     async fn shared_paths(&mut self, project: ProjectId) -> StoreResult<Vec<SharedPath>>;
@@ -960,7 +974,8 @@ pub trait NotifyRows: Send {
         to: OffsetDateTime,
     ) -> StoreResult<Vec<RaisedMessage>>;
 
-    /// Every project in which a member has a confirmed channel, ordered by id.
+    /// Every project in which a member has a confirmed channel, ordered by id, leaving out those
+    /// that moved to another server.
     async fn notify_projects(&mut self) -> StoreResult<Vec<ProjectId>>;
 
     /// Stores the member's channel of its kind, replacing the one they had. A pending channel
@@ -1032,14 +1047,14 @@ pub trait NotifyRows: Send {
 
     /// The pending Telegram link whose code has this hash, in whichever project it is, expired or
     /// not: whether its code is still valid is the caller's to decide. A pending channel of
-    /// another kind is never found here.
+    /// another kind is never found here, nor is a link of a project that moved to another server.
     async fn pending_link_by_code_any_project(
         &mut self,
         code: &TokenHash,
     ) -> StoreResult<Option<InProject<ChannelRecord>>>;
 
     /// Whether a pending Telegram link of any project has a code still valid at `now`: one that
-    /// expires after it.
+    /// expires after it. The links of a project that moved to another server do not count.
     async fn unexpired_link_pending_any_project(
         &mut self,
         now: OffsetDateTime,
@@ -1116,6 +1131,7 @@ pub trait NotifyRows: Send {
     /// due at `now` (its next attempt at or before it): oldest due first, by the earliest next
     /// attempt among the group's due sends, then by project, member and the kind's key. The bound
     /// counts groups, so a group is never cut in two ([`NotifyRows::due_sends_of`] reads it whole).
+    /// A project that moved to another server has no group here and takes none of the bound.
     async fn due_send_groups_any_project(
         &mut self,
         now: OffsetDateTime,
@@ -1172,7 +1188,8 @@ pub trait SlotRows: Send {
     async fn slot_board(&mut self, project: ProjectId) -> StoreResult<SlotBoard>;
     /// Replaces every hold, waiter and offer of the project with these.
     async fn put_slot_board(&mut self, project: ProjectId, board: &SlotBoard) -> StoreResult<()>;
-    /// Every project with a hold, a waiter or an offer, ordered by id.
+    /// Every project with a hold, a waiter or an offer, ordered by id, leaving out those that
+    /// moved to another server.
     async fn busy_slot_projects(&mut self) -> StoreResult<Vec<ProjectId>>;
 }
 
@@ -1196,7 +1213,8 @@ pub trait WorktreeRows: Send {
         project: ProjectId,
         pool: &WorktreePool,
     ) -> StoreResult<()>;
-    /// Every pool with a hold, of every project, ordered by project and key.
+    /// Every pool with a hold, of every project that has not moved to another server, ordered by
+    /// project and key.
     async fn busy_worktree_pools(&mut self) -> StoreResult<Vec<(ProjectId, PoolKey)>>;
 }
 

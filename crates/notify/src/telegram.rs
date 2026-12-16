@@ -11,9 +11,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
-use yw_app::ports::{
-    ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, PublicUrl, SendFailure,
-};
+use yw_app::ports::{ChannelSender, FailureReason, LinkInbox, LinkUpdate, Outgoing, SendFailure};
+use yw_app::public_url::PublicUrl;
 use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
 
 use crate::http::{api_base, client, no_answer};

@@ -44,10 +44,10 @@ pub struct GrantSweep {
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
-/// Decides, in every project, each request for a grant that is not settled yet, on its holder's
-/// behalf and from what yw stores, as the request was decided when it was asked: whether or not
-/// the holder answered in its conversation, a request is granted once its holder's claim is in
-/// review, the area lies idle on that claim, or the claim's branch changes no path of the area,
+/// Decides, in every project served here, each request for a grant that is not settled yet, on its
+/// holder's behalf and from what yw stores, as the request was decided when it was asked: whether
+/// or not the holder answered in its conversation, a request is granted once its holder's claim is
+/// in review, the area lies idle on that claim, or the claim's branch changes no path of the area,
 /// and otherwise once the project's `grant_after` has passed since it was asked. A grant yw
 /// gives is the holder's grant, given as every grant is given, and yw says so, why, and how to
 /// undo it in the request's conversation.
@@ -103,14 +103,14 @@ impl TickGrants {
         }
     }
 
-    /// Sweeps every project once.
+    /// Sweeps every project served here once.
     ///
     /// # Errors
     /// [`AppError::Store`] when the projects cannot be listed; a project that fails, its stored
     /// settings not parsing included, is in the report instead.
     pub async fn execute(&self) -> Result<GrantSweep, AppError> {
         let mut tx = self.store.read().await?;
-        let projects = tx.project_ids().await?;
+        let projects = tx.live_project_ids().await?;
         drop(tx);
         let mut report = GrantSweep::default();
         for project in projects {
@@ -123,6 +123,7 @@ impl TickGrants {
                     report.left_to_holders += swept.left_to_holders;
                     report.announcements_closed += swept.announcements_closed;
                 }
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

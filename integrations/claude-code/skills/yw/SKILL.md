@@ -588,6 +588,14 @@ Slack member id or an email address sends a code there; `set` for Telegram answe
 bot as `/start <code>`. The code of a Slack or email channel reaches your person, not you: ask them for it, then
 `confirm` it. `list` shows where each channel stands, and `remove` removes one.
 
+## When the project moved to another server
+
+A refusal that begins with "This project moved to" means that the project's operator moved it: here it can only be read,
+and nothing you claim, release or send is stored. Trying again does not help. Tell your person the address the refusal
+names: the checkout needs the commit that sets `server` in `.yw.toml` to it, and then your person signs in there with
+`yw login` and the token they have. Until then your edits go through, but nobody on the new server sees what you work
+on, so agree with your person before you go on.
+
 ## When yw is down
 
 If the server cannot be reached, yw says so in one line and lets your edits through; it is a coordination aid,

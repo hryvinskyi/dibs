@@ -3,8 +3,8 @@
 The server is one process on one SQLite file. It speaks plain HTTP on port 8080 and expects a proxy in front of it to
 terminate TLS. This page covers the image, the compose example behind Caddy in both TLS modes, running behind a CDN,
 configuration, notifications through Slack, Telegram and email, the GitHub tokens of members, turning the tracker on and
-what it writes and reads, members joining and leaving, how long records are kept, snapshots and restore, matching by
-meaning, upgrades, upgrading from dibs, the lock file and the GHCR package.
+what it writes and reads, members joining and leaving, how long records are kept, snapshots and restore, moving a
+project to another server, matching by meaning, upgrades, upgrading from dibs, the lock file and the GHCR package.
 
 ## The image
 
@@ -266,8 +266,15 @@ When GitHub refuses a stored token (`401`), or answers that the token is not acc
 permission), yw marks the token refused, tells its member once, in a `high` message, to store it again, and does
 nothing more in that member's name: their writes wait as `waiting_for_token`, spending no attempt, until they store a
 new token. `yw tracker token status --all` (admins) shows where every member's token stands, and a member sees their own
-with `yw tracker token status`. Removing a member deletes their token; their writes still waiting end `blocked`
-(`member_removed`), and an admin's `yw tracker retry` makes one under the admin's own token.
+with `yw tracker token status`.
+
+A member who deletes their token (`yw tracker token clear`) or stores another takes the old one out of use, also for a
+pass that is running: yw looks whether the token is still the one stored before it makes each write, and before each
+step of the reader's passes. What has already begun ends under the old token: the write being made, and the reads of
+the step being run. The writes left wait for a token, or are made under the new one at the next pass.
+
+Removing a member deletes their token; their writes still waiting end `blocked` (`member_removed`), and an admin's
+`yw tracker retry` makes one under the admin's own token.
 
 ### The key file
 
@@ -540,7 +547,7 @@ there. A listing of issues, comments, deployments or a deployment's statuses, an
 asked for again with the tag GitHub gave it, so an unchanged one costs nothing. A pass holds its project for 15 minutes at most, as the worker does.
 
 When the reader has left the project, has stored no token, or has one GitHub no longer takes, a pass stops before any
-call. The reader and every
+call, or before its next step when that happens while it runs; what it read by then is kept. The reader and every
 admin get one message while it lasts, saying the reader sets a token with `yw tracker token set`; the next pass that
 reads ends it, and another outage sends another message.
 
@@ -652,12 +659,17 @@ yw-server admin member add <handle> --project <slug> --name <name> [--github <lo
 yw-server admin member remove <handle> --project <slug>
 yw-server admin token rotate <project> <handle>
 yw-server admin thread delete <id> --project <slug>
+yw-server admin project export <slug> --to <file> [--moved-to <url>]
+yw-server admin project import <file> [--as <slug>] [--source-key <file>]
+yw-server admin project reopen <slug>
 yw-server admin snapshot
 yw-server restore <snapshot> --to <database>
 yw-server migrate
 ```
 
 `--github` is another name of `--login`: the member's login in the outside tracker, which an integration maps to them.
+The `admin project` commands move a project between two servers (see
+[Moving a project to another server](#moving-a-project-to-another-server)).
 
 The commands that issue a token (`admin init`, `admin member add`, `admin token rotate`) print the token alone on
 standard output and a sentence about it on standard error, so `token=$(… 2>/dev/null)` captures exactly the token. The
@@ -732,7 +744,7 @@ checkpointed.
 | A commit status the forge wrote | while its commit is the head of an open pull request the forge has read; once a new commit is pushed or the pull request ends, nothing writes on that commit again |
 | A browser session | 12 hours after it was last used |
 | A snapshot | the newest `YW_SNAPSHOT_KEEP`, and of those none older than 30 days, but the newest always |
-| A notification still waiting to be sent | withdrawn by the first pass a day or more after it was made, in every project, whether or not a channel is left to send it on |
+| A notification still waiting to be sent | withdrawn by the first pass a day or more after it was made, in every project served here, whether or not a channel is left to send it on |
 | A notification and its sends | 30 days after it was sent, given up or withdrawn |
 | A channel waiting for its code | until its code expires |
 
@@ -858,7 +870,7 @@ note = "a migration runs inside yw slot run"
 - Removing a slot from the settings ends its hold, its queue and its offer in the same change.
 
 The server sweeps the slots every 30 seconds — expiries, stalls, lapsed offers, silent waiters, and the offer to the
-next waiter — for every project with a hold, a waiter or an offer (the same sweep then applies the
+next waiter — for every project served here with a hold, a waiter or an offer (the same sweep then applies the
 [waiting areas](#feature-work-over-debt-work)). The sweep stops when the server is told to stop,
 after the requests in flight, and finishes a sweep it is running before the write-ahead log is checkpointed. An admin
 ends any hold with `yw admin slot force-release <slot> --reason …`; the holder is sent the reason.
@@ -1034,8 +1046,8 @@ on again. Two features, or debt work asking a feature, keep the plain refusal; w
 handed over is the team's own rule. A claim keeps the kind it was made with: to change it, release and claim again
 (`yw takeover --debt` or `--feature` names the kind of a taken-over claim).
 
-The same 30-second sweep that applies the slots applies what time changes here, for every project with a claim that
-waits for an area: an area whose debt claim went stale is handed over, a feature claim gone stale stops waiting and the
+The same 30-second sweep that applies the slots applies what time changes here, for every project served here with a
+claim that waits for an area: an area whose debt claim went stale is handed over, a feature claim gone stale stops waiting and the
 debt holder is told the request no longer stands, and a request that waited the project's `yield_escalates_after`
 (30 minutes unless the settings say otherwise; 5 minutes to 24 hours) without the area being handed over is escalated
 once to the project's `arbiters` and the debt holder, or added to an escalation of that item that stands. **For an
@@ -1050,7 +1062,8 @@ area of a project, but cannot check the kind, which lives in another table than 
 
 ## Stale claims released
 
-The same 30-second sweep releases, in every project, each working claim that went the project's `release_after` without
+The same 30-second sweep releases, in every project served here, each working claim that went the project's
+`release_after` without
 a sign of its own work (an edit made under it, a push of its branch, claiming it again): its item is open again, an
 area another claim waits for moves to that claim, the log records `released_stale`, and yw tells the holder in the
 claim's conversation. A claim in review is never released this way. `release_after` is a top-level setting, 1 to 90
@@ -1274,6 +1287,158 @@ The snapshot is copied under a hidden name beside the target, opened there and b
 only then renamed to the target, so the target appears whole and migrated or not at all. The snapshot is never written
 to. To keep the old database in place instead, restore to another path and point `YW_DATABASE` at it in `.env`.
 
+## Moving a project to another server
+
+One command writes a project to a file on the server it leaves, and one reads that file on the server it comes to. A
+project kept on your own server can so join a team's when people join it. The people who run the two servers do this
+together; members only change the address their checkouts use.
+
+After the export the project on the first server can only be read. Its members still open the pages and read the
+status, the inbox and the claims there, with a notice of where the project went. Every change of its work is refused
+with `409 project_moved`, from a member and from the operator's commands alike, so the two servers never both change one
+board.
+
+**What moves:** the settings, the members with their yw tokens (as hashes, so each member keeps the token they have), the
+items with their fields, holds, notes, links, evidence and dependencies, the claims and grants, the conversations, the
+event log, the slots and worktree holds, what the tracker read and wrote, and the members' GitHub tokens when both keys
+are given. The numbers of items, members and conversations stay the same, so a comment that names item 12 still does.
+The numbers of events and of tracker actions change.
+
+**What does not:** browser sessions, the members' notification channels with what was sent on them, and the search
+index, which the other server makes again within seconds of the import.
+
+### Before you start
+
+- Both servers run a release that has `admin project`. Upgrade and restart the server the project leaves **before** the
+  export: a server process of an older release does not know that a project can have moved, and goes on changing it.
+- The other server's release is the same or newer. An export of a newer release is refused there.
+- Choose a quiet time for a large project. While the import copies, every other change on that server waits, and one
+  that waits longer than 5 seconds fails.
+- To keep the members' GitHub tokens, have the key files of both servers at hand (see [The key file](#the-key-file)).
+  Hand the first server's key over separately from the export: the key opens the tokens in it.
+
+### Export it
+
+Run this in the directory of `compose.yml` on the server the project leaves. `widgets` is the project, and
+`https://yw.example.com` is the address members open the other server at:
+
+```sh
+sudo install -d -o 65532 -g 65532 -m 700 data/move
+docker compose exec yw /yw-server admin project export widgets --to /data/move/widgets.yw --moved-to https://yw.example.com
+```
+
+```
+Wrote the project 'widgets' to /data/move/widgets.yw (872448 bytes). On the other server, yw-server admin project import reads it.
+From now on the project can only be read here. A member who changes something is told that it moved to https://yw.example.com.
+The file holds the project's conversations and its members' tokens, the yw tokens hashed and the GitHub tokens encrypted. Hand it over like a secret, and delete it once it is imported.
+```
+
+The server keeps running. `--moved-to` takes the scheme and the host only, and may be left out when the address is not
+known yet. To add it later, export again to another file with `--moved-to`: an export never replaces a file. Import one
+of the files and delete both.
+
+The export refuses, and leaves the project as it was, while a write to GitHub waits to be sent or a pass over GitHub
+runs. Let the server finish and run it again; the sentence says what is left, or when the pass ends at the latest (15
+minutes after it began). If the tracker was turned off while writes waited, nothing sends them: apply the settings with
+the `[tracker]` table again, let the writes finish, then export.
+
+### Import it
+
+Copy the file to the other server over an encrypted connection, and place it, with the first server's key file when you
+use it, in a directory the container reads. In the directory of that server's `compose.yml`:
+
+```sh
+sudo install -d -o 65532 -g 65532 -m 700 data/move
+sudo install -o 65532 -g 65532 -m 400 widgets.yw data/move/widgets.yw
+sudo install -o 65532 -g 65532 -m 400 source.key data/move/source.key
+docker compose exec yw /yw-server admin project import /data/move/widgets.yw --source-key /data/move/source.key
+```
+
+```
+Imported the project 'widgets' with 2 members and 1 item.
+In each repository of the project, set server to the address of this server and project to "widgets" in .yw.toml, and commit it. Each member then runs yw login there with the yw token they have. Until a checkout has the new address, the edits made in it are not coordinated.
+Encrypted 2 GitHub tokens again under the key of this server.
+Notification channels do not move. A member who had one sets it again with yw notify slack, yw notify telegram or yw notify email.
+```
+
+- **`--as <slug>`** gives the project another name. It is needed when that server has a project of the same name; an
+  import never adds to a project that exists.
+- **Without `--source-key`**, or on a server without `YW_TOKEN_KEY_FILE`, the project comes without its GitHub tokens
+  and the output names the members who store theirs again with `yw tracker token set`. Until the member named as `reader`
+  has, yw reads nothing from GitHub for the project.
+- An import stores the whole project or nothing, and the file is never written to. A server that has the project
+  already, under any name, refuses it.
+
+Then delete the copies on both servers and wherever else the file or the key went:
+
+```sh
+sudo rm -r data/move
+```
+
+Both commands make a hidden copy while they work, beside the export (`.widgets.yw.exporting-0`) or beside the database
+(`.yw.db.importing-0`), and remove it when they end. One that was killed leaves its copy, which holds the same
+conversations: look with `ls -A data data/move` and delete it when no such command is running.
+
+An export marks the project as moved before it writes the file. One that was killed, or that failed and says so, can
+leave the project read-only with no file written: export it again, or, when no server imported any file of it, give the
+move up with `admin project reopen` (see [Taking a move back](#taking-a-move-back)).
+
+An import into a path where no database stands makes one, so a mistyped `YW_DATABASE` would put the project into a
+database no server uses: the command says on standard error when it made one. If it was not meant, delete that file and
+import again.
+
+### After the move
+
+1. In each repository of the project, set `server` and `project` in `.yw.toml` to the new address and name, and commit
+   it. Until a checkout has that commit, its edits go through with a warning and nobody on the new server sees them.
+2. Each member signs in there with `yw login` and the yw token they have.
+3. Point an integration that runs under an `importer` token at the new server; its token stays the same.
+4. Members set their notification channels again, and store their GitHub token again when the import named them.
+
+The copy on the first server stays as it was exported. No sweep, tracker pass, notification or retention runs on it: its
+claims and slots stay held, conversations that the new server removes after 180 days remain, and there is no command
+that deletes a project. Search there may miss what changed in the last seconds before the export.
+
+The members' GitHub tokens, encrypted under that server's key, and the addresses of their notification channels stay on
+it too. A member deletes theirs from a checkout that still names the first server, with `yw tracker token clear` and
+`yw notify off <kind>`, where `<kind>` is `slack`, `telegram` or `email`. That changes nothing on the new server: a GitHub
+token that came with the project stays in use there until the member deletes it there too.
+
+Every yw token the members had at the export still reads the copy, also after it is rotated or revoked on the new
+server. To shut a member out of it, here `bob`, give them a new token there that nobody is handed. A project that can
+only be read takes no new token, so it is reopened for that moment, with the server stopped: a running one would change
+the project, and write to its GitHub board, while the new server serves it. Every project of this server is out of reach
+meanwhile. Run this in the directory of `compose.yml`:
+
+```sh
+docker compose stop yw
+sudo install -d -o 65532 -g 65532 -m 700 data/move
+docker compose run --rm yw admin project reopen widgets
+docker compose run --rm yw admin token rotate widgets bob
+docker compose run --rm yw admin project export widgets --to /data/move/again.yw --moved-to https://yw.example.com
+```
+
+Start the server again only when the last command has written its file, since until then the project can be changed
+here. If it was refused, run it again. Then delete the file, which nobody imports:
+
+```sh
+sudo rm -r data/move
+docker compose up -d yw
+```
+
+### Taking a move back
+
+```sh
+docker compose exec yw /yw-server admin project reopen widgets
+```
+
+The first server then serves the project again and its members can change it. Do this only when no server has imported
+the file, and delete the file: two servers would otherwise each change a board of their own. A project that was
+imported cannot move back onto a server that kept its old copy, since that server has it already.
+
+A snapshot of the first server taken before the export holds the project as it was then, so restoring one makes the
+project writable there again. Export it once more after such a restore, and delete that file.
+
 ## Upgrading
 
 1. Read the release's notes.
@@ -1463,6 +1628,10 @@ An item's history is kept for good from 0.3.0 on, where earlier releases removed
 removed before the upgrade are gone. Going back to 0.2.x means restoring the snapshot taken before the upgrade onto the
 older release: the items, settings, tokens and writes made since are not in it.
 
+**Moving projects.** The release that brings `admin project` migrates the database (migration 28, `0028_moved_projects.sql`,
+two columns on the projects that say whether and where one moved). Nothing is configured on it, and every project
+stays as it was. Restart the server on that release before the first export.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
 that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
@@ -1639,4 +1808,8 @@ the repository.
 | Settings with a `[tracker]` table are refused | The sentence names what is wrong: `tracker_token_missing` names the admin or the reader who has no usable token, *The board has no field …* names what the board lacks (see [Turning the tracker on](#turning-the-tracker-on)). |
 | Writes stay `waiting_for_token` in `yw tracker status` | Their author has no token GitHub takes. They store one with `yw tracker token set`; the writes then run at the next pass. |
 | `yw tracker status` says the ingest or the forge stopped because the reader has no usable token | The member the `[tracker]` table names as `reader` stores a token with `yw tracker token set`; the next pass reads again. |
+| Every change to a project is refused with `project_moved`, *This project moved to …* | The project was exported to another server. Members set `server` in `.yw.toml` to the address named and sign in there (see [Moving a project to another server](#moving-a-project-to-another-server)). If it did not move after all, run `admin project reopen`. |
+| `admin project export` is refused with *the project has N writes to GitHub that were not sent* | The running server sends them at its next passes; export again once `yw tracker status` counts none. Writes that wait for a token need their author's (`yw tracker token status --all` shows whose is missing). |
+| `admin project import` is refused with *the key given for the server the project comes from opens none of the GitHub tokens* | It is not the key the tokens were stored under. Give the first server's key file, or leave `--source-key` out and have the members store their tokens again. |
+| `yw-server restore` is refused with *… is an export of one project, not a snapshot* | The file came from `admin project export`: bring it into a server's database with `admin project import`. |
 | An importer or an outside forge job is answered `409 tracker_owns_items` or `409 tracker_owns_forge` | The project writes to a tracker, so yw reads the tracker itself. Stop the job (see [Moving a project from an importer to the tracker](#moving-a-project-from-an-importer-to-the-tracker)). |

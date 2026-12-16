@@ -29,14 +29,12 @@ use super::Ingest;
 use super::cursor::{self, Cursor};
 use crate::error::AppError;
 use crate::ports::{
-    Conditional, DeploymentProgress, DeploymentState, Etag, IssueAt, MergedPull, SeenDeployment,
+    Conditional, DeploymentProgress, DeploymentState, Etag, IssueAt, MergedPull, PULLS_CURSOR,
+    SeenDeployment,
 };
 use crate::use_cases::apply_fact::{DeploymentFact, lift_by_deployment};
-use crate::use_cases::reader_pass::{PassRun, PassStep, StepFault, StepResult, stops_the_pass};
+use crate::use_cases::reader_pass::{PassRun, PassStep, StepFault, StepResult, ends_the_step};
 use crate::work::Work;
-
-/// The name the last merge event read is kept under.
-const PULLS_CURSOR: &str = "pulls";
 
 /// How many merge events one pass reads at most.
 const MERGES_A_PASS: usize = 200;
@@ -79,7 +77,7 @@ impl<'a> PullsStep<'a> {
         };
         let (merge_commit, etag, unread_at) = match ingest
             .reads
-            .merge_commit(run.token, &pull, kept_etag.as_ref())
+            .merge_commit(&run.token, &pull, kept_etag.as_ref())
             .await
         {
             Ok(read) => {
@@ -89,7 +87,7 @@ impl<'a> PullsStep<'a> {
                     Conditional::Unchanged => (None, kept_etag, None),
                 }
             }
-            Err(error) if stops_the_pass(&error) => return Err(error.into()),
+            Err(error) if ends_the_step(&error) => return Err(error.into()),
             Err(error) => {
                 tracing::warn!(
                     pull = %pull.repo.issue(number),
@@ -252,7 +250,7 @@ impl<'a> DeploymentsStep<'a> {
         let read = ingest
             .reads
             .deployments(
-                run.token,
+                &run.token,
                 repo,
                 last.read_from(cursor::OVERLAP),
                 last.etag.as_ref(),
@@ -315,7 +313,7 @@ impl<'a> DeploymentsStep<'a> {
         for mut seen in pending {
             let read = ingest
                 .reads
-                .deployment_statuses(run.token, repo, seen.id, seen.statuses_etag.as_ref())
+                .deployment_statuses(&run.token, repo, seen.id, seen.statuses_etag.as_ref())
                 .await?;
             run.spent(read.allowance);
             let Conditional::Changed {
@@ -415,7 +413,7 @@ impl<'a> DeploymentsStep<'a> {
                 None => {
                     let read = ingest
                         .reads
-                        .contains(run.token, repo, &commit, &deployment.commit)
+                        .contains(&run.token, repo, &commit, &deployment.commit)
                         .await?;
                     run.spent(read.allowance);
                     read.value

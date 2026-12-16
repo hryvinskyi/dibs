@@ -28,6 +28,7 @@ use yw_domain::session::HostName;
 use yw_domain::settings::TrackerSettings;
 use yw_domain::wide::WideAsk;
 
+use crate::public_url::PublicUrl;
 use crate::token::{TokenHash, TokenPrefix};
 use yw_domain::member::DisplayName;
 use yw_domain::member::ExternalLogin;
@@ -122,6 +123,18 @@ pub struct ProjectRecord {
     pub slug: ProjectSlug,
     /// When it was created.
     pub created_at: OffsetDateTime,
+    /// That it moved to another server; `None` while it is served here.
+    pub moved: Option<Moved>,
+}
+
+/// That a project moved to another server: what is kept here is the state it left with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Moved {
+    /// When it was last exported. Each export of a project is marked later than the one before it,
+    /// so the time tells whose mark this is.
+    pub at: OffsetDateTime,
+    /// The address of the server it moved to, when the operator gave it.
+    pub to: Option<PublicUrl>,
 }
 
 /// A member of a project: a person, or an integration bot.

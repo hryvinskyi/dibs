@@ -251,7 +251,7 @@ impl Status {
         }
         view.holds
             .sort_by(|a, b| (&a.area, a.item).cmp(&(&b.area, b.item)));
-        work.commit(&*self.notifier).await?;
+        work.commit_reading(&*self.notifier).await?;
         Ok(view)
     }
 }

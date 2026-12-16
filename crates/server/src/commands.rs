@@ -10,6 +10,8 @@
 //! mail clients log only from a warning up: a client logs at debug what it sends, and the address
 //! a Telegram bot is called at holds its token.
 
+mod project;
+
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -31,13 +33,17 @@ use yw_domain::project::ProjectSlug;
 use yw_store_sqlite::SqliteStore;
 
 use crate::adapters::{BroadcastNotifier, SystemClock};
-use crate::cli::{AdminCommand, Cli, Command, MemberCommand, ThreadCommand, TokenCommand};
+use crate::cli::{
+    AdminCommand, Cli, Command, MemberCommand, ProjectCommand, ThreadCommand, TokenCommand,
+};
 use crate::config::{Config, ignored_names};
 use crate::database_file::DatabaseFile;
 use crate::hold::{DatabaseHold, HoldError};
 use crate::restore::restore;
 use crate::serve::{ServeError, serve, shutdown_signal, use_cases};
 use crate::snapshot::Snapshots;
+
+use project::ImportKeys;
 
 /// The crates whose own lines are written only from a warning up, whatever `YW_LOG` says: the
 /// HTTP, TLS and mail clients, which log what they send at debug.
@@ -183,12 +189,26 @@ async fn migrate(database: &Path) -> Result<(), Failed> {
     Ok(())
 }
 
+/// Runs an admin command on the database. The key files of an import are read first and the file to
+/// import is looked at, so one that cannot be used is refused before the database is opened or
+/// made; no other command reads a key.
 async fn admin(command: AdminCommand, config: &Config) -> Result<(), Failed> {
+    let keys = match &command {
+        AdminCommand::Project(ProjectCommand::Import(args)) => {
+            let keys = ImportKeys::load(config.token_key.as_deref(), args)?;
+            project::refuse_no_export(&args.file)?;
+            keys
+        }
+        _ => ImportKeys::default(),
+    };
     let store = match &command {
         AdminCommand::Init(_) => open(&config.database).await?,
+        AdminCommand::Project(ProjectCommand::Import(_)) => {
+            open_for_import(&config.database).await?
+        }
         _ => open_existing(&config.database).await?,
     };
-    let done = admin_on(command, config, &store).await;
+    let done = admin_on(command, config, keys, &store).await;
     store.close().await;
     done
 }
@@ -196,6 +216,7 @@ async fn admin(command: AdminCommand, config: &Config) -> Result<(), Failed> {
 async fn admin_on(
     command: AdminCommand,
     config: &Config,
+    keys: ImportKeys,
     store: &Arc<SqliteStore>,
 ) -> Result<(), Failed> {
     let app = use_cases(store.clone(), Arc::new(BroadcastNotifier::new(1)));
@@ -292,6 +313,9 @@ async fn admin_on(
                 &rotated.token,
             );
         }
+        AdminCommand::Project(command) => {
+            project::run(command, keys, &config.database, store.clone()).await?;
+        }
         AdminCommand::Snapshot => {
             let Some(settings) = &config.snapshots else {
                 return Err(Failed::Config(
@@ -334,7 +358,22 @@ async fn open(database: &Path) -> Result<Arc<SqliteStore>, Failed> {
         })
 }
 
-/// Opens the database, refusing when there is none: only creating a project creates the file.
+/// Opens the database a project is imported into, creating it when it does not exist and saying so:
+/// a server that runs already has another one, and a project imported here would not reach it.
+async fn open_for_import(database: &Path) -> Result<Arc<SqliteStore>, Failed> {
+    let is_new = !database.is_file();
+    let store = open(database).await?;
+    if is_new {
+        eprintln!(
+            "There was no database at {}, so a new one was made there. YW_DATABASE names the database to import into: a server that is running already uses another one. If the project is meant for that server, import the file again with YW_DATABASE set as it is there.",
+            database.display()
+        );
+    }
+    Ok(store)
+}
+
+/// Opens the database, refusing when there is none: only creating or importing a project creates
+/// the file.
 async fn open_existing(database: &Path) -> Result<Arc<SqliteStore>, Failed> {
     if !database.is_file() {
         return Err(Failed::Refused(format!(

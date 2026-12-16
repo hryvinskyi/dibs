@@ -207,6 +207,15 @@ pub struct ShellView {
     pub address: String,
     /// The kinds of event after which the page's script refreshes it, space separated.
     pub changed_kinds: String,
+    /// That the project moved to another server, when it did.
+    pub moved: Option<MovedNotice>,
+}
+
+/// The notice of a project that moved: what is kept here can only be read.
+#[derive(Debug, Clone)]
+pub struct MovedNotice {
+    /// The address of the server it moved to, when the operator gave it.
+    pub to: Option<String>,
 }
 
 impl ShellView {
@@ -389,6 +398,9 @@ pub async fn load(
         after: loaded.after,
         address: here.address.clone(),
         changed_kinds: changed_kinds(),
+        moved: loaded.me.project.moved.as_ref().map(|moved| MovedNotice {
+            to: moved.to.as_ref().map(|address| address.as_str().to_owned()),
+        }),
     };
     Ok((shell, loaded, links))
 }

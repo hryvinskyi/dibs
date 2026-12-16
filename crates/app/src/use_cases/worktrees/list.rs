@@ -64,7 +64,7 @@ impl Worktrees {
         let mine = own_pools(&mut work, mine).await?;
         let names = Names::load(&mut work).await?;
         let board = board(&names, &pools)?;
-        work.commit(&*self.notifier).await?;
+        work.commit_reading(&*self.notifier).await?;
         Ok(WorktreesView { mine, board })
     }
 }
@@ -81,9 +81,9 @@ pub struct WorktreeSweepReport {
     pub failed: Vec<(ProjectId, PoolKey, AppError)>,
 }
 
-/// Ends the silent holds of every pool that has a hold, each pool in a transaction of its own, so
-/// a hold whose holder went away ends even when nobody touches its pool. The service runs it on a
-/// schedule; it acts for nobody.
+/// Ends the silent holds of every pool that has a hold in a project served here, each pool in a
+/// transaction of its own, so a hold whose holder went away ends even when nobody touches its pool.
+/// The service runs it on a schedule; it acts for nobody.
 pub struct TickWorktrees {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -116,6 +116,7 @@ impl TickWorktrees {
         for (project, key) in pools {
             match self.sweep(project, &key).await {
                 Ok(events) => report.events += events,
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, key, error)),
             }
         }

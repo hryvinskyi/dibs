@@ -53,7 +53,7 @@ impl<'a> HoldsStep<'a> {
             return Ok(kept);
         }
         let repo = &self.repo;
-        let result = forge.reads.resolve_commit(run.token, repo, named).await;
+        let result = forge.reads.resolve_commit(&run.token, repo, named).await;
         let what = || format!("commit {repo}@{named}");
         let Some(Some(full)) = answered(run, what, result)? else {
             return Ok(None);
@@ -103,7 +103,7 @@ impl PassStep for HoldsStep<'_> {
             let repo = &self.repo;
             let result = forge
                 .reads
-                .workflow_runs(run.token, repo, &resolved.sha)
+                .workflow_runs(&run.token, repo, &resolved.sha)
                 .await;
             let what = || format!("runs {repo}@{}", resolved.sha);
             let Some(runs) = answered(run, what, result)? else {

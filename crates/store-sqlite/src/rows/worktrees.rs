@@ -176,10 +176,12 @@ impl WorktreeRows for SqliteTx {
     }
 
     async fn busy_worktree_pools(&mut self) -> StoreResult<Vec<(ProjectId, PoolKey)>> {
-        let statement = sqlx::query(
+        let statement = sqlx::query(concat!(
             "SELECT DISTINCT project_id, member_id, machine, pool FROM worktree_holds \
-             ORDER BY project_id, member_id, machine, pool",
-        );
+             WHERE project_id NOT IN ",
+            moved_projects!(),
+            " ORDER BY project_id, member_id, machine, pool"
+        ));
         self.all(statement)
             .await?
             .iter()

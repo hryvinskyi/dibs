@@ -209,6 +209,7 @@ mod contract {
 
     mod item_index;
     mod item_reads;
+    mod moved_projects;
     mod tracker;
     mod tracker_tokens;
     mod work_items;
@@ -236,6 +237,7 @@ mod contract {
             id,
             slug: ProjectSlug::parse(slug).unwrap(),
             created_at: at(0),
+            moved: None,
         }
     }
 
@@ -4883,11 +4885,11 @@ mod contract {
 
     async fn every_project_is_listed(store: Arc<dyn Store>) {
         let mut tx = store.begin().await.unwrap();
-        assert!(tx.project_ids().await.unwrap().is_empty());
+        assert!(tx.live_project_ids().await.unwrap().is_empty());
         drop(tx);
         seed(&store).await;
         let mut tx = store.begin().await.unwrap();
-        assert_eq!(tx.project_ids().await.unwrap(), [A, B]);
+        assert_eq!(tx.live_project_ids().await.unwrap(), [A, B]);
     }
 
     fn day(text: &str) -> yw_domain::report::ReportDay {

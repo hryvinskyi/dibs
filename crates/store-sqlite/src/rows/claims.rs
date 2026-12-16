@@ -337,8 +337,11 @@ impl ClaimRows for SqliteTx {
     }
 
     async fn pending_projects(&mut self) -> StoreResult<Vec<ProjectId>> {
-        let statement =
-            sqlx::query("SELECT DISTINCT project_id FROM claim_pending ORDER BY project_id");
+        let statement = sqlx::query(concat!(
+            "SELECT DISTINCT project_id FROM claim_pending WHERE project_id NOT IN ",
+            moved_projects!(),
+            " ORDER BY project_id"
+        ));
         self.all(statement)
             .await?
             .iter()

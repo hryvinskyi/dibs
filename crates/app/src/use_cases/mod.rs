@@ -23,6 +23,7 @@ mod drop_item;
 mod edit_check;
 mod edit_item;
 mod escalate;
+mod export_project;
 mod follow_events;
 mod force_release;
 mod get_item;
@@ -33,6 +34,7 @@ mod grant_endings;
 mod handover;
 mod heartbeat;
 mod hold_item;
+mod import_project;
 mod inbox;
 mod init_project;
 mod item_context;
@@ -67,6 +69,7 @@ mod register_session;
 mod release;
 mod remove_dependency;
 mod remove_member;
+mod reopen_project;
 mod report_pr_state;
 mod resolve_ui_session;
 mod review;
@@ -94,6 +97,8 @@ mod wide_asks;
 mod worktrees;
 mod writing;
 
+#[cfg(test)]
+mod moved_mid_pass_tests;
 #[cfg(test)]
 pub(crate) mod testing;
 
@@ -123,6 +128,7 @@ pub use drop_item::{DropItem, DropItemInput, DroppedItem};
 pub use edit_check::{EditCheck, EditCheckInput, EditVerdicts};
 pub use edit_item::{EditItem, EditItemInput, EditedItem};
 pub use escalate::{Escalate, EscalateInput, Escalation, OpenEscalation};
+pub use export_project::{ExportError, ExportProject, Exported};
 pub use follow_events::{FollowEvents, FollowPage, FollowedEvent};
 pub use force_release::ForceRelease;
 pub use get_item::{GetItem, ItemView};
@@ -136,6 +142,7 @@ pub use heartbeat::{Heartbeat, HeartbeatOutcome};
 pub use hold_item::{
     HoldAsk, HoldItem, HoldItemInput, HoldMade, LiftHold, LiftHoldInput, LiftedHold,
 };
+pub use import_project::{ImportError, ImportProject, Imported, TokensDropped};
 pub use inbox::{
     DELIVERABLE_FOR, DeliverableMessage, Inbox, InboxQuery, InboxView, MAX_DELIVERABLE,
     MAX_GRANT_ASKS, PendingGrantAsk, PendingOffer, UnreadConversations,
@@ -178,6 +185,7 @@ pub use register_session::{RegisterSession, RegisterSessionInput};
 pub use release::Release;
 pub use remove_dependency::RemoveDependency;
 pub use remove_member::{RemoveMember, RemovedMember};
+pub use reopen_project::{ReopenError, ReopenProject};
 pub use report_pr_state::{PrStateReport, ReportPrState};
 pub use resolve_ui_session::ResolveUiSession;
 pub use review::{
@@ -225,7 +233,9 @@ pub use worktrees::{
 
 use crate::dependencies::Dependencies;
 
-/// Every use case, built once from the same dependencies.
+/// Every use case a server runs, built once from the same dependencies. [`ExportProject`],
+/// [`ImportProject`] and [`ReopenProject`] are the operator's commands' own: each is built there
+/// from the ports it needs.
 pub struct UseCases {
     /// See [`Authenticate`].
     pub authenticate: Authenticate,

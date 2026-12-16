@@ -97,7 +97,7 @@ impl MarkReadTogether {
                 now,
             )
             .await?;
-        work.commit_quietly().await?;
+        work.commit_reading_quietly().await?;
         Ok(newly)
     }
 }

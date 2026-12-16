@@ -179,6 +179,7 @@ fn a_reading_pass_that_stopped_early_says_why_and_what_to_do() {
                 "stopped",
                 "no usable token",
                 "yw tracker token set",
+                "starts at \"comments acme/widgets\"",
             ][..],
         ),
         (

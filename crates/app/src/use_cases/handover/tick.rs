@@ -33,10 +33,10 @@ pub struct HandoverSweep {
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
-/// Settles the pending areas of every project whose claims wait for one, each project in a
-/// transaction of its own: what time alone changed is applied — an area a debt claim held until it
-/// went stale moves to the claim waiting for it, a feature claim gone stale stops waiting — and
-/// every request to hand an area over that waited the project's `yield_escalates_after` is
+/// Settles the pending areas of every project served here whose claims wait for one, each project
+/// in a transaction of its own: what time alone changed is applied — an area a debt claim held
+/// until it went stale moves to the claim waiting for it, a feature claim gone stale stops waiting
+/// — and every request to hand an area over that waited the project's `yield_escalates_after` is
 /// escalated to the project's arbiters, so an area is never taken silently and never waits for
 /// ever. The service runs it on
 /// a schedule; it acts for nobody.
@@ -62,7 +62,7 @@ impl TickHandovers {
         }
     }
 
-    /// Sweeps every project with a claim waiting for an area once.
+    /// Sweeps every project served here with a claim waiting for an area once.
     ///
     /// # Errors
     /// [`AppError::Store`] when those projects cannot be listed; a project that fails is in the
@@ -84,6 +84,7 @@ impl TickHandovers {
                     report.escalated += escalated.escalated;
                     report.unescalated += escalated.unescalated;
                 }
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

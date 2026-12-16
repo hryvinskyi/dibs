@@ -290,7 +290,7 @@ impl PassStep for BoardStep<'_> {
     async fn run(&self, run: &mut PassRun<'_>) -> StepResult {
         let ingest = self.ingest;
         let board = run.tracker.board().clone();
-        let read = ingest.reads.board_rows(run.token, &board).await?;
+        let read = ingest.reads.board_rows(&run.token, &board).await?;
         run.spent(read.allowance);
         let tracked: Vec<_> = run
             .tracker
@@ -351,7 +351,10 @@ impl PassStep for BoardStep<'_> {
                 repo: row.repo.clone(),
                 number: row.number,
             };
-            let actor = ingest.reads.status_actor(run.token, &board, &issue).await?;
+            let actor = ingest
+                .reads
+                .status_actor(&run.token, &board, &issue)
+                .await?;
             run.spent(actor.allowance);
             movers.push(actor.value);
         }

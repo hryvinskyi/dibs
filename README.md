@@ -278,7 +278,7 @@ The server is `yw-server`, one process on one SQLite file, shipped as the image 
 on plain HTTP and expects a proxy to terminate TLS. [deploy/compose.example.yml](deploy/compose.example.yml) runs it
 behind Caddy, which serves a certificate and key you mount (or obtains its own certificate), and
 [docs/operations.md](docs/operations.md) covers that, a CDN in front, every setting, the notification channels,
-snapshots and restore, upgrades and the lock file. The settings are environment variables; each is also read under its
+snapshots and restore, moving a project between servers, upgrades and the lock file. The settings are environment variables; each is also read under its
 older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#configuration)):
 
 | Variable | Default | Meaning |
@@ -297,7 +297,9 @@ older name, `DIBS_` in place of `YW_` ([Configuration](docs/operations.md#config
 | `YW_SMTP_HOST`, `YW_SMTP_PORT`, `YW_SMTP_SECURITY`, `YW_SMTP_USERNAME`, `YW_SMTP_PASSWORD`, `YW_SMTP_FROM` | off; `587`; `starttls` | The mail account members are told through. |
 
 The commands: `yw-server serve` (the default), `admin init | member add | token rotate | snapshot`,
-`restore <snapshot> --to <database>` and `migrate`. Probe `GET /health` for liveness.
+`admin project export | import | reopen`, `restore <snapshot> --to <database>` and `migrate`. A project moves from one
+server to another with its history and its members' tokens: [Moving a project to another
+server](docs/operations.md#moving-a-project-to-another-server). Probe `GET /health` for liveness.
 
 ## Configuring a client
 
@@ -892,6 +894,9 @@ data, to open from a checkout; the server's pages are the source of truth.
 - **Members' GitHub tokens.** A member who lets yw act on GitHub in their name stores their own GitHub token. The server
   encrypts it under a key file only its operator holds (`YW_TOKEN_KEY_FILE`) and never prints it; a snapshot holds only
   the ciphertext. A GitHub App is not supported. See [operations](docs/operations.md#github-tokens-of-members).
+- **An exported project** (`yw-server admin project export`) is one file, readable by its owner alone, with the
+  project's conversations, the hashes of its members' yw tokens and their GitHub tokens as ciphertext. Hand it over like a
+  secret, apart from the key file, and delete it once it is imported.
 - **Tenancy.** A token belongs to one member of one project, and every query is scoped to that project: a record of
   another project is reported as missing, the same as one that does not exist. A conversation is visible to its
   participants only. Roles are `admin`, `member` and `importer`; an importer takes part in no conversation and holds

@@ -14,6 +14,11 @@ use yw_domain::tracker::{
 
 use super::store::StoreResult;
 
+/// The source of the merges read from the project's own events. Its cursor is the id of the newest
+/// one read, written as a number, so it changes with the ids of the events when a project moves; the
+/// cursor of every other source is a place the tracker gave or a time, and no id.
+pub const PULLS_CURSOR: &str = "pulls";
+
 /// Where a pass over a project stands: who holds the project, when it last ended, and how it
 /// stopped when its last run stopped before its end.
 #[derive(Debug, Clone, PartialEq, Eq)]
