@@ -1643,7 +1643,7 @@ An item's history is kept for good from 0.3.0 on, where earlier releases removed
 removed before the upgrade are gone. Going back to 0.2.x means restoring the snapshot taken before the upgrade onto the
 older release: the items, settings, tokens and writes made since are not in it.
 
-**0.4.0, one pull request on several claims, moving projects, and Codex.** A server of 0.4.0 migrates the database
+**0.4.0, one pull request on several claims, and moving projects.** A server of 0.4.0 migrates the database
 (migration 28, `0028_moved_projects.sql`: two columns on the projects that say whether and where one moved; migration 29,
 `0029_shared_pull_requests.sql`: a merged pull request is kept once for each item it delivered). Every project, item,
 claim and merged pull request stored before stays as it was, and nothing is configured. On deploy:
@@ -1652,8 +1652,9 @@ claim and merged pull request stored before stays as it was, and nothing is conf
 2. Upgrade the server. From its first start a member records one pull request on each of their claims it delivers; a
    server of an earlier release refuses the second claim with `pr_recorded`, whatever the client. Both servers of a
    move run 0.4.0 before the first export (see [Moving a project to another server](#moving-a-project-to-another-server)).
-3. The 0.3.0 clients may stay, since their requests are the same. Members who work in Codex need the 0.4.0 client for
-   its hooks. Once its binaries are published, set `YW_LATEST_CLIENT` to 0.4.0 (see [Client versions](#client-versions)).
+3. The 0.3.0 clients may stay, since their requests are the same. Members whose agent host is the one 0.4.0 adds (see
+   [Agent hosts](hosts.md)) need the 0.4.0 client for its hooks. Once its binaries are published, set `YW_LATEST_CLIENT`
+   to 0.4.0 (see [Client versions](#client-versions)).
 
 An integration may stay too: the answer to a report of a merge or a close keeps `matched`, `item` and `claim`, and adds
 `claims`. The plugin's `min_binary` stays 0.3.0: its hooks and tools ask nothing new of the binary.
