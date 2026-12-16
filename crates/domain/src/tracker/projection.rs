@@ -161,14 +161,7 @@ pub struct RowProjection {
 impl RowProjection {
     /// The row `item` is shown as under `tracker`.
     pub fn of(item: &ItemState, tracker: &TrackerSettings) -> Self {
-        let columns = tracker.columns();
-        let column = match item.stage {
-            Stage::Open => columns.published.clone(),
-            Stage::Claimed => columns.claimed.clone(),
-            Stage::InReview => columns.in_review.clone(),
-            Stage::ReadyForQa => columns.ready_for_qa.clone(),
-            Stage::Closed => None,
-        };
+        let column = tracker.columns().of(item.stage).cloned();
         let names = tracker.fields();
         let values = [
             (

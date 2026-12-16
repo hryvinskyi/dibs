@@ -9,7 +9,7 @@ use super::document::{
 };
 use super::{SettingsDocument, SettingsError};
 use crate::handle::Handle;
-use crate::item::{ExternalRef, Severity};
+use crate::item::{ExternalRef, Severity, Stage};
 use crate::member::ExternalLogin;
 use crate::repo::{RemoteUrl, RepoId};
 use crate::tracker::{
@@ -206,6 +206,20 @@ pub struct Columns {
     pub in_review: Option<ColumnName>,
     /// The column of an item ready for QA.
     pub ready_for_qa: Option<ColumnName>,
+}
+
+impl Columns {
+    /// The column of an item at `stage`, when the project maps one. A closed item has none:
+    /// closing its issue moves its row.
+    pub const fn of(&self, stage: Stage) -> Option<&ColumnName> {
+        match stage {
+            Stage::Open => self.published.as_ref(),
+            Stage::Claimed => self.claimed.as_ref(),
+            Stage::InReview => self.in_review.as_ref(),
+            Stage::ReadyForQa => self.ready_for_qa.as_ref(),
+            Stage::Closed => None,
+        }
+    }
 }
 
 /// The board field each item field is written to; a field with none is not written.

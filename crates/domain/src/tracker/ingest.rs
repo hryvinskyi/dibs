@@ -94,6 +94,8 @@ pub struct RowSeen<'a> {
     pub written: Option<Option<&'a str>>,
     /// The column the row stands in, when it stands in one.
     pub shown: Option<&'a str>,
+    /// The stage of the row's item.
+    pub stage: Stage,
     /// Whether the row's issue is closed.
     pub closed: bool,
     /// Whether a write of the row by yw waits to be made.
@@ -112,9 +114,10 @@ pub enum RowVerdict {
 }
 
 /// What is done with a row seen as `seen`, the project's columns being `columns`. A row seen for
-/// the first time is adopted; one of a closed issue, one in no column the project maps (the
-/// board's own, `Done` among them), and one yw is about to write are left as they are; one in a
-/// mapped column other than the one yw wrote is written back.
+/// the first time is adopted; one of a closed issue, one whose item is at a stage the project maps
+/// no column to, one in no column the project maps (the board's own, `Done` among them), and one
+/// yw is about to write are left as they are; one in a mapped column other than the one yw wrote
+/// is written back.
 pub fn row_verdict(seen: &RowSeen<'_>, columns: &Columns) -> RowVerdict {
     let Some(written) = seen.written else {
         return RowVerdict::Adopt;
@@ -122,7 +125,11 @@ pub fn row_verdict(seen: &RowSeen<'_>, columns: &Columns) -> RowVerdict {
     let Some(shown) = seen.shown else {
         return RowVerdict::Leave;
     };
-    if seen.closed || seen.fields_waiting || !is_mapped(shown, columns) {
+    if seen.closed
+        || seen.fields_waiting
+        || columns.of(seen.stage).is_none()
+        || !is_mapped(shown, columns)
+    {
         return RowVerdict::Leave;
     }
     if written.is_some_and(|written| shows(shown, written)) {

@@ -140,6 +140,7 @@ fn seen<'a>(written: Option<Option<&'a str>>, shown: Option<&'a str>) -> RowSeen
     RowSeen {
         written,
         shown,
+        stage: Stage::Claimed,
         closed: false,
         fields_waiting: false,
     }
