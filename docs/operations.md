@@ -1643,15 +1643,20 @@ An item's history is kept for good from 0.3.0 on, where earlier releases removed
 removed before the upgrade are gone. Going back to 0.2.x means restoring the snapshot taken before the upgrade onto the
 older release: the items, settings, tokens and writes made since are not in it.
 
-**Moving projects.** The release that brings `admin project` migrates the database (migration 28, `0028_moved_projects.sql`,
-two columns on the projects that say whether and where one moved). Nothing is configured on it, and every project
-stays as it was. Restart the server on that release before the first export.
+**0.4.0, one pull request on several claims, moving projects, and Codex.** A server of 0.4.0 migrates the database
+(migration 28, `0028_moved_projects.sql`: two columns on the projects that say whether and where one moved; migration 29,
+`0029_shared_pull_requests.sql`: a merged pull request is kept once for each item it delivered). Every project, item,
+claim and merged pull request stored before stays as it was, and nothing is configured. On deploy:
 
-**One pull request on several claims.** The release that accepts one pull request on several claims of one member
-migrates the database (migration 29, `0029_shared_pull_requests.sql`: a merged pull request is kept once for each item
-it delivered; every stored one stays as it is). Upgrade the server; the clients may stay, since the request is the same.
-An integration may stay too: a report's answer keeps `matched`, `item` and `claim` and adds `claims`. A server of an
-earlier release refuses the second claim with `pr_recorded`, whatever the client.
+1. Take the snapshot, as for every release: migrations only go forward, and a 0.3.x server refuses the migrated database.
+2. Upgrade the server. From its first start a member records one pull request on each of their claims it delivers; a
+   server of an earlier release refuses the second claim with `pr_recorded`, whatever the client. Both servers of a
+   move run 0.4.0 before the first export (see [Moving a project to another server](#moving-a-project-to-another-server)).
+3. The 0.3.0 clients may stay, since their requests are the same. Members who work in Codex need the 0.4.0 client for
+   its hooks. Once its binaries are published, set `YW_LATEST_CLIENT` to 0.4.0 (see [Client versions](#client-versions)).
+
+An integration may stay too: the answer to a report of a merge or a close keeps `matched`, `item` and `claim`, and adds
+`claims`. The plugin's `min_binary` stays 0.3.0: its hooks and tools ask nothing new of the binary.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
