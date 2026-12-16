@@ -191,6 +191,13 @@ pub trait HostAdapter: Send + Sync {
             .and_then(|extension| extension.session_var())
     }
 
+    /// The field of a tool call's `_meta` through which the host tells the tool server the session
+    /// that calls, as the id its hooks are given: for a host that names no session in the tool
+    /// server's environment. None by default.
+    fn session_field(&self) -> Option<&'static str> {
+        None
+    }
+
     /// The environment variable through which the host gives the processes it starts through a
     /// shell — its hooks, the session's commands — the id of its own process, in which a new
     /// session can start without a new process; none by default. A tool server the host starts

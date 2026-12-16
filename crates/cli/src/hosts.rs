@@ -64,6 +64,33 @@ impl HostSession {
     }
 }
 
+/// How a host names, in each tool call, the session that calls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallNames {
+    host: HostId,
+    field: &'static str,
+}
+
+impl CallNames {
+    /// How the host `host` does it; `None` for a host that does not, or that is not linked.
+    pub fn of(host: &str, registry: &HostRegistry) -> Option<Self> {
+        let adapter = registry.get(host)?;
+        Some(Self {
+            host: adapter.id(),
+            field: adapter.session_field()?,
+        })
+    }
+
+    /// The session a call carrying `meta` comes from; `None` when it names no valid id.
+    pub fn session(self, meta: &serde_json::Map<String, serde_json::Value>) -> Option<HostSession> {
+        let key = meta.get(self.field)?.as_str().and_then(SessionKey::parse)?;
+        Some(HostSession {
+            host: self.host,
+            key,
+        })
+    }
+}
+
 /// A host session a long-running process acts as, followed to the one its host process runs now:
 /// a tool server the host started for one session, which the host may replace by another in the
 /// same process.
@@ -164,13 +191,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codex_shell_and_tool_server_share_the_session_from_the_hook() {
+    fn codex_names_the_session_to_its_shell_by_a_variable() {
         let registry = registry();
         let env = |name: &str| (name == "CODEX_SESSION_ID").then(|| "session-21".to_owned());
         let shell = session_named(None, &registry, env).unwrap();
         assert_eq!(shell.agent(), "codex");
         assert_eq!(shell.key.as_str(), "session-21");
-        assert_eq!(session_named(Some("codex"), &registry, env), Some(shell));
     }
 
     #[test]

@@ -13,7 +13,7 @@ An agent host is the program an agent runs in: Claude Code, Codex CLI, OpenCode.
 | Host | Status | What its guard sees |
 |---|---|---|
 | Claude Code | supported: `crates/host-claude-code`, the plugin in `integrations/claude-code/` | session start, before each file edit and each `Bash` command, after every tool, each prompt; blocks edits and shell commands; carries text to the agent at start, after a tool and with a prompt; tells subagents apart; wakes a waiting session through its channels (opt-in); answers the worktree a session or subagent asks for from the machine's pool, and lets go of it when the subagent or session ends |
-| Codex CLI | `crates/host-codex`, `integrations/codex/hook.py` | session start, prompts, Bash and patch checks, tool results, stop and session end |
+| Codex CLI | supported: `crates/host-codex`, the hook configuration and the skill in `integrations/codex/` | session start, before each patch (`apply_patch`) and each `Bash` command, after every tool, each prompt; blocks patches and shell commands; carries text to the agent at start, after a tool and with a prompt; tells subagents apart; lets go of what a subagent or the session held when it ends |
 | OpenCode | planned | an in-process plugin; a small shim calls `yw hook neutral <event>` |
 
 ## The rules every host gets
@@ -387,17 +387,37 @@ not know. A different `protocol` number is answered with a notice and no decisio
 
 ## Codex CLI
 
-Register the stdio server with `codex mcp add yw -- yw mcp --host codex`. The client reads
-`CODEX_SESSION_ID` in the shell and the tool server. Without it the tool server has a session of its own.
-Older clients that reject the host name can serve tools with `mcp --host neutral` in their own session.
+The README has the [installation](../README.md#codex). The hook configuration, `integrations/codex/hooks/hooks.json`, runs
+`yw hook codex <event>`:
 
-For a trusted project, use the [Codex hook format](https://developers.openai.com/codex/hooks/) in
-`.codex/hooks.json`. Set the command to `python3 /absolute/path/to/integrations/codex/hook.py /absolute/path/to/yw codex`
-for SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop, SubagentStop and SessionEnd. Quote paths
-containing spaces. Review the commands in `/hooks`. The bridge speaks protocol 1 to the client and forwards
-explicit refusals to Codex. It checks the paths in a patch, including both ends of a move, and shell commands.
-It does not intercept arbitrary file writes inside other tools. Worktree operations use the MCP tools.
-Run `python3 -B -m unittest discover -s integrations/codex` to test the bridge.
+| Argument | Codex event | Neutral event |
+|---|---|---|
+| `session-start` | `SessionStart` | `SessionStarted` |
+| `user-prompt-submit` | `UserPromptSubmit` | `PromptSubmitted` |
+| `pre-tool-use` | `PreToolUse` of `Bash` and `apply_patch` | `BeforeTool` |
+| `post-tool-use` | `PostToolUse` | `AfterTool` |
+| `stop` | `Stop` | `Stopped` |
+| `subagent-stop` | `SubagentStop` | `AgentEnded` (`agent_id`) |
+| `session-end` | `SessionEnd` | `SessionEnded` |
+
+- **A patch** is an edit of every file its headers name: added, deleted, updated, and both ends of a move. A line of an
+  updated file that reads like a header is not one. A patch a shell command gives to `apply_patch` reaches the
+  hook twice, as the `Bash` command and as the patch. A file a command or another tool writes by other means is not
+  seen as an edit.
+- **The reply** is one JSON object, or nothing, and exit `0`: `hookSpecificOutput.permissionDecision: "deny"` with its
+  reason, `hookSpecificOutput.additionalContext` on the first four events, and `systemMessage` for the person. No
+  other decision is ever written.
+- **The session.** Codex names it to the shell commands it runs in `CODEX_SESSION_ID`, and to the tool server in the
+  `_meta.sessionId` of each call, both with the `session_id` its hooks get. The tool server's environment names none, so
+  `yw mcp --host codex` registers a session at the first call, the calling one, and one server serves the calls of
+  several. A call that names no session acts as a session of the tool server's own.
+- **A subagent** has the `session_id` of the session that started it and an `agent_id` of its own. `CODEX_THREAD_ID` and
+  `_meta.threadId` are the subagent's, not the session's, and yw reads neither.
+- **Worktrees.** Codex asks no hook for a worktree: an agent takes one with `yw_worktree_take` or `yw worktree take`.
+- **Time limits.** Codex gives a `SessionEnd` hook at most 3 seconds, which the configuration asks for; the other hooks
+  have 5.
+
+This was observed on Codex 0.177.4, run with hooks and a tool server that logged what they were given.
 
 ## Adding a host
 
@@ -405,7 +425,9 @@ Run `python3 -B -m unittest discover -s integrations/codex` to test the bridge.
    `capabilities`, `parse` (the host's hook input to a neutral event) and `render` (a neutral outcome to the host's
    reply, given the event name `parse` was given, since some hosts name the event in their reply; a name the host
    does not send gets a reply every one of its events accepts). An adapter is pure: no file, clock or network. A
-   host that can only run in-process code needs no crate: its shim speaks the `neutral` protocol.
+   host that can only run in-process code needs no crate: its shim speaks the `neutral` protocol. When the host names
+   its session to the processes it starts, say how, so that they act as the session the hooks report: `session_var`, a
+   variable of their environment, and `session_field`, a field of each tool call's `_meta`.
 2. Pass the conformance kit: the adapter's tests call `yw_agent_host::conformance::check` (feature
    `conformance`) with fixtures of the host's native input and the events they parse to, the replies each outcome
    must give on each event, and a reader of the host's replies. A host is accepted when its fixtures pass. Tests

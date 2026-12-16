@@ -4895,6 +4895,8 @@ dependencies = [
 name = "yw-host-codex"
 version = "0.3.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "yw-agent-host",
 ]
 

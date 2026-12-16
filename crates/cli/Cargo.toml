@@ -64,5 +64,10 @@ harness = false
 name = "claude-code"
 path = "../host-claude-code/cli-tests/main.rs"
 
+# The Codex hooks and tool server, run through this binary against the test server.
+[[test]]
+name = "codex"
+path = "../host-codex/cli-tests/main.rs"
+
 [target."cfg(unix)".dependencies]
 nix = { version = "0.31.3", default-features = false, features = ["signal"] }

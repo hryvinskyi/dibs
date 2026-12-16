@@ -57,7 +57,11 @@ pub async fn serve(args: McpArgs, ctx: &Context) -> Result<(), Failure> {
                 .map(|locations| HostProcesses::new(locations.state_dir()));
             hosts::FollowedSession::new(named, process, processes, OffsetDateTime::now_utc())
         });
-    let tools = Tools::new(ctx.clone(), pusher.clone(), paired);
+    let call_names = args
+        .host
+        .as_deref()
+        .and_then(|host| hosts::CallNames::of(host, &registry));
+    let tools = Tools::new(ctx.clone(), pusher.clone(), paired).named_by_calls(call_names);
     let opening = tools.clone();
     tokio::spawn(async move { opening.open().await });
     let service = tools
