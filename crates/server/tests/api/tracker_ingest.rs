@@ -376,6 +376,45 @@ async fn a_column_moved_by_hand_is_put_back_and_whoever_moved_it_is_told_the_boa
 }
 
 #[tokio::test]
+async fn the_row_of_an_item_at_a_stage_with_no_column_stays_where_it_is_and_nobody_is_told() {
+    let mut hub = Hub::untracked().await;
+    let mut document = settings();
+    document["tracker"]["columns"]
+        .as_object_mut()
+        .unwrap()
+        .remove("published")
+        .unwrap();
+    hub.apply(document).await;
+    let item = hub.published("Refund rounding").await;
+    assert_eq!(hub.claim(item).await, StatusCode::OK);
+    hub.pass().await;
+    hub.ok(&hub.bob, &format!("/v1/items/{item}/release"), json!({}))
+        .await;
+    hub.pass().await;
+    let written = hub.row(1);
+    assert_eq!(written.0.as_deref(), Some("In progress"));
+
+    for column in ["In progress", "Code review"] {
+        hub.later(5);
+        hub.github.move_row("acme", 1, REPO, 1, column, "bob-gh");
+        hub.ingest().await;
+        hub.pass().await;
+
+        assert_eq!(hub.row(1), (Some(column.to_owned()), written.1.clone()));
+    }
+    assert!(hub.told(&hub.bob, "board follows yw").await.is_empty());
+
+    assert_eq!(hub.claim(item).await, StatusCode::OK);
+    hub.pass().await;
+    hub.later(5);
+    hub.github
+        .move_row("acme", 1, REPO, 1, "Code review", "bob-gh");
+    hub.ingest().await;
+    hub.pass().await;
+    assert_eq!(hub.row(1).0.as_deref(), Some("In progress"));
+}
+
+#[tokio::test]
 async fn three_rows_one_person_moved_by_hand_send_that_person_one_message_naming_them_all() {
     let mut hub = Hub::new().await;
     for title in ["Refund rounding", "Totals", "Tax lines"] {

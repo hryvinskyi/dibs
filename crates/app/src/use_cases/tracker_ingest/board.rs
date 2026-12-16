@@ -311,6 +311,9 @@ impl PassStep for BoardStep<'_> {
             else {
                 continue;
             };
+            let Some(stage) = look.item_stage(run.project, record.id).await? else {
+                continue;
+            };
             let written = look.tracker_row(run.project, record.id).await?;
             let waiting = look
                 .tracker_actions_of(run.project, record.id)
@@ -325,6 +328,7 @@ impl PassStep for BoardStep<'_> {
             let seen = RowSeen {
                 written: column,
                 shown: row.column(),
+                stage,
                 closed: row.closed,
                 fields_waiting: waiting,
             };
