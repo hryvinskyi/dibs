@@ -7,11 +7,14 @@ use std::future::Future;
 use std::sync::Arc;
 
 use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolResult, Implementation, ProtocolVersion, ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, Implementation, MetaObject,
+    ProtocolVersion, ServerCapabilities, ServerConfig,
 };
-use rmcp::{ServerHandler, tool, tool_handler, tool_router};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, RoleServer, ServerHandler, tool, tool_handler, tool_router};
 use tokio::sync::Mutex;
 
 use yw_agent_host::ports::Seen;
@@ -20,7 +23,7 @@ use yw_agent_host::push::McpExtension;
 use crate::context::Context;
 use crate::failure::Failure;
 use crate::guard::ledger::SessionLedgers;
-use crate::hosts::{FollowedSession, HostSession};
+use crate::hosts::{CallNames, FollowedSession, HostSession};
 use crate::mcp::answer;
 use crate::mcp::inputs::{
     AckInput, AskGrantInput, CheckInput, ClaimInput, EscalateInput, FeedbackInput, GrantInput,
@@ -47,6 +50,8 @@ pub struct Tools {
     push: Option<Arc<dyn McpExtension>>,
     pusher: Option<Pusher>,
     paired: Option<FollowedSession>,
+    call_names: Option<CallNames>,
+    caller: Option<HostSession>,
 }
 
 impl Tools {
@@ -60,20 +65,45 @@ impl Tools {
             push: pusher.as_ref().map(Pusher::extension),
             pusher,
             paired,
+            call_names: None,
+            caller: None,
         }
     }
 
-    /// How the session is registered: under the label of the session the host runs now, as its
-    /// host, so the tool server and the session's hooks are one session; as a session of its own
-    /// when the host names none. It can be woken while idle only when it pushes.
+    /// The same tool server for a host that names the session in each call, as `call_names` says.
+    #[must_use]
+    pub fn named_by_calls(self, call_names: Option<CallNames>) -> Self {
+        Self { call_names, ..self }
+    }
+
+    /// The tool server as one call meets it: acting as the session the call's `meta` names, when
+    /// the host names one there. Calls of several sessions may run at once, so each has its own.
+    fn called_with(&self, meta: &MetaObject) -> Self {
+        Self {
+            caller: self.call_names.and_then(|names| names.session(&meta.0)),
+            ..self.clone()
+        }
+    }
+
+    /// How the session is registered: under the label of the session that calls, or else of the one
+    /// the host runs now, as its host, so the tool server and the session's hooks are one session;
+    /// as a session of its own when the host names none. It can be woken while idle only when it
+    /// pushes.
     fn registration(&self) -> Registration {
-        let current = self.paired.as_ref().map(FollowedSession::current);
+        let current = self
+            .caller
+            .clone()
+            .or_else(|| self.paired.as_ref().map(FollowedSession::current));
         registration(current.as_ref(), self.pusher.as_ref())
     }
 
     /// Signs in and registers the session now, so that the first call finds both done. A failure
-    /// is logged and left for the next call to meet again.
+    /// is logged and left for the next call to meet again. Nothing is done while only a call can
+    /// name the session: registered now, it would be one nobody works in.
     pub async fn open(&self) {
+        if self.call_names.is_some() && self.paired.is_none() {
+            return;
+        }
         if let Err(failure) = self.link().await {
             tracing::debug!(code = %failure.code, "the connection could not be opened at start");
         }
@@ -529,6 +559,17 @@ impl ServerHandler for Tools {
 
     fn supported_protocol_versions(&self) -> Cow<'static, [ProtocolVersion]> {
         Cow::Owned(protocol_versions(self.push.as_deref()))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let called = self.called_with(&context.meta);
+        self.tool_router
+            .call(ToolCallContext::new(&called, request, context))
+            .await
     }
 }
 

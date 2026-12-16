@@ -4760,6 +4760,7 @@ dependencies = [
  "yw-client",
  "yw-domain",
  "yw-host-claude-code",
+ "yw-host-codex",
  "yw-test-server",
  "zeroize",
 ]
@@ -4888,6 +4889,15 @@ dependencies = [
  "time",
  "yw-agent-host",
  "yw-domain",
+]
+
+[[package]]
+name = "yw-host-codex"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "yw-agent-host",
 ]
 
 [[package]]

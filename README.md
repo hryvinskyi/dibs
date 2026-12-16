@@ -478,7 +478,8 @@ the worktree's log in the state directory (below), and a failure names that log.
 its own as well, and `yw_worktree_release` by name lets go only of a worktree this machine took for the tool server's
 session or one of its agents: another holder may be working in it. `yw worktree release NAME` is the person's, and
 releases whoever holds it. When the agent host names the session a process runs in (Claude Code's
-`CLAUDE_CODE_SESSION_ID`), `yw mcp --host <host>` and `yw worktree take`/`release` run from that session's shell
+`CLAUDE_CODE_SESSION_ID`, Codex's `CODEX_SESSION_ID` for the shell and a field of each call for the tool server),
+`yw mcp --host <host>` and `yw worktree take`/`release` run from that session's shell
 act as that session, under the label its hooks register, so what they take is the session's own as its hooks see it;
 without it they are sessions of their own, `<machine>/mcp-<pid>` and `<machine>/cli`. A host can start a new session in
 the process it already runs (Claude Code's `/clear`): its hooks write the new session down on this machine beside the
@@ -578,7 +579,7 @@ a host.
 | Host | Status | What its guard sees |
 |---|---|---|
 | Claude Code | supported, through the `yw` plugin | session start, each file edit before it is written, each `Bash` command before it runs, every tool after it ran, each prompt; edits another member holds and commands that need a slot another member holds are refused, a message a teammate wrote to you (at any importance) or a slot offered to you arrives between tool calls (or, when it is raised and the session opted in, wakes a session that waits for you), and subagents are told apart; the worktree a session or subagent asks for is lent from the machine's [pool](#worktree-pools) and let go of when it ends |
-| Codex CLI | planned | its command hooks |
+| Codex CLI | supported, through [its hook configuration and MCP](#codex) | session start, each patch before it is applied, each `Bash` command before it runs, every tool after it ran, each prompt; edits another member holds and commands that need a slot another member holds are refused, a message a teammate wrote to you or a slot offered to you arrives between tool calls and with your prompt, and subagents are told apart |
 | OpenCode | planned | its in-process plugins, through a shim over `yw hook neutral` |
 
 `yw doctor` shows the hosts this binary supports and what each can carry. `YW_OFF=1` switches the guard off on a
@@ -703,6 +704,37 @@ YW_PUSH_TO_IDLE=1 claude --dangerously-load-development-channels plugin:yw@yw
 On Windows, Claude Code runs a plugin's hooks with Git Bash, so the plugin needs
 [Git for Windows](https://git-scm.com/downloads/win). Without it the hooks cannot start, and they are declared so
 that a hook that cannot start never blocks a call; the MCP tools work either way.
+
+### Codex
+
+Codex gets the brief at the start of a session, a check before every patch and every `Bash` command, messages between
+tool calls and with your prompt, the `yw_*` tools, and a skill with the workflow. `yw` must be on the `PATH` Codex runs
+with; without it each hook fails, Codex says so and goes on, and nothing is coordinated.
+
+1. Install `yw` and sign in: `yw login --server <url>` inside a checkout that has a `.yw.toml`.
+2. Add the tool server, from a shell:
+
+   ```sh
+   codex mcp add yw -- yw mcp --host codex
+   ```
+
+3. Copy the hooks and the skill from a clone of this repository, for all your projects:
+
+   ```sh
+   cp -n integrations/codex/hooks/hooks.json ~/.codex/hooks.json
+   mkdir -p ~/.agents/skills
+   cp -R integrations/codex/skills/yw ~/.agents/skills/
+   ```
+
+   `cp -n` leaves a `~/.codex/hooks.json` you already have as it is: add the entries of the repository's file to the
+   lists of yours. For one project, use `.codex/hooks.json` in its checkout instead, which Codex reads once you trust
+   the project.
+4. Start Codex and approve the hooks in `/hooks`. Codex runs no hook you have not approved, and asks again when one
+   changes.
+5. Start a new session in the checkout. Its first answer knows the brief: ask it who you are in yw.
+
+The hooks never approve a tool call; Codex's own approval settings stay as they are. To update, run `yw self-update`,
+and copy the skill again from the release you run.
 
 ## Command line
 
