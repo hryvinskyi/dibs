@@ -1,6 +1,6 @@
 //! What the reading of the tracker found: deployments seen, answers of whether one commit
-//! contains another, merged pull requests with their merge commits or when the tracker last
-//! refused to show them, and the environments each commit reached.
+//! contains another, merged pull requests of each item with their merge commits or when the tracker
+//! last refused to show them, and the environments each commit reached.
 
 use async_trait::async_trait;
 use sqlx::sqlite::SqliteRow;
@@ -220,27 +220,23 @@ impl TrackerIngestRows for SqliteTx {
         Ok(())
     }
 
-    async fn tracker_pull(
+    async fn tracker_pull_items(
         &mut self,
         project: ProjectId,
         repo: &TrackerRepo,
         number: IssueNumber,
-    ) -> StoreResult<Option<MergedPull>> {
+    ) -> StoreResult<Vec<MergedPull>> {
         let sql = concat!(
             "SELECT ",
             pull_columns!(),
             " FROM tracker_pulls \
-             WHERE project_id = ?1 AND repo = ?2 AND number = ?3"
+             WHERE project_id = ?1 AND repo = ?2 AND number = ?3 ORDER BY item_id"
         );
         let statement = sqlx::query(sql)
             .bind(int(project.get())?)
             .bind(repo.as_str().to_owned())
             .bind(int(number.get())?);
-        self.optional(statement)
-            .await?
-            .as_ref()
-            .map(pull)
-            .transpose()
+        self.all(statement).await?.iter().map(pull).collect()
     }
 
     async fn put_tracker_pull(
@@ -251,9 +247,9 @@ impl TrackerIngestRows for SqliteTx {
         let statement = sqlx::query(
             "INSERT INTO tracker_pulls (project_id, repo, number, item_id, merge_commit, etag, \
              unread_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
-             ON CONFLICT (project_id, repo, number) DO UPDATE \
-             SET item_id = excluded.item_id, merge_commit = excluded.merge_commit, \
-             etag = excluded.etag, unread_at = excluded.unread_at",
+             ON CONFLICT (project_id, repo, number, item_id) DO UPDATE \
+             SET merge_commit = excluded.merge_commit, etag = excluded.etag, \
+             unread_at = excluded.unread_at",
         )
         .bind(int(project.get())?)
         .bind(merged.repo.as_str().to_owned())
@@ -280,7 +276,7 @@ impl TrackerIngestRows for SqliteTx {
             "SELECT ",
             pull_columns!(),
             " FROM tracker_pulls WHERE project_id = ?1 AND unread_at IS NOT NULL \
-             ORDER BY unread_at, repo, number LIMIT ?2"
+             ORDER BY unread_at, repo, number, item_id LIMIT ?2"
         );
         let statement = sqlx::query(sql)
             .bind(int(project.get())?)
@@ -314,7 +310,7 @@ impl TrackerIngestRows for SqliteTx {
             "SELECT ",
             pull_columns!(),
             " FROM tracker_pulls WHERE project_id = ?1 AND repo = ?2 \
-             AND merge_commit IS NOT NULL ORDER BY number"
+             AND merge_commit IS NOT NULL ORDER BY number, item_id"
         );
         let statement = sqlx::query(sql)
             .bind(int(project.get())?)

@@ -849,7 +849,7 @@ mod use_cases {
 
     #[tokio::test]
     async fn a_review_on_the_file_survives_a_month_and_its_merge_completes_the_claim_once() {
-        use yw_app::use_cases::{PrReport, PrReportOutcome, ReportedEnd, StartReviewInput};
+        use yw_app::use_cases::{AfterPr, PrReport, ReportedEnd, SettledClaim, StartReviewInput};
         use yw_domain::item::ItemStatus;
         use yw_domain::review::PrRef;
 
@@ -920,12 +920,15 @@ mod use_cases {
         };
         assert_eq!(
             world.app.report_pr.execute(&bot, report()).await.unwrap(),
-            PrReportOutcome::Completed(item)
+            [SettledClaim {
+                item,
+                became: AfterPr::Completed
+            }]
         );
         let names = world.event_names(admin.project).await;
         assert_eq!(
             world.app.report_pr.execute(&bot, report()).await.unwrap(),
-            PrReportOutcome::Unmatched
+            []
         );
         assert_eq!(world.event_names(admin.project).await, names);
         let mut tx = world.store.begin().await.unwrap();

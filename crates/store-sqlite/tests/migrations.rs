@@ -2537,4 +2537,107 @@ mod migrations {
             Some("10")
         );
     }
+
+    #[tokio::test]
+    async fn shared_pull_requests_keep_every_merged_pull_request_of_before_and_take_one_for_a_second_item()
+     {
+        use time::{Duration, OffsetDateTime};
+        use yw_app::ports::{Etag, MergedPull};
+        use yw_domain::commit::CommitSha;
+        use yw_domain::tracker::{IssueNumber, TrackerRepo};
+
+        const COMMIT: &str = "1111111111111111111111111111111111111111";
+        let rows = format!(
+            "{}\n\
+             INSERT INTO tracker_pulls (project_id, repo, number, item_id, merge_commit, etag, \
+             unread_at) VALUES \
+             (1, 'acme/widgets', 7, 51, '{COMMIT}', 'W/\"1\"', NULL), \
+             (1, 'acme/widgets', 8, 51, NULL, 'W/\"2\"', NULL), \
+             (1, 'acme/widgets', 9, 52, NULL, NULL, 40);",
+            items_at_first_schema(&["gh:acme/widgets#1", "gh:acme/widgets#2"])
+        );
+        let (_dir, path) = database_at(28, &rows).await;
+        let store = open(&path).await.unwrap();
+        let project = ProjectId(1);
+        let pull = |number: u64, item: u64| MergedPull {
+            repo: TrackerRepo::parse("acme/widgets").unwrap(),
+            number: IssueNumber::new(number).unwrap(),
+            item: ItemId(item),
+            merge_commit: None,
+            etag: None,
+            unread_at: None,
+        };
+        let merged = MergedPull {
+            merge_commit: Some(CommitSha::parse(COMMIT).unwrap()),
+            etag: Some(Etag::parse("W/\"1\"").unwrap()),
+            ..pull(7, 51)
+        };
+        let unmerged = MergedPull {
+            etag: Some(Etag::parse("W/\"2\"").unwrap()),
+            ..pull(8, 51)
+        };
+        let unread = MergedPull {
+            unread_at: Some(OffsetDateTime::UNIX_EPOCH + Duration::nanoseconds(40)),
+            ..pull(9, 52)
+        };
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.tracker_pulls_of(project, ItemId(51)).await.unwrap(),
+            [merged.clone(), unmerged.clone()]
+        );
+        assert_eq!(
+            tx.tracker_pulls_of(project, ItemId(52)).await.unwrap(),
+            std::slice::from_ref(&unread)
+        );
+
+        let shared = MergedPull {
+            item: ItemId(52),
+            ..merged.clone()
+        };
+        tx.put_tracker_pull(project, &shared).await.unwrap();
+        tx.commit().await.unwrap();
+        let mut tx = store.begin().await.unwrap();
+        assert_eq!(
+            tx.tracker_pulls_of(project, ItemId(51)).await.unwrap(),
+            [merged, unmerged],
+            "the first item keeps the pull request"
+        );
+        assert_eq!(
+            tx.tracker_pulls_of(project, ItemId(52)).await.unwrap(),
+            [shared, unread]
+        );
+        tx.put_tracker_pull(project, &pull(7, 99)).await.unwrap();
+        assert!(
+            tx.commit().await.is_err(),
+            "a pull request of no item is refused at the commit"
+        );
+        drop(store);
+
+        let pool = SqlitePoolOptions::new()
+            .connect_with(SqliteConnectOptions::new().filename(&path))
+            .await
+            .unwrap();
+        let broken: Vec<(String,)> =
+            sqlx::query_as("SELECT \"table\" FROM pragma_foreign_key_check")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert!(
+            broken.is_empty(),
+            "no reference points at nothing: {broken:?}"
+        );
+        let indexes: Vec<(String,)> = sqlx::query_as(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tracker_pulls' \
+             AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let names: Vec<&str> = indexes.iter().map(|(name,)| name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["tracker_pulls_by_item", "tracker_pulls_unread"],
+            "the rebuilt table keeps its indexes"
+        );
+    }
 }

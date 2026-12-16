@@ -263,7 +263,7 @@ impl<'a> IssuesStep<'a> {
             "Done in the tracker",
             |item, title| {
                 format!(
-                    "work item {item} \"{title}\" was closed on GitHub; the claim on it is done. Its areas are free and the item is done. If the issue is reopened, the item can be claimed again."
+                    "work item {item} \"{title}\" was closed in its tracker; the claim on it is done. It holds no areas any more and the item is done. If the issue is reopened, the item can be claimed again."
                 )
             },
             now,

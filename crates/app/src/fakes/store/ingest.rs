@@ -1,6 +1,6 @@
 //! What the reading of the tracker found, in the in-memory store: each deployment seen, each
-//! answer of whether one commit contains another, each merged pull request with its merge
-//! commit, and each environment a commit reached.
+//! answer of whether one commit contains another, each merged pull request of each item with its
+//! merge commit, and each environment a commit reached.
 
 use std::collections::BTreeMap;
 
@@ -24,7 +24,7 @@ type CommitKey = (ProjectId, String, CommitSha);
 pub(super) struct IngestState {
     deployments: BTreeMap<(ProjectId, String, u64), SeenDeployment>,
     checks: BTreeMap<(ProjectId, String, CommitSha, CommitSha), bool>,
-    pulls: BTreeMap<(ProjectId, String, IssueNumber), MergedPull>,
+    pulls: BTreeMap<(ProjectId, String, IssueNumber, ItemId), MergedPull>,
     reached: BTreeMap<CommitKey, BTreeMap<Environment, OffsetDateTime>>,
 }
 
@@ -32,8 +32,8 @@ impl IngestState {
     /// The item of every merged pull request.
     pub(super) fn pull_items(&self) -> impl Iterator<Item = (ProjectId, ItemId)> + '_ {
         self.pulls
-            .iter()
-            .map(|((project, _, _), pull)| (*project, pull.item))
+            .keys()
+            .map(|(project, _, _, item)| (*project, *item))
     }
 }
 
@@ -143,25 +143,27 @@ impl TrackerIngestRows for MemoryTx {
         Ok(())
     }
 
-    async fn tracker_pull(
+    async fn tracker_pull_items(
         &mut self,
         project: ProjectId,
         repo: &TrackerRepo,
         number: IssueNumber,
-    ) -> StoreResult<Option<MergedPull>> {
+    ) -> StoreResult<Vec<MergedPull>> {
         Ok(self
             .work
             .ingest
             .pulls
-            .get(&(project, key(repo), number))
-            .cloned())
+            .iter()
+            .filter(|((p, held, n, _), _)| *p == project && *held == key(repo) && *n == number)
+            .map(|(_, pull)| pull.clone())
+            .collect())
     }
 
     async fn put_tracker_pull(&mut self, project: ProjectId, pull: &MergedPull) -> StoreResult<()> {
-        self.work
-            .ingest
-            .pulls
-            .insert((project, key(&pull.repo), pull.number), pull.clone());
+        self.work.ingest.pulls.insert(
+            (project, key(&pull.repo), pull.number, pull.item),
+            pull.clone(),
+        );
         Ok(())
     }
 
@@ -175,7 +177,7 @@ impl TrackerIngestRows for MemoryTx {
             .ingest
             .pulls
             .iter()
-            .filter(|((p, _, _), _)| *p == project)
+            .filter(|((p, _, _, _), _)| *p == project)
             .filter_map(|(_, pull)| pull.unread_at.map(|at| (at, pull)))
             .collect();
         unread.sort_by_key(|(at, _)| *at);
@@ -196,7 +198,7 @@ impl TrackerIngestRows for MemoryTx {
             .ingest
             .pulls
             .iter()
-            .filter(|((p, _, _), pull)| *p == project && pull.item == item)
+            .filter(|((p, _, _, held), _)| *p == project && *held == item)
             .map(|(_, pull)| pull.clone())
             .collect())
     }
@@ -211,7 +213,7 @@ impl TrackerIngestRows for MemoryTx {
             .ingest
             .pulls
             .iter()
-            .filter(|((p, held, _), pull)| {
+            .filter(|((p, held, _, _), pull)| {
                 *p == project && *held == key(repo) && pull.merge_commit.is_some()
             })
             .map(|(_, pull)| pull.clone())

@@ -152,6 +152,29 @@ impl ForgeRows for SqliteTx {
         self.all(statement).await?.iter().map(seen).collect()
     }
 
+    async fn merged_forge_heads(
+        &mut self,
+        project: ProjectId,
+        repo: &TrackerRepo,
+        merged: &ComparedBranch,
+    ) -> StoreResult<Vec<CommitSha>> {
+        let statement = sqlx::query(
+            "SELECT head_sha FROM tracker_forge_pulls WHERE project_id = ?1 AND repo = ?2 \
+             AND end_state = ?3 AND head_repo = repo AND head_ref = ?4 AND base_ref = ?5 \
+             ORDER BY number",
+        )
+        .bind(int(project.get())?)
+        .bind(repo.as_str().to_owned())
+        .bind(PullEnd::Merged.key())
+        .bind(merged.branch.as_str().to_owned())
+        .bind(merged.base.as_str().to_owned());
+        self.all(statement)
+            .await?
+            .iter()
+            .map(|row| Fields::of(row, "tracker_forge_pulls").parse("head_sha", CommitSha::parse))
+            .collect()
+    }
+
     async fn forge_statuses_on(
         &mut self,
         project: ProjectId,

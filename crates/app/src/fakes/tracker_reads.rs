@@ -348,6 +348,7 @@ struct ForgeState {
     pulls: Vec<PullRead>,
     files: Vec<(IssueAt, Vec<String>)>,
     measures: Vec<Measured>,
+    deleted: Vec<(TrackerRepo, BranchName)>,
     commits: Vec<(TrackerRepo, CommitSha)>,
     runs: Vec<(TrackerRepo, WorkflowRun)>,
     statuses: Vec<(TrackerRepo, CommitSha, CommitStatus)>,
@@ -355,8 +356,15 @@ struct ForgeState {
     calls: Vec<ReadCall>,
 }
 
+impl ForgeState {
+    fn has_deleted(&self, repo: &TrackerRepo, branch: &BranchName) -> bool {
+        self.deleted.iter().any(|(r, n)| (r, n) == (repo, branch))
+    }
+}
+
 /// The stand-in for what the forge reads and writes. Pull requests, their files, branches'
-/// measures, commits and workflow runs are answered as the test put them, never unchanged; every
+/// measures, commits and workflow runs are answered as the test put them, never unchanged; a branch
+/// stands at the head of the pull request opened from it until the test deletes it; every
 /// repository's default branch is `main`; a status it is asked to write is kept.
 #[derive(Debug, Default)]
 pub struct FakeForge {
@@ -404,6 +412,11 @@ impl FakeForge {
         state
             .measures
             .push((repo.clone(), base.clone(), branch.clone(), measure));
+    }
+
+    /// `repo` holds `branch` no more.
+    pub fn delete_branch(&self, repo: &TrackerRepo, branch: &BranchName) {
+        self.lock().deleted.push((repo.clone(), branch.clone()));
     }
 
     /// Keeps `commit`, by its full name, as one `repo` holds.
@@ -550,11 +563,29 @@ impl TrackerForge for FakeForge {
             .measures
             .iter()
             .find(|(r, b, n, _)| (r, b, n) == (repo, base, branch))
+            .filter(|_| !held.has_deleted(repo, branch))
             .map(|(.., measure)| measure.clone());
         Ok(answered(Conditional::Changed {
             value: measure,
             etag: None,
         }))
+    }
+
+    async fn branch_head(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        branch: &BranchName,
+    ) -> Result<Read<Option<CommitSha>>, TrackerError> {
+        let held = self.record(token, format!("branch {repo} {branch}"), None)?;
+        let head = held
+            .pulls
+            .iter()
+            .map(|read| &read.pull)
+            .find(|pull| pull.repo == *repo && pull.own_branch().as_ref() == Some(branch))
+            .filter(|_| !held.has_deleted(repo, branch))
+            .map(|pull| pull.head_sha.clone());
+        Ok(answered(head))
     }
 
     async fn resolve_commit(

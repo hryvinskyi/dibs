@@ -1,13 +1,21 @@
 //! Which of two colliding claims lands first. When two claims' branches change one path, or one
 //! changes a contract the other consumes, one of them merges and the other rebases onto it. The
 //! rule settles which from what yw stores: a claim in review lands before a claim at work; then
-//! the item with the higher priority; then the older claim. Only when all three are equal does the
-//! rule tie, and people decide.
+//! the work with the higher priority; then the work claimed earlier. Only when all three are equal
+//! does the rule tie, and people decide.
+//!
+//! Claims that share a pull request land in one merge, and a claim that records two pull requests
+//! ties the claims of both together. So each claim stands with the highest priority and the
+//! earliest claim time among all the claims linked to it by shared pull requests, directly or
+//! through other claims, and all the claims of one pull request have one place in the order. A
+//! claim at work recorded no pull request, so it stands with its own item's priority and its own
+//! age.
 
 use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use time::OffsetDateTime;
 
 use crate::claim::Claim;
 use crate::ids::ItemId;
@@ -19,9 +27,11 @@ use crate::item::Priority;
 pub enum OrderRule {
     /// It is in review and the other is at work.
     InReview,
-    /// Its item has the higher priority (the lower number).
+    /// Its work has the higher priority (the lower number): its item, or an item whose claim is
+    /// linked to it by shared pull requests.
     Priority,
-    /// It was claimed earlier.
+    /// Its work was claimed earlier: its item, or an item whose claim is linked to it by shared
+    /// pull requests.
     Older,
 }
 
@@ -65,22 +75,18 @@ impl OrderRule {
     pub const fn why(self) -> &'static str {
         match self {
             Self::InReview => "it is in review",
-            Self::Priority => "its work item has the higher priority",
-            Self::Older => "its claim is older",
+            Self::Priority => "its work has the higher priority",
+            Self::Older => "its work was claimed earlier",
         }
     }
 
     /// How `a` stands against `b` under this rule alone: `Less` when `a` lands first, `Greater`
     /// when `b` does, `Equal` when the rule cannot tell them apart.
-    fn compare(self, a: &Contender<'_>, b: &Contender<'_>) -> Ordering {
+    fn compare(self, a: &Contender, b: &Contender) -> Ordering {
         match self {
-            Self::InReview => b
-                .claim
-                .state
-                .is_in_review()
-                .cmp(&a.claim.state.is_in_review()),
+            Self::InReview => b.in_review.cmp(&a.in_review),
             Self::Priority => a.priority.cmp(&b.priority),
-            Self::Older => a.claim.claimed_at.cmp(&b.claim.claimed_at),
+            Self::Older => a.since.cmp(&b.since),
         }
     }
 }
@@ -203,29 +209,76 @@ pub enum Landing {
     Unknown,
 }
 
-/// One side of a collision, as the order rule reads it: the claim and its item's priority.
-#[derive(Debug, Clone, Copy)]
-pub struct Contender<'a> {
-    /// The claim.
-    pub claim: &'a Claim,
-    /// The priority of the claim's item.
-    pub priority: Priority,
+/// The claims that have one place in the order with `claim`: those among `claims` linked to it by
+/// shared pull requests, directly or through other claims among them, each once, itself included.
+/// A claim at work lands with none of them.
+pub fn landing_with<'a>(claim: &'a Claim, claims: &'a [Claim]) -> Vec<&'a Claim> {
+    let mut group = Vec::new();
+    let mut apart: Vec<&Claim> = claims.iter().collect();
+    let mut to_follow = vec![claim];
+    while let Some(next) = to_follow.pop() {
+        let (linked, rest): (Vec<&Claim>, Vec<&Claim>) = apart
+            .into_iter()
+            .partition(|other| next.state.shares_pull_request(&other.state));
+        apart = rest;
+        to_follow.extend(&linked);
+        group.extend(linked);
+    }
+    group
+}
+
+/// One side of a collision, as the order rule reads it: a claim with the priority and the age it
+/// stands with, its own or those of a claim [`landing_with`] it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Contender {
+    item: ItemId,
+    in_review: bool,
+    priority: Priority,
+    since: OffsetDateTime,
+}
+
+impl Contender {
+    /// The side of `claim` among `claims`, every claim of its project. `priority_of` answers the
+    /// priority of an item; it is asked for the claim's own and for those of the claims
+    /// [`landing_with`] it. `None` when it does not know one of them.
+    pub fn of(
+        claim: &Claim,
+        claims: &[Claim],
+        priority_of: impl Fn(ItemId) -> Option<Priority>,
+    ) -> Option<Self> {
+        let alone = Self {
+            item: claim.item,
+            in_review: claim.state.is_in_review(),
+            priority: priority_of(claim.item)?,
+            since: claim.claimed_at,
+        };
+        landing_with(claim, claims)
+            .into_iter()
+            .try_fold(alone, |side, other| {
+                Some(Self {
+                    priority: side.priority.min(priority_of(other.item)?),
+                    since: side.since.min(other.claimed_at),
+                    ..side
+                })
+            })
+    }
 }
 
 /// Which of two colliding claims lands first. A claim in review lands before a claim at work;
-/// between two in review or two at work, the item with the higher priority (the lower number)
-/// lands first; with equal priority, the claim claimed earlier does. When all three are equal the
-/// rule ties. The answer does not depend on which claim is `a` and which is `b`.
-pub fn order(a: Contender<'_>, b: Contender<'_>) -> OverlapOrder {
+/// between two in review or two at work, the one that stands with the higher priority (the lower
+/// number) lands first; with equal priority, the one that stands with the earlier claim time does.
+/// When all three are equal the rule ties. The answer does not depend on which claim is `a` and
+/// which is `b`.
+pub fn order(a: Contender, b: Contender) -> OverlapOrder {
     OrderRule::ALL
         .into_iter()
         .find_map(|rule| match rule.compare(&a, &b) {
             Ordering::Less => Some(OverlapOrder::First {
-                item: a.claim.item,
+                item: a.item,
                 because: rule,
             }),
             Ordering::Greater => Some(OverlapOrder::First {
-                item: b.claim.item,
+                item: b.item,
                 because: rule,
             }),
             Ordering::Equal => None,
@@ -246,10 +299,19 @@ mod tests {
         claim(item, ALICE, &[], minutes)
     }
 
-    /// A claim on `item`, claimed at `minutes`, in review since later.
+    /// A claim on `item`, claimed at `minutes`, in review since later on a pull request of its own.
     fn reviewed(item: u64, minutes: i64) -> Claim {
+        reviewed_on(item, minutes, &[item])
+    }
+
+    /// A claim on `item`, claimed at `minutes`, in review since later on the pull requests of
+    /// these numbers.
+    fn reviewed_on(item: u64, minutes: i64, numbers: &[u64]) -> Claim {
         let mut made = claim(item, BOB, &[], minutes);
-        let prs: BTreeSet<PrRef> = [PrRef::parse("acme/api#12").unwrap()].into();
+        let prs: BTreeSet<PrRef> = numbers
+            .iter()
+            .map(|number| PrRef::parse(&format!("acme/api#{number}")).unwrap())
+            .collect();
         made.state = ClaimState::InReview(Review::new(prs, at(minutes + 30), false).unwrap());
         made
     }
@@ -258,15 +320,33 @@ mod tests {
         Priority::new(value).unwrap()
     }
 
-    fn side(claim: &Claim, value: u8) -> Contender<'_> {
-        Contender {
-            claim,
-            priority: priority(value),
-        }
+    /// The side of a claim alone in its project, whose item has this priority.
+    fn side(claim: &Claim, value: u8) -> Contender {
+        Contender::of(claim, std::slice::from_ref(claim), |_| {
+            Some(priority(value))
+        })
+        .unwrap()
+    }
+
+    /// The order of the claims on items `a` and `b` among `claims`, each given with its item's
+    /// priority.
+    fn order_among(claims: &[(Claim, u8)], a: u64, b: u64) -> OverlapOrder {
+        let all: Vec<Claim> = claims.iter().map(|(claim, _)| claim.clone()).collect();
+        let side = |item: u64| {
+            let claim = all.iter().find(|claim| claim.item == ItemId(item)).unwrap();
+            Contender::of(claim, &all, |wanted| {
+                claims
+                    .iter()
+                    .find(|(claim, _)| claim.item == wanted)
+                    .map(|(_, value)| priority(*value))
+            })
+            .unwrap()
+        };
+        symmetric(side(a), side(b))
     }
 
     /// The order of `a` and `b`, checked to be the same with the two swapped.
-    fn symmetric(a: Contender<'_>, b: Contender<'_>) -> OverlapOrder {
+    fn symmetric(a: Contender, b: Contender) -> OverlapOrder {
         let forward = order(a, b);
         assert_eq!(
             forward,
@@ -347,6 +427,66 @@ mod tests {
         assert_eq!(
             symmetric(side(&one_review, 0), side(&two_review, 0)),
             OverlapOrder::Tied
+        );
+    }
+
+    #[test]
+    fn claims_that_share_a_pull_request_all_land_by_the_highest_priority_among_them() {
+        let claims = [
+            (reviewed_on(42, 10, &[7]), 3),
+            (reviewed_on(43, 10, &[7]), 1),
+            (reviewed_on(44, 0, &[8]), 2),
+        ];
+        for shared in [42, 43] {
+            assert_eq!(
+                order_among(&claims, shared, 44),
+                first(shared, OrderRule::Priority)
+            );
+        }
+    }
+
+    #[test]
+    fn claims_that_share_a_pull_request_all_land_by_the_earliest_claim_among_them() {
+        let claims = [
+            (reviewed_on(42, 20, &[7]), 2),
+            (reviewed_on(43, 0, &[7]), 2),
+            (reviewed_on(44, 10, &[8]), 2),
+        ];
+        for shared in [42, 43] {
+            assert_eq!(
+                order_among(&claims, shared, 44),
+                first(shared, OrderRule::Older)
+            );
+        }
+    }
+
+    #[test]
+    fn a_claim_lands_by_the_highest_priority_among_the_claims_linked_to_it_through_others() {
+        let claims = [
+            (reviewed_on(46, 10, &[10]), 1),
+            (reviewed_on(42, 10, &[7]), 3),
+            (reviewed_on(43, 10, &[7, 9]), 3),
+            (reviewed_on(45, 10, &[9, 10]), 3),
+            (reviewed_on(44, 0, &[8]), 2),
+        ];
+        assert_eq!(
+            order_among(&claims, 42, 44),
+            first(42, OrderRule::Priority),
+            "43 links it to 45, which links it to 46"
+        );
+    }
+
+    #[test]
+    fn a_claim_takes_nothing_from_one_no_pull_request_links_it_to() {
+        let at_work = [
+            (working(42, 20), 3),
+            (working(43, 0), 1),
+            (working(44, 10), 2),
+        ];
+        assert_eq!(
+            order_among(&at_work, 42, 44),
+            first(44, OrderRule::Priority),
+            "two claims at work share none"
         );
     }
 

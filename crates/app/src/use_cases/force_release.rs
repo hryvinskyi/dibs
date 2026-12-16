@@ -114,7 +114,7 @@ fn force_released(by: Option<&Handle>, item: &ItemName) -> String {
         format!(" To write to {admin}: yw send {admin}.")
     });
     format!(
-        "Released: {who} ended your claim on work item {label} \"{title}\". The item is open again and its areas are free. If you still work on it, claim it again (yw claim {key}).{write}",
+        "Released: {who} ended your claim on work item {label} \"{title}\". The item is open again and the claim holds no areas any more. If you still work on it, claim it again (yw claim {key}).{write}",
         label = item.label(),
         title = item.title,
         key = item.key(),
@@ -219,7 +219,7 @@ mod tests {
         let alice = Handle::parse("alice").unwrap();
         assert_eq!(
             force_released(Some(&alice), &named(Some("gh:acme/widgets#42"))),
-            "Released: alice, an admin, ended your claim on work item gh:acme/widgets#42 \"Refund rounding\". The item is open again and its areas are free. If you still work on it, claim it again (yw claim gh:acme/widgets#42). To write to alice: yw send alice."
+            "Released: alice, an admin, ended your claim on work item gh:acme/widgets#42 \"Refund rounding\". The item is open again and the claim holds no areas any more. If you still work on it, claim it again (yw claim gh:acme/widgets#42). To write to alice: yw send alice."
         );
         let by_operator = force_released(None, &named(None));
         assert!(

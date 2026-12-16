@@ -190,7 +190,7 @@ mod contract {
         every_project_is_listed,
         a_report_is_one_per_member_machine_and_day_and_read_by_days,
         a_reading_transaction_sees_what_was_committed_holds_no_writer_up_and_cannot_commit,
-        a_pull_requests_state_is_replaced_and_goes_by_age,
+        a_pull_requests_state_is_replaced_forgotten_and_goes_by_age,
         events_are_read_by_kind_and_time_in_log_order,
         a_channel_is_one_per_member_and_kind_and_keeps_its_state,
         when_a_code_was_last_drawn_is_kept_per_member_and_kind_past_its_channel,
@@ -5005,7 +5005,7 @@ mod contract {
         );
     }
 
-    async fn a_pull_requests_state_is_replaced_and_goes_by_age(store: Arc<dyn Store>) {
+    async fn a_pull_requests_state_is_replaced_forgotten_and_goes_by_age(store: Arc<dyn Store>) {
         seed(&store).await;
         let first = PrRef::parse("acme/widgets#1").unwrap();
         let second = PrRef::parse("acme/widgets#2").unwrap();
@@ -5025,6 +5025,13 @@ mod contract {
         assert_eq!(tx.pr_mergeable(A, &second).await.unwrap(), Some(false));
         assert_eq!(tx.pr_mergeable(B, &second).await.unwrap(), Some(true));
         assert_eq!(tx.delete_pr_states_before(A, at(25)).await.unwrap(), 1);
+        assert_eq!(tx.pr_mergeable(A, &second).await.unwrap(), None);
+        assert_eq!(tx.pr_mergeable(A, &first).await.unwrap(), Some(true));
+        assert_eq!(tx.pr_mergeable(B, &second).await.unwrap(), Some(true));
+        tx.save_pr_mergeable(A, &second, false, at(40))
+            .await
+            .unwrap();
+        tx.forget_pr_mergeable(A, &second).await.unwrap();
         assert_eq!(tx.pr_mergeable(A, &second).await.unwrap(), None);
         assert_eq!(tx.pr_mergeable(A, &first).await.unwrap(), Some(true));
         assert_eq!(tx.pr_mergeable(B, &second).await.unwrap(), Some(true));

@@ -136,7 +136,8 @@ async fn the_last_recorded_pull_request_merged_completes_the_claim_once() {
     assert_eq!(merged.status, StatusCode::OK, "{}", merged.body);
     assert_eq!(
         merged.body,
-        json!({"matched": true, "item": team.item, "claim": "completed"})
+        json!({"matched": true, "item": team.item, "claim": "completed",
+               "claims": [{"item": team.item, "claim": "completed"}]})
     );
     let status = team.world.get(&team.alice, "/v1/status").await;
     assert_eq!(status.body["live"], json!([]));
@@ -168,6 +169,37 @@ async fn the_last_recorded_pull_request_merged_completes_the_claim_once() {
 }
 
 #[tokio::test]
+async fn a_merge_answers_with_every_claim_that_recorded_the_pull_request_the_lowest_item_first() {
+    let team = Team::new().await;
+    let session = team.world.session(&team.bob, "laptop").await;
+    let mut later = Vec::new();
+    for (reference, more) in [("gh:acme/api#43", true), ("gh:acme/api#44", false)] {
+        let item = team.world.item(&team.bob, Some(reference), "Refunds").await;
+        for (path, body) in [
+            ("claim", json!({"session_id": session, "areas": []})),
+            ("review", json!({"pr": "acme/api#7", "more": more})),
+        ] {
+            let answer = team
+                .world
+                .post(&team.bob, &format!("/v1/items/{item}/{path}"), body)
+                .await;
+            assert_eq!(answer.status, StatusCode::OK, "{}", answer.body);
+        }
+        later.push(item);
+    }
+    team.review(&team.bob, "acme/api#7", false).await;
+    let merged = team.merged("acme/api#7").await;
+    assert_eq!(merged.status, StatusCode::OK, "{}", merged.body);
+    assert_eq!(
+        merged.body,
+        json!({"matched": true, "item": team.item, "claim": "completed",
+               "claims": [{"item": team.item, "claim": "completed"},
+                          {"item": later[0], "claim": "working"},
+                          {"item": later[1], "claim": "completed"}]})
+    );
+}
+
+#[tokio::test]
 async fn a_merge_with_more_to_follow_and_a_close_return_the_claim_to_work() {
     let team = Team::new().await;
     team.review(&team.bob, "acme/api#7", true).await;
@@ -183,7 +215,8 @@ async fn a_merge_with_more_to_follow_and_a_close_return_the_claim_to_work() {
         .await;
     assert_eq!(
         closed.body,
-        json!({"matched": true, "item": team.item, "claim": "working"})
+        json!({"matched": true, "item": team.item, "claim": "working",
+               "claims": [{"item": team.item, "claim": "working"}]})
     );
     let status = team.world.get(&team.bob, "/v1/status").await;
     assert_eq!(status.body["live"][0]["claim"]["state"], "working");
@@ -466,7 +499,8 @@ async fn a_close_or_a_stacked_merge_beside_another_pull_request_sets_it_aside() 
         .await;
     assert_eq!(
         stacked.body,
-        json!({"matched": true, "item": team.item, "claim": "set_aside"})
+        json!({"matched": true, "item": team.item, "claim": "set_aside",
+               "claims": [{"item": team.item, "claim": "set_aside"}]})
     );
     let status = team.world.get(&team.bob, "/v1/status").await;
     let claim = &status.body["live"][0]["claim"];
@@ -624,7 +658,8 @@ async fn a_merge_into_a_release_branch_a_pattern_protects_completes_the_claim() 
     assert_eq!(merged.status, StatusCode::OK, "{}", merged.body);
     assert_eq!(
         merged.body,
-        json!({"matched": true, "item": team.item, "claim": "completed"})
+        json!({"matched": true, "item": team.item, "claim": "completed",
+               "claims": [{"item": team.item, "claim": "completed"}]})
     );
 }
 

@@ -650,7 +650,7 @@ mod archive {
             &file,
             "ALTER TABLE projects DROP COLUMN moved_to; \
              ALTER TABLE projects DROP COLUMN moved_at; \
-             DELETE FROM _sqlx_migrations WHERE version = 28;",
+             DELETE FROM _sqlx_migrations WHERE version >= 28;",
         )
         .await;
         import(&destination, &file).await;

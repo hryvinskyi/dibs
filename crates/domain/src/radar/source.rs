@@ -276,6 +276,23 @@ pub fn record_branch(
     }
 }
 
+/// The head branch of `pr` in `repo`, as the first of `claims` that learned its branch there from
+/// `pr` and records it knows it. `None` when none of them does: a claim on a branch learned
+/// another way says nothing about the pull request's head, nor does one `pr` left. For a pull
+/// request that ended, `claims` are therefore read as they stood before it left them.
+pub fn learned_head<'a>(
+    claims: impl IntoIterator<Item = &'a Claim>,
+    repo: &RepoId,
+    pr: &PrRef,
+) -> Option<&'a BranchName> {
+    claims
+        .into_iter()
+        .filter(|claim| claim.state.records(pr))
+        .filter_map(|claim| claim.branches.get(repo))
+        .find(|recorded| recorded.source.pr() == Some(pr))
+        .map(|recorded| &recorded.branch)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -576,6 +593,26 @@ mod tests {
             )),
             Some(("alice/1-z".to_owned(), from_pr("acme/api#2"))),
             "the next pull request once the first is no longer recorded"
+        );
+    }
+
+    #[test]
+    fn a_pull_requests_head_is_known_from_the_first_claim_that_learned_it_and_still_records_it() {
+        let asked = "acme/api#1";
+        let named = in_review(on("alice/named", BranchSource::Named), &[asked]);
+        let another = in_review(
+            on("alice/another", from_pr("acme/api#2")),
+            &[asked, "acme/api#2"],
+        );
+        let dropped = in_review(on("alice/dropped", from_pr(asked)), &["acme/api#2"]);
+        let unknown = [named, another, dropped];
+        assert_eq!(learned_head(&unknown, &api(), &pr(asked)), None);
+
+        let learned =
+            ["alice/1-x", "alice/1-y"].map(|head| in_review(on(head, from_pr(asked)), &[asked]));
+        assert_eq!(
+            learned_head(unknown.iter().chain(&learned), &api(), &pr(asked)),
+            Some(&branch("alice/1-x"))
         );
     }
 

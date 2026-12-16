@@ -13,7 +13,10 @@ use crate::claim::Claim;
 use crate::ids::ItemId;
 use crate::message::Importance;
 use crate::paths::{RelPath, RepoPath};
-use crate::radar::{BranchName, Consumer, Footprint, FootprintEntry, Landing, OverlapOrder};
+use crate::radar::{
+    BranchName, BranchSource, Consumer, Footprint, FootprintEntry, Landing, OverlapOrder,
+    learned_head,
+};
 use crate::repo::RepoId;
 use crate::review::PrRef;
 use crate::settings::ProjectSettings;
@@ -283,7 +286,9 @@ impl fmt::Display for OverlapKey {
     }
 }
 
-/// A merge into a repository's base branch, as the radar reads it.
+/// A merge into a repository's base branch, as the radar reads it. The branch that was merged is
+/// the one the report names, or else the one a claim that recorded the pull request learned from
+/// it.
 #[derive(Debug, Clone, Copy)]
 pub struct Merge<'a> {
     /// The pull request.
@@ -296,21 +301,45 @@ pub struct Merge<'a> {
     pub merged_at: OffsetDateTime,
     /// The paths it changed.
     pub files: &'a BTreeSet<RelPath>,
-    /// The branch it was merged from, when the integration said.
+    /// The branch it was merged from, when the report names it.
     pub head: Option<&'a BranchName>,
-    /// The item of the claim that recorded it, when one did. Without `head`, that claim's
-    /// footprint in the repository stands for the merged branch.
-    pub author: Option<ItemId>,
+    /// The claims that recorded it, as they stood before it left any of them; none when no claim
+    /// did.
+    pub authors: &'a [Claim],
+    /// The items of the claims among them that end with it: no base moves under their work.
+    pub ends: &'a BTreeSet<ItemId>,
 }
 
-impl Merge<'_> {
-    /// Whether `footprint` is of the branch that was merged: its work is in the base now.
+impl<'a> Merge<'a> {
+    /// The branch that was merged: the one the report names, or else the head a claim that
+    /// recorded the pull request learned from it. `None` when neither is known.
+    fn branch(&self) -> Option<&'a BranchName> {
+        self.head
+            .or_else(|| learned_head(self.authors, self.repo, self.pr))
+    }
+
+    /// Whether `footprint` is of the branch that was merged: its work is in the base now. While
+    /// that branch is not known, the footprint of each claim that recorded the pull request stands
+    /// for it, except one on a branch learned from another pull request that claim still records:
+    /// that branch waits for a merge of its own.
     pub fn merged(&self, footprint: &Footprint) -> bool {
         footprint.repo == *self.repo
-            && match self.head {
-                Some(head) => footprint.branch == *head,
-                None => self.author == Some(footprint.item),
+            && match self.branch() {
+                Some(branch) => footprint.branch == *branch,
+                None => self
+                    .authors
+                    .iter()
+                    .any(|claim| claim.item == footprint.item && !self.awaits_another(claim)),
             }
+    }
+
+    /// Whether `claim` learned its branch in the repository from another pull request it still
+    /// records.
+    fn awaits_another(&self, claim: &Claim) -> bool {
+        claim
+            .branch_source(self.repo)
+            .and_then(BranchSource::pr)
+            .is_some_and(|pr| pr != self.pr && claim.state.records(pr))
     }
 }
 
@@ -336,6 +365,16 @@ impl RadarScene<'_> {
             .collect()
     }
 
+    /// The branch of each claim's footprint, by item and repository.
+    fn footprint_branches(&self) -> FootprintBranches<'_> {
+        FootprintBranches(
+            self.footprints
+                .iter()
+                .map(|footprint| ((footprint.item, &footprint.repo), &footprint.branch))
+                .collect(),
+        )
+    }
+
     /// Whether every claim the overlap names is live. Only such an overlap is announced; one
     /// whose claim went stale stays as it is, so going stale ends nothing and coming back
     /// announces nothing again.
@@ -359,10 +398,12 @@ impl RadarScene<'_> {
     /// The same-file overlaps of the claim on `subject`: every claim of another member whose
     /// footprint shares a path with `paths`, the subject's own footprints. `others` are footprint
     /// paths of other claims; those not among `paths` are ignored, so a store may hand over only
-    /// the ones that could match. A shared path nobody merges by hand under its repository's
-    /// hot-file rules is left out too, so a pair sharing only such paths does not overlap. Stale
-    /// claims count here, so that an overlap holds while a claim is stale;
-    /// [`RadarScene::all_live`] decides what is announced.
+    /// the ones that could match. A path of a repository where both claims' footprints are of one
+    /// branch is left out, since one branch does not collide with itself; the pair still overlaps
+    /// on a path of another repository, where their branches differ. A shared path nobody merges by
+    /// hand under its repository's hot-file rules is left out too, so a pair sharing only such
+    /// paths does not overlap. Stale claims count here, so that an overlap holds while a claim is
+    /// stale; [`RadarScene::all_live`] decides what is announced.
     pub fn same_file(
         &self,
         subject: ItemId,
@@ -373,12 +414,17 @@ impl RadarScene<'_> {
         let Some(mine) = claims.get(&subject) else {
             return BTreeSet::new();
         };
+        let branches = self.footprint_branches();
         let mut shared: BTreeMap<ItemId, BTreeSet<RepoPath>> = BTreeMap::new();
         for entry in others {
             let theirs = claims
                 .get(&entry.item)
                 .filter(|claim| claim.item != subject && claim.member != mine.member);
-            if theirs.is_some() && paths.contains(&entry.path) && self.merged_by_hand(&entry.path) {
+            if theirs.is_some()
+                && paths.contains(&entry.path)
+                && self.merged_by_hand(&entry.path)
+                && !branches.shared(subject, entry.item, &entry.path.repo)
+            {
                 shared
                     .entry(entry.item)
                     .or_default()
@@ -397,14 +443,17 @@ impl RadarScene<'_> {
     /// repository covers; a claim of another member has a footprint that touches a path of another
     /// area that consumes it — an area declared as depending on the contract path's area, or a
     /// consumer the contract names (a whole repository, whose paths in no area count too). Each
-    /// pair of claims is one overlap, on the contract paths either changes that the other
-    /// consumes. Stale claims count, as for [`RadarScene::same_file`].
+    /// pair of claims is one overlap, on the contract paths either changes that the other consumes.
+    /// The contracts of a repository where both claims' footprints are of one branch are left out
+    /// for that pair: the branch that changes them is the consumer's own too. Stale claims count,
+    /// as for [`RadarScene::same_file`].
     ///
     /// The contract paths of a footprint are grouped by the area they lie in and the contracts that
     /// cover them before any other footprint is looked at, so the work grows with the number of
     /// such groups times the number of footprints, never with paths times paths.
     pub fn contracts(&self) -> BTreeSet<Overlap> {
         let claims = self.by_item();
+        let branches = self.footprint_branches();
         let mut pairs: BTreeMap<(ItemId, ItemId), BTreeSet<RepoPath>> = BTreeMap::new();
         for producer in self.footprints {
             let Some(made_by) = claims.get(&producer.item) else {
@@ -413,7 +462,9 @@ impl RadarScene<'_> {
             for (scope, paths) in self.contract_scopes(producer) {
                 for consumer in self.footprints {
                     let other = claims.get(&consumer.item).filter(|claim| {
-                        claim.item != producer.item && claim.member != made_by.member
+                        claim.item != producer.item
+                            && claim.member != made_by.member
+                            && !branches.shared(producer.item, claim.item, &producer.repo)
                     });
                     if other.is_some() && self.consumes(consumer, &scope) {
                         let pair = ordered(producer.item, consumer.item);
@@ -502,9 +553,10 @@ impl RadarScene<'_> {
     /// is measured against the branch the merge went into, from a base older than the merge, and
     /// holds a path the merge changed — whoever holds it, the merge's own author included, since
     /// their other branches are as far behind as anyone's. The footprint of the branch that was
-    /// merged is left out: its work is in the base. `hits` are footprint paths of the project;
-    /// those the merge did not change are ignored, so a store may hand over only the ones that
-    /// could match. A path nobody merges by hand under the hot-file rules of the merge's
+    /// merged is left out, since its work is in the base, and so is every footprint of a claim
+    /// that ends with the merge, since nobody works on it any more. `hits` are footprint paths of
+    /// the project; those the merge did not change are ignored, so a store may hand over only the
+    /// ones that could match. A path nobody merges by hand under the hot-file rules of the merge's
     /// repository is left out as well, so a claim whose shared paths are all such paths has no
     /// moved base.
     pub fn main_moved(&self, merge: &Merge<'_>, hits: &[FootprintEntry]) -> BTreeSet<Overlap> {
@@ -516,6 +568,7 @@ impl RadarScene<'_> {
                 footprint.repo == *merge.repo
                     && footprint.base.behind(merge.base, merge.merged_at)
                     && !merge.merged(footprint)
+                    && !merge.ends.contains(&footprint.item)
             })
             .filter(|footprint| {
                 self.claims.iter().any(|claim| {
@@ -547,6 +600,17 @@ impl RadarScene<'_> {
                 .ok()
             })
             .collect()
+    }
+}
+
+/// The branch each claim's footprint in each repository is of.
+struct FootprintBranches<'a>(BTreeMap<(ItemId, &'a RepoId), &'a BranchName>);
+
+impl FootprintBranches<'_> {
+    /// Whether the claims on `a` and `b` both have a footprint in `repo`, of one branch.
+    fn shared(&self, a: ItemId, b: ItemId, repo: &RepoId) -> bool {
+        let of = |item| self.0.get(&(item, repo));
+        of(a).is_some_and(|branch| of(b) == Some(branch))
     }
 }
 

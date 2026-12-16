@@ -87,6 +87,14 @@ pub trait ForgeRows: Send {
         project: ProjectId,
         repo: &TrackerRepo,
     ) -> StoreResult<Vec<SeenPull>>;
+    /// The head commit of each pull request of `repo` stored as merged from `repo`'s own branch
+    /// `merged.branch` into `merged.base`, by number: a fork's branch of that name is another one.
+    async fn merged_forge_heads(
+        &mut self,
+        project: ProjectId,
+        repo: &TrackerRepo,
+        merged: &ComparedBranch,
+    ) -> StoreResult<Vec<CommitSha>>;
     /// Every status written on commit `sha` of `repo`, one per context, by context.
     async fn forge_statuses_on(
         &mut self,

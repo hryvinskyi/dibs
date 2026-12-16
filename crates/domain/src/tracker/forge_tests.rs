@@ -16,24 +16,23 @@ use crate::tracker::{
 };
 
 #[test]
-fn an_end_is_recorded_once_and_a_reopened_pull_requests_next_end_again() {
+fn an_end_is_recorded_once_and_again_for_a_claim_that_waits_or_a_reopened_pull_request() {
+    let merged = Some(PullEnd::Merged);
+    let closed = Some(PullEnd::Closed);
     let rows = [
-        (None, None, None),
-        (Some(PullEnd::Merged), None, Some(PullEnd::Merged)),
-        (Some(PullEnd::Merged), Some(PullEnd::Merged), None),
-        (Some(PullEnd::Closed), None, Some(PullEnd::Closed)),
-        (Some(PullEnd::Closed), Some(PullEnd::Closed), None),
-        (
-            Some(PullEnd::Merged),
-            Some(PullEnd::Closed),
-            Some(PullEnd::Merged),
-        ),
+        (None, None, false, None),
+        (merged, None, false, merged),
+        (merged, merged, false, None),
+        (closed, None, false, closed),
+        (closed, closed, false, None),
+        (merged, closed, false, merged),
+        (merged, merged, true, merged),
     ];
-    for (end, reported, expected) in rows {
+    for (end, reported, waited_for, expected) in rows {
         assert_eq!(
-            end_to_report(end, reported),
+            end_to_report(end, reported, waited_for),
             expected,
-            "{end:?} after {reported:?}"
+            "{end:?} after {reported:?}, waited for: {waited_for}"
         );
     }
     assert_eq!(

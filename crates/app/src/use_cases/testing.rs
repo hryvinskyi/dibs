@@ -94,6 +94,16 @@ impl Env {
         Self::with_settings(SETTINGS).await
     }
 
+    /// Gives the project the [`TRACKED`] settings, as stored, so its tracker is read from now on:
+    /// applying them asks for a token of the reader.
+    pub(crate) async fn read_the_tracker(&self) {
+        let mut tx = self.deps.store.begin().await.unwrap();
+        tx.put_settings(self.project, &document(TRACKED))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+    }
+
     /// A project with an admin `alice`, a member `bob` (each with a session on their own machine)
     /// and an importer, under these settings.
     pub(crate) async fn with_settings(json: &str) -> Self {

@@ -430,11 +430,13 @@ pub struct ReviewInput {
     #[serde(default)]
     pub more: bool,
     /// Remove this pull request from your claim instead, when you recorded it by mistake; with
-    /// none left, the claim is worked on again.
+    /// none left, the claim is worked on again. Your other claims that record it keep it.
     #[serde(default)]
     pub drop: bool,
     /// The pull request's head branch (`bob/42-refunds`), which becomes your claim's branch in
-    /// its repository.
+    /// its repository. Without it, the claim takes the head another claim of yours learned from
+    /// the pull request, or else the one yw read from the tracker while the pull request is open,
+    /// if any.
     #[serde(default)]
     pub head: Option<String>,
 }

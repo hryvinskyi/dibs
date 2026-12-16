@@ -1,6 +1,7 @@
 //! The forge's reads of pull requests: a repository's listing by update back to a floor, one pull
 //! request read alone with whether it merges cleanly, and the files a merged one changed; what a
-//! branch changes against its base, and the full name of a commit a hold names.
+//! branch changes against its base, the commit a branch stands at, and the full name of a commit a
+//! hold names.
 
 use serde_json::{Value, json};
 use time::macros::datetime;
@@ -296,6 +297,38 @@ async fn a_branch_github_no_longer_has_measures_nothing_and_a_comparison_without
     assert!(
         matches!(unlisted, Err(TrackerError::Transient { .. })),
         "{unlisted:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_branch_stands_at_the_commit_github_names_and_one_it_no_longer_has_stands_nowhere() {
+    let github = GitHub::new();
+    let mut heads = Vec::new();
+    for (status, body) in [
+        (
+            200,
+            json!({ "name": "bob/fix#1", "commit": { "sha": HEAD } }),
+        ),
+        (404, json!({ "message": "Branch not found" })),
+    ] {
+        github
+            .fake
+            .then_answer(HttpAnswer::new(status, &body.to_string()));
+        let head = github
+            .tracker
+            .branch_head(&token(ALICE), &repo(), &branch("bob/fix#1"))
+            .await
+            .unwrap()
+            .value;
+        heads.push(head);
+    }
+
+    assert_eq!(heads, [Some(CommitSha::parse(HEAD).unwrap()), None]);
+    assert_eq!(
+        github
+            .sent("GET", "/repos/acme/widgets/branches/bob/fix%231")
+            .len(),
+        2
     );
 }
 

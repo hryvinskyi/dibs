@@ -511,9 +511,9 @@ async fn narrow_claim(args: NarrowArgs, ctx: &Context) -> Result<(), Failure> {
 /// one recorded by mistake.
 ///
 /// # Errors
-/// A refusal when the caller holds no live claim on the item, another claim recorded the pull
-/// request, the project lists no repository of it, or the claim did not record the one to remove;
-/// the [`Failure`] of the call.
+/// A refusal when the caller holds no live claim on the item, another member's claim recorded the
+/// pull request, the project lists no repository of it, or the claim did not record the one to
+/// remove; the [`Failure`] of the call.
 async fn start_review(args: ReviewArgs, ctx: &Context) -> Result<(), Failure> {
     let connection = ctx.connect().await?;
     let item = connection.resolve(&args.key).await?;

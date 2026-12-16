@@ -86,7 +86,8 @@ fn a_claim_goes_through_review_and_the_integrations_merge_report_completes_it() 
     assert_eq!(merged_status, 200, "{merged}");
     assert_eq!(
         merged,
-        json!({"matched": true, "item": item, "claim": "completed"})
+        json!({"matched": true, "item": item, "claim": "completed",
+               "claims": [{"item": item, "claim": "completed"}]})
     );
 
     let (_, status) = bob.json(&work, &["status"]);

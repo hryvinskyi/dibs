@@ -1,7 +1,7 @@
 //! The rows the store keeps of what the reading of the tracker found, beyond where each reading
 //! left off: each deployment seen, each answer of whether one commit contains another, each
-//! merged pull request with the commit it was merged as or whether it is still to be read, and
-//! each environment a commit reached.
+//! merged pull request of each item it is the work of, with the commit it was merged as or whether
+//! it is still to be read, and each environment a commit reached.
 
 use async_trait::async_trait;
 use time::OffsetDateTime;
@@ -44,7 +44,8 @@ pub struct SeenDeployment {
     pub statuses_etag: Option<Etag>,
 }
 
-/// A merged pull request of an item, in a tracked repository.
+/// A merged pull request of a tracked repository, as the work of one item. One that is the work of
+/// several items is kept once for each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MergedPull {
     /// The repository.
@@ -109,19 +110,20 @@ pub trait TrackerIngestRows: Send {
         within: &CommitSha,
         contained: bool,
     ) -> StoreResult<()>;
-    /// The merged pull request `number` of `repo`, as stored.
-    async fn tracker_pull(
+    /// The merged pull request `number` of `repo` as stored for each item it is the work of, by
+    /// item.
+    async fn tracker_pull_items(
         &mut self,
         project: ProjectId,
         repo: &TrackerRepo,
         number: IssueNumber,
-    ) -> StoreResult<Option<MergedPull>>;
-    /// Stores the pull request in place of the one of its repository and number.
+    ) -> StoreResult<Vec<MergedPull>>;
+    /// Stores the pull request in place of the one of its repository, number and item.
     ///
     /// The transaction fails to commit when its item is not an item of the project.
     async fn put_tracker_pull(&mut self, project: ProjectId, pull: &MergedPull) -> StoreResult<()>;
     /// At most `limit` merged pull requests of the project whose merge commit is unread, the one
-    /// refused longest ago first.
+    /// refused longest ago first, then by repository, number and item.
     async fn unread_tracker_pulls(
         &mut self,
         project: ProjectId,
@@ -133,7 +135,7 @@ pub trait TrackerIngestRows: Send {
         project: ProjectId,
         item: ItemId,
     ) -> StoreResult<Vec<MergedPull>>;
-    /// Every merged pull request of `repo` stored with its merge commit, by number.
+    /// Every merged pull request of `repo` stored with its merge commit, by number and item.
     async fn tracker_pulls_in(
         &mut self,
         project: ProjectId,

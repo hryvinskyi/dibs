@@ -8,6 +8,7 @@ use time::{Duration, OffsetDateTime};
 use yw_app::records::ItemRecord;
 use yw_domain::claim::Claim;
 use yw_domain::item::ItemStatus;
+use yw_domain::radar::BranchSource;
 use yw_domain::repo::RepoId;
 
 /// How long a claim may be held before it counts as held over a week.
@@ -44,14 +45,23 @@ pub fn held_over_a_week(
 /// a number that ends the segment or is followed by `-`, `_` or `.` (`alice/42-fix`, `42`), and the
 /// number differs from the one its item's reference ends in (`#N`). A segment that does not start
 /// with a digit names no ticket (`main`, `release-2026`, `foo-1.2.3`), and an item whose reference
-/// ends in no number never counts.
+/// ends in no number never counts. Neither does a branch the claim's work is known to be on: the
+/// head of a pull request it recorded, which may deliver several tickets under the name of one, or
+/// a branch its holder named.
 pub fn other_ticket<'a>(claim: &'a Claim, item: &ItemRecord) -> Option<(&'a RepoId, u64)> {
     let own = item
         .external_ref
         .as_ref()
         .and_then(|external| trailing_number(external.value()))?;
-    claim.branch_names().find_map(|(repo, branch)| {
-        let segment = branch.as_str().rsplit('/').next().unwrap_or_default();
+    claim.branches.iter().find_map(|(repo, recorded)| {
+        if matches!(
+            recorded.source,
+            BranchSource::PullRequest(_) | BranchSource::Named
+        ) {
+            return None;
+        }
+        let branch = recorded.branch.as_str();
+        let segment = branch.rsplit('/').next().unwrap_or_default();
         let named = leading_number(segment)?;
         (named != own).then_some((repo, named))
     })
@@ -90,7 +100,7 @@ mod tests {
     use yw_domain::handover::ClaimKind;
     use yw_domain::ids::{ItemId, MemberId, SessionId};
     use yw_domain::item::{ExternalRef, ItemRepository, Title};
-    use yw_domain::radar::{BranchName, BranchSource, RecordedBranch};
+    use yw_domain::radar::{BranchName, RecordedBranch};
     use yw_domain::review::{ClaimState, PrRef, Review};
     use yw_domain::session::HostName;
 
@@ -237,6 +247,27 @@ mod tests {
                 .map(|(repo, n)| (repo.as_str(), n)),
             Some(("web", 77))
         );
+    }
+
+    #[test]
+    fn a_branch_the_claim_took_from_its_pull_request_or_was_given_by_name_points_at_no_ticket() {
+        let seven = item(Some("gh:acme/widgets#7"));
+        let pr = PrRef::parse("acme/widgets#12").unwrap();
+        for (source, points) in [
+            (BranchSource::PullRequest(pr), None),
+            (BranchSource::Named, None),
+            (BranchSource::Checkout, Some(42)),
+        ] {
+            let mut shared = on_branches(&["alice/42-fix"]);
+            for recorded in shared.branches.values_mut() {
+                recorded.source = source.clone();
+            }
+            assert_eq!(
+                other_ticket(&shared, &seven).map(|(_, number)| number),
+                points,
+                "{source:?}"
+            );
+        }
     }
 
     #[test]

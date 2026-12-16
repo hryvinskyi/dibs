@@ -9,7 +9,7 @@ use crate::ids::{ItemId, MemberId};
 use crate::message::Importance;
 use crate::paths::{RelPath, RepoPath};
 use crate::repo::RepoId;
-use crate::review::PrRef;
+use crate::review::{ClaimState, PrRef, Review};
 use crate::settings::ProjectSettings;
 use crate::testing::{ALICE, BOB, CAROL, area, at, claim, settings};
 
@@ -330,6 +330,75 @@ fn two_members_changing_one_path_overlap_on_the_shared_paths_only() {
     );
 }
 
+#[test]
+fn two_claims_on_one_branch_of_a_repository_overlap_only_in_another_one() {
+    let settings = radar_settings();
+    let claims = [claim(1, ALICE, &[], 0), claim(2, BOB, &[], 0)];
+    let contract = "packages/billing/src/Api/Money.php";
+    let (alices_api, alices_entries) =
+        footprint(1, "api", &["config/app.yaml", "schema/a.json", contract], 0);
+    let (alices_web, _) = footprint(1, "web", &["package.json"], 0);
+    let (bobs_api, api_entries) = footprint(
+        2,
+        "api",
+        &["config/app.yaml", "packages/search/src/Index.php"],
+        0,
+    );
+    let (bobs_web, web_entries) = footprint(2, "web", &["package.json"], 0);
+    let mine: BTreeSet<RepoPath> = alices_entries
+        .into_iter()
+        .map(|entry| entry.path)
+        .chain([qualified("web:package.json")])
+        .collect();
+    let others = [api_entries, web_entries].concat();
+    let footprints = [alices_api, alices_web, bobs_api, bobs_web];
+    for (shared, same_file, contracts) in [
+        ("api", "web:package.json", &[][..]),
+        (
+            "web",
+            "api:config/app.yaml",
+            &[
+                "api:schema/a.json",
+                "api:packages/billing/src/Api/Money.php",
+            ],
+        ),
+    ] {
+        let footprints: Vec<Footprint> = footprints
+            .iter()
+            .cloned()
+            .map(|made| match made.repo == repo(shared) {
+                true => Footprint {
+                    branch: branch("develop"),
+                    ..made
+                },
+                false => made,
+            })
+            .collect();
+        let scene = RadarScene {
+            claims: &claims,
+            footprints: &footprints,
+            settings: &settings,
+            now: at(1),
+        };
+        let paths = |found: BTreeSet<Overlap>| -> BTreeSet<RepoPath> {
+            found
+                .iter()
+                .flat_map(|overlap| overlap.paths().iter().cloned())
+                .collect()
+        };
+        assert_eq!(
+            paths(scene.same_file(ItemId(1), &mine, &others)),
+            qualified_set(&[same_file]),
+            "both on develop in {shared}"
+        );
+        assert_eq!(
+            paths(scene.contracts()),
+            qualified_set(contracts),
+            "both on develop in {shared}"
+        );
+    }
+}
+
 /// The radar settings with `composer.lock` of `api` declared `regenerate`; `web` has no hot-file
 /// rule.
 fn regenerated_settings() -> ProjectSettings {
@@ -410,7 +479,8 @@ fn a_merge_through_regenerated_files_alone_moves_no_base() {
         merged_at: at(10),
         files: &lock_only,
         head: None,
-        author: None,
+        authors: &[],
+        ends: &BTreeSet::new(),
     };
     assert!(
         scene.main_moved(&merge, &hits).is_empty(),
@@ -606,7 +676,8 @@ fn a_merge_moves_the_base_under_every_live_branch_behind_it_that_changes_its_fil
         merged_at: at(10),
         files: &files,
         head: None,
-        author: Some(ItemId(1)),
+        authors: &claims[..1],
+        ends: &[ItemId(1)].into(),
     };
     let items = |merge: &Merge<'_>| -> Vec<ItemId> {
         scene
@@ -620,6 +691,15 @@ fn a_merge_moves_the_base_under_every_live_branch_behind_it_that_changes_its_fil
         [ItemId(2), ItemId(4)],
         "the author's other item is behind too; not the merged branch, not a branch based after \
          the merge, not one apart, not one against another base"
+    );
+    let ends_another = Merge {
+        ends: &[ItemId(1), ItemId(2)].into(),
+        ..merge
+    };
+    assert_eq!(
+        items(&ends_another),
+        [ItemId(4)],
+        "no base moves under a claim the merge ends"
     );
     let found = scene.main_moved(&merge, &hits);
     let first = found.first().unwrap();
@@ -702,7 +782,8 @@ fn the_merged_branch_is_known_by_its_head_so_the_next_branch_of_the_same_item_is
         merged_at: at(10),
         files: &files,
         head: Some(&head),
-        author: Some(ItemId(1)),
+        authors: &claims,
+        ends: &BTreeSet::new(),
     };
     assert!(!merge.merged(&footprint_two));
     assert_eq!(
@@ -719,11 +800,76 @@ fn the_merged_branch_is_known_by_its_head_so_the_next_branch_of_the_same_item_is
         "without the head, the claim's footprint stands for the merged branch"
     );
     assert!(scene.main_moved(&without_head, &entries).is_empty());
+    let both = [claims[0].clone(), claim(2, BOB, &[], 0)];
+    let recorded_twice = Merge {
+        authors: &both,
+        ..without_head
+    };
+    let (second, _) = footprint(2, "api", &["a.rs"], 5);
+    assert!(
+        recorded_twice.merged(&footprint_two) && recorded_twice.merged(&second),
+        "so does that of every claim that recorded the pull request"
+    );
     let named = Merge {
         head: Some(&footprint_two.branch),
         ..merge
     };
     assert!(named.merged(&footprint_two));
+}
+
+/// Alice's claim on `item`, in review of `prs`, its work in `api` on `work-<item>`, learned from
+/// `source`.
+fn reviewed_on_own_branch(item: u64, source: BranchSource, prs: &[&str]) -> Claim {
+    let mut made = claim(item, ALICE, &[], 0);
+    let name = branch(&format!("work-{item}"));
+    made.branches
+        .insert(repo("api"), RecordedBranch::new(name, source));
+    let prs = prs.iter().map(|text| pr(text)).collect();
+    made.state = ClaimState::InReview(Review::new(prs, at(1), false).unwrap());
+    made
+}
+
+#[test]
+fn without_a_reported_head_the_merged_branch_is_never_that_of_another_open_pull_request() {
+    let (merged, waiting, left) = ("acme/api#7", "acme/api#8", "acme/api#6");
+    let from = |text: &str| BranchSource::PullRequest(pr(text));
+    let unknown = [
+        reviewed_on_own_branch(1, BranchSource::Named, &[merged]),
+        reviewed_on_own_branch(2, from(waiting), &[merged, waiting]),
+        reviewed_on_own_branch(3, from(left), &[merged]),
+    ];
+    let merge = Merge {
+        pr: &pr(merged),
+        repo: &repo("api"),
+        base: &branch("main"),
+        merged_at: at(10),
+        files: &BTreeSet::new(),
+        head: None,
+        authors: &unknown,
+        ends: &BTreeSet::new(),
+    };
+    let of_the_branch = |merge: &Merge<'_>| -> Vec<u64> {
+        (1..=4)
+            .filter(|item| merge.merged(&footprint(*item, "api", &["a.rs"], 5).0))
+            .collect()
+    };
+    assert_eq!(
+        of_the_branch(&merge),
+        [1, 3],
+        "the branch of a pull request the claim still waits for is not the merged one"
+    );
+    let mut known = unknown.to_vec();
+    known.push(reviewed_on_own_branch(4, from(merged), &[merged]));
+    let learned = Merge {
+        authors: &known,
+        ..merge
+    };
+    assert_eq!(of_the_branch(&learned), [4], "a claim learned its head");
+    let reported = Merge {
+        head: Some(&branch("work-2")),
+        ..learned
+    };
+    assert_eq!(of_the_branch(&reported), [2], "the report names its head");
 }
 
 #[test]

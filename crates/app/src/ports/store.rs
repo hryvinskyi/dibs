@@ -1313,6 +1313,8 @@ pub trait ReportRows: Send {
         mergeable: bool,
         at: OffsetDateTime,
     ) -> StoreResult<()>;
+    /// Forgets what was reported about the pull request, as if it never was.
+    async fn forget_pr_mergeable(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<()>;
     /// Removes what was last reported before `before` about pull requests; answers how many went.
     async fn delete_pr_states_before(
         &mut self,

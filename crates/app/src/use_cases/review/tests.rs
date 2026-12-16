@@ -1,20 +1,26 @@
 //! Review over the in-memory store: a holder records pull requests on a claim, an integration
 //! reports merges and closes, and reads the claims in review and the status of their pull requests.
 
+use std::collections::BTreeMap;
+
 use time::Duration;
 
 use yw_domain::claim::Claim;
+use yw_domain::commit::CommitSha;
 use yw_domain::event::{
     CompletedByMerge, EventKind, PrReported, ReviewEnded, ReviewStarted as Started,
 };
+use yw_domain::handover::ClaimKind;
 use yw_domain::ids::ItemId;
 use yw_domain::item::ItemStatus;
 use yw_domain::message::{Author, Importance};
 use yw_domain::radar::{BranchName, BranchSource};
 use yw_domain::review::{ClaimState, PrRef};
 use yw_domain::slot::{Purpose, SlotName};
+use yw_domain::tracker::{IssueNumber, PullEnd, TrackerRepo};
 
 use super::*;
+use crate::ports::{ForgePull, SeenPull};
 use crate::records::MessageRecord;
 use crate::use_cases::testing::{Env, Person};
 use crate::use_cases::writing::TITLE_NOTE;
@@ -86,7 +92,12 @@ async fn review(
         .await
 }
 
-async fn report(env: &Env, text: &str, end: ReportedEnd) -> PrReportOutcome {
+/// The claim on `item` as a report left it.
+fn after(item: ItemId, became: AfterPr) -> SettledClaim {
+    SettledClaim { item, became }
+}
+
+async fn report(env: &Env, text: &str, end: ReportedEnd) -> Vec<SettledClaim> {
     ReportPr::new(&env.deps)
         .execute(&env.importer, PrReport { pr: pr(text), end })
         .await
@@ -245,7 +256,7 @@ async fn the_last_recorded_pull_request_merged_completes_the_claim_and_tells_its
     let before = env.events().await.len();
     assert_eq!(
         report(&env, "acme/widgets#7", merged()).await,
-        PrReportOutcome::Completed(item)
+        [after(item, AfterPr::Completed)]
     );
     assert_eq!(stored(&env, item).await, None, "the claim ended");
     assert_eq!(status_of(&env, item).await, ItemStatus::Done);
@@ -276,7 +287,7 @@ async fn the_last_recorded_pull_request_merged_completes_the_claim_and_tells_its
     );
     assert_told(
         &the_notice(&env, &env.bob).await,
-        "Done by merge: pull request acme/widgets#7 merged; the claim on work item gh:acme/widgets#42 \"Work on gh:acme/widgets#42\" is done. Its areas are free and the item is done.",
+        "Done by merge: pull request acme/widgets#7 merged; the claim on work item gh:acme/widgets#42 \"Work on gh:acme/widgets#42\" is done. It holds no areas any more and the item is done.",
     );
     let threads = ListThreads::new(&env.deps)
         .execute(&env.bob.actor, None)
@@ -291,7 +302,7 @@ async fn the_last_recorded_pull_request_merged_completes_the_claim_and_tells_its
     let again = env.events().await.len();
     assert_eq!(
         report(&env, "acme/widgets#7", merged()).await,
-        PrReportOutcome::Unmatched,
+        [],
         "a repeated report matches nothing"
     );
     assert_eq!(env.events().await.len(), again, "and changes nothing");
@@ -309,7 +320,7 @@ async fn a_merge_with_more_to_follow_returns_the_claim_to_work_with_its_areas() 
     let before = env.events().await.len();
     assert_eq!(
         report(&env, "acme/widgets#7", merged()).await,
-        PrReportOutcome::Working(item)
+        [after(item, AfterPr::Working)]
     );
     let claim = stored(&env, item).await.unwrap();
     assert_eq!(claim.state, ClaimState::Working);
@@ -343,12 +354,12 @@ async fn a_claim_with_two_pull_requests_completes_only_after_both_merge() {
         .unwrap();
     assert_eq!(
         report(&env, "acme/web#3", merged()).await,
-        PrReportOutcome::StillInReview(item)
+        [after(item, AfterPr::StillInReview)]
     );
     assert!(stored(&env, item).await.unwrap().state.is_in_review());
     assert_eq!(
         report(&env, "acme/api#7", merged()).await,
-        PrReportOutcome::Completed(item)
+        [after(item, AfterPr::Completed)]
     );
 }
 
@@ -360,7 +371,7 @@ async fn an_unrecorded_pull_request_matches_nothing_and_changes_nothing() {
     let before = env.events().await.len();
     assert_eq!(
         report(&env, "acme/widgets#42", merged()).await,
-        PrReportOutcome::Unmatched,
+        [],
         "naming the item's ticket number is not recording a pull request"
     );
     assert_eq!(env.events().await.len(), before);
@@ -378,7 +389,7 @@ async fn a_pull_request_closed_unmerged_returns_the_claim_to_work_and_says_so() 
     env.advance(Duration::days(5));
     assert_eq!(
         report(&env, "acme/widgets#7", ReportedEnd::Closed).await,
-        PrReportOutcome::Working(item)
+        [after(item, AfterPr::Working)]
     );
     let claim = stored(&env, item).await.unwrap();
     assert_eq!(claim.state, ClaimState::Working);
@@ -582,7 +593,7 @@ async fn a_pull_request_closed_while_another_waits_is_told_and_the_other_merge_n
         .unwrap();
     assert_eq!(
         report(&env, "acme/web#3", ReportedEnd::Closed).await,
-        PrReportOutcome::SetAside(item)
+        [after(item, AfterPr::SetAside)]
     );
     let held = stored(&env, item).await.unwrap();
     let review = held.state.review().unwrap();
@@ -598,7 +609,7 @@ async fn a_pull_request_closed_while_another_waits_is_told_and_the_other_merge_n
     );
     assert_eq!(
         report(&env, "acme/api#7", merged()).await,
-        PrReportOutcome::Working(item),
+        [after(item, AfterPr::Working)],
         "the other merge returns the claim to work rather than completing the item"
     );
     assert_eq!(status_of(&env, item).await, ItemStatus::Claimed);
@@ -630,7 +641,7 @@ async fn a_stacked_pull_request_merged_into_a_branch_that_is_not_protected_compl
     };
     assert_eq!(
         report(&env, "acme/widgets#8", stacked.clone()).await,
-        PrReportOutcome::SetAside(item)
+        [after(item, AfterPr::SetAside)]
     );
     assert!(
         stored(&env, item)
@@ -653,14 +664,14 @@ async fn a_stacked_pull_request_merged_into_a_branch_that_is_not_protected_compl
             }
         )
         .await,
-        PrReportOutcome::Working(item)
+        [after(item, AfterPr::Working)]
     );
     review(&env, &env.bob, item, "acme/widgets#9", false)
         .await
         .unwrap();
     assert_eq!(
         report(&env, "acme/widgets#9", stacked).await,
-        PrReportOutcome::Working(item),
+        [after(item, AfterPr::Working)],
         "the last one merged elsewhere returns the claim to work, never completing it"
     );
     review(&env, &env.bob, item, "acme/widgets#10", false)
@@ -668,7 +679,7 @@ async fn a_stacked_pull_request_merged_into_a_branch_that_is_not_protected_compl
         .unwrap();
     assert_eq!(
         report(&env, "acme/widgets#10", merged()).await,
-        PrReportOutcome::Completed(item)
+        [after(item, AfterPr::Completed)]
     );
 }
 
@@ -692,7 +703,7 @@ async fn without_protected_branches_a_merge_into_any_base_counts() {
             }
         )
         .await,
-        PrReportOutcome::Completed(item)
+        [after(item, AfterPr::Completed)]
     );
 }
 
@@ -744,7 +755,7 @@ async fn the_holder_drops_a_pull_request_recorded_by_mistake_and_leaves_review_w
     );
     assert_eq!(
         report(&env, "acme/widgets#7", merged()).await,
-        PrReportOutcome::Unmatched,
+        [],
         "a dropped pull request completes nothing"
     );
     assert_eq!(
@@ -764,7 +775,7 @@ async fn the_holder_drops_a_pull_request_recorded_by_mistake_and_leaves_review_w
 }
 
 #[tokio::test]
-async fn a_pull_request_another_claim_recorded_is_refused_naming_its_holder_and_item() {
+async fn a_pull_request_another_members_claim_recorded_is_refused_naming_its_holder_and_item() {
     let env = Env::with_settings(SETTINGS).await;
     let held = env.item("gh:acme/widgets#42").await;
     let other = env.item("gh:acme/widgets#43").await;
@@ -955,7 +966,7 @@ async fn another_pull_requests_head_waits_while_the_first_is_recorded_and_takes_
     );
     assert_eq!(
         report(&env, "acme/widgets#7", merged()).await,
-        PrReportOutcome::StillInReview(item)
+        [after(item, AfterPr::StillInReview)]
     );
     review_head(
         &env,
@@ -984,7 +995,7 @@ async fn once_a_claim_leaves_review_a_named_branch_replaces_the_pull_requests_he
     }
     assert_eq!(
         report(&env, "acme/widgets#7", ReportedEnd::Closed).await,
-        PrReportOutcome::Working(closed)
+        [after(closed, AfterPr::Working)]
     );
     drop_pr(&env, &env.bob, dropped, "acme/widgets#9")
         .await
@@ -1031,7 +1042,7 @@ async fn a_second_head_dropped_while_the_first_holds_is_recorded_by_its_next_sta
 
     assert_eq!(
         report(&env, "acme/widgets#7", merged()).await,
-        PrReportOutcome::StillInReview(item)
+        [after(item, AfterPr::StillInReview)]
     );
     let claim = stored(&env, item).await.unwrap();
     assert!(claim.state.records(&pr("acme/widgets#8")));
@@ -1060,5 +1071,458 @@ async fn a_second_head_dropped_while_the_first_holds_is_recorded_by_its_next_sta
             "bob/42-second".to_owned(),
             yw_domain::radar::BranchSourceKind::PullRequest
         )]
+    );
+}
+
+#[tokio::test]
+async fn a_pull_request_recorded_with_no_head_takes_the_one_another_claim_learned_from_it() {
+    let env = Env::with_settings(SETTINGS).await;
+    let first = env.item("gh:acme/widgets#42").await;
+    let second = env.item("gh:acme/widgets#43").await;
+    claim(&env, &env.bob, first, &[]).await;
+    claim(&env, &env.bob, second, &[]).await;
+    review_head(
+        &env,
+        &env.bob,
+        first,
+        "acme/widgets#7",
+        false,
+        "bob/refunds",
+    )
+    .await;
+    review(&env, &env.bob, second, "acme/widgets#7", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        branch_of(&env, second).await,
+        from_pr("bob/refunds", "acme/widgets#7")
+    );
+
+    review_head(
+        &env,
+        &env.bob,
+        second,
+        "acme/widgets#7",
+        false,
+        "bob/refunds-2",
+    )
+    .await;
+    review(&env, &env.bob, second, "acme/widgets#7", true)
+        .await
+        .unwrap();
+    assert_eq!(
+        branch_of(&env, second).await,
+        from_pr("bob/refunds-2", "acme/widgets#7"),
+        "a head the claim itself learned from the pull request stands"
+    );
+}
+
+/// Keeps pull request `number` of `acme/widgets` as the tracker was last read: open or ended, its
+/// head `head` in the repository itself.
+async fn read_from_tracker(env: &Env, number: u64, end: Option<PullEnd>, head: &str) {
+    let repo = TrackerRepo::parse("acme/widgets").unwrap();
+    let seen = SeenPull {
+        pull: ForgePull {
+            repo: repo.clone(),
+            number: IssueNumber::new(number).unwrap(),
+            end,
+            merged_at: None,
+            updated_at: env.now(),
+            author: None,
+            head_ref: head.to_owned(),
+            head_sha: CommitSha::parse("a1b2c3d4").unwrap(),
+            head_repo: Some(repo),
+            base_ref: "main".to_owned(),
+        },
+        etag: None,
+        reported: end,
+        mergeable_told: None,
+    };
+    let mut tx = env.deps.store.begin().await.unwrap();
+    tx.put_forge_pull(env.project, &seen).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_pull_request_recorded_with_no_head_takes_the_one_the_tracker_was_read_with_while_open() {
+    let env = Env::with_settings(SETTINGS).await;
+    let mut items = Vec::new();
+    for number in 42..45 {
+        let item = env.item(&format!("gh:acme/widgets#{number}")).await;
+        claim(&env, &env.bob, item, &[]).await;
+        items.push(item);
+    }
+    review(&env, &env.bob, items[0], "acme/widgets#7", false)
+        .await
+        .unwrap();
+    assert_eq!(branch_of(&env, items[0]).await, None, "nobody knows it yet");
+
+    read_from_tracker(&env, 7, None, "bob/refunds").await;
+    read_from_tracker(&env, 8, Some(PullEnd::Merged), "bob/merged").await;
+    for (item, text) in [(items[0], "acme/widgets#7"), (items[2], "acme/widgets#8")] {
+        review(&env, &env.bob, item, text, false).await.unwrap();
+    }
+    assert_eq!(
+        branch_of(&env, items[0]).await,
+        from_pr("bob/refunds", "acme/widgets#7")
+    );
+    assert_eq!(
+        branch_of(&env, items[2]).await,
+        None,
+        "no work goes on on the branch of one that ended"
+    );
+
+    review_head(
+        &env,
+        &env.bob,
+        items[0],
+        "acme/widgets#7",
+        false,
+        "bob/refunds-2",
+    )
+    .await;
+    review(&env, &env.bob, items[1], "acme/widgets#7", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        branch_of(&env, items[1]).await,
+        from_pr("bob/refunds-2", "acme/widgets#7"),
+        "the head a claim learned stands over the one read"
+    );
+}
+
+#[tokio::test]
+async fn a_conflict_reported_of_a_pull_request_that_ended_is_told_to_no_claim_that_records_it() {
+    use crate::use_cases::{PrStateReport, ReportPrState};
+
+    let env = Env::with_settings(PROTECTED).await;
+    let stacked = ReportedEnd::Merged {
+        base: "bob/42-base".to_owned(),
+        merged_at: time::OffsetDateTime::UNIX_EPOCH,
+        files: None,
+        head: None,
+    };
+    for (number, end) in [
+        (7, Some(merged())),
+        (8, Some(stacked)),
+        (9, Some(ReportedEnd::Closed)),
+        (10, None),
+        (11, None),
+    ] {
+        let text = format!("acme/widgets#{number}");
+        ReportPrState::new(&env.deps)
+            .execute(
+                &env.importer,
+                PrStateReport {
+                    pr: pr(&text),
+                    mergeable: false,
+                    head: None,
+                },
+            )
+            .await
+            .unwrap();
+        if let Some(end) = end {
+            assert_eq!(report(&env, &text, end).await, []);
+        }
+        if number == 11 {
+            read_from_tracker(&env, number, Some(PullEnd::Merged), "bob/merged").await;
+        }
+        let item = env.item(&format!("gh:acme/widgets#{number}")).await;
+        claim(&env, &env.bob, item, &[]).await;
+        review(&env, &env.bob, item, &text, false).await.unwrap();
+    }
+    assert_eq!(
+        subjects(&env, &env.bob).await,
+        [claim_on(10)],
+        "only the one still open has to merge cleanly; the tracker showed the last one merged"
+    );
+}
+
+/// bob's claims on `gh:acme/widgets#42`, `#43` and so on, one for each entry of `more`: each holds
+/// billing and is in review on `acme/widgets#7`, with more pull requests to follow where its entry
+/// says so.
+async fn bobs_sharing(env: &Env, more: &[bool]) -> Vec<ItemId> {
+    let mut items = Vec::new();
+    for (number, more) in (42..).zip(more) {
+        let item = env.item(&format!("gh:acme/widgets#{number}")).await;
+        claim(env, &env.bob, item, &["billing"]).await;
+        review(env, &env.bob, item, "acme/widgets#7", *more)
+            .await
+            .unwrap();
+        items.push(item);
+    }
+    items
+}
+
+/// The events after the first `skip`, each with the items it is about; conversations and their
+/// messages are left out.
+async fn item_events(env: &Env, skip: usize) -> Vec<(ItemId, &'static str)> {
+    env.kinds_after(skip)
+        .await
+        .iter()
+        .filter(|kind| {
+            !matches!(
+                kind,
+                EventKind::ThreadStarted(_) | EventKind::MessagePosted(_)
+            )
+        })
+        .flat_map(|kind| kind.items().into_iter().map(|item| (item, kind.name())))
+        .collect()
+}
+
+/// What each message `who` can read says first, up to its colon, by the subject of its
+/// conversation.
+async fn openings(env: &Env, who: &Person) -> BTreeMap<String, Vec<String>> {
+    let mut openings = BTreeMap::new();
+    for summary in ListThreads::new(&env.deps)
+        .execute(&who.actor, None)
+        .await
+        .unwrap()
+    {
+        let view = ReadThread::new(&env.deps)
+            .execute(&who.actor, summary.thread.record.id)
+            .await
+            .unwrap();
+        let said = view
+            .messages
+            .iter()
+            .map(|message| {
+                let text = message.record.body.as_str();
+                text.split(':').next().unwrap_or(text).to_owned()
+            })
+            .collect();
+        openings.insert(summary.thread.record.subject.to_string(), said);
+    }
+    openings
+}
+
+/// The subject of the conversation of a claim on `gh:acme/widgets#<number>`.
+fn claim_on(number: u64) -> String {
+    format!("Your claim on gh:acme/widgets#{number} \"Work on gh:acme/widgets#{number}\"")
+}
+
+#[tokio::test]
+async fn a_merge_completes_every_claim_that_records_the_pull_request_once() {
+    let env = Env::with_settings(PROTECTED).await;
+    let items = bobs_sharing(&env, &[false, false, false]).await;
+    env.advance(Duration::days(30));
+    let before = env.events().await.len();
+    let settled = report(&env, "acme/widgets#7", merged()).await;
+    assert_eq!(
+        settled,
+        items
+            .iter()
+            .map(|item| after(*item, AfterPr::Completed))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        item_events(&env, before).await,
+        items
+            .iter()
+            .flat_map(|item| [(*item, "pr_merged"), (*item, "completed_by_merge")])
+            .collect::<Vec<_>>()
+    );
+    for item in &items {
+        assert_eq!(stored(&env, *item).await, None, "{item}: the claim ended");
+        assert_eq!(status_of(&env, *item).await, ItemStatus::Done, "{item}");
+    }
+    assert_eq!(
+        openings(&env, &env.bob).await,
+        [42, 43, 44]
+            .map(|number| (claim_on(number), vec!["Done by merge".to_owned()]))
+            .into(),
+        "each claim's conversation tells of its own end"
+    );
+    let again = env.events().await.len();
+    assert_eq!(report(&env, "acme/widgets#7", merged()).await, []);
+    assert_eq!(env.events().await.len(), again, "a repeat changes nothing");
+}
+
+#[tokio::test]
+async fn a_merge_leaves_at_work_the_claim_more_pull_requests_follow_and_completes_the_others() {
+    let env = Env::with_settings(SETTINGS).await;
+    let items = bobs_sharing(&env, &[false, true, false]).await;
+    let before = env.events().await.len();
+    assert_eq!(
+        report(&env, "acme/widgets#7", merged()).await,
+        [
+            after(items[0], AfterPr::Completed),
+            after(items[1], AfterPr::Working),
+            after(items[2], AfterPr::Completed),
+        ]
+    );
+    assert_eq!(
+        item_events(&env, before).await,
+        [
+            (items[0], "pr_merged"),
+            (items[0], "completed_by_merge"),
+            (items[1], "pr_merged"),
+            (items[1], "review_ended"),
+            (items[2], "pr_merged"),
+            (items[2], "completed_by_merge"),
+        ]
+    );
+    assert_eq!(stored(&env, items[0]).await, None);
+    assert_eq!(stored(&env, items[2]).await, None);
+    let goes_on = stored(&env, items[1]).await.unwrap();
+    assert_eq!(goes_on.state, ClaimState::Working);
+    assert_eq!(
+        goes_on.areas.len(),
+        1,
+        "its area is kept when the others end"
+    );
+}
+
+#[tokio::test]
+async fn a_pull_request_dropped_from_one_claim_stays_on_the_others_and_its_merge_settles_only_them()
+{
+    let env = Env::with_settings(SETTINGS).await;
+    let items = bobs_sharing(&env, &[false, false, false]).await;
+    drop_pr(&env, &env.bob, items[0], "acme/widgets#7")
+        .await
+        .unwrap();
+    assert_eq!(
+        stored(&env, items[0]).await.unwrap().state,
+        ClaimState::Working
+    );
+    for item in &items[1..] {
+        let kept = stored(&env, *item).await.unwrap();
+        assert!(kept.state.records(&pr("acme/widgets#7")), "{item}");
+    }
+    assert_eq!(
+        report(&env, "acme/widgets#7", merged()).await,
+        [
+            after(items[1], AfterPr::Completed),
+            after(items[2], AfterPr::Completed),
+        ]
+    );
+    assert_eq!(
+        stored(&env, items[0]).await.unwrap().state,
+        ClaimState::Working,
+        "the claim it was dropped from goes on"
+    );
+}
+
+#[tokio::test]
+async fn a_close_settles_each_claim_by_its_own_other_pull_requests_and_tells_about_each() {
+    let env = Env::with_settings(SETTINGS).await;
+    let items = bobs_sharing(&env, &[false, false]).await;
+    review(&env, &env.bob, items[1], "acme/widgets#8", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        report(&env, "acme/widgets#7", ReportedEnd::Closed).await,
+        [
+            after(items[0], AfterPr::Working),
+            after(items[1], AfterPr::SetAside),
+        ]
+    );
+    assert_eq!(
+        stored(&env, items[0]).await.unwrap().state,
+        ClaimState::Working
+    );
+    let waiting = stored(&env, items[1]).await.unwrap();
+    let left = waiting.state.review().unwrap();
+    assert_eq!(left.prs(), &[pr("acme/widgets#8")].into());
+    assert!(left.more(), "its merge alone no longer completes the claim");
+    assert_eq!(
+        openings(&env, &env.bob).await,
+        [
+            (claim_on(42), vec!["Back from review".to_owned()]),
+            (claim_on(43), vec!["Set aside in review".to_owned()]),
+        ]
+        .into()
+    );
+}
+
+#[tokio::test]
+async fn a_merge_into_a_branch_that_is_not_protected_completes_none_of_the_claims_that_share_it() {
+    let env = Env::with_settings(PROTECTED).await;
+    let items = bobs_sharing(&env, &[false, false]).await;
+    let stacked = ReportedEnd::Merged {
+        base: "bob/42-base".to_owned(),
+        merged_at: time::OffsetDateTime::UNIX_EPOCH,
+        files: None,
+        head: None,
+    };
+    assert_eq!(
+        report(&env, "acme/widgets#7", stacked).await,
+        [
+            after(items[0], AfterPr::Working),
+            after(items[1], AfterPr::Working),
+        ]
+    );
+    for item in &items {
+        assert_eq!(
+            stored(&env, *item).await.unwrap().state,
+            ClaimState::Working,
+            "{item}"
+        );
+        assert_eq!(status_of(&env, *item).await, ItemStatus::Claimed, "{item}");
+    }
+}
+
+#[tokio::test]
+async fn nobody_is_asked_about_a_claim_the_same_merge_ends() {
+    let env = Env::with_settings(SETTINGS).await;
+    let debt = env.item("gh:acme/widgets#42").await;
+    let wide = env.item("gh:acme/widgets#43").await;
+    let feature = env.item("gh:acme/widgets#44").await;
+    let claim_as = async |who: &Person, item, areas: &[&str], kind, wide| {
+        ClaimItem::new(&env.deps)
+            .execute(
+                &who.actor,
+                ClaimItemInput {
+                    branches: Default::default(),
+                    wide,
+                    item,
+                    session: who.session,
+                    areas: areas.iter().map(|area| (*area).to_owned()).collect(),
+                    kind,
+                },
+            )
+            .await
+            .unwrap()
+    };
+    claim_as(&env.bob, debt, &["billing"], Some(ClaimKind::Debt), None).await;
+    claim_as(&env.alice, feature, &["billing"], None, None).await;
+    let everywhere = WideInput {
+        areas: vec!["billing".to_owned()],
+        reason: yw_domain::wide::WideReason::parse("Rename the money type").unwrap(),
+    };
+    let named = claim_as(&env.bob, wide, &[], None, Some(everywhere)).await;
+    assert!(
+        named.announced.is_empty(),
+        "alice holds nothing of it yet: {:?}",
+        named.announced
+    );
+    assert!(
+        stored(&env, feature).await.unwrap().areas.is_empty(),
+        "alice waits for it"
+    );
+    for item in [debt, wide] {
+        review(&env, &env.bob, item, "acme/widgets#7", false)
+            .await
+            .unwrap();
+    }
+    let before = subjects(&env, &env.alice).await;
+    assert_eq!(
+        report(&env, "acme/widgets#7", merged()).await,
+        [
+            after(debt, AfterPr::Completed),
+            after(wide, AfterPr::Completed),
+        ]
+    );
+    assert_eq!(
+        stored(&env, feature).await.unwrap().areas.len(),
+        1,
+        "the merge hands billing over to alice"
+    );
+    let mut started = subjects(&env, &env.alice).await;
+    started.retain(|subject| !before.contains(subject));
+    assert_eq!(
+        started,
+        [claim_on(44)],
+        "she is told it is hers, and not asked for it by the wide claim that ended"
     );
 }

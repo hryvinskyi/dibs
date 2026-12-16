@@ -3446,6 +3446,11 @@ impl ReportRows for MemoryTx {
         Ok(())
     }
 
+    async fn forget_pr_mergeable(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<()> {
+        self.work.pr_states.remove(&(project, pr.clone()));
+        Ok(())
+    }
+
     async fn delete_pr_states_before(
         &mut self,
         project: ProjectId,

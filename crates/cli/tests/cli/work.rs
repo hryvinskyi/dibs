@@ -767,9 +767,9 @@ fn the_status_names_each_overlap_with_the_way_on() {
         .member(&setup.alice, "worker", Role::Importer)
         .unwrap();
     let mut items = Vec::new();
-    for (who, reference) in [
-        (&setup.alice, "gh:acme/api#1"),
-        (&setup.bob, "gh:acme/api#2"),
+    for (who, reference, branch) in [
+        (&setup.alice, "gh:acme/api#1", "alice/1-rates"),
+        (&setup.bob, "gh:acme/api#2", "bob/2-rates"),
     ] {
         let out = setup
             .yw(who, &api)
@@ -779,23 +779,17 @@ fn the_status_names_each_overlap_with_the_way_on() {
         assert_eq!(status(&out), 0, "{}", text(&out.stderr));
         let claimed = setup
             .yw(who, &api)
-            .args(["claim", reference, "--json"])
+            .args(["claim", reference, "--branch", branch, "--json"])
             .output()
             .unwrap();
         assert_eq!(status(&claimed), 0, "{}", text(&claimed.stderr));
         let item = json(&claimed)["claim"]["item"].as_u64().unwrap();
-        let synced = setup
-            .yw(who, &api)
-            .args(["sync", "--force", "--quiet"])
-            .output()
-            .unwrap();
-        assert_eq!(status(&synced), 0, "{}", text(&synced.stderr));
-        items.push(item);
+        items.push((item, branch));
     }
-    for item in &items {
+    for (item, branch) in items {
         setup
             .server
-            .footprint(&worker, *item, "api", "main", "abcd", &["config/app.yaml"])
+            .footprint(&worker, item, "api", branch, "abcd", &["config/app.yaml"])
             .unwrap();
     }
     let out = setup.yw(&setup.bob, &api).arg("status").output().unwrap();

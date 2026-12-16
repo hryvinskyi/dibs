@@ -3,11 +3,15 @@
 //!
 //! A claim moves to review when its holder records a pull request on it. It keeps holding its areas
 //! while it is in review, so nobody edits the files of a pull request under review, and it never goes
-//! stale: the open pull request is its sign of life. A pull request leaves the claim only through a
-//! report that it was merged or closed, matched against the pull requests the claim recorded — never
-//! by reading a ticket number out of a branch or a description. When the last one is merged the claim
-//! is complete, unless its holder said more pull requests of the same item follow; when the last one
-//! is closed unmerged the claim is worked on again.
+//! stale: the open pull request is its sign of life. One pull request can deliver several items: its
+//! holder records it on every claim of theirs it delivers, and no claim of another member records it.
+//!
+//! A pull request leaves a claim only through a report that it was merged or closed, matched against
+//! the pull requests the claim recorded, or when its holder drops it — never by reading a ticket
+//! number out of a branch or a description. A report reaches every claim that recorded the pull
+//! request, and each is settled on its own; dropping it takes it from one claim. When a claim's last
+//! one is merged the claim is complete, unless its holder said more pull requests of the same item
+//! follow; when its last one is closed unmerged the claim is worked on again.
 
 use std::collections::BTreeSet;
 
@@ -174,6 +178,13 @@ impl ClaimState {
         self.review().is_some_and(|review| review.prs.contains(pr))
     }
 
+    /// Whether both claims' reviews recorded one pull request. A claim that is not in review
+    /// recorded none, so it shares none.
+    pub fn shares_pull_request(&self, other: &Self) -> bool {
+        self.review()
+            .is_some_and(|review| review.prs.iter().any(|pr| other.records(pr)))
+    }
+
     /// The stable name: `working` or `in_review`.
     pub const fn code(&self) -> &'static str {
         match self {
@@ -217,8 +228,8 @@ pub enum ReviewRefused {
     /// The holder's claim is stale; they claim the item again first.
     #[error("your claim on this item is stale; claim it again before asking for review")]
     Stale,
-    /// Another claim recorded the pull request.
-    #[error("the claim on work item #{item} recorded this pull request already")]
+    /// A claim of another member recorded the pull request.
+    #[error("another member's claim on work item #{item} recorded this pull request already")]
     RecordedElsewhere {
         /// The item of that claim.
         item: ItemId,
@@ -234,10 +245,11 @@ pub enum ReviewRefused {
 }
 
 /// Decides recording a pull request on a claim. Only the holder records one, on their live claim,
-/// of a repository the project lists, and a pull request belongs to one claim: one another claim
-/// recorded is refused. The claim moves
-/// to review, keeping its areas and the time it went into review when it was in review already;
-/// whether more pull requests follow is what the latest request says. Asking is a sign of life.
+/// of a repository the project lists. The claims that record one pull request all belong to one
+/// member: the holder may record it on several of their claims, and one that another member's
+/// claim in `others` recorded is refused. The claim moves to review, keeping its areas and the time
+/// it went into review when it was in review already; whether more pull requests follow is what the
+/// latest request says. Asking is a sign of life.
 ///
 /// # Errors
 /// [`ReviewRefused`] naming why not.
@@ -265,7 +277,7 @@ pub fn decide_review(
     }
     if let Some(other) = others
         .iter()
-        .find(|other| other.item != claim.item && other.state.records(&request.pr))
+        .find(|other| other.member != claim.member && other.state.records(&request.pr))
     {
         return Err(ReviewRefused::RecordedElsewhere {
             item: other.item,
@@ -374,26 +386,25 @@ pub fn merge_counts(settings: &ProjectSettings, pr: &PrRef, base: &str) -> bool 
     })
 }
 
-/// Decides what a merged or closed pull request does: it leaves the claim in review that recorded
-/// it. A merge that delivers the work, with others left, keeps the claim in review; with none
+/// Decides what a merged or closed pull request does to one claim that recorded it: it leaves the
+/// claim. A merge that delivers the work, with others left, keeps the claim in review; with none
 /// left, it completes the claim unless more pull requests follow. A close, or a merge that
 /// delivers nothing, with others left, sets the pull request aside and marks that more follow; with
 /// none left — and after a delivering merge when more follow — the claim is worked on again, seen
-/// at `now`. `None` when no claim in review recorded the pull request: one nobody recorded, or one
-/// whose report was already applied, changes nothing.
+/// at `now`. `None` when the claim is not in review with the pull request: one it never recorded, or
+/// one whose report was already applied, changes nothing. A pull request recorded on several claims
+/// is decided for each of them alone.
 pub fn decide_pr_end(
-    claims: &[Claim],
+    claim: &Claim,
     pr: &PrRef,
     end: PrEnd,
     now: OffsetDateTime,
 ) -> Option<PrSettled> {
-    let claim = claims
-        .iter()
-        .filter(|claim| claim.state.records(pr))
-        .min_by_key(|claim| claim.item)?;
     let review = claim.state.review()?;
     let mut prs = review.prs.clone();
-    prs.remove(pr);
+    if !prs.remove(pr) {
+        return None;
+    }
     let more = review.more || !end.delivers();
     if let Ok(left) = Review::new(prs, review.since, more) {
         let claim = Claim {
@@ -614,7 +625,7 @@ mod tests {
     }
 
     #[test]
-    fn only_the_holder_of_a_live_claim_asks_and_a_pull_request_belongs_to_one_claim() {
+    fn only_the_holder_of_a_live_claim_asks_and_a_pull_request_is_on_the_claims_of_one_member() {
         let settings = two_repo_settings();
         let stale_after = settings.stale_after();
         let working = claim(1, ALICE, &[], 0);
@@ -648,6 +659,12 @@ mod tests {
                 member: BOB
             })
         );
+        let own = [in_review(2, ALICE, &["acme/api#12"], false, 0)];
+        let shared = decide_review(Some(&working), &own, &ask, at(1), &settings).unwrap();
+        assert!(
+            shared.added && shared.claim.state.records(&ask.pr),
+            "another claim of the same member records it too"
+        );
         assert_eq!(
             decide_review(
                 Some(&working),
@@ -675,38 +692,27 @@ mod tests {
 
     #[test]
     fn the_last_recorded_pull_request_merged_completes_the_claim() {
-        let claims = [in_review(1, ALICE, &["acme/api#12"], false, 0)];
-        let settled = decide_pr_end(&claims, &pr("acme/api#12"), PrEnd::Merged, at(30)).unwrap();
-        assert_eq!(
-            settled,
-            PrSettled::Completed {
-                claim: claims[0].clone()
-            }
-        );
+        let recorded = in_review(1, ALICE, &["acme/api#12"], false, 0);
+        let settled = decide_pr_end(&recorded, &pr("acme/api#12"), PrEnd::Merged, at(30)).unwrap();
+        assert_eq!(settled, PrSettled::Completed { claim: recorded });
     }
 
     #[test]
     fn a_merge_with_more_to_follow_returns_the_claim_to_work_seen_now() {
-        let claims = [in_review(1, ALICE, &["acme/api#12"], true, 0)];
-        let settled = decide_pr_end(&claims, &pr("acme/api#12"), PrEnd::Merged, at(30)).unwrap();
+        let recorded = in_review(1, ALICE, &["acme/api#12"], true, 0);
+        let settled = decide_pr_end(&recorded, &pr("acme/api#12"), PrEnd::Merged, at(30)).unwrap();
         let PrSettled::Working { claim } = settled else {
             panic!("expected the claim back at work, got {settled:?}");
         };
         assert_eq!(claim.state, ClaimState::Working);
-        assert_eq!(claim.areas, claims[0].areas, "its areas are kept");
+        assert_eq!(claim.areas, recorded.areas, "its areas are kept");
         assert_eq!(claim.last_seen, at(30));
     }
 
     #[test]
     fn a_claim_with_two_pull_requests_completes_only_after_both() {
-        let claims = [in_review(
-            1,
-            ALICE,
-            &["acme/api#12", "acme/web#3"],
-            false,
-            0,
-        )];
-        let first = decide_pr_end(&claims, &pr("acme/web#3"), PrEnd::Merged, at(10)).unwrap();
+        let recorded = in_review(1, ALICE, &["acme/api#12", "acme/web#3"], false, 0);
+        let first = decide_pr_end(&recorded, &pr("acme/web#3"), PrEnd::Merged, at(10)).unwrap();
         let PrSettled::StillInReview { claim } = &first else {
             panic!("expected the claim still in review, got {first:?}");
         };
@@ -714,27 +720,18 @@ mod tests {
             claim.state.review().map(Review::prs),
             Some(&BTreeSet::from([pr("acme/api#12")]))
         );
-        let second = decide_pr_end(
-            std::slice::from_ref(claim),
-            &pr("acme/api#12"),
-            PrEnd::Merged,
-            at(20),
-        )
-        .unwrap();
+        let second = decide_pr_end(claim, &pr("acme/api#12"), PrEnd::Merged, at(20)).unwrap();
         assert!(matches!(second, PrSettled::Completed { .. }), "{second:?}");
     }
 
     #[test]
     fn an_unrecorded_or_repeated_report_matches_nothing() {
-        let claims = [
-            in_review(1, ALICE, &["acme/api#12"], false, 0),
-            claim(2, BOB, &[], 0),
-        ];
+        let recorded = in_review(1, ALICE, &["acme/api#12"], false, 0);
         assert_eq!(
-            decide_pr_end(&claims, &pr("acme/api#13"), PrEnd::Merged, at(1)),
+            decide_pr_end(&recorded, &pr("acme/api#13"), PrEnd::Merged, at(1)),
             None
         );
-        let after = [claim(1, ALICE, &[], 0)];
+        let after = claim(1, ALICE, &[], 0);
         assert_eq!(
             decide_pr_end(&after, &pr("acme/api#12"), PrEnd::Merged, at(1)),
             None,
@@ -744,20 +741,14 @@ mod tests {
 
     #[test]
     fn a_pull_request_closed_unmerged_returns_the_claim_to_work_seen_now() {
-        let claims = [in_review(1, ALICE, &["acme/api#12"], false, 0)];
-        let settled = decide_pr_end(&claims, &pr("acme/api#12"), PrEnd::Closed, at(60)).unwrap();
+        let recorded = in_review(1, ALICE, &["acme/api#12"], false, 0);
+        let settled = decide_pr_end(&recorded, &pr("acme/api#12"), PrEnd::Closed, at(60)).unwrap();
         let PrSettled::Working { claim } = settled else {
             panic!("expected the claim back at work, got {settled:?}");
         };
         assert_eq!(claim.last_seen, at(60));
         assert_eq!(claim.state, ClaimState::Working);
-        let two = [in_review(
-            1,
-            ALICE,
-            &["acme/api#12", "acme/api#14"],
-            false,
-            0,
-        )];
+        let two = in_review(1, ALICE, &["acme/api#12", "acme/api#14"], false, 0);
         assert!(matches!(
             decide_pr_end(&two, &pr("acme/api#14"), PrEnd::Closed, at(60)),
             Some(PrSettled::SetAside { .. })
@@ -767,27 +758,15 @@ mod tests {
     #[test]
     fn a_pull_request_closed_while_others_wait_means_their_merges_no_longer_complete_the_claim() {
         for end in [PrEnd::Closed, PrEnd::MergedElsewhere] {
-            let claims = [in_review(
-                1,
-                ALICE,
-                &["acme/api#12", "acme/web#3"],
-                false,
-                0,
-            )];
-            let settled = decide_pr_end(&claims, &pr("acme/web#3"), end, at(10)).unwrap();
+            let recorded = in_review(1, ALICE, &["acme/api#12", "acme/web#3"], false, 0);
+            let settled = decide_pr_end(&recorded, &pr("acme/web#3"), end, at(10)).unwrap();
             let PrSettled::SetAside { claim } = settled else {
                 panic!("{end:?}: expected the pull request set aside, got {settled:?}");
             };
             let review = claim.state.review().unwrap();
             assert_eq!(review.prs(), &BTreeSet::from([pr("acme/api#12")]));
             assert!(review.more(), "{end:?}: more follow now");
-            let after = decide_pr_end(
-                std::slice::from_ref(&claim),
-                &pr("acme/api#12"),
-                PrEnd::Merged,
-                at(20),
-            )
-            .unwrap();
+            let after = decide_pr_end(&claim, &pr("acme/api#12"), PrEnd::Merged, at(20)).unwrap();
             let PrSettled::Working { claim } = after else {
                 panic!("{end:?}: the merge of the other completes nothing, got {after:?}");
             };
@@ -797,9 +776,9 @@ mod tests {
 
     #[test]
     fn a_merge_into_a_branch_that_is_not_protected_delivers_nothing() {
-        let claims = [in_review(1, ALICE, &["acme/api#12"], false, 0)];
+        let recorded = in_review(1, ALICE, &["acme/api#12"], false, 0);
         let settled =
-            decide_pr_end(&claims, &pr("acme/api#12"), PrEnd::MergedElsewhere, at(5)).unwrap();
+            decide_pr_end(&recorded, &pr("acme/api#12"), PrEnd::MergedElsewhere, at(5)).unwrap();
         assert!(
             matches!(settled, PrSettled::Working { .. }),
             "back at work, not complete: {settled:?}"
@@ -904,7 +883,7 @@ mod tests {
             "a repository that protects no branch delivers into any"
         );
         let settled = decide_pr_end(
-            &[in_review(1, ALICE, &["acme/api#12"], false, 0)],
+            &in_review(1, ALICE, &["acme/api#12"], false, 0),
             &pr,
             if merge_counts(&train, &pr, "release/2026.10.3") {
                 PrEnd::Merged

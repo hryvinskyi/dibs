@@ -698,7 +698,9 @@ pub enum ClaimAction {
     /// the pull request is open. It keeps its areas, so nobody edits the files under review, unless
     /// its tracker moves the item into a state the project hands work on at, or an area your work
     /// has not touched for the project's idle period is given back. Its merge completes the claim,
-    /// unless `--more` says more pull requests of the item follow.
+    /// unless `--more` says more pull requests of the item follow. Record a pull request that
+    /// delivers several items on each of them, one call for each: its merge completes only the
+    /// items it is recorded on.
     Review(ReviewArgs),
     /// Give areas of your claim up. An area another member's feature claim waits for moves to it
     /// at once: commit and push what you have there first, and list the files you hand over in
@@ -732,11 +734,13 @@ pub struct ReviewArgs {
     #[arg(long, requires = "pr")]
     pub more: bool,
     /// The pull request's head branch (`bob/42-refunds` or `refs/heads/bob/42-refunds`): the
-    /// claim's branch in the pull request's repository from then on.
+    /// claim's branch in the pull request's repository from then on. Without it, the claim takes the
+    /// head another claim of yours learned from the pull request, or else the one yw read from the
+    /// tracker while the pull request is open, if any.
     #[arg(long, requires = "pr", value_parser = BranchName::parse_ref)]
     pub head: Option<BranchName>,
     /// Remove a pull request you recorded by mistake; with none left, the claim is worked on
-    /// again.
+    /// again. Your other claims that record it keep it.
     #[arg(long, value_parser = PrRef::parse, conflicts_with = "pr")]
     pub drop_pr: Option<PrRef>,
 }

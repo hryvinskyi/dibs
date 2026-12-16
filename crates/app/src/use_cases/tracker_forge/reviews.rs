@@ -1,5 +1,7 @@
 //! The pull requests of one repository read alone: each one a claim in review waits for, and
-//! each open one a member opened, sent with the version tag of the last answer.
+//! each open one a member opened, sent with the version tag of the last answer. One whose end is
+//! recorded already is sent without it: only a claim that recorded the pull request since waits for
+//! it, and the tracker would answer that nothing changed.
 
 use std::collections::BTreeSet;
 
@@ -69,6 +71,7 @@ impl PassStep for ReviewsStep<'_> {
                 let mut read = forge.store.read().await?;
                 read.forge_pull(run.project, &self.repo, number)
                     .await?
+                    .filter(|seen| seen.reported.is_none())
                     .and_then(|seen| seen.etag)
             };
             let at = IssueAt {
