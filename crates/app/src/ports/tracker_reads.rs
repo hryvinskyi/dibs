@@ -20,6 +20,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::settings::Board;
 use yw_domain::tracker::{
     AllowanceLeft, CommitStatus, IssueNumber, PullEnd, STATUS_FIELD, TrackerRepo, WorkflowRun,
+    merged_head,
 };
 
 use super::tracker_writes::{IssueAt, TrackerError};
@@ -376,6 +377,15 @@ pub struct ForgePull {
     pub base_ref: String,
 }
 
+impl ForgePull {
+    /// Its head branch, when that branch lives in its own repository; a fork's branch is not one a
+    /// claim works on there.
+    pub fn own_branch(&self) -> Option<BranchName> {
+        merged_head(&self.repo, self.head_repo.as_ref(), &self.head_ref)
+            .and_then(|name| BranchName::parse(name).ok())
+    }
+}
+
 /// A pull request read alone, with whether it merges cleanly into its base.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PullRead {
@@ -471,6 +481,17 @@ pub trait TrackerForge: Send + Sync {
         branch: &BranchName,
         etag: Option<&Etag>,
     ) -> ConditionalRead<Option<BranchMeasure>>;
+
+    /// The commit `branch` of `repo` stands at; `None` when the repository has no such branch.
+    ///
+    /// # Errors
+    /// [`TrackerError`] when the tracker cannot be asked.
+    async fn branch_head(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        branch: &BranchName,
+    ) -> Result<Read<Option<CommitSha>>, TrackerError>;
 
     /// The full name of the commit `commit` names in `repo`, perhaps abbreviated; `None` when
     /// the repository holds no such commit.

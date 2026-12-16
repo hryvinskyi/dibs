@@ -515,7 +515,7 @@ async fn the_sweep_moves_the_order_when_a_claim_enters_review_and_tells_both_hol
     let alices = last_told(&team, &team.alice).await;
     assert!(
         alices.ends_with(
-            "The order rule cannot decide which lands first: both are at work, their work items have the same priority and their claims were made at the same time. No arbiter can be asked, so write to bob (yw send bob) and agree on the order."
+            "The order rule cannot decide which lands first: both are at work, their work has the same priority and was claimed at the same time. No arbiter can be asked, so write to bob (yw send bob) and agree on the order."
         ),
         "{alices}"
     );

@@ -28,11 +28,12 @@ pub struct OverlapSweep {
 }
 
 /// Works out again, in every project served here, the order of each stored same-file or contract
-/// overlap whose claims are all live, from the claims and their items' priorities as they are now:
-/// a claim entering review or an item's priority changing shows in which claim lands first. A
-/// changed order is stored and told to both holders in their claims' conversations, and a change to
-/// a tie is taken to the project's arbiters first. An overlap found before orders were stored gets
-/// its first order here, told as a first notice.
+/// overlap whose claims are all live, from the claims and the items' priorities as they are now. A
+/// claim entering review or an item's priority changing shows in which claim lands first, also when
+/// that claim or item is outside the overlap and linked to a claim in it by shared pull requests,
+/// directly or through others. A changed order is stored and told to both holders in their claims'
+/// conversations, and a change to a tie is taken to the project's arbiters first. An overlap found
+/// before orders were stored gets its first order here, told as a first notice.
 ///
 /// Each project is swept in a transaction of its own; a project whose orders all hold is committed
 /// without a write. The service runs it on a schedule; it acts for nobody.

@@ -249,6 +249,39 @@ impl Hub {
     fn requests(&self) -> usize {
         self.github.requests().len()
     }
+
+    /// How often GitHub was asked for the pull request alone so far.
+    fn reads_of(&self, number: u64) -> usize {
+        let path = format!("/repos/{REPO}/pulls/{number}");
+        self.github
+            .requests()
+            .iter()
+            .filter(|request| request.path.split('?').next() == Some(path.as_str()))
+            .count()
+    }
+
+    /// Holds `item` until the work of `until` is deployed to production.
+    async fn hold_until_deployed(&self, item: u64, until: u64) {
+        let held = self
+            .world
+            .post(
+                &self.alice,
+                &format!("/v1/items/{item}/holds"),
+                json!({"until": {"kind": "until_item", "item": until,
+                                 "reaches": "deployed:production"},
+                       "text": "reads the totals of the other item"}),
+            )
+            .await;
+        assert_eq!(held.status, StatusCode::CREATED, "{}", held.body);
+    }
+
+    /// How many holds the item has.
+    async fn holds_of(&self, item: u64) -> usize {
+        self.shown(item).await["context"]["holds"]
+            .as_array()
+            .unwrap()
+            .len()
+    }
 }
 
 #[tokio::test]
@@ -723,46 +756,36 @@ async fn a_deployment_whose_commit_contains_the_held_commit_lifts_the_hold_in_th
 }
 
 #[tokio::test]
-async fn an_items_merged_work_deployed_to_production_lifts_the_hold_waiting_for_it_and_shows_on_the_item()
+async fn a_merge_deployed_to_production_lifts_the_hold_waiting_for_each_item_it_delivered_and_shows_on_each()
  {
     let mut hub = Hub::new().await;
-    let first = hub.create("Totals in the footer", json!({})).await;
-    let second = hub.create("Totals in the export", json!({})).await;
-    assert_eq!(hub.claim(first).await, StatusCode::OK);
+    let footer = hub.create("Totals in the footer", json!({})).await;
+    let header = hub.create("Totals in the header", json!({})).await;
+    let export = hub.create("Totals in the export", json!({})).await;
     let pull = hub.github.open_pull_request(REPO, "bob-gh", "Fix totals");
-    let pr = format!("{REPO}#{pull}");
-    hub.ok(
-        &hub.bob,
-        &format!("/v1/items/{first}/review"),
-        json!({"pr": pr, "more": false}),
-    )
-    .await;
-    let held = hub
-        .world
-        .post(
-            &hub.alice,
-            &format!("/v1/items/{second}/holds"),
-            json!({"until": {"kind": "until_item", "item": first,
-                             "reaches": "deployed:production"},
-                   "text": "the export reads the footer's totals"}),
+    for item in [footer, header] {
+        assert_eq!(hub.claim(item).await, StatusCode::OK);
+        hub.ok(
+            &hub.bob,
+            &format!("/v1/items/{item}/review"),
+            json!({"pr": format!("{REPO}#{pull}"), "more": false}),
         )
         .await;
-    assert_eq!(held.status, StatusCode::CREATED, "{}", held.body);
+        hub.hold_until_deployed(export, item).await;
+    }
     hub.github.commits(REPO, &[C1, C2, C3]);
     hub.github.merge_pull_request(REPO, pull, C2);
     let forged = hub.world.app.tracker_forge.execute().await.unwrap();
     assert!(forged.failed.is_empty(), "{:?}", forged.failed);
+    let read_by_the_forge = hub.reads_of(pull);
     hub.ingest().await;
     hub.later(5);
     hub.github.deploy(REPO, "staging", C3, "success");
     hub.later(5);
     hub.ingest().await;
     assert_eq!(
-        hub.shown(second).await["context"]["holds"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1,
+        hub.holds_of(export).await,
+        2,
         "work deployed elsewhere lifts nothing"
     );
 
@@ -771,13 +794,24 @@ async fn an_items_merged_work_deployed_to_production_lifts_the_hold_waiting_for_
     hub.later(5);
     hub.ingest().await;
 
-    assert_eq!(hub.shown(second).await["context"]["holds"], json!([]));
-    let pulls = &hub.shown(first).await["context"]["pull_requests"];
-    assert_eq!(pulls[0]["merge_commit"], C2, "{pulls}");
     assert_eq!(
-        pulls[0]["deployed_to"],
-        json!(["production", "staging"]),
-        "{pulls}"
+        hub.shown(export).await["context"]["holds"],
+        json!([]),
+        "each item's work reached production"
+    );
+    for item in [footer, header] {
+        let pulls = &hub.shown(item).await["context"]["pull_requests"];
+        assert_eq!(pulls[0]["merge_commit"], C2, "{pulls}");
+        assert_eq!(
+            pulls[0]["deployed_to"],
+            json!(["production", "staging"]),
+            "{pulls}"
+        );
+    }
+    assert_eq!(
+        hub.reads_of(pull) - read_by_the_forge,
+        1,
+        "the merge commit is read once for both items"
     );
 }
 
@@ -797,10 +831,11 @@ async fn a_merge_github_says_was_not_merged_is_read_once_and_one_it_refuses_to_s
     hub.github.merge_pull_request(REPO, shipped, C1);
     // A number nothing in the fixture opens before the pull is opened under it near the end.
     let refused = shipped + 10;
-    let mut reported_items = Vec::new();
+    let mut recorded_items = Vec::new();
     for (title, numbers) in [
         ("Totals in the header", vec![unmerged]),
         ("Totals in the tax lines", vec![refused, shipped]),
+        ("Totals in the tax summary", vec![refused]),
     ] {
         let item = hub.create(title, json!({})).await;
         assert_eq!(hub.claim(item).await, StatusCode::OK);
@@ -812,21 +847,21 @@ async fn a_merge_github_says_was_not_merged_is_read_once_and_one_it_refuses_to_s
             )
             .await;
         }
-        for number in &numbers {
-            let reported = hub
-                .world
-                .post(
-                    &worker,
-                    "/v1/prs/merged",
-                    json!({"pr": format!("{REPO}#{number}"), "base": "main",
-                           "merged_at": "2026-03-02T09:00:00Z", "files": []}),
-                )
-                .await;
-            assert_eq!(reported.body["matched"], true, "{}", reported.body);
-        }
-        reported_items.push(item);
+        recorded_items.push(item);
     }
-    let tax_lines = reported_items[1];
+    for number in [unmerged, refused, shipped] {
+        let reported = hub
+            .world
+            .post(
+                &worker,
+                "/v1/prs/merged",
+                json!({"pr": format!("{REPO}#{number}"), "base": "main",
+                       "merged_at": "2026-03-02T09:00:00Z", "files": []}),
+            )
+            .await;
+        assert_eq!(reported.body["matched"], true, "{}", reported.body);
+    }
+    let (tax_lines, tax_summary) = (recorded_items[1], recorded_items[2]);
     hub.track().await;
     let first = hub.create("Totals in the footer", json!({})).await;
     let second = hub.create("Totals in the export", json!({})).await;
@@ -838,18 +873,9 @@ async fn a_merge_github_says_was_not_merged_is_read_once_and_one_it_refuses_to_s
         json!({"pr": format!("{REPO}#{pull}"), "more": false}),
     )
     .await;
-    for (held_item, until) in [(second, first), (third, tax_lines)] {
-        let held = hub
-            .world
-            .post(
-                &hub.alice,
-                &format!("/v1/items/{held_item}/holds"),
-                json!({"until": {"kind": "until_item", "item": until,
-                                 "reaches": "deployed:production"},
-                       "text": "reads the totals of the other item"}),
-            )
-            .await;
-        assert_eq!(held.status, StatusCode::CREATED, "{}", held.body);
+    let fourth = hub.create("Totals in the tax report", json!({})).await;
+    for (held_item, until) in [(second, first), (third, tax_lines), (fourth, tax_summary)] {
+        hub.hold_until_deployed(held_item, until).await;
     }
     hub.github.commits(REPO, &[C1, C2, C3, C4]);
     hub.github.merge_pull_request(REPO, pull, C2);
@@ -865,27 +891,18 @@ async fn a_merge_github_says_was_not_merged_is_read_once_and_one_it_refuses_to_s
     assert_eq!(hub.shown(second).await["context"]["holds"], json!([]));
     hub.later(5);
     hub.ingest().await;
-    fn reads_of(github: &FakeGitHub, number: u64) -> usize {
-        let path = format!("/repos/{REPO}/pulls/{number}");
-        github
-            .requests()
-            .iter()
-            .filter(|request| request.path.split('?').next() == Some(path.as_str()))
-            .count()
-    }
     assert_eq!(
-        reads_of(&hub.github, refused),
+        hub.reads_of(refused),
         3,
-        "read once a pass while GitHub refuses it"
+        "read once a pass for both its items while GitHub refuses it"
     );
-    assert_eq!(
-        hub.shown(third).await["context"]["holds"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1,
-        "an item with a merge whose commit is unread has not reached production"
-    );
+    for held_item in [third, fourth] {
+        assert_eq!(
+            hub.holds_of(held_item).await,
+            1,
+            "an item with a merge whose commit is unread has not reached production"
+        );
+    }
 
     let opened = loop {
         let number = hub
@@ -899,25 +916,101 @@ async fn a_merge_github_says_was_not_merged_is_read_once_and_one_it_refuses_to_s
     hub.github.merge_pull_request(REPO, refused, C4);
     hub.later(5);
     hub.ingest().await;
-    assert_eq!(
-        hub.shown(third).await["context"]["holds"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1,
-        "production does not carry the merge yet"
-    );
+    for held_item in [third, fourth] {
+        assert_eq!(
+            hub.holds_of(held_item).await,
+            1,
+            "production does not carry the merge yet"
+        );
+    }
     hub.later(5);
     hub.github.deploy(REPO, "production", C4, "success");
     hub.later(5);
     hub.ingest().await;
 
-    assert_eq!(hub.shown(third).await["context"]["holds"], json!([]));
+    for held_item in [third, fourth] {
+        assert_eq!(hub.shown(held_item).await["context"]["holds"], json!([]));
+    }
     assert_eq!(
-        reads_of(&hub.github, unmerged),
+        hub.reads_of(refused),
+        4,
+        "the one read GitHub answered settled both its items"
+    );
+    assert_eq!(
+        hub.reads_of(unmerged),
         1,
         "a pull GitHub says was not merged"
     );
+}
+
+/// One pull request delivered two items. GitHub says it was not merged when it is read for the
+/// first, and shows its merge commit once it is read for the second, after an answer yw cannot read
+/// when `unreadable_first`. A deployment of that commit lifts the hold waiting for each item.
+async fn a_commit_shown_late_reaches_both_items(unreadable_first: bool) {
+    let mut hub = Hub::untracked().await;
+    let worker = hub.world.member(&hub.alice, "worker", Role::Importer).await;
+    let pull = hub.github.open_pull_request(REPO, "bob-gh", "Fix totals");
+    let pr = format!("{REPO}#{pull}");
+    let footer = hub.create("Totals in the footer", json!({})).await;
+    let header = hub.create("Totals in the header", json!({})).await;
+    let export = hub.create("Totals in the export", json!({})).await;
+    for item in [footer, header] {
+        hub.hold_until_deployed(export, item).await;
+    }
+    let review = json!({"pr": pr, "more": false});
+    assert_eq!(hub.claim(footer).await, StatusCode::OK);
+    hub.ok(
+        &hub.bob,
+        &format!("/v1/items/{footer}/review"),
+        review.clone(),
+    )
+    .await;
+    let reported = hub
+        .ok(
+            &worker,
+            "/v1/prs/merged",
+            json!({"pr": pr, "base": "main", "merged_at": "2026-03-02T09:00:00Z", "files": []}),
+        )
+        .await;
+    assert_eq!(reported["matched"], true, "{reported}");
+    hub.track().await;
+    hub.ingest().await;
+    assert_eq!(hub.reads_of(pull), 1, "read for the first item");
+
+    assert_eq!(hub.claim(header).await, StatusCode::OK);
+    hub.ok(&hub.bob, &format!("/v1/items/{header}/review"), review)
+        .await;
+    hub.github.commits(REPO, &[C1, C2, C3]);
+    hub.later(5);
+    hub.github.merge_pull_request(REPO, pull, C2);
+    let forged = hub.world.app.tracker_forge.execute().await.unwrap();
+    assert!(forged.failed.is_empty(), "{:?}", forged.failed);
+    if unreadable_first {
+        hub.github.merge_pull_request(REPO, pull, "not-a-commit");
+        hub.ingest().await;
+        hub.github.merge_pull_request(REPO, pull, C2);
+        hub.later(5);
+    }
+    hub.ingest().await;
+    assert_eq!(hub.holds_of(export).await, 2, "nothing is deployed yet");
+
+    hub.later(5);
+    hub.github.deploy(REPO, "production", C3, "success");
+    hub.later(5);
+    hub.ingest().await;
+
+    assert_eq!(hub.shown(export).await["context"]["holds"], json!([]));
+}
+
+#[tokio::test]
+async fn a_merge_commit_read_for_one_item_is_kept_for_another_whose_read_said_not_merged() {
+    a_commit_shown_late_reaches_both_items(false).await;
+}
+
+#[tokio::test]
+async fn a_merge_commit_read_again_after_an_unreadable_answer_is_kept_for_an_item_whose_read_said_not_merged()
+ {
+    a_commit_shown_late_reaches_both_items(true).await;
 }
 
 #[tokio::test]

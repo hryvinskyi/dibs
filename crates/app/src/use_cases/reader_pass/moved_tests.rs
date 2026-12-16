@@ -5,7 +5,7 @@ use tracing::Level;
 use super::*;
 use crate::use_cases::testing::credentials::MadeUpTokens;
 use crate::use_cases::testing::log::Log;
-use crate::use_cases::testing::{Env, TRACKED, document, move_away};
+use crate::use_cases::testing::{Env, move_away};
 
 /// A pass of one step, during which the project moves before the step stores what it found.
 struct MovesMidStep(Arc<dyn Store>);
@@ -39,11 +39,7 @@ impl PassStep for MovingStep<'_> {
 #[tokio::test]
 async fn a_pass_whose_project_moves_under_it_ends_without_a_failure_or_a_word_above_debug() {
     let env = Env::new().await;
-    let mut tx = env.deps.store.begin().await.unwrap();
-    tx.put_settings(env.project, &document(TRACKED))
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    env.read_the_tracker().await;
     let passes = ReaderPasses::new(&env.deps, Arc::new(MadeUpTokens(|| Ok(Some(1)))));
     let log = Log::default();
     let _listening = log.capture();

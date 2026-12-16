@@ -185,17 +185,18 @@ revokes their tokens and releases everything they held at once. With the Claude 
   Two features keep the plain refusal, and an area waits for one claim at a time. The Claims screen marks debt work
   and what each claim waits for.
 - **Review.** Work reaches a protected branch through pull requests. A member records the pull request of their claim
-  (`yw claim review`); the claim is then *in review*: it never goes stale or gets released while it waits, and
-  it keeps its areas, so nobody edits the files under review, unless its tracker moves the item into a state the
-  project hands work on at, or an area its work has not touched for the project's idle period is given back. The merge of its last recorded pull request completes it, reported by an integration
-  that watches the forge; with `--more`, the merge returns it to work for the next pull request of the item. A pull
-  request closed without a merge, or merged into a branch that is not protected, delivers nothing and returns the claim
-  to its holder. A ticket its tracker closes completes its claim at the next import of that tracker that lists it
-  closed, carries it as a closed blocker, or reads the whole tracker without it, whatever the claim's state, and its
-  holder is told; a ticket that belongs to no importer's source, such as one only ever seen as another tracker's
-  blocker, keeps its claim. Branch names and how a pull request
-  names its ticket are a team's own conventions; the agents' workflow suggests defaults (`bob/42-slug`, `Refs #42`)
-  that many teams use.
+  (`yw claim review`); the claim is then *in review*: it never goes stale or gets released while it waits, and it keeps
+  its areas, so nobody edits the files under review, unless its tracker moves the item into a state the project hands
+  work on at, or an area its work has not touched for the project's idle period is given back. The merge of its last
+  recorded pull request completes it, reported by an integration that watches the forge; a pull request that delivers
+  several items is recorded on each of their claims, all held by one member, and its merge completes them all; with
+  `--more`, the merge returns it to work for the next pull request of the item. A pull request closed without a merge,
+  or merged into a branch that is not protected, delivers nothing and returns the claim to its holder. A ticket its
+  tracker closes completes its claim at the next import of that tracker that lists it closed, carries it as a closed
+  blocker, or reads the whole tracker without it, whatever the claim's state, and its holder is told; a ticket that
+  belongs to no importer's source, such as one only ever seen as another tracker's blocker, keeps its claim. Branch
+  names and how a pull request names its ticket are a team's own conventions; the agents' workflow suggests defaults
+  (`bob/42-slug`, `Refs #42`) that many teams use.
 - **Overlap.** Each claim records the branch its work is on in each repository, and where it learned it: its pull
   request's head (`yw claim review --head`), a pool worktree held for its item, a branch the claim named
   (`yw claim --branch`), or the checkout its session works in, the first that holds winning. A checkout's branch is
@@ -206,7 +207,8 @@ revokes their tokens and releases everything they held at once. With the Claude 
   against its base (its *footprint*). When two members' branches change one file, when one changes a published
   contract (`contracts`) that the other's area depends on (`area_deps`), or when a merge into the base changes files a
   branch still changes on its old base, yw tells the holders once. For two colliding claims it says which lands
-  first and why — the claim in review, then the higher priority, then the older claim — and the other rebases once the
+  first and why — the claim in review, then the higher priority, then the older claim, claims that share a pull request
+  counting as one — and the other rebases once the
   first merges (for a contract, builds on the other change); a tie goes to the arbiters. A moved base is rebased onto
   when the claim is next worked on. Two claims of one member never collide; a moved base is told to anyone whose branch
   is behind, the merge's own author included.

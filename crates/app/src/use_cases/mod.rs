@@ -189,8 +189,9 @@ pub use reopen_project::{ReopenError, ReopenProject};
 pub use report_pr_state::{PrStateReport, ReportPrState};
 pub use resolve_ui_session::ResolveUiSession;
 pub use review::{
-    DropPr, DropPrInput, PrReport, PrReportOutcome, PrStatusQuery, PrStatusView, ReadPrStatus,
-    ReportPr, ReportedEnd, ReviewClaim, ReviewClaims, ReviewedClaim, StartReview, StartReviewInput,
+    AfterPr, DropPr, DropPrInput, PrReport, PrStatusQuery, PrStatusView, ReadPrStatus, ReportPr,
+    ReportedEnd, ReviewClaim, ReviewClaims, ReviewedClaim, SettledClaim, StartReview,
+    StartReviewInput,
 };
 pub use revoke_grant::RevokeGrant;
 pub use revoke_token::RevokeToken;

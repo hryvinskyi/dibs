@@ -1,13 +1,13 @@
-//! What a pull request read from the tracker becomes in yw: its end recorded once, as an outside
-//! forge's report records it, with the files a merge changed read first; whether it merges
-//! cleanly recorded when that changed; and the pull request kept as it was read, all in one unit.
+//! What a pull request read from the tracker becomes in yw: its end recorded as an outside forge's
+//! report records it, once and again only while a claim in review waits for it, with the files a
+//! merge changed read first; whether it merges cleanly recorded when that changed, and forgotten
+//! once the pull request ended; and the pull request kept as it was read, all in one unit.
 
 use std::collections::BTreeSet;
 
 use yw_domain::paths::RelPath;
-use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
-use yw_domain::tracker::{PullEnd, end_to_report, kept_report, mergeability_to_tell, merged_head};
+use yw_domain::tracker::{PullEnd, end_to_report, kept_report, mergeability_to_tell};
 
 use super::Forge;
 use crate::error::AppError;
@@ -40,14 +40,18 @@ impl Forge {
     /// Records what `seen` says, as the module says, in one unit after every read it needs.
     pub(super) async fn record(&self, run: &mut PassRun<'_>, seen: Seen<'_>) -> StepResult {
         let pull = seen.pull;
-        let stored = {
+        let pr = pr_of(pull)?;
+        let (stored, waited_for) = {
             let mut read = self.store.read().await?;
-            read.forge_pull(run.project, &pull.repo, pull.number)
-                .await?
+            let stored = read
+                .forge_pull(run.project, &pull.repo, pull.number)
+                .await?;
+            let claims = read.claims(run.project).await?;
+            (stored, claims.iter().any(|claim| claim.state.records(&pr)))
         };
         let reported = stored.as_ref().and_then(|stored| stored.reported);
         let told = stored.as_ref().and_then(|stored| stored.mergeable_told);
-        let to_report = end_to_report(pull.end, reported);
+        let to_report = end_to_report(pull.end, reported, waited_for);
         let files = match to_report {
             Some(PullEnd::Merged) => self.files(run, pull).await?,
             Some(PullEnd::Closed) | None => None,
@@ -56,7 +60,6 @@ impl Forge {
             Some(alone) if pull.end.is_none() => mergeability_to_tell(alone.mergeable, told),
             _ => None,
         };
-        let pr = pr_of(pull)?;
         let mut work = Work::begin_unattended(&*self.store, run.project).await?;
         if let Some(end) = to_report {
             let report = PrReport {
@@ -69,7 +72,7 @@ impl Forge {
             let report = PrStateReport {
                 pr,
                 mergeable,
-                head: own_branch(pull),
+                head: pull.own_branch(),
             };
             self.states
                 .apply(&mut work, Some(run.settings), report)
@@ -83,7 +86,10 @@ impl Forge {
             pull: pull.clone(),
             etag,
             reported: to_report.or_else(|| kept_report(pull.end, reported)),
-            mergeable_told: to_tell.or(told),
+            mergeable_told: match pull.end {
+                Some(_) => None,
+                None => to_tell.or(told),
+            },
         };
         work.put_forge_pull(run.project, &kept).await?;
         if let Some((source, place)) = &seen.listing {
@@ -134,16 +140,10 @@ fn reported_end(pull: &ForgePull, end: PullEnd, files: Option<BTreeSet<RelPath>>
             base: pull.base_ref.clone(),
             merged_at: pull.merged_at.unwrap_or(pull.updated_at),
             files,
-            head: own_branch(pull),
+            head: pull.own_branch(),
         },
         PullEnd::Closed => ReportedEnd::Closed,
     }
-}
-
-/// The head branch of `pull`, when it lives in the pull request's own repository.
-pub(super) fn own_branch(pull: &ForgePull) -> Option<BranchName> {
-    merged_head(&pull.repo, pull.head_repo.as_ref(), &pull.head_ref)
-        .and_then(|name| BranchName::parse(name).ok())
 }
 
 /// `owner/name#number`.
@@ -186,5 +186,99 @@ pub(super) fn answered<T>(
             run.could_not_read(what);
             Ok(None)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use time::Duration;
+
+    use yw_domain::commit::CommitSha;
+    use yw_domain::event::EventKind;
+    use yw_domain::tracker::{IssueNumber, TrackerRepo};
+
+    use super::super::TrackerForgePass;
+    use super::*;
+    use crate::ports::PullRead;
+    use crate::use_cases::testing::Env;
+    use crate::use_cases::testing::credentials::MadeUpTokens;
+    use crate::use_cases::{ClaimItem, ClaimItemInput, StartReview, StartReviewInput};
+
+    /// Pull request 7 stands at `end` on the tracker and conflicts with its base, and the forge
+    /// reads it.
+    async fn read_at(env: &Env, end: Option<PullEnd>) {
+        env.advance(Duration::minutes(5));
+        let repo = TrackerRepo::parse("acme/widgets").unwrap();
+        env.fakes.forge.put_pull(PullRead {
+            pull: ForgePull {
+                repo: repo.clone(),
+                number: IssueNumber::new(7).unwrap(),
+                end,
+                merged_at: None,
+                updated_at: env.now(),
+                author: None,
+                head_ref: "bob/refunds".to_owned(),
+                head_sha: CommitSha::parse("a1b2c3d4").unwrap(),
+                head_repo: Some(repo),
+                base_ref: "main".to_owned(),
+            },
+            mergeable: Some(false),
+        });
+        let report = TrackerForgePass::under(&env.deps, Arc::new(MadeUpTokens(|| Ok(Some(1)))))
+            .execute()
+            .await
+            .unwrap();
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+    }
+
+    #[tokio::test]
+    async fn a_conflict_told_before_a_close_is_told_again_once_the_pull_request_is_reopened() {
+        let env = Env::new().await;
+        let item = env.item("gh:acme/widgets#1").await;
+        ClaimItem::new(&env.deps)
+            .execute(
+                &env.bob.actor,
+                ClaimItemInput {
+                    branches: Default::default(),
+                    item,
+                    session: env.bob.session,
+                    areas: Vec::new(),
+                    wide: None,
+                    kind: None,
+                },
+            )
+            .await
+            .unwrap();
+        env.read_the_tracker().await;
+        let recorded = || async {
+            let input = StartReviewInput {
+                item,
+                pr: PrRef::parse("acme/widgets#7").unwrap(),
+                more: false,
+                head: None,
+            };
+            StartReview::new(&env.deps)
+                .execute(&env.bob.actor, input)
+                .await
+                .unwrap();
+        };
+        let conflicts = || async {
+            env.kinds_after(0)
+                .await
+                .iter()
+                .filter(|kind| matches!(kind, EventKind::PrStateReported(_)))
+                .count()
+        };
+        recorded().await;
+        for _ in 0..2 {
+            read_at(&env, None).await;
+        }
+        assert_eq!(conflicts().await, 1, "told once while it is open");
+        read_at(&env, Some(PullEnd::Closed)).await;
+        recorded().await;
+        read_at(&env, None).await;
+        assert_eq!(conflicts().await, 2);
     }
 }

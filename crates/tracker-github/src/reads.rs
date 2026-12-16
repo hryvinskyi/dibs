@@ -501,6 +501,15 @@ impl TrackerForge for GitHubTracker {
         self.read_comparison(token, repo, base, branch, etag).await
     }
 
+    async fn branch_head(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        branch: &BranchName,
+    ) -> Result<Read<Option<CommitSha>>, TrackerError> {
+        self.read_branch_head(token, repo, branch).await
+    }
+
     async fn resolve_commit(
         &self,
         token: &TrackerToken,

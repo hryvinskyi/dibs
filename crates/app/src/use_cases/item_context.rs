@@ -121,9 +121,10 @@ impl GetItemContext {
                 continue;
             };
             let Some(commit) = work
-                .tracker_pull(project, &repo, number)
+                .tracker_pull_items(project, &repo, number)
                 .await?
-                .and_then(|pull| pull.merge_commit)
+                .into_iter()
+                .find_map(|pull| pull.merge_commit)
             else {
                 continue;
             };

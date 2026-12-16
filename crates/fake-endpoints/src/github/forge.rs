@@ -1,6 +1,7 @@
 //! What the stand-in keeps for the forge beside the pull requests, answered as GitHub's REST
 //! interface answers it: a repository read alone, its default branch `main`; the branches the test
-//! made, compared with any base from the merge base the test named; a commit read by a prefix of
+//! made, each at the commit it stands at, compared with any base from the merge base the test
+//! named, the base's tip beside it, as the merges into it moved it; a commit read by a prefix of
 //! its name; the workflow runs of a commit, newest first; and the commit statuses written, kept
 //! with the login whose token wrote them.
 
@@ -35,6 +36,8 @@ pub(super) struct FakeBranch {
     merge_base: String,
     merge_base_at: String,
     files: Vec<(String, Option<String>)>,
+    /// The commit it stands at, when the test pushed one.
+    pushed: Option<String>,
 }
 
 /// A workflow run the test made.
@@ -94,7 +97,29 @@ impl FakeGitHub {
                 .iter()
                 .map(|(path, before)| ((*path).to_owned(), before.map(str::to_owned)))
                 .collect(),
+            pushed: None,
         });
+    }
+
+    /// Branch `name` of `repo`, which the test made, stands at commit `sha` from now on, and so
+    /// does the head of the pull request opened from it while that one is open.
+    pub fn push(&self, repo: &str, name: &str, sha: &str) {
+        let mut state = lock(&self.state);
+        let repo = repo.to_ascii_lowercase();
+        if let Some(branch) = state
+            .forge
+            .branches
+            .iter_mut()
+            .find(|branch| branch.repo == repo && branch.name == name)
+        {
+            branch.pushed = Some(sha.to_owned());
+        }
+        let open = pulls::from_branch(&state, &repo, name)
+            .filter(|issue| issue.state == "open")
+            .map(|issue| issue.number);
+        if let Some(number) = open {
+            pulls::parts(&mut state, &repo, number).head_sha = Some(sha.to_owned());
+        }
     }
 
     /// Starts a run of the workflow at `path` (`.github/workflows/deploy.yml`), displayed as
@@ -142,17 +167,49 @@ pub(super) fn repository(repo: &str) -> Value {
     json!({ "full_name": repo, "default_branch": "main" })
 }
 
-/// What branch `head` of `repo` changes against `base`; `None` when the test made no such
-/// branch.
+/// The branch `name` of `repo` the test made, if it made one.
+fn made_branch<'a>(state: &'a State, repo: &str, name: &str) -> Option<&'a FakeBranch> {
+    state
+        .forge
+        .branches
+        .iter()
+        .find(|branch| branch.repo == repo && branch.name == name)
+}
+
+/// Branch `name` of `repo` read alone, as JSON, with the commit it stands at: the one the test
+/// pushed last, or else the head of the pull request opened from it, or else, with none, its merge
+/// base; `None` when the test made no such branch.
+pub(super) fn branch_alone(state: &State, repo: &str, name: &str) -> Option<Value> {
+    let branch = made_branch(state, repo, name)?;
+    let head = branch
+        .pushed
+        .clone()
+        .or_else(|| {
+            pulls::from_branch(state, repo, name)
+                .map(|issue| pulls::head_of(state, repo, issue.number))
+        })
+        .unwrap_or_else(|| branch.merge_base.clone());
+    Some(json!({ "name": name, "commit": { "sha": head } }))
+}
+
+/// The commit branch `base` of `repo` stands at as a base: the last one a pull request was merged
+/// into it as, or forty zeros before any was.
+fn tip_of(state: &State, repo: &str, base: &str) -> String {
+    state
+        .merges
+        .iter()
+        .rev()
+        .find(|merge| merge.repo == repo && pulls::base_of(state, repo, merge.number) == base)
+        .map_or_else(|| "0".repeat(40), |merge| merge.sha.clone())
+}
+
+/// What branch `head` of `repo` changes against `base`, with the commit `base` stands at, so that
+/// the answer changes whenever the base moves; `None` when the test made no such branch.
 pub(super) fn compare_branch(state: &State, repo: &str, base: &str, head: &str) -> Option<Value> {
     if base.is_empty() {
         return None;
     }
-    let branch = state
-        .forge
-        .branches
-        .iter()
-        .find(|branch| branch.repo == repo && branch.name == head)?;
+    let branch = made_branch(state, repo, head)?;
     let files: Vec<Value> = branch
         .files
         .iter()
@@ -168,6 +225,7 @@ pub(super) fn compare_branch(state: &State, repo: &str, base: &str, head: &str) 
         .collect();
     Some(json!({
         "status": "ahead",
+        "base_commit": { "sha": tip_of(state, repo, base) },
         "merge_base_commit": {
             "sha": branch.merge_base,
             "commit": { "committer": { "date": branch.merge_base_at } },

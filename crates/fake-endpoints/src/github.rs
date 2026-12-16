@@ -149,9 +149,9 @@ struct StatusMove {
 /// comments, lists a repository's issues and comments by creator, state and time with GitHub's
 /// paging, lists deployments and their statuses, compares commits, lists a repository's pull
 /// requests and reads one with its merge, its branches, whether it merges cleanly and the files it
-/// changed, compares the branches the test made with their base, resolves a commit by a prefix of
-/// its name, lists a commit's workflow runs, keeps the commit statuses written, and answers its
-/// graph interface from a queue, or else from the boards the test made: their
+/// changed, reads a branch the test made and compares it with its base, resolves a commit by a
+/// prefix of its name, lists a commit's workflow runs, keeps the commit statuses written, and
+/// answers its graph interface from a queue, or else from the boards the test made: their
 /// fields, their rows, the values written on them and who moved a row by hand. Every answer says
 /// what is left of the allowance; every listing carries a version tag, and a read sent with the
 /// tag of what it would answer now is answered `304` with no body. An answer queued with
@@ -245,6 +245,16 @@ impl FakeGitHub {
     pub fn fail_next_post(&self, path: &str, status: u16) {
         lock(&self.state).failures.push(Failure {
             method: "POST".to_owned(),
+            path: path.to_owned(),
+            status,
+        });
+    }
+
+    /// The next `GET` of `path` (the path alone, no query) is answered with `status`; each call
+    /// queues one more such answer.
+    pub fn fail_next_get(&self, path: &str, status: u16) {
+        lock(&self.state).failures.push(Failure {
+            method: "GET".to_owned(),
             path: path.to_owned(),
             status,
         });
@@ -601,6 +611,13 @@ fn answer(state: &mut State, request: &HttpRequest) -> HttpAnswer {
             200,
             &forge::repository(&format!("{owner}/{name}").to_ascii_lowercase()),
         ),
+        ("GET", ["repos", owner, name, "branches", branch @ ..]) if !branch.is_empty() => {
+            let repo = format!("{owner}/{name}").to_ascii_lowercase();
+            match forge::branch_alone(state, &repo, &decode(&branch.join("/"))) {
+                Some(shown) => json_answer(200, &shown),
+                None => not_found(),
+            }
+        }
         ("GET", ["repos", owner, name, "compare", range @ ..]) if !range.is_empty() => {
             let repo = format!("{owner}/{name}").to_ascii_lowercase();
             let range = decode(&range.join("/"));

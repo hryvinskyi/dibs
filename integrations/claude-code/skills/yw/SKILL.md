@@ -235,7 +235,7 @@ serve many teams:
 
 - Work on a branch of your own, one per claimed item. A common convention, and the default here, names it
   `<handle>/<number>-<slug>` (`bob/42-refund-rounding`). Rebase it onto the base branch before you ask for review and
-  again before the merge.
+  again before the merge. When one change delivers several items, claim each of them and name the same branch on each.
 - One branch carries one planned task — about half a day of an agent's work — opened as its own pull request. A feature
   of several tasks is a series of pull requests: each reviewed and merged before the next is rebased onto the base and
   opened. Record each on the claim with `yw_review`, with `more` while later tasks of the same item remain. Your team's
@@ -257,16 +257,26 @@ serve many teams:
   never released while the pull request is open. It keeps its areas, so nobody edits the files under review, unless the
   item's tracker moves it into a state the project lists in `free_areas_at` (the claim then gives up every area and
   keeps the item) or an area your work has not touched for the project's `idle_area_after` (7 days by default) is given
-  back; declaring the area again takes it back while it is free. You may go on pushing review fixes to its branch. Recorded the wrong one? Remove it: `yw_review` with `drop: true`, or
-  `yw claim review <item> --drop-pr <owner>/<repo>#<number>`.
-- The merge into a protected branch completes your claim; yw tells you. A ticket closed in its tracker completes your
+  back; declaring the area again takes it back while it is free. You may go on pushing review fixes to its branch.
+  Recorded the wrong one? Remove it: `yw_review` with `drop: true`, or
+  `yw claim review <item> --drop-pr <owner>/<repo>#<number>`. The other claims that record it keep it.
+- **Record the pull request on every item it delivers.** When one pull request finishes several items, claim each of
+  them and record it on each claim, one call for each item, with `head` and with `more` as that item needs it. The merge
+  completes only the items it is recorded on: a claim you leave out never enters review, goes stale and is released, and
+  its item is open again although its work is merged. Naming a ticket in a commit or in the description records nothing.
+  Only one member's claims may share a pull request: recording one that another member's claim recorded is refused,
+  naming them and their item. Agree with them who holds every item it delivers: the other releases theirs, and it is
+  claimed and recorded with the rest. Forgot an item, and the pull request is merged already? Claim the item and record
+  it all the same: the integration's next pass completes the claim.
+- The merge into a protected branch completes every claim that records the pull request; yw tells you in each claim's
+  conversation. A ticket closed in its tracker completes your
   claim too, at the next import of that tracker, and yw tells you. When more pull requests of the same item
   follow — a change in two repositories, or a feature landing in steps — record each with `more` (`--more`): the merge
   then returns the claim to you, with its areas, for the next one.
 - A pull request closed without merging, or merged into a branch that is not protected (one stacked on another), does
-  not deliver its work. yw tells you: with others still open, their merges no longer complete the claim — record the
-  pull request that brings the work in, or mark the item done once it is in; with none left, the claim is yours to work
-  on again.
+  not deliver its work. yw tells you about each claim that records it: with others still open, their merges no longer
+  complete the claim — record the pull request that brings the work in, or mark the item done once it is in; with none
+  left, the claim is yours to work on again.
 - When your claim's conversation says your pull request does not merge cleanly into its base, it cannot be merged
   until you fix it. Merge the base into its branch, or rebase the branch onto the base, resolve the conflicts and push;
   or leave it to your person to merge by hand. A file the message lists under a recipe is not merged by hand: take it
@@ -318,13 +328,15 @@ your own claim's conversation; the other holder reads their own message, not you
   the base is still shown with the claim.
 
 **Which lands first** is yw's rule, decided from what it stores: the claim in review lands before a claim at work;
-otherwise the claim whose work item has the higher priority (the lower number); otherwise the older claim. When the
-claims change — one enters review, an item's priority changes — yw works the order out again and tells both claims
-("The order changed: …"). Nobody asks their person before rebasing, and nobody escalates the order. Only when the rule
-ties (both in review or both at work, the same priority, claimed at the same time) do people decide: yw takes it to
-the project's arbiters itself and says so, or, with no arbiter to ask, tells both holders to write to each other
-(`yw_send`, or `yw send <handle>`; the message names them) and agree. While yw has not worked the order out yet,
-the message asks you to write to the other holder to agree which lands first.
+otherwise the claim whose work item has the higher priority (the lower number); otherwise the older claim. Claims that
+share a pull request land in one merge, so each of them counts with the highest priority and the earliest claim time
+among them; a claim that records two pull requests ties the claims of both together. When the claims change — one
+enters review, an item's priority changes — yw works the order out again and tells both claims ("The order changed:
+…"). Nobody asks their person before rebasing, and nobody escalates the order. Only when the rule ties (both in review
+or both at work, the same priority, claimed at the same time) do people decide: yw takes it to the project's arbiters
+itself and says so, or, with no arbiter to ask, tells both holders to write to each other (`yw_send`, or
+`yw send <handle>`; the message names them) and agree. While yw has not worked the order out yet, the message asks you
+to write to the other holder to agree which lands first.
 
 A moved base stays with the claim until your branch catches up: the brief and `yw status` add "the base moved under
 it: acme/widgets#7 (rebase onto the base when you next work on it)" to the claim's line. When you see it, rebase onto

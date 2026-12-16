@@ -23,10 +23,10 @@ use crate::use_cases::testing::{
     Env, Person, START, checkout, document, in_checkout, new_member, session,
 };
 use crate::use_cases::{
-    ApplySettings, Authenticate, ClaimItem, ClaimItemInput, CreateMember, CreateMemberInput,
-    EditCheck, EditCheckInput, Escalate, EscalateInput, Heartbeat, ListThreads, PrReport,
-    ReadThread, Release, ReportPr, ReportedEnd, StartReview, StartReviewInput, Status, TakeOver,
-    TakeOverInput,
+    AfterPr, ApplySettings, Authenticate, ClaimItem, ClaimItemInput, CreateMember,
+    CreateMemberInput, EditCheck, EditCheckInput, Escalate, EscalateInput, Heartbeat, ListThreads,
+    PrReport, ReadThread, Release, ReportPr, ReportedEnd, SettledClaim, StartReview,
+    StartReviewInput, Status, TakeOver, TakeOverInput,
 };
 
 /// One repository with `billing` and `search`, where search depends on billing and every
@@ -484,12 +484,12 @@ async fn one_members_two_claims_never_overlap() {
         .execute(
             &env.bob.actor,
             other,
-            Some(&in_checkout('b', Some("bob/1"))),
+            Some(&in_checkout('b', Some("bob/2"))),
         )
         .await
         .unwrap();
     report(&env, footprint(first, "bob/1", "abcd", &["a.rs"])).await;
-    report(&env, footprint(second, "bob/1", "abcd", &["a.rs"])).await;
+    report(&env, footprint(second, "bob/2", "abcd", &["a.rs"])).await;
     assert_eq!(stored_footprints(&env).await, 2);
     assert!(overlaps(&env).await.is_empty());
 }
@@ -711,7 +711,12 @@ fn merge(env: &Env, pr: &str, base: &str, files: Option<&[&str]>, head: Option<&
     }
 }
 
-async fn merged(env: &Env, report: PrReport) -> crate::use_cases::PrReportOutcome {
+/// The claim on `item` as a report left it.
+fn after(item: ItemId, became: AfterPr) -> SettledClaim {
+    SettledClaim { item, became }
+}
+
+async fn merged(env: &Env, report: PrReport) -> Vec<SettledClaim> {
     ReportPr::new(&env.deps)
         .execute(&env.importer, report)
         .await
@@ -719,11 +724,27 @@ async fn merged(env: &Env, report: PrReport) -> crate::use_cases::PrReportOutcom
 }
 
 async fn review(env: &Env, who: &Person, item: ItemId, pr: &str, more: bool) {
+    start_review(env, who, item, pr, more, None).await;
+}
+
+/// `who` records `pr` on their claim of `item`, more to follow, with its head branch `head`.
+async fn review_head(env: &Env, who: &Person, item: ItemId, pr: &str, head: &str) {
+    start_review(env, who, item, pr, true, Some(head)).await;
+}
+
+async fn start_review(
+    env: &Env,
+    who: &Person,
+    item: ItemId,
+    pr: &str,
+    more: bool,
+    head: Option<&str>,
+) {
     StartReview::new(&env.deps)
         .execute(
             &who.actor,
             StartReviewInput {
-                head: None,
+                head: head.map(|head| BranchName::parse(head).unwrap()),
                 item,
                 pr: PrRef::parse(pr).unwrap(),
                 more,
@@ -783,7 +804,7 @@ async fn a_merge_moves_the_base_under_every_branch_behind_it_its_authors_other_w
     env.advance(time::Duration::minutes(1));
     assert_eq!(
         merged(&env, merge(&env, "acme/widgets#7", "main", None, None)).await,
-        crate::use_cases::PrReportOutcome::Completed(alices)
+        [after(alices, AfterPr::Completed)]
     );
     let stored = overlaps(&env).await;
     assert_eq!(
@@ -912,7 +933,7 @@ async fn a_merge_that_leaves_its_claim_live_takes_the_merged_branchs_footprint()
             merge(&env, "acme/widgets#7", "main", None, Some("alice/1"))
         )
         .await,
-        crate::use_cases::PrReportOutcome::Working(alices)
+        [after(alices, AfterPr::Working)]
     );
     let mut tx = env.deps.store.begin().await.unwrap();
     assert!(
@@ -928,6 +949,125 @@ async fn a_merge_that_leaves_its_claim_live_takes_the_merged_branchs_footprint()
         stored.iter().map(Overlap::kind).collect::<Vec<_>>(),
         [OverlapKind::MainMoved],
         "the shared file ended with the merged branch; bob's base moved: {stored:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_merge_takes_the_footprints_of_every_claim_on_the_merged_branch_that_recorded_it() {
+    for head in [None, Some("bob/refunds")] {
+        let env = Env::with_settings(SETTINGS).await;
+        let done = env.item("gh:acme/widgets#1").await;
+        let goes_on = env.item("gh:acme/widgets#2").await;
+        let alices = env.item("gh:acme/widgets#3").await;
+        let apart = env.item("gh:acme/widgets#4").await;
+        for (item, paths) in [(done, &["a.rs"][..]), (goes_on, &["a.rs", "b.rs"])] {
+            claim(&env, &env.bob, item).await;
+            named(&env, item, "bob/refunds").await;
+            report(&env, footprint(item, "bob/refunds", "abcd", paths)).await;
+        }
+        claim_on(&env, &env.alice, alices, "alice/3").await;
+        report(
+            &env,
+            footprint(alices, "alice/3", "abcd", &["b.rs", "c.rs"]),
+        )
+        .await;
+        claim(&env, &env.bob, apart).await;
+        review_head(&env, &env.bob, apart, "acme/widgets#8", "bob/4").await;
+        report(&env, footprint(apart, "bob/4", "abcd", &["c.rs"])).await;
+        review(&env, &env.bob, done, "acme/widgets#7", false).await;
+        for item in [goes_on, apart] {
+            review(&env, &env.bob, item, "acme/widgets#7", true).await;
+        }
+        env.advance(time::Duration::minutes(1));
+        assert_eq!(
+            merged(&env, merge(&env, "acme/widgets#7", "main", None, head)).await,
+            [
+                after(done, AfterPr::Completed),
+                after(goes_on, AfterPr::Working),
+                after(apart, AfterPr::StillInReview),
+            ]
+        );
+        let stored = overlaps(&env).await;
+        assert_eq!(
+            stored
+                .iter()
+                .map(|overlap| (
+                    overlap.kind(),
+                    overlap.items().clone(),
+                    overlap.paths().clone()
+                ))
+                .collect::<Vec<_>>(),
+            [
+                (
+                    OverlapKind::SameFile,
+                    [alices, apart].into(),
+                    [path("c.rs")].into()
+                ),
+                (
+                    OverlapKind::MainMoved,
+                    [alices].into(),
+                    [path("b.rs")].into()
+                ),
+            ],
+            "{head:?}: the base moved by what either footprint of the branch changed, under \
+             alice's branch alone; c.rs waits in another pull request"
+        );
+        let bobs = told(&env, &env.bob).await;
+        assert!(
+            !bobs.iter().any(|told| told.text.starts_with("Base moved:")),
+            "{head:?}: {bobs:?}"
+        );
+        let mut tx = env.deps.store.begin().await.unwrap();
+        let left: Vec<ItemId> = tx
+            .footprints(env.project)
+            .await
+            .unwrap()
+            .iter()
+            .map(|footprint| footprint.item)
+            .collect();
+        assert_eq!(
+            left,
+            [alices, apart],
+            "{head:?}: the merged work is in the base, the other pull request's is not"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_claim_a_merge_completes_is_not_told_its_base_moved_and_one_that_goes_on_is() {
+    let env = Env::with_settings(SETTINGS).await;
+    let done = env.item("gh:acme/widgets#1").await;
+    let goes_on = env.item("gh:acme/widgets#2").await;
+    for (item, branch, more) in [(done, "bob/1", false), (goes_on, "bob/2", true)] {
+        claim(&env, &env.bob, item).await;
+        named(&env, item, branch).await;
+        report(&env, footprint(item, branch, "abcd", &["a.rs"])).await;
+        review(&env, &env.bob, item, "acme/widgets#7", more).await;
+    }
+    env.advance(time::Duration::minutes(1));
+    let before = env.events().await.len();
+    let head = Some("bob/merged");
+    assert_eq!(
+        merged(
+            &env,
+            merge(&env, "acme/widgets#7", "main", Some(&["a.rs"]), head)
+        )
+        .await,
+        [
+            after(done, AfterPr::Completed),
+            after(goes_on, AfterPr::Working),
+        ]
+    );
+    let bobs: Vec<String> = told(&env, &env.bob)
+        .await
+        .into_iter()
+        .map(|told| told.subject)
+        .collect();
+    assert_eq!(bobs, [claim_subject("gh:acme/widgets#2")]);
+    assert_eq!(
+        found(&env.kinds_after(before).await),
+        1,
+        "nothing is found about the work that is done"
     );
 }
 
@@ -973,7 +1113,7 @@ async fn a_merge_nobody_recorded_moves_the_base_under_the_branches_that_change_i
             merge(&env, "acme/widgets#9", "main", Some(&["b.rs"]), None)
         )
         .await,
-        crate::use_cases::PrReportOutcome::Unmatched
+        []
     );
     let stored = overlaps(&env).await;
     assert_eq!(stored.len(), 1);
@@ -988,7 +1128,7 @@ async fn a_merge_nobody_recorded_moves_the_base_under_the_branches_that_change_i
         )
         .await
         .unwrap();
-    assert_eq!(closed, crate::use_cases::PrReportOutcome::Unmatched);
+    assert_eq!(closed, []);
     assert_eq!(overlaps(&env).await.len(), 1, "a close moves no base");
 }
 
@@ -1778,13 +1918,13 @@ async fn between_two_claims_at_work_the_higher_priority_lands_first() {
     );
     let bobs_notice = the_notice(&env, &env.bob).await;
     assert!(
-        bobs_notice.contains("Yours lands first, because its work item has the higher priority."),
+        bobs_notice.contains("Yours lands first, because its work has the higher priority."),
         "{bobs_notice}"
     );
     let alices_notice = the_notice(&env, &env.alice).await;
     assert!(
         alices_notice.contains(
-            "Work item gh:acme/widgets#2 lands first, because its work item has the higher priority."
+            "Work item gh:acme/widgets#2 lands first, because its work has the higher priority."
         ),
         "{alices_notice}"
     );
@@ -1808,13 +1948,14 @@ async fn with_equal_priority_the_older_claim_lands_first() {
     );
     let alices_notice = the_notice(&env, &env.alice).await;
     assert!(
-        alices_notice.contains("Yours lands first, because its claim is older."),
+        alices_notice.contains("Yours lands first, because its work was claimed earlier."),
         "{alices_notice}"
     );
     let bobs_notice = the_notice(&env, &env.bob).await;
     assert!(
-        bobs_notice
-            .contains("Work item gh:acme/widgets#1 lands first, because its claim is older."),
+        bobs_notice.contains(
+            "Work item gh:acme/widgets#1 lands first, because its work was claimed earlier."
+        ),
         "{bobs_notice}"
     );
 }
@@ -1959,7 +2100,7 @@ async fn a_tie_goes_to_the_arbiters_and_both_holders_are_told_they_were_asked() 
         "gh:acme/widgets#1 \"Work on gh:acme/widgets#1\"",
         "gh:acme/widgets#2 \"Work on gh:acme/widgets#2\"",
         "change the same files: default:config/app.yaml",
-        "both are at work, their work items have the same priority and their claims were made at the same time",
+        "both are at work, their work has the same priority and was claimed at the same time",
         "go on with their work",
     ] {
         assert!(why.contains(named), "{named}: {why}");
@@ -1980,7 +2121,7 @@ async fn a_tie_goes_to_the_arbiters_and_both_holders_are_told_they_were_asked() 
         let notice = the_notice(&env, who).await;
         assert!(
             notice.ends_with(
-                "The order rule cannot decide which lands first: both are at work, their work items have the same priority and their claims were made at the same time. yw asked the project's arbiters."
+                "The order rule cannot decide which lands first: both are at work, their work has the same priority and was claimed at the same time. yw asked the project's arbiters."
             ),
             "{notice}"
         );
@@ -2483,7 +2624,7 @@ fn a_tie_says_why_the_rule_cannot_decide_and_who_decides() {
     );
     assert!(
         asked.ends_with(
-            "change the same files: default:config/app.yaml. The order rule cannot decide which lands first: both are in review, their work items have the same priority and their claims were made at the same time. yw asked the project's arbiters."
+            "change the same files: default:config/app.yaml. The order rule cannot decide which lands first: both are in review, their work has the same priority and was claimed at the same time. yw asked the project's arbiters."
         ),
         "{asked}"
     );
@@ -2499,7 +2640,7 @@ fn a_tie_says_why_the_rule_cannot_decide_and_who_decides() {
     );
     assert!(
         elsewhere.ends_with(
-            "claims were made at the same time. yw asked the project's arbiters in an escalation you do not read, and asked them to write their answer to you."
+            "was claimed at the same time. yw asked the project's arbiters in an escalation you do not read, and asked them to write their answer to you."
         ),
         "{elsewhere}"
     );
@@ -2514,7 +2655,7 @@ fn a_tie_says_why_the_rule_cannot_decide_and_who_decides() {
     );
     assert!(
         agree.ends_with(
-            "both are at work, their work items have the same priority and their claims were made at the same time. No arbiter can be asked, so write to bob (yw send bob) and agree on the order."
+            "both are at work, their work has the same priority and was claimed at the same time. No arbiter can be asked, so write to bob (yw send bob) and agree on the order."
         ),
         "{agree}"
     );
@@ -2532,15 +2673,15 @@ fn a_tie_says_why_the_rule_cannot_decide_and_who_decides() {
     for (settling, ending) in [
         (
             TieSettling::AskedBefore { reads: true },
-            "claims were made at the same time. yw already asked the project's arbiters about these two claims.",
+            "was claimed at the same time. yw already asked the project's arbiters about these two claims.",
         ),
         (
             TieSettling::AskedBefore { reads: false },
-            "claims were made at the same time. yw already asked the project's arbiters about these two claims, in an escalation you do not read.",
+            "was claimed at the same time. yw already asked the project's arbiters about these two claims, in an escalation you do not read.",
         ),
         (
             TieSettling::HolderArbitrates,
-            "claims were made at the same time. An escalation about one of these work items already stands and one of you is among its arbiters, so write to bob (yw send bob) and agree on the order.",
+            "was claimed at the same time. An escalation about one of these work items already stands and one of you is among its arbiters, so write to bob (yw send bob) and agree on the order.",
         ),
     ] {
         let text = tied(settling);
@@ -2561,7 +2702,7 @@ fn a_contract_message_keeps_its_sentence_and_asks_the_second_to_build_on_the_fir
     );
     assert_eq!(
         second,
-        "Overlap: your branch bob/2 and the branch of work item gh:acme/widgets#1 \"Refund rounding\" (alice, on alice/1) meet at a published contract: one changes default:config/app.yaml, and the other works where that contract is used. Work item gh:acme/widgets#1 lands first, because its work item has the higher priority. Read the other change and build on it once it merges, then say in this conversation that you rebased."
+        "Overlap: your branch bob/2 and the branch of work item gh:acme/widgets#1 \"Refund rounding\" (alice, on alice/1) meet at a published contract: one changes default:config/app.yaml, and the other works where that contract is used. Work item gh:acme/widgets#1 lands first, because its work has the higher priority. Read the other change and build on it once it merges, then say in this conversation that you rebased."
     );
     let first = wording(
         &overlap,
@@ -2571,7 +2712,7 @@ fn a_contract_message_keeps_its_sentence_and_asks_the_second_to_build_on_the_fir
     );
     assert!(
         first.ends_with(
-            "Yours lands first, because its work item has the higher priority. Work item gh:acme/widgets#2 builds on it once it merges; go on with your work."
+            "Yours lands first, because its work has the higher priority. Work item gh:acme/widgets#2 builds on it once it merges; go on with your work."
         ),
         "{first}"
     );
@@ -2650,7 +2791,7 @@ fn an_order_that_changed_says_who_lands_first_now_and_what_to_do() {
     );
     assert_eq!(
         reordered_wording(&SAME_FILE_WORDS, &overlap, &[&bob], ARBITERS_ASKED),
-        "The order changed: the order rule cannot decide whether yours or work item gh:acme/widgets#2 lands first: both are at work, their work items have the same priority and their claims were made at the same time. yw asked the project's arbiters."
+        "The order changed: the order rule cannot decide whether yours or work item gh:acme/widgets#2 lands first: both are at work, their work has the same priority and was claimed at the same time. yw asked the project's arbiters."
     );
 }
 
@@ -2660,7 +2801,7 @@ fn a_ties_escalation_names_both_items_where_they_meet_and_why_the_rule_cannot_de
     let reason = tie_reason(&collision(OverlapKind::Contract), &names, true).unwrap();
     assert_eq!(
         reason.as_str(),
-        "Work items gh:acme/widgets#1 \"Refund rounding\" and gh:acme/widgets#2 \"Refund rounding\" meet at a published contract: one changes default:config/app.yaml, and the other works where that contract is used. The order rule cannot decide which lands first: both are in review, their work items have the same priority and their claims were made at the same time."
+        "Work items gh:acme/widgets#1 \"Refund rounding\" and gh:acme/widgets#2 \"Refund rounding\" meet at a published contract: one changes default:config/app.yaml, and the other works where that contract is used. The order rule cannot decide which lands first: both are in review, their work has the same priority and was claimed at the same time."
     );
     let long = Overlap::new(
         OverlapKind::SameFile,

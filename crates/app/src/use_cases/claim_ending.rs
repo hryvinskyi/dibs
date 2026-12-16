@@ -25,18 +25,33 @@ pub(crate) struct Ending {
     pub(crate) event: EventKind,
 }
 
-/// Ends the claim inside the transaction: the waits it had end (`wait_withdrawn`, the debt holders
-/// asked told so), the claim, its shared paths and its footprints go, the item takes its new status,
-/// the end is recorded, the grants that rested on the claim end with it, and what other claims
-/// waited for it to hand over moves to them.
+/// Ends the claim inside the transaction: it is closed ([`close_claim`]), the grants that rested on
+/// it end with it, and what other claims waited for it to hand over moves to them.
 pub(crate) async fn end_claim(
     work: &mut Work,
     claim: &Claim,
     ending: Ending,
     handovers: &Handovers<'_>,
 ) -> Result<(), AppError> {
+    close_claim(work, claim, ending, handovers).await?;
+    end_orphaned_grants(work, handovers.now).await?;
+    handovers.settle(work).await?;
+    Ok(())
+}
+
+/// Closes the claim inside the transaction: the waits it had end (`wait_withdrawn`, the debt holders
+/// asked told so), the claim, its shared paths and its footprints go, the item takes its new status
+/// and the end is recorded. The grants that rested on the claim and the areas other claims wait for
+/// it to hand over are left to the caller: one that closes several claims settles them once, after
+/// the last, since settling reads every claim of the project and would hand over to, ask or tell
+/// somebody about a claim that is closed next.
+pub(crate) async fn close_claim(
+    work: &mut Work,
+    claim: &Claim,
+    ending: Ending,
+    handovers: &Handovers<'_>,
+) -> Result<(), AppError> {
     let project = work.project_id();
-    let at = handovers.now;
     if !claim.pending.is_empty() {
         let claims = work.claims(project).await?;
         let names = Names::load(work).await?;
@@ -58,9 +73,7 @@ pub(crate) async fn end_claim(
     remove_claim(work, claim).await?;
     work.set_item_status(project, claim.item, ending.status)
         .await?;
-    work.record(at, ending.event).await?;
-    end_orphaned_grants(work, at).await?;
-    handovers.settle(work).await?;
+    work.record(handovers.now, ending.event).await?;
     Ok(())
 }
 

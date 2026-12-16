@@ -7,14 +7,17 @@
 //! one listed is handled oldest first, in a unit of its own that also moves the listing's place,
 //! so a pass that stops keeps what it handled. Then it reads, alone and with the version tag of
 //! the last answer, each pull request a claim in review waits for and each open one a member
-//! opened.
+//! opened; one that ended and whose end is recorded is read without the tag.
 //!
 //! A merge or a close yw has not recorded is recorded as an outside forge's report records it:
-//! once, however many passes see it, and however long ago it happened; a merge carries the files
-//! it changed, read first, and names its branch only when the branch lives in the pull request's
-//! own repository. Whether an open pull request merges cleanly is recorded when it changed; an
-//! answer GitHub is still working out is read again at the next pass. Every read is made under
-//! the reader's token, within what is left of its allowance, before the unit that stores it.
+//! once, however many passes see it, and however long ago it happened. A claim that records the
+//! pull request after that waits for an end yw knows already, so the next pass records the end
+//! again, which settles that claim, and the passes after it record nothing. A merge carries the
+//! files it changed, read first, and names its branch only when the branch lives in the pull
+//! request's own repository. Whether an open pull request merges cleanly is recorded when it
+//! changed; an answer the tracker is still working out is read again at the next pass. Every read
+//! is made under the reader's token, within what is left of its allowance, before the unit that
+//! stores it.
 //!
 //! Then the pass writes, on the head of each open pull request a member opened, the commit status
 //! the server decides for the repository and its base, where the repository wants one: once per
@@ -26,12 +29,17 @@
 //! deleted or replaced the token the pass runs under; every status written counts in that token's
 //! write ledger.
 //!
-//! It measures each branch of a live claim against its base — the base of the open pull request
-//! from the repository's own branch of that name, else the repository's default branch — asked
-//! with the tag of the last comparison, and records what changed as the claim's footprint; an
-//! unchanged comparison records nothing. And it ends each slot hold that waits for a workflow run
-//! once the latest run of that workflow for the hold's commit completed, as an outside forge's
-//! report of the run ends it.
+//! It measures each branch of the live claims once against its base — the base of the open pull
+//! request from the repository's own branch of that name, else the repository's default branch —
+//! asked with the tag of the last comparison, and records what changed as the footprint of every
+//! claim on the branch; an unchanged comparison records nothing. While a claim on the branch has no
+//! footprint of it, the comparison is asked without the tag. A branch a pull request merged into
+//! that base is compared only once it moved past the commit it was merged at or an open pull request
+//! proposes it again; the pass asks the tracker where it stands, and until then all it changed is in
+//! the base and no claim on it keeps a footprint of it. A branch the tracker no longer has keeps its
+//! last footprint, merged or not, since it may have held more than was merged. And it ends each slot
+//! hold that waits for a workflow run once the latest run of that workflow for the hold's commit
+//! completed, as an outside forge's report of the run ends it.
 //!
 //! While a project's tracker reads its pull requests, the routes an outside forge reports them
 //! through refuse its reports, so nothing is heard twice.

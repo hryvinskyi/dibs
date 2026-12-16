@@ -60,6 +60,22 @@ async fn claim_on(env: &Env, who: &Person, item: ItemId, branch: &str) {
         .unwrap();
 }
 
+/// Records `pr` on `who`'s claim of `item`, which goes into review.
+async fn review(env: &Env, who: &Person, item: ItemId, pr: &str) {
+    StartReview::new(&env.deps)
+        .execute(
+            &who.actor,
+            StartReviewInput {
+                head: None,
+                item,
+                pr: PrRef::parse(pr).unwrap(),
+                more: false,
+            },
+        )
+        .await
+        .unwrap();
+}
+
 /// What `item`'s `branch` changes against `main`.
 async fn report(env: &Env, item: ItemId, branch: &str, paths: &[&str]) {
     RecordFootprint::new(&env.deps)
@@ -205,18 +221,7 @@ async fn a_claim_entering_review_takes_the_lead_and_both_holders_are_told_the_or
             because: OrderRule::Older
         })
     );
-    StartReview::new(&env.deps)
-        .execute(
-            &env.bob.actor,
-            StartReviewInput {
-                head: None,
-                item: bobs,
-                pr: PrRef::parse("acme/widgets#12").unwrap(),
-                more: false,
-            },
-        )
-        .await
-        .unwrap();
+    review(&env, &env.bob, bobs, "acme/widgets#12").await;
 
     let swept = tick(&env).await;
     assert_eq!(swept.reordered, 1);
@@ -274,21 +279,50 @@ async fn a_claim_entering_review_takes_the_lead_and_both_holders_are_told_the_or
 }
 
 #[tokio::test]
+async fn the_priority_of_an_item_outside_a_collision_counts_for_a_claim_that_shares_its_pull_request()
+ {
+    let env = Env::with_settings(SETTINGS).await;
+    let bobs = env.item("gh:acme/widgets#42").await;
+    prioritize(&env, bobs, 3).await;
+    let shared = env.item("gh:acme/widgets#43").await;
+    prioritize(&env, shared, 1).await;
+    let alices = env.item("gh:acme/widgets#44").await;
+    prioritize(&env, alices, 2).await;
+    claim_on(&env, &env.alice, alices, "alice/44-x").await;
+    env.advance(Duration::minutes(5));
+    claim_on(&env, &env.bob, bobs, "bob/42-y").await;
+    claim_on(&env, &env.bob, shared, "bob/42-y").await;
+    review(&env, &env.bob, bobs, "acme/widgets#7").await;
+    review(&env, &env.bob, shared, "acme/widgets#7").await;
+    review(&env, &env.alice, alices, "acme/widgets#8").await;
+    report(&env, alices, "alice/44-x", &["config/app.yaml"]).await;
+    report(&env, bobs, "bob/42-y", &["config/app.yaml"]).await;
+    let by_priority = |item| OverlapOrder::First {
+        item,
+        because: OrderRule::Priority,
+    };
+    let stored = overlaps(&env).await;
+    assert_eq!(stored.len(), 1, "{stored:?}");
+    assert_eq!(
+        stored[0].order(),
+        Some(&by_priority(bobs)),
+        "the order found reads the priority of the item that shares the pull request"
+    );
+
+    prioritize(&env, shared, 4).await;
+    assert_eq!(tick(&env).await.reordered, 1);
+    assert_eq!(
+        overlaps(&env).await[0].order(),
+        Some(&by_priority(alices)),
+        "so does the order worked out again"
+    );
+}
+
+#[tokio::test]
 async fn a_change_of_reason_alone_is_stored_and_told_to_nobody() {
     let env = Env::with_settings(SETTINGS).await;
     let (alices, _) = colliding(&env, Duration::minutes(5)).await;
-    StartReview::new(&env.deps)
-        .execute(
-            &env.alice.actor,
-            StartReviewInput {
-                head: None,
-                item: alices,
-                pr: PrRef::parse("acme/widgets#11").unwrap(),
-                more: false,
-            },
-        )
-        .await
-        .unwrap();
+    review(&env, &env.alice, alices, "acme/widgets#11").await;
     let alice_told = told(&env, &env.alice).await;
     let bob_told = told(&env, &env.bob).await;
     let events = env.events().await.len();
@@ -353,7 +387,7 @@ async fn a_change_to_a_tie_goes_to_the_arbiters_once() {
     let last = told(&env, &env.alice).await.pop().unwrap();
     assert_eq!(
         last.0,
-        "The order changed: the order rule cannot decide whether yours or work item gh:acme/widgets#2 lands first: both are at work, their work items have the same priority and their claims were made at the same time. yw asked the project's arbiters."
+        "The order changed: the order rule cannot decide whether yours or work item gh:acme/widgets#2 lands first: both are at work, their work has the same priority and was claimed at the same time. yw asked the project's arbiters."
     );
 
     assert_eq!(
@@ -411,15 +445,15 @@ async fn an_overlap_stored_without_an_order_is_told_its_first_order_once() {
         alice_told[1].0.starts_with("Overlap: your branch alice/1-x ")
             && alice_told[1]
                 .0
-                .ends_with("Yours lands first, because its claim is older. Work item gh:acme/widgets#2 rebases onto it once it merges; go on with your work."),
+                .ends_with("Yours lands first, because its work was claimed earlier. Work item gh:acme/widgets#2 rebases onto it once it merges; go on with your work."),
         "a first notice, not a change: {alice_told:?}"
     );
     let bob_told = told(&env, &env.bob).await;
     assert_eq!(bob_told.len(), 2, "{bob_told:?}");
     assert!(
-        bob_told[1]
-            .0
-            .contains("Work item gh:acme/widgets#1 lands first, because its claim is older."),
+        bob_told[1].0.contains(
+            "Work item gh:acme/widgets#1 lands first, because its work was claimed earlier."
+        ),
         "{bob_told:?}"
     );
     assert!(!bob_told[1].0.contains("The order changed"), "{bob_told:?}");

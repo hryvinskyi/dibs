@@ -37,6 +37,29 @@ pub(super) fn head_of(state: &State, repo: &str, number: u64) -> String {
         .unwrap_or_else(|| first_head(number))
 }
 
+/// The branch pull request `number` of `repo` merges into: `main` unless the test named another.
+pub(super) fn base_of(state: &State, repo: &str, number: u64) -> String {
+    state
+        .pull_parts
+        .iter()
+        .find(|parts| parts.repo == repo && parts.number == number)
+        .and_then(|parts| parts.base.clone())
+        .unwrap_or_else(|| "main".to_owned())
+}
+
+/// The name of the branch the pull request `issue` is opened from.
+fn branch_of(issue: &GitHubIssue) -> String {
+    format!("{}/{}", issue.author, issue.number)
+}
+
+/// The pull request opened from branch `name` of `repo`, if one was.
+pub(super) fn from_branch<'a>(state: &'a State, repo: &str, name: &str) -> Option<&'a GitHubIssue> {
+    state
+        .issues
+        .iter()
+        .find(|issue| issue.pull_request && issue.repo == repo && branch_of(issue) == name)
+}
+
 /// The parts of pull request `number` of `repo`, made when it has none yet: it merges cleanly
 /// and changed no file.
 pub(super) fn parts<'a>(state: &'a mut State, repo: &str, number: u64) -> &'a mut PullParts {
@@ -70,12 +93,6 @@ fn pull_json(state: &State, issue: &GitHubIssue, alone: bool) -> Value {
         .merges
         .iter()
         .find(|merge| merge.repo == issue.repo && merge.number == issue.number);
-    let base = state
-        .pull_parts
-        .iter()
-        .find(|parts| parts.repo == issue.repo && parts.number == issue.number)
-        .and_then(|parts| parts.base.clone())
-        .unwrap_or_else(|| "main".to_owned());
     let mut shown = json!({
         "number": issue.number,
         "state": issue.state,
@@ -85,11 +102,11 @@ fn pull_json(state: &State, issue: &GitHubIssue, alone: bool) -> Value {
         "updated_at": issue.updated_at,
         "user": { "login": issue.author },
         "head": {
-            "ref": format!("{}/{}", issue.author, issue.number),
+            "ref": branch_of(issue),
             "sha": head_of(state, &issue.repo, issue.number),
             "repo": { "full_name": issue.repo },
         },
-        "base": { "ref": base },
+        "base": { "ref": base_of(state, &issue.repo, issue.number) },
     });
     if alone {
         let mergeable = state

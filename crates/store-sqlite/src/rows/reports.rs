@@ -147,6 +147,14 @@ impl ReportRows for SqliteTx {
         Ok(())
     }
 
+    async fn forget_pr_mergeable(&mut self, project: ProjectId, pr: &PrRef) -> StoreResult<()> {
+        let statement = sqlx::query("DELETE FROM pr_states WHERE project_id = ?1 AND pr = ?2")
+            .bind(int(project.get())?)
+            .bind(pr.as_str());
+        self.run(statement).await?;
+        Ok(())
+    }
+
     async fn delete_pr_states_before(
         &mut self,
         project: ProjectId,

@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use yw_domain::claim::Claim;
 use yw_domain::event::{EventKind, PrStateReported};
 use yw_domain::hot_rule::HotRuleRegistry;
 use yw_domain::radar::{BranchName, BranchSource};
@@ -32,19 +33,20 @@ pub struct PrStateReport {
     pub head: Option<BranchName>,
 }
 
-/// Keeps what an integration last reported about each pull request, and appends a
+/// Keeps what an integration last reported about each pull request, until that pull request is
+/// reported merged or closed ([`ReportPr`](crate::use_cases::ReportPr)), and appends a
 /// `PrStateReported` event when a pull request is reported not to merge cleanly or merges cleanly
 /// again after that; the same report twice appends nothing, and a pull request first reported as
 /// merging cleanly is only remembered. The pull request need not be one a claim recorded.
 ///
 /// A report that appends the event for a pull request that does not merge cleanly tells the holder
-/// of the claim that records it, in the claim's conversation and at high importance, once per
+/// of every claim that records it, in each claim's conversation and at high importance, once per
 /// conflict: what to do, and the recipe of every regenerate rule of the pull request's repository
 /// that names one, or none while the project's stored settings do not parse. A pull request that
 /// merges cleanly again, or that no claim records, tells nobody.
 ///
-/// A report that names the pull request's head records it on the claim in review that records the
-/// pull request, as the claim's branch in the pull request's repository learned from that pull
+/// A report that names the pull request's head records it on every claim in review that records the
+/// pull request, as each claim's branch in the pull request's repository learned from that pull
 /// request, as recording the pull request with its head does. A pull request no claim in review
 /// records, or one of a repository the project does not list, records nothing; nor does any head
 /// while the project's stored settings do not parse, whose report records the state all the same.
@@ -132,34 +134,34 @@ impl ReportPrState {
         } else {
             Vec::new()
         };
-        let recording = claims.iter().find(|claim| claim.state.records(&pr));
+        let recording: Vec<&Claim> = claims
+            .iter()
+            .filter(|claim| claim.state.records(&pr))
+            .collect();
         let repo = settings.and_then(|settings| settings.repo_of_pr(&pr));
-        if let (Some(head), Some(settings), Some(repo), Some(claim)) =
-            (&head, settings, repo, recording)
-        {
-            Radar {
+        if let (Some(head), Some(settings), Some(repo)) = (&head, settings, repo) {
+            let radar = Radar {
                 ids: &*self.ids,
                 schemes: &self.ref_schemes,
                 settings,
                 now,
+            };
+            for claim in &recording {
+                let source = BranchSource::PullRequest(pr.clone());
+                radar
+                    .record_branch(work, claim, &repo.id, head, source)
+                    .await?;
             }
-            .record_branch(
-                work,
-                claim,
-                &repo.id,
-                head,
-                BranchSource::PullRequest(pr.clone()),
-            )
-            .await?;
         }
-        if conflict && let Some(claim) = recording {
-            ConflictNotice {
+        if conflict {
+            let notice = ConflictNotice {
                 ids: &*self.ids,
                 schemes: &self.ref_schemes,
                 now,
+            };
+            for claim in &recording {
+                notice.tell(work, claim, &pr, repo).await?;
             }
-            .tell(work, claim, &pr, repo)
-            .await?;
         }
         Ok(told)
     }
@@ -449,6 +451,47 @@ mod tests {
             ))
         );
         assert_eq!(recorded(&env, alices, "default").await, None);
+    }
+
+    #[tokio::test]
+    async fn a_report_reaches_every_claim_that_records_the_pull_request_and_no_other_of_the_holder()
+    {
+        let env = Env::new().await;
+        let first = env.item("gh:acme/widgets#1").await;
+        let other = env.item("gh:acme/widgets#2").await;
+        let last = env.item("gh:acme/widgets#3").await;
+        for (item, text) in [
+            (first, "acme/widgets#7"),
+            (other, "acme/widgets#8"),
+            (last, "acme/widgets#7"),
+        ] {
+            in_review(&env, &env.bob, item, &[text]).await;
+        }
+        let report = PrStateReport {
+            pr: pr("acme/widgets#7"),
+            mergeable: false,
+            head: Some(branch("bob/refunds")),
+        };
+        ReportPrState::new(&env.deps)
+            .execute(&env.importer, report)
+            .await
+            .unwrap();
+        let head = Some(("bob/refunds".to_owned(), Some("acme/widgets#7".to_owned())));
+        assert_eq!(recorded(&env, first, "default").await, head);
+        assert_eq!(recorded(&env, last, "default").await, head);
+        assert_eq!(recorded(&env, other, "default").await, None);
+        let told = own(&env, &env.bob).await;
+        assert_eq!(told.len(), 2, "one conversation per claim that records it");
+        for ((_, messages), item) in told.iter().zip(["gh:acme/widgets#1", "gh:acme/widgets#3"]) {
+            assert_eq!(messages.len(), 1);
+            let text = messages[0].body.as_str();
+            assert!(
+                text.starts_with(&format!(
+                    "Pull request acme/widgets#7, recorded on your claim on work item {item} "
+                )),
+                "{text}"
+            );
+        }
     }
 
     #[tokio::test]

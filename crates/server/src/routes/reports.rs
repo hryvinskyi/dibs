@@ -220,7 +220,7 @@ struct PrStateAnswer {
 /// after that, appends `pr_state_reported`; the same report again appends nothing, and one first
 /// reported as merging cleanly is only remembered. Any pull request may be reported, not only one a
 /// claim recorded. `head`, the pull request's head branch (`bob/42-refunds` or
-/// `refs/heads/bob/42-refunds`), is recorded on the claim in review that records the pull request,
+/// `refs/heads/bob/42-refunds`), is recorded on every claim in review that records the pull request,
 /// as its branch in the pull request's repository; a pull request no claim in review records, or
 /// one of a repository the project does not list, records nothing.
 ///

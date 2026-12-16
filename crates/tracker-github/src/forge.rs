@@ -1,12 +1,13 @@
 //! What the forge measures and writes through GitHub's REST interface beside the pull requests:
 //! a repository's default branch; what a branch changes against its base, measured from their
-//! merge base; the full name of a commit, perhaps abbreviated; the workflow runs of a commit; and
-//! a commit status, written. A read sent with a version tag that still holds is answered
-//! unchanged.
+//! merge base; the commit a branch stands at; the full name of a commit, perhaps abbreviated; the
+//! workflow runs of a commit; and a commit status, written. A read sent with a version tag that
+//! still holds is answered unchanged.
 
 use std::collections::BTreeSet;
 
 use reqwest::Method;
+use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use yw_app::ports::{
@@ -21,7 +22,9 @@ use yw_domain::tracker::{CommitStatus, TrackerRepo, WorkflowRun};
 
 use crate::GitHubTracker;
 use crate::transport::{Answer, Call, Fetched, Found, decode, unexpected};
-use crate::wire::{WireBranchCompare, WireCommit, WireRepository, WireRun, WireRuns, time};
+use crate::wire::{
+    WireBranchAlone, WireBranchCompare, WireCommit, WireRepository, WireRun, WireRuns, time,
+};
 
 /// The most files GitHub lists in a comparison; a comparison that lists this many may have more.
 const MOST_COMPARED_FILES: usize = 300;
@@ -88,6 +91,23 @@ fn run_of(wire: WireRun) -> Result<WorkflowRun, TrackerError> {
             .and_then(|word| EndWord::parse(word).ok()),
         created_at: time(&wire.created_at)?,
         head_sha: CommitSha::parse(&wire.head_sha).map_err(|_| unexpected("a run's commit"))?,
+    })
+}
+
+/// The commit whose full name `sha_of` finds in what was read, if anything was there; `what` names
+/// it when GitHub wrote none.
+fn named<T>(
+    read: Read<Option<T>>,
+    sha_of: impl FnOnce(T) -> String,
+    what: &str,
+) -> Result<Read<Option<CommitSha>>, TrackerError> {
+    let value = read
+        .value
+        .map(|shown| CommitSha::parse(&sha_of(shown)).map_err(|_| unexpected(what)))
+        .transpose()?;
+    Ok(Read {
+        value,
+        allowance: read.allowance,
     })
 }
 
@@ -166,6 +186,49 @@ impl GitHubTracker {
         }
     }
 
+    /// What GitHub answers a read of `path` with, as `T`, described as `what`; `None` when it
+    /// answers with one of the statuses in `absent`.
+    async fn read_there<T: DeserializeOwned>(
+        &self,
+        token: &TrackerToken,
+        path: &str,
+        absent: &[u16],
+        what: &str,
+    ) -> Result<Read<Option<T>>, TrackerError> {
+        let call = Call::read(self.transport.url(path, &[]));
+        match self.transport.fetch_or_absent(token, call, absent).await? {
+            Found::Absent(allowance) => Ok(Read {
+                value: None,
+                allowance,
+            }),
+            Found::There(Fetched::Unchanged(_)) => Err(TrackerError::Transient {
+                reason: "GitHub answered unchanged to a read that sent no version tag".to_owned(),
+            }),
+            Found::There(Fetched::Changed(answer)) => Ok(Read {
+                value: Some(decode(&answer.body, what)?),
+                allowance: answer.allowance,
+            }),
+        }
+    }
+
+    /// The commit `branch` of `repo` stands at, or `None` when GitHub holds no such branch.
+    pub(crate) async fn read_branch_head(
+        &self,
+        token: &TrackerToken,
+        repo: &TrackerRepo,
+        branch: &BranchName,
+    ) -> Result<Read<Option<CommitSha>>, TrackerError> {
+        let path = format!("/repos/{repo}/branches/{}", in_path(branch.as_str()));
+        let read = self
+            .read_there(token, &path, &[NOT_FOUND], "a branch")
+            .await?;
+        named(
+            read,
+            |shown: WireBranchAlone| shown.commit.sha,
+            "a branch's commit",
+        )
+    }
+
     /// The full name of `commit` in `repo`, or `None` when it holds no such commit.
     pub(crate) async fn read_commit(
         &self,
@@ -174,28 +237,10 @@ impl GitHubTracker {
         commit: &CommitSha,
     ) -> Result<Read<Option<CommitSha>>, TrackerError> {
         let path = format!("/repos/{repo}/commits/{}", in_path(commit.as_str()));
-        let call = Call::read(self.transport.url(&path, &[]));
-        match self
-            .transport
-            .fetch_or_absent(token, call, &[NOT_FOUND, UNPROCESSABLE])
-            .await?
-        {
-            Found::Absent(allowance) => Ok(Read {
-                value: None,
-                allowance,
-            }),
-            Found::There(Fetched::Unchanged(_)) => Err(TrackerError::Transient {
-                reason: "GitHub answered unchanged to a read that sent no version tag".to_owned(),
-            }),
-            Found::There(Fetched::Changed(answer)) => {
-                let shown: WireCommit = decode(&answer.body, "a commit")?;
-                let full = CommitSha::parse(&shown.sha).map_err(|_| unexpected("a commit"))?;
-                Ok(Read {
-                    value: Some(full),
-                    allowance: answer.allowance,
-                })
-            }
-        }
+        let read = self
+            .read_there(token, &path, &[NOT_FOUND, UNPROCESSABLE], "a commit")
+            .await?;
+        named(read, |shown: WireCommit| shown.sha, "a commit")
     }
 
     /// The workflow runs `repo` made for `commit`, newest first.

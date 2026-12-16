@@ -139,6 +139,12 @@ pub(crate) struct WireBranchCompare {
     pub files: Option<Vec<WireFile>>,
 }
 
+/// A branch read alone: the commit it stands at.
+#[derive(Debug, Deserialize)]
+pub(crate) struct WireBranchAlone {
+    pub commit: WireCommit,
+}
+
 /// A commit: its full name and, where GitHub gives them, its details.
 #[derive(Debug, Deserialize)]
 pub(crate) struct WireCommit {

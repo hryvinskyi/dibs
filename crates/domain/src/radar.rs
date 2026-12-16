@@ -21,14 +21,14 @@ pub use footprint::{
     NotStored, decide_footprint,
 };
 pub use names::{BranchName, BranchNameError};
-pub use order::{Contender, Landing, OrderError, OrderRule, OverlapOrder, order};
+pub use order::{Contender, Landing, OrderError, OrderRule, OverlapOrder, landing_with, order};
 pub use overlap::{
     BASE_MOVED_TOLD_EVERY, Merge, MergeMark, Overlap, OverlapChanges, OverlapError, OverlapKey,
     OverlapKind, RadarScene, reconcile,
 };
 pub use source::{
     BranchRecording, BranchSource, BranchSourceError, BranchSourceKind, HeldWorktrees,
-    RecordedBranch, WorktreeRef, record_branch,
+    RecordedBranch, WorktreeRef, learned_head, record_branch,
 };
 
 #[cfg(test)]

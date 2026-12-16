@@ -21,7 +21,7 @@ use yw_domain::paths::{RelPath, RepoPath};
 use yw_domain::radar::{
     BranchName, Contender, Footprint, FootprintBase, FootprintDigest, FootprintOutcome,
     FootprintReport, Landing, Merge, NotStored, OrderRule, Overlap, OverlapChanges, OverlapKind,
-    OverlapOrder, RadarScene, decide_footprint, order, reconcile,
+    OverlapOrder, RadarScene, decide_footprint, landing_with, order, reconcile,
 };
 use yw_domain::ref_scheme::RefSchemeRegistry;
 use yw_domain::repo::RepoId;
@@ -206,9 +206,39 @@ impl RecordFootprint {
         radar.refresh_item(work, footprint.item).await?;
         Ok(FootprintRecorded::Stored { changed: true })
     }
+
+    /// Drops, in `work`, the footprint the claim on `item` has of `branch` in `repo`, with what it
+    /// made, since the branch's work is in the base; one of another branch stays. The commit is
+    /// left to the caller.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn withdraw(
+        &self,
+        work: &mut Work,
+        settings: &ProjectSettings,
+        item: ItemId,
+        repo: &RepoId,
+        branch: &BranchName,
+    ) -> Result<(), AppError> {
+        let project = work.project_id();
+        let stored = work.footprint(project, item, repo).await?;
+        if stored.is_none_or(|(footprint, _)| footprint.branch != *branch) {
+            return Ok(());
+        }
+        Radar {
+            ids: &*self.ids,
+            schemes: &self.ref_schemes,
+            settings,
+            now: self.clock.now(),
+        }
+        .drop_footprint(work, item, repo)
+        .await
+    }
 }
 
-/// A merge into a base, as an integration reports it, for the moved bases it brings.
+/// A merge into a base, as it is reported, for the moved bases it brings, with the claims it
+/// reaches.
 pub(crate) struct MergedInto<'a> {
     /// The pull request.
     pub(crate) pr: &'a PrRef,
@@ -220,8 +250,19 @@ pub(crate) struct MergedInto<'a> {
     pub(crate) files: Option<&'a BTreeSet<RelPath>>,
     /// The branch it was merged from, when the integration sent it.
     pub(crate) head: Option<&'a BranchName>,
-    /// The item of the claim that recorded it, when one did.
-    pub(crate) author: Option<ItemId>,
+    /// The claims that recorded it, as they stood before it left any of them; none when no claim
+    /// did.
+    pub(crate) authors: &'a [Claim],
+    /// The items of the claims among them that the merge completes.
+    pub(crate) ends: &'a BTreeSet<ItemId>,
+}
+
+/// The footprints that were of a merged branch: the repository they are in, and the items, among
+/// those of the claims that recorded the pull request, whose claims have one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct MergedBranch {
+    pub(crate) repo: RepoId,
+    pub(crate) items: BTreeSet<ItemId>,
 }
 
 /// The radar's work inside a use case's transaction: deriving overlaps from the stored claims and
@@ -386,15 +427,17 @@ impl Radar<'_> {
         Ok(())
     }
 
-    /// Finds the moved bases a merge brings and announces the new ones, and answers the
-    /// repository of the claim's footprint that was the merged branch, when there is one. The
-    /// merge's paths are those the integration sent, or else the paths of that footprint; with
-    /// neither, nothing is known to have moved.
+    /// Finds the moved bases a merge brings and announces the new ones, none of them to a claim the
+    /// merge completes, and answers which footprints of the claims that recorded the pull request
+    /// were of the merged branch; `None` when the project does not list the repository, or the base
+    /// is no branch. The merge's paths are those the integration sent, or else every path of those
+    /// footprints, the completed claims' included; with neither, nothing is known to have moved. It
+    /// is read before the pull request leaves its claims, while their footprints still stand.
     pub(crate) async fn merged(
         &self,
         work: &mut Work,
         merge: &MergedInto<'_>,
-    ) -> Result<Option<RepoId>, AppError> {
+    ) -> Result<Option<MergedBranch>, AppError> {
         let project = work.project_id();
         let Some(repo) = self
             .settings
@@ -414,25 +457,30 @@ impl Radar<'_> {
             merged_at: merge.merged_at,
             files: merge.files.unwrap_or(&empty),
             head: merge.head,
-            author: merge.author,
+            authors: merge.authors,
+            ends: merge.ends,
         };
-        let merged_footprint = match merge.author {
-            Some(item) => work
-                .footprint(project, item, &repo)
-                .await?
-                .filter(|(footprint, _)| shape.merged(footprint)),
-            None => None,
-        };
-        let files = match (merge.files, &merged_footprint) {
-            (Some(files), _) => files.clone(),
-            (None, Some((_, paths))) => paths.clone(),
-            (None, None) => BTreeSet::new(),
-        };
-        let merged_repo = merged_footprint.map(|(footprint, _)| footprint.repo);
-        if files.is_empty() {
-            return Ok(merged_repo);
+        let mut items = BTreeSet::new();
+        let mut paths = BTreeSet::new();
+        for author in merge.authors {
+            let stored = work.footprint(project, author.item, &repo).await?;
+            let Some((footprint, changed)) = stored else {
+                continue;
+            };
+            if shape.merged(&footprint) {
+                items.insert(author.item);
+                paths.extend(changed);
+            }
         }
-        let hits = work.footprint_entries(project, &repo, &files).await?;
+        let merged_branch = MergedBranch {
+            repo: repo.clone(),
+            items,
+        };
+        let files = merge.files.unwrap_or(&paths);
+        if files.is_empty() {
+            return Ok(Some(merged_branch));
+        }
+        let hits = work.footprint_entries(project, &repo, files).await?;
         let claims = work.claims(project).await?;
         let footprints = work.footprints(project).await?;
         let scene = RadarScene {
@@ -441,13 +489,7 @@ impl Radar<'_> {
             settings: self.settings,
             now: self.now,
         };
-        let derived = scene.main_moved(
-            &Merge {
-                files: &files,
-                ..shape
-            },
-            &hits,
-        );
+        let derived = scene.main_moved(&Merge { files, ..shape }, &hits);
         let stored = work.overlaps(project).await?;
         let changes = reconcile(
             &stored,
@@ -456,13 +498,14 @@ impl Radar<'_> {
             |overlap| scene.all_live(overlap),
         );
         self.apply(work, &claims, changes).await?;
-        Ok(merged_repo)
+        Ok(Some(merged_branch))
     }
 
     /// Stores what changed and announces each overlap found. A collision found is stored with its
-    /// order, worked out from its two claims and their items' priorities, and the order is recorded
-    /// as the first one of the collision; yw raises one the rule ties with the arbiters before
-    /// its holders are told, so that the notices say who decides. An overlap stored again on other
+    /// order, worked out from its two claims, the claims linked to either by shared pull requests,
+    /// directly or through others, and the priorities of their items, and the order is recorded as
+    /// the first one of the collision; yw raises one the rule ties with the arbiters before its
+    /// holders are told, so that the notices say who decides. An overlap stored again on other
     /// paths keeps the order it had.
     async fn apply(
         &self,
@@ -481,7 +524,7 @@ impl Radar<'_> {
             return Ok(());
         }
         let names = Names::load(work).await?;
-        let items = items_named(work, &changes.found).await?;
+        let items = items_named(work, &changes.found, claims).await?;
         for found in &changes.found {
             let ordered = found
                 .clone()
@@ -512,7 +555,8 @@ impl Radar<'_> {
     }
 
     /// Works out again the order of every stored collision whose claims are all live, from those
-    /// claims and their items' priorities as they are now, and answers how many changed. A changed
+    /// claims, the claims linked to either by shared pull requests, directly or through others, and
+    /// the priorities of their items, as they are now, and answers how many changed. A changed
     /// order is stored. Both holders are told in their claims' conversations, and the new order is
     /// recorded as a change, only when which claim lands first changed, or the order became or
     /// stopped being a tie, which yw raises with the arbiters first; a change of the reason alone
@@ -540,7 +584,7 @@ impl Radar<'_> {
         if watched.is_empty() {
             return Ok(0);
         }
-        let items = items_named(work, &watched).await?;
+        let items = items_named(work, &watched, &claims).await?;
         let names = Names::load(work).await?;
         let mut changed = 0;
         for overlap in watched {
@@ -840,16 +884,26 @@ impl Radar<'_> {
     }
 }
 
-/// The items the overlaps name, read together, by id.
+/// The items the overlaps name and those whose priorities their orders read, the items of the
+/// claims linked to a claim named by shared pull requests, directly or through others, read
+/// together, by id.
 async fn items_named(
     work: &mut Work,
     overlaps: &[Overlap],
+    claims: &[Claim],
 ) -> Result<BTreeMap<ItemId, ItemRecord>, AppError> {
     let project = work.project_id();
-    let wanted: BTreeSet<ItemId> = overlaps
+    let mut wanted: BTreeSet<ItemId> = overlaps
         .iter()
         .flat_map(|overlap| overlap.items().iter().copied())
         .collect();
+    let landing_together: BTreeSet<ItemId> = claims
+        .iter()
+        .filter(|claim| wanted.contains(&claim.item))
+        .flat_map(|claim| landing_with(claim, claims))
+        .map(|claim| claim.item)
+        .collect();
+    wanted.extend(landing_together);
     Ok(work
         .items_of(project, &wanted)
         .await?
@@ -858,8 +912,9 @@ async fn items_named(
         .collect())
 }
 
-/// The order of a collision, from its two claims, live or stale, and their items' priorities;
-/// `None` for a moved base, and for a collision whose claim or item is not among those given.
+/// The order of a collision, from its two claims, live or stale, the claims linked to either by
+/// shared pull requests, directly or through others, and the priorities of their items; `None` for
+/// a moved base, and for a collision one of whose claims or items is not among those given.
 fn order_of(
     overlap: &Overlap,
     claims: &[Claim],
@@ -872,10 +927,8 @@ fn order_of(
         .items()
         .iter()
         .map(|item| {
-            Some(Contender {
-                claim: claims.iter().find(|claim| claim.item == *item)?,
-                priority: items.get(item)?.priority,
-            })
+            let claim = claims.iter().find(|claim| claim.item == *item)?;
+            Contender::of(claim, claims, |item| Some(items.get(&item)?.priority))
         })
         .collect::<Option<Vec<_>>>()?;
     match sides.as_slice() {
@@ -1187,12 +1240,13 @@ impl OrderWords<'_> {
     }
 }
 
-/// Why the order rule cannot decide `which`: both claims are in review or both at work, with the
-/// same priority and claimed at the same time.
+/// Why the order rule cannot decide `which`: both claims are in review or both at work, and their
+/// work, with that of the claims linked to them by shared pull requests, directly or through
+/// others, has the same priority and was claimed at the same time.
 fn undecided(which: &str, in_review: bool) -> String {
     let state = if in_review { "in review" } else { "at work" };
     format!(
-        "the order rule cannot decide {which}: both are {state}, their work items have the same priority and their claims were made at the same time."
+        "the order rule cannot decide {which}: both are {state}, their work has the same priority and was claimed at the same time."
     )
 }
 
@@ -1339,9 +1393,8 @@ fn names_outside(names: &Names, outside: &BTreeSet<MemberId>) -> Result<String, 
 }
 
 /// Why yw raises a tie with the arbiters: which two work items, where their changes meet, and
-/// that the order rule cannot decide because both are in review or both at work, with the same
-/// priority and claimed at the same time. Its first paths are named while the reason stays within
-/// its limit; otherwise they are only counted.
+/// why the order rule cannot decide. Its first paths are named while the reason stays within its
+/// limit; otherwise they are only counted.
 fn tie_reason(
     overlap: &Overlap,
     items: &[ItemName],

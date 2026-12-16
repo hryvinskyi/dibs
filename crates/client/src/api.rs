@@ -768,7 +768,9 @@ pub struct ReviewRequest {
     pub pr: PrRef,
     /// Whether more pull requests of the item follow this one.
     pub more: bool,
-    /// The pull request's head branch, recorded as the claim's branch in its repository.
+    /// The pull request's head branch, recorded as the claim's branch in its repository; without
+    /// it, the server takes the head another claim learned from the pull request, or else the one
+    /// it read from the tracker while the pull request is open, if any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub head: Option<BranchName>,
 }

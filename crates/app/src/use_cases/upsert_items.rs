@@ -245,7 +245,7 @@ impl UpsertItems {
             "Done in the tracker",
             |item, title| {
                 format!(
-                    "work item {item} \"{title}\" was closed in its tracker; the claim on it is done. Its areas are free and the item is done."
+                    "work item {item} \"{title}\" was closed in its tracker; the claim on it is done. It holds no areas any more and the item is done."
                 )
             },
             handovers.now,
@@ -827,7 +827,7 @@ mod tests {
         assert_eq!(
             message.body.as_str(),
             format!(
-                "Done in the tracker: work item gh:acme/web#1 \"Work on gh:acme/web#1\" was closed in its tracker; the claim on it is done. Its areas are free and the item is done.\n{TITLE_NOTE}"
+                "Done in the tracker: work item gh:acme/web#1 \"Work on gh:acme/web#1\" was closed in its tracker; the claim on it is done. It holds no areas any more and the item is done.\n{TITLE_NOTE}"
             )
         );
         assert_eq!(message.importance, Importance::Normal);

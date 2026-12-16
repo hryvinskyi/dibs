@@ -11,7 +11,7 @@ use yw_domain::commit::CommitSha;
 use yw_domain::ids::ProjectId;
 use yw_domain::pr_status::StatusContext;
 use yw_domain::radar::BranchName;
-use yw_domain::tracker::{CommitStatus, IssueNumber, TrackerRepo};
+use yw_domain::tracker::{CommitStatus, IssueNumber, PullEnd, TrackerRepo};
 
 use super::MemoryTx;
 use crate::ports::{
@@ -93,6 +93,28 @@ impl ForgeRows for MemoryTx {
             .iter()
             .filter(|((p, r, _), seen)| *p == project && r == repo && seen.pull.end.is_none())
             .map(|(_, seen)| seen.clone())
+            .collect())
+    }
+
+    async fn merged_forge_heads(
+        &mut self,
+        project: ProjectId,
+        repo: &TrackerRepo,
+        merged: &ComparedBranch,
+    ) -> StoreResult<Vec<CommitSha>> {
+        Ok(self
+            .work
+            .forge
+            .pulls
+            .iter()
+            .filter(|((p, r, _), _)| *p == project && r == repo)
+            .map(|(_, seen)| &seen.pull)
+            .filter(|pull| {
+                pull.end == Some(PullEnd::Merged)
+                    && pull.own_branch().as_ref() == Some(&merged.branch)
+                    && pull.base_ref == merged.base.as_str()
+            })
+            .map(|pull| pull.head_sha.clone())
             .collect())
     }
 

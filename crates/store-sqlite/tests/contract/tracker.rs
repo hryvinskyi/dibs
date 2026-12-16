@@ -32,6 +32,7 @@ contract!(
     a_cursor_is_kept_per_source_and_replaced,
     an_action_on_a_pull_request_is_found_by_its_key_and_a_second_of_that_key_is_refused,
     a_pull_request_seen_is_kept_whole_and_the_open_ones_of_a_repository_are_listed,
+    the_heads_a_branch_was_merged_into_a_base_at_are_those_of_its_own_merged_pull_requests,
     a_status_written_is_kept_per_commit_and_context_replaced_forgotten_and_listed_from_an_instant,
     every_status_on_a_commit_is_forgotten_at_once_and_counted,
     a_comparisons_tag_is_kept_per_base_and_branch_and_the_branches_no_longer_measured_forgotten,
@@ -513,6 +514,53 @@ async fn a_pull_request_seen_is_kept_whole_and_the_open_ones_of_a_repository_are
             .await
             .unwrap(),
         Some(merged)
+    );
+}
+
+async fn the_heads_a_branch_was_merged_into_a_base_at_are_those_of_its_own_merged_pull_requests(
+    store: Arc<dyn Store>,
+) {
+    seed(&store).await;
+    let of = |number, change: fn(&mut ForgePull)| {
+        let mut merged = seen(number, Some(PullEnd::Merged), "acme/widgets");
+        change(&mut merged.pull);
+        merged
+    };
+    let mut tx = store.begin().await.unwrap();
+    for pull in [
+        of(12, |_| {}),
+        of(9, |_| {}),
+        of(13, |pull| pull.base_ref = "release".to_owned()),
+        of(14, |pull| pull.head_ref = "bob/43-totals".to_owned()),
+        of(15, |pull| {
+            pull.head_repo = Some(TrackerRepo::parse("dave/widgets").unwrap());
+        }),
+        of(16, |pull| pull.head_repo = None),
+        seen(10, None, "acme/widgets"),
+        seen(11, Some(PullEnd::Closed), "acme/widgets"),
+        seen(17, Some(PullEnd::Merged), "acme/gadgets"),
+    ] {
+        tx.put_forge_pull(A, &pull).await.unwrap();
+    }
+    tx.put_forge_pull(B, &of(18, |_| {})).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let mut tx = store.read().await.unwrap();
+    let heads = tx
+        .merged_forge_heads(
+            A,
+            &TrackerRepo::parse("acme/widgets").unwrap(),
+            &ComparedBranch {
+                base: BranchName::parse("main").unwrap(),
+                branch: BranchName::parse("bob/42-refunds").unwrap(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        heads,
+        [9, 12].map(|number: u64| sha(&format!("{number:040x}")))
     );
 }
 

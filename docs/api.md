@@ -169,8 +169,8 @@ cause of an internal failure and answers `internal`.
 | `POST /v1/items/{id}/done` | people | Complete your claim, with evidence when given. |
 | `POST /v1/items/{id}/review` | people | Record a pull request of your claim; the claim waits in review. |
 | `POST /v1/items/{id}/review/drop` | people | Remove a pull request you recorded by mistake. |
-| `POST /v1/prs/merged` | import | A pull request was merged: the claim that recorded it moves on, or completes. |
-| `POST /v1/prs/closed` | import | A pull request was closed unmerged: the claim that recorded it moves on. |
+| `POST /v1/prs/merged` | import | A pull request was merged: each claim that recorded it moves on, or completes. |
+| `POST /v1/prs/closed` | import | A pull request was closed unmerged: each claim that recorded it moves on. |
 | `POST /v1/prs/state` | import | Whether a pull request merges cleanly into its base. |
 | `GET /v1/review-claims` | import | The claims in review and the pull requests they wait for. |
 | `GET /v1/claims` | any | The live claims, with where each one's work stands and the branch it is on in each repository. |
@@ -795,8 +795,8 @@ edges are left as they are; a closed blocker is marked closed, and completes the
 - A claim on an item the batch's own source reports closed — by a batch that names its `source`, which lists the item
   or carries it as a blocker whose stored source is that same `source`, whether that changes the item or it was closed
   already — or on an item of that source a complete batch leaves out, whether it closes it now or it was closed
-  already, is **completed**, whatever its state (working, in review, stale): its areas are free, the grants on it end,
-  what other claims waited for it to hand over moves to them, the item is `done`, an event `completed_by_close` is
+  already, is **completed**, whatever its state (working, in review, stale): it holds no areas any more, the grants on
+  it end, what other claims waited for it to hand over moves to them, the item is `done`, an event `completed_by_close` is
   appended, and its holder is told in the claim's conversation, "Done in the tracker: work item … was closed in its
   tracker; the claim on it is done". The items, closures and edges are written first, all in the batch's transaction. A claim on an item the batch
   reports open, or that a partial batch does not mention, is left as it is. A closed blocker of another source or of
@@ -1244,42 +1244,58 @@ in `free_areas_at` (the claim gives up every area and keeps the item), or the sw
 claim's stored footprints falls in and that saw no edit of the claim's work for `idle_area_after`. Declaring the area
 again takes it back while it is free. A claim may record several
 pull requests — an API change and its client in two repositories, or a series — and `more: true` says more pull
-requests of the item follow the ones recorded: the latest request decides it. Recording one the claim has changes at most
-`more`. `head` (optional; `bob/42-refunds` or `refs/heads/bob/42-refunds`) is the pull request's head branch: it is
-recorded as the claim's branch in the pull request's repository, learned from that pull request (`pull_request`, see
-[Branches and overlaps](#branches-and-overlaps)). Answers `{ "claim": claim, "item": item ref }` and appends
-`review_started` with every pull request recorded, then `branch_recorded` when the head changed the claim's branch.
-Refusals: `no_claim` (`409`), `not_holder` (`403`, `details.holder`), `claim_stale` (`409`: claim the item again first),
-`pr_recorded` (`409`: another claim recorded it; `details` name its `item`, `item_ref` and `holder`),
+requests of the item follow the ones recorded: the latest request decides it. Recording one the claim has changes `more`
+and, when the request names a `head` or yw has learned the pull request's head since, the claim's branch; nothing else.
+
+One pull request may deliver several items: its holder records it on each of their claims, one request for each item,
+and every one of those claims is in review on it, with a `more` of its own. The claims that record one pull request
+belong to one member; a claim of another member is refused with `pr_recorded`.
+
+`head` (optional; `bob/42-refunds` or `refs/heads/bob/42-refunds`) is the pull request's head branch: it is recorded as
+the claim's branch in the pull request's repository, learned from that pull request (`pull_request`, see [Branches and
+overlaps](#branches-and-overlaps)). Without `head`, the claim keeps the head it learned from this pull request already,
+or takes the one another claim that records it learned, or else the one yw read from the tracker while the pull request
+is open, if any. Answers `{ "claim": claim, "item": item ref }` and appends `review_started` with every pull request
+recorded, then `branch_recorded` when the head changed the claim's branch. Refusals: `no_claim` (`409`), `not_holder` (`403`, `details.holder`), `claim_stale` (`409`: claim the item again
+first), `pr_recorded` (`409`: another member's claim recorded it; `details` name its `item`, `item_ref` and `holder`),
 `unlisted_repository` (`422`, `details.pr`), `invalid_request` (a missing or malformed `pr`, a malformed `head`).
 
 `POST /v1/items/{id}/review/drop`, body `{ "pr": "acme/api#12" }`, removes a pull request the holder recorded by mistake
 (`pr_dropped`). With others left the claim stays in review as it was; with none left it is worked on again, seen now
-(`review_ended`). Answers as recording one does. Refusals: `no_claim`, `pr_not_recorded` (`409`, `details.pr`),
-`not_holder` (`403`).
+(`review_ended`). Other claims that record it keep it. Answers as recording one does. Refusals: `no_claim`,
+`pr_not_recorded` (`409`, `details.pr`), `not_holder` (`403`).
 
 A pull request leaves a claim through its holder's removal, or through a report that it was merged or closed, matched
 against the pull requests claims in review recorded — never by a ticket number read from a branch or a description. Both
 reports answer `{ "matched": false }` and change nothing for a pull request no claim records, or one already reported,
-so a worker may send every report again; a match answers
-`{ "matched": true, "item": 12, "claim": "in_review" | "set_aside" | "working" | "completed" }`.
+so a worker may send every report again. A report settles every claim that records the pull request, each by its own
+review, in one transaction: one claim may complete while another is worked on again. A match answers each of them in
+`claims`, by item:
 
-`POST /v1/prs/merged`, body
-`{ "pr": "acme/api#12", "base": "main", "merged_at": "2026-03-02T10:00:00Z", "files": [], "head": "bob/42-refunds" }`
-(`files`, the paths the merge changed relative to the repository's root, is optional and holds at most 3000; `head`,
-the branch the pull request was merged from, is optional; the body may be up to 2 MiB). The pull request leaves its claim (`pr_merged`). A merge that delivers also **moves the base** under
-other members' branches: see [Branches and overlaps](#branches-and-overlaps). That happens whether or not a claim
-recorded the pull request, so a merge no claim recorded still answers `matched: false` and changes no claim. A merge **delivers** the work when its repository protects no branch (protected tags do not count), or when
-`base` (`main` or `refs/heads/main`) is one of its protected branches, named exactly or covered by a pattern
-(`release/2.4` under `refs/heads/release/*`). A repository that protects branches must protect `main` too for a
-merge into `main` to deliver: one that protects only `refs/heads/release/*` delivers nothing into `main`. A merge into
-any other base — a stacked pull
-request merged into the branch of the one below it — delivers nothing yet, and is treated as a close (below).
-After a merge that delivers, with other pull requests recorded, the claim stays in review (`in_review`). With none left,
-it **completes** (`completed`, event `completed_by_merge`: areas free, grants on it ended, the item done, counted in the
-day's completions) and its holder is told in the claim's conversation, "Done by merge: pull request … merged; the claim
-on … is done"; or,
-when `more` was set, it is worked on again with its areas, seen now (`working`, `review_ended`).
+```json
+{ "matched": true, "item": 12, "claim": "completed",
+  "claims": [ { "item": 12, "claim": "completed" }, { "item": 15, "claim": "working" } ] }
+```
+
+`claim` is `in_review`, `set_aside`, `working` or `completed`. The `item` and `claim` beside `matched` repeat the first
+entry of `claims`.
+
+`POST /v1/prs/merged`, body `{ "pr": "acme/api#12", "base": "main", "merged_at": "2026-03-02T10:00:00Z", "files": [],
+"head": "bob/42-refunds" }` (`files`, the paths the merge changed relative to the repository's root, is optional and
+holds at most 3000; `head`, the branch the pull request was merged from, is optional; the body may be up to 2 MiB). The
+pull request leaves every claim that records it (`pr_merged`, one event for each claim). A merge that delivers also
+**moves the base** under other members' branches: see [Branches and overlaps](#branches-and-overlaps). That happens
+whether or not a claim recorded the pull request, so a merge no claim recorded still answers `matched: false` and
+changes no claim. A merge **delivers** the work when its repository protects no branch (protected tags do not count), or
+when `base` (`main` or `refs/heads/main`) is one of its protected branches, named exactly or covered by a pattern
+(`release/2.4` under `refs/heads/release/*`). A repository that protects branches must protect `main` too for a merge
+into `main` to deliver: one that protects only `refs/heads/release/*` delivers nothing into `main`. A merge into any
+other base — a stacked pull request merged into the branch of the one below it — delivers nothing yet, and is treated as
+a close (below). After a merge that delivers, a claim with other pull requests recorded stays in review (`in_review`).
+One with none left **completes** (`completed`, event `completed_by_merge`: its areas given up, grants on it ended, the
+item done, counted in the day's completions) and its holder is told in the claim's conversation, "Done by merge: pull
+request … merged; the claim on … is done"; or, when `more` was set, it is worked on again with its areas, seen now
+(`working`, `review_ended`).
 
 A claim also completes when the tracker closes its item, whatever its state, in review with more pull requests to come
 included: the next `PUT /v1/items` of its own source that reports the item closed (listed, or carried as a blocker), or
@@ -1287,8 +1303,9 @@ a complete one that leaves it out, completes it (event `completed_by_close`, wit
 the day's completions too), and its holder is told in the claim's conversation, "Done in the tracker: work item … was
 closed in its tracker; the claim on it is done". See [Items](#items).
 
-`POST /v1/prs/closed`, body `{ "pr": "acme/api#12" }`: the pull request was closed without being merged and leaves its
-claim (`pr_closed`). Its work is not in, so the claim's other pull requests can no longer complete it: with others left
+`POST /v1/prs/closed`, body `{ "pr": "acme/api#12" }`: the pull request was closed without being merged and leaves every
+claim that records it (`pr_closed`, one event for each claim). Its work is not in, so a claim's other pull requests can
+no longer complete that claim: with others left
 the claim stays in review with `more` set (`set_aside`), and its holder is told in the claim's conversation ("Set aside
 in review: …") to record the pull request that brings the work in, or to mark the item done once it is in. With none
 left the claim is worked on again, seen now — a claim that sat in review for days is not stale on arrival — and its
@@ -1397,8 +1414,9 @@ footprint answers `"changed": false`, appends nothing and moves nothing. A repor
 for another branch than the one the claim records there, is not stored and answers
 `{ "stored": false, "reason": "no_live_claim" | "other_branch" }`: the integration reads the branches between two of its
 passes, and a claim may have ended or moved since. So a push never brings a stale claim back; claiming it again does. A footprint is visible to the project like its claim, and goes when
-the claim ends, when its branch changes, when it is the branch of a delivering merge, or when the settings stop listing
-its repository. Refusals: `not_found` (`404`) for a repository the project does not list, `invalid_request` for a
+the claim ends, when its branch changes, when it is the branch of a delivering merge, when the project's tracker shows
+that branch standing where it was merged into the base it is measured against, with no open pull request proposing it
+again, or when the settings stop listing its repository. Refusals: `not_found` (`404`) for a repository the project does not list, `invalid_request` for a
 missing or malformed field or more than 3000 paths, `forbidden` for anyone but an integration or an admin.
 
 **Overlaps.** From the footprints yw derives three kinds of overlap:
@@ -1413,14 +1431,17 @@ missing or malformed field or more than 3000 paths, `forbidden` for anyone but a
 - `main_moved` — a pull request merged into a branch that delivers its work (see [Review](#review)) changed a path a
   claim's branch changes, and that branch is measured against the same base branch from a merge base older than the
   merge (`base_at` before `merged_at`). It names one item and the merged `pr`. Every such claim is told, the merge's own
-  author's other branches included — one member's series of pull requests is what it is for — but not the branch that
-  was merged: the footprint of `head`, or, without `head`, the footprint of the claim that recorded the pull request.
-  Its paths come from the merge report's `files`, or, without them, from the merged branch's footprint. A merge into
+  author's other branches included — one member's series of pull requests is what it is for — but neither a claim the
+  same report completes nor one on the branch that was merged. That branch is `head`; without `head`, the one a claim
+  learned from the pull request; with neither known, the branches of the claims that recorded the pull request, save one
+  learned from another pull request its claim still records. Its paths come from the merge report's `files`, or, without
+  them, from the merged branch's footprints of the claims that recorded the pull request. A merge into
   `release/2`, or into a feature branch, tells nobody whose footprint is against `main`. A path a `regenerate` rule of
   the repository matches first never makes a moved base: a moved base names only the paths merged by hand, and a merge
   whose paths shared with a branch are all regenerated moves no base of that branch.
 
-One member's own claims never collide (`same_file`, `contract`).
+One member's own claims never collide (`same_file`, `contract`), and neither do two claims on one branch of a
+repository, whoever holds them.
 
 Each overlap is **announced once**, the first time it is found while every claim it names is live: one message from
 yw to the holder of each claim it names (both of them; one for `main_moved`), each in that claim's own conversation
@@ -1435,8 +1456,10 @@ then says so in that conversation. A `main_moved` says to rebase onto the base w
 
 **The order of a collision** (`same_file`, `contract`) is decided from what yw stores: the claim in review lands
 before a claim at work; otherwise the claim whose item has the higher priority (the lower number); otherwise the older
-claim (`claimed_at`). When all three are equal, the rule ties. The order is stored on the overlap and shown as its
-`order`. The server's sweep (every 30 seconds) works it out again for every collision whose claims are all live, so a
+claim (`claimed_at`). Claims that share a pull request land in one merge, so each of them counts with the highest
+priority and the earliest `claimed_at` among them all. A claim that records two pull requests ties the claims of both
+together, so that no pull request is told to land both before and after the same work. When all three are equal, the
+rule ties. The order is stored on the overlap and shown as its `order`. The server's sweep (every 30 seconds) works it out again for every collision whose claims are all live, so a
 claim entering review or a priority that changed shows: a changed order is stored, and told to both holders in their
 claims' conversations (`The order changed: …`) when which claim lands first changed or the order became or stopped
 being a tie; a change of the reason alone is stored without a notice. A collision found before orders were stored gets
@@ -2362,23 +2385,25 @@ the pull request merges
 cleanly into its base, as the forge says. A pull request reported as not merging cleanly, or merging cleanly again after
 that, appends `pr_state_reported`; the same report again appends nothing, and one first reported as merging cleanly is
 only remembered. Every report, a repeat included, is kept as the integration's last word on the pull request, so the
-retention removes it 90 days after the integration last reported it. Any pull request may be reported, not only one a
+retention removes it 90 days after the integration last reported it; a report that the pull request was merged or closed
+forgets it at once. Any pull request may be reported, not only one a
 claim recorded. `head` (optional; `bob/42-refunds` or `refs/heads/bob/42-refunds`), the pull request's head branch, is
-recorded on the claim in review that records the pull request, as its branch in the pull request's repository learned
+recorded on every claim in review that records the pull request, as its branch in the pull request's repository learned
 from that pull request (`pull_request`, see [Branches and overlaps](#branches-and-overlaps)); a pull request no claim in
 review records, or one of a repository the project does not list, records nothing. Answers `{ "recorded": true }` when
 it appended `pr_state_reported`, whatever the head did. Refusals: `invalid_request` for a missing or malformed `pr`, a
 missing `mergeable` or a malformed `head`.
 
-A report that appends `pr_state_reported` for a pull request that does not merge cleanly tells the holder of the claim
-that records it, in the claim's conversation, at `high`: merge the base into the pull request's branch or rebase it
+A report that appends `pr_state_reported` for a pull request that does not merge cleanly tells the holder of every claim
+that records it, in each claim's conversation, at `high`: merge the base into the pull request's branch or rebase it
 onto the base, resolve the conflicts and push, or merge it by hand; until then it cannot be merged. The message lists
 the `recipe` of every `regenerate` rule of the pull request's repository that names one (the first 20, then how many
 more), since those files are taken from the base and regenerated rather than merged by hand; while the project's
 stored settings do not parse, it lists none. Since the event is appended only when the state changes, each report of a
 conflict is told once. A pull request that merges cleanly again, or that no claim records, tells nobody. A claim that records a
 pull request whose last report said it does not merge cleanly (`POST /v1/items/{id}/review`, a pull request new to the
-claim, again when it is recorded anew after being dropped) tells its holder the same at once.
+claim, again when it is recorded anew after being dropped) tells its holder the same at once, unless yw read the pull
+request from the tracker as merged or closed.
 
 `GET /v1/stats?from=2026-03-02&to=2026-03-08` (admin): the figures of the days from `from` to `to`, both included, at
 most 92; `to` is today (UTC) when absent, `from` six days before `to`. Answers
@@ -2492,7 +2517,7 @@ and a value that does not read means the default:
 
 | Parameter | On | Meaning |
 |---|---|---|
-| `filter` | Claims | `all` (the default), `working`, `review`, `silent`, `held` (held over a week), `finished` (its ticket is finished) or `branch` (the recorded branch is named after another ticket). |
+| `filter` | Claims | `all` (the default), `working`, `review`, `silent`, `held` (held over a week), `finished` (its ticket is finished) or `branch` (the recorded branch is named after another ticket, and is neither a pull request's head nor a branch the holder named). |
 | `who` | Claims | A member's handle: only that member's claims. |
 | `q` | Claims, Queue, Areas, Inbox, Search | Words, each of which must occur in a row's text, whatever the case and the order; a leading `#` on a word is dropped. On Search, one number (`42` or `#42`) also brings the entries of that number first. |
 | `all` | Queue, Areas | `1` lists every row. By default Queue lists the first 25 rows of each group, and Areas leaves out the free areas of a repository that declares more than 80; a `q` lists every match. |

@@ -44,10 +44,17 @@ impl PullEnd {
 }
 
 /// The end of a pull request yw has yet to record, given how it now stands (`None` while it is
-/// open) and the end yw last recorded of it: an end is recorded once, and a merge after a
-/// recorded close (a pull request reopened and then merged) is recorded too.
-pub fn end_to_report(end: Option<PullEnd>, reported: Option<PullEnd>) -> Option<PullEnd> {
-    end.filter(|end| reported != Some(*end))
+/// open), the end yw last recorded of it, and whether a claim in review still waits for it
+/// (`waited_for`): an end is recorded once, and a merge after a recorded close (a pull request
+/// reopened and then merged) is recorded too. An end recorded already is recorded again for a claim
+/// that recorded the pull request since: the record settles every claim that waits, so none does
+/// after it.
+pub fn end_to_report(
+    end: Option<PullEnd>,
+    reported: Option<PullEnd>,
+    waited_for: bool,
+) -> Option<PullEnd> {
+    end.filter(|end| waited_for || reported != Some(*end))
 }
 
 /// The end yw keeps as recorded of a pull request read as standing at `end`: a pull request read

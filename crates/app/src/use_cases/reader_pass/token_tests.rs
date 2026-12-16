@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::*;
 use crate::ports::{CredentialsError, RefusedReason, StoreError};
+use crate::use_cases::testing::Env;
 use crate::use_cases::testing::credentials::{MadeUpTokens, made_up_token};
-use crate::use_cases::testing::{Env, TRACKED, document};
 
 /// What happens during the first step of a pass that began under token 1.
 #[derive(Debug, Clone, Copy)]
@@ -74,11 +74,7 @@ impl PassStep for Second<'_> {
 /// A project whose tracker alice reads.
 async fn tracked() -> Env {
     let env = Env::new().await;
-    let mut tx = env.deps.store.begin().await.unwrap();
-    tx.put_settings(env.project, &document(TRACKED))
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
+    env.read_the_tracker().await;
     env
 }
 

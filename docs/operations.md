@@ -531,7 +531,9 @@ it needs. What it reads, in this order, each repository in turn:
   a write the worker makes, and the member who moved it is told once a pass that the board follows yw and that
   `yw stage` moves the work. A row is never put back when its issue is closed, when it is in a column the `columns`
   table does not map (`Done`, the board's own), or when a write of its fields is still waiting.
-- **Merge commits** of the pull requests yw heard were merged, read once each and kept.
+- **Merge commits** of the pull requests yw heard were merged, kept for every item the pull request delivered. One read
+  serves them all; a pull request GitHub first shows as not merged is read again for the next of its items, and its
+  merge commit is then kept for the earlier ones too.
 - **Deployments** and their statuses. A deployment that succeeded is the newest of its environment until another
   succeeds there. For each, yw asks GitHub once whether its commit contains each commit a hold waits for there and
   each merge commit not seen there yet, keeps every answer, and lifts the holds it meets: a hold until a commit is
@@ -563,18 +565,27 @@ minutes under the same reader's token, allowance and hold rules. For each reposi
 - **`reviews <repo>`** reads by itself each pull request a claim in review waits for, and each open one a member
   wrote, asked again with the tag GitHub gave it so an unchanged one costs nothing. This read says whether it merges
   cleanly; the answer is recorded when it changed from the one recorded last, and an answer GitHub has not worked out
-  yet changes nothing.
+  yet changes nothing. It is forgotten once the pull request ends, so one that is reopened and still conflicts is told
+  again. A pull request recorded on a claim after its merge or close was recorded is read without the tag,
+  so that this pass settles the claim.
 - **`statuses <repo>`** writes, on the head commit of each open pull request a member opened (a member with a GitHub
   login), the commit status `GET /v1/pr-status` would answer for the repository and the pull request's base — only
   where the repository's `pr_status.enabled` is on. A status is written once per change of its state or description,
   never twice the same. A status yw no longer stands behind (the repository turned `pr_status` off, its `context`
   changed, or the author left the project) is taken back: a head whose last status was a failure gets one success,
   `no longer checked by <context>`, and is then forgotten, so nothing yw wrote holds a pull request back.
-- **`footprints <repo>`** compares each branch a live claim records in the repository with its base — the base of
-  the open pull request from the repository's own branch of that name, else the repository's default branch — and
-  records what it changes as the claim's footprint, as `PUT /v1/items/{id}/footprint` records it: the paths, a rename
-  by both its paths, and the merge base. A comparison is asked again with the tag GitHub gave it, so an unchanged
-  branch costs nothing and records nothing. A branch GitHub no longer has keeps its last footprint until the claim ends.
+- **`footprints <repo>`** compares each branch a live claim records in the repository with its base — the base of the
+  open pull request from the repository's own branch of that name, else the repository's default branch — and records
+  what it changes as the footprint of every claim on the branch, as `PUT /v1/items/{id}/footprint` records it: the
+  paths, a rename by both its paths, and the merge base. Claims on one branch and base share one comparison. It is asked
+  again with the tag GitHub gave it, so an unchanged branch costs nothing and records nothing, except when a claim on
+  the branch has no footprint of it: it is then asked without the tag, and every claim on the branch gets the footprint.
+  A branch that a pull request merged into that base, and that no open one proposes again, is first asked which commit it
+  stands at. While that is the commit that was merged, its work is in the base: it is not compared, and no claim on it
+  keeps a footprint of it, so nobody is told of collisions over work already in. New commits on the branch are measured
+  again. When GitHub does not say where the branch stands, the next pass asks again. A branch GitHub no longer has keeps
+  its last footprint until the claim ends, merged or not, since it may have held more than was merged; a merge that
+  delivers still drops it from the claims that recorded the pull request.
 - **`holds <repo>`** ends each slot hold taken `until_run`, once the latest run of its workflow for its commit has
   completed, as `POST /v1/slots/{name}/run-finished` ends it. The commit a hold names, short or full, is resolved once,
   in the first repository of the table that holds it, and only that repository is asked for its runs. A workflow is
@@ -586,9 +597,10 @@ which the worker's writes under that token spend too. One ledger counts every wr
 most 20 statuses, over every repository, and none while the reader's token has made 400 writes in the last hour,
 whatever made them; the rest wait for a later pass. The worker holds its own writes to the same 400.
 
-A merge or a close is reported to the claim once, however many passes see it, as `POST /v1/prs/merged` and
-`POST /v1/prs/closed` report it: a merge completes the claim waiting for it or moves it on, and a close sends it back
-to work. A merge carries the paths its pull request changed, at most 3000, a rename by both its paths, and names its
+A merge or a close is reported once to each claim that records the pull request, however many passes see it, as `POST
+/v1/prs/merged` and `POST /v1/prs/closed` report it: a merge completes a claim waiting for it or moves it on, and a
+close sends it back to work. A claim that records a pull request already merged or closed is settled the same way by the
+next pass. A merge carries the paths its pull request changed, at most 3000, a rename by both its paths, and names its
 branch only when that branch is in the pull request's own repository. A read GitHub did not answer is named in the
 status and read again at the next pass.
 
@@ -954,19 +966,21 @@ describe_holder = false
   client lets a push to a branch only a pattern protects or freezes through, from its agents' command check and its
   pre-push hook alike. A machine that upgrades fetches the settings again rather than judging from what its older
   release remembered. Once 0.1.2 has been out long enough, raise `YW_MIN_CLIENT` to it.
-- **A claim lives through review.** A member records their pull request on their claim (`yw claim review <item> --pr
-  <owner>/<repo>#<number>`); the claim never goes stale and is never released while in review, and it keeps its areas
-  unless its item's tracker moves into a state the project lists in `free_areas_at` (it then gives up every area) or
-  the sweep gives back an area that saw no edit of its work for `idle_area_after`; declaring the area again takes it
-  back while it is free. Its review ends when the integration reports the merge or the close of a pull request it
-  recorded, or when its holder removes one recorded by mistake (`--drop-pr`); and the claim itself still ends as any
-  claim does — its holder releases or completes it, an admin forces its release, or the member is removed. Only a
-  merge into a protected branch (any branch, in a repository that protects none) completes it.
+- **A claim lives through review.** A member records their pull request on each of their claims it delivers (`yw claim
+  review <item> --pr <owner>/<repo>#<number>`, once for each item); the claim never goes stale and is never released
+  while in review, and it keeps its areas unless its item's tracker moves into a state the project lists in
+  `free_areas_at` (it then gives up every area) or the sweep gives back an area that saw no edit of its work for
+  `idle_area_after`; declaring the area again takes it back while it is free. Its review ends when the integration
+  reports the merge or the close of a pull request it recorded, or when its holder removes one recorded by mistake
+  (`--drop-pr`); and the claim itself still ends as any claim does — its holder releases or completes it, an admin
+  forces its release, or the member is removed. Only a merge into a protected branch (any branch, in a repository that
+  protects none) completes it. One merge completes every claim that records the pull request, waits for no other and was
+  not recorded with `--more`.
 - **An integration closes the loop.** yw speaks no forge API. A worker holding an `importer` token
   (`yw admin member add worker --name "Integration" --role importer`) watches the forge and calls
   `GET /v1/review-claims`, `POST /v1/prs/merged`, `POST /v1/prs/closed` and `GET /v1/pr-status` (and reports a pull
   request the forge says does not merge cleanly on `POST /v1/prs/state`, for the [pilot figures](#a-pilots-figures) and
-  so that yw tells the holder of the claim that records it),
+  so that yw tells the holder of each claim that records it),
   then writes the status
   on each open pull request's head commit — only when its state or description changed since it last wrote one for that
   commit, since a forge keeps a bounded number of statuses per commit and counts each write against its limits. On
@@ -1015,8 +1029,8 @@ from the integration and the settings.
   branch that has a merge from one that does not. A repeat changes nothing, and a branch the claim no longer records
   answers `stored: false`. A branch deleted after its merge sends nothing; a footprint goes when its claim ends, its
   branch changes, or its branch is the one a delivering merge brought in. Send the merged pull request's `files` and
-  its `head` branch with `POST /v1/prs/merged`, too: without `files` the merged branch's footprint stands for what
-  moved, and without `head` the claim that recorded the pull request is taken to have been on the merged branch.
+  its `head` branch with `POST /v1/prs/merged`, too: without `files` the merged branch's footprints stand for what
+  moved, and without `head` every claim that recorded the pull request is taken to have been on the merged branch.
 - **What it costs.** A footprint's paths are kept one row each, under an index by path, so the claims sharing a path
   are found by looking up the reported paths, not by reading every footprint; the contract overlaps are derived from a
   small summary of each footprint (its areas and its contract paths). A settings change reads every footprint once.
@@ -1122,11 +1136,12 @@ yw settles from what it stores, never from the text of a message, three question
   who holds a closed announcement's area again, or whose grants from yw's acknowledgement ended with their claim, is
   sent a new announcement.
 - **Which of two colliding claims lands first.** For a shared file or a contract, the claim in review lands before a
-  claim at work, then the claim whose item has the higher priority, then the older claim. The order is stored on the
-  overlap, and the sweep works it out again so that a claim entering review or a priority change shows. Both holders
-  are told when which claim lands first changes, or the order becomes or stops being a tie; a new reason for the same
-  order is stored without a notice. When the rule ties, yw raises it with the project's `arbiters` itself, in
-  nobody's name, reaching both holders, or adds it to an escalation of the same item that already stands: **name at
+  claim at work, then the claim whose item has the higher priority, then the older claim. Claims that share a pull
+  request land in one merge, so each counts with the highest priority and the earliest claim time among them. The order
+  is stored on the overlap, and the sweep works it out again so that a claim entering review or a priority change shows.
+  Both holders are told when which claim lands first changes, or the order becomes or stops being a tie; a new reason
+  for the same order is stored without a notice. When the rule ties, yw raises it with the project's `arbiters` itself,
+  in nobody's name, reaching both holders, or adds it to an escalation of the same item that already stands: **name at
   least one arbiter** for a tie to reach anybody. Without one, both holders are told to agree between them. Ties need
   the same state, the same priority and the same claim time, so they are rare.
 
@@ -1631,6 +1646,12 @@ older release: the items, settings, tokens and writes made since are not in it.
 **Moving projects.** The release that brings `admin project` migrates the database (migration 28, `0028_moved_projects.sql`,
 two columns on the projects that say whether and where one moved). Nothing is configured on it, and every project
 stays as it was. Restart the server on that release before the first export.
+
+**One pull request on several claims.** The release that accepts one pull request on several claims of one member
+migrates the database (migration 29, `0029_shared_pull_requests.sql`: a merged pull request is kept once for each item
+it delivered; every stored one stays as it is). Upgrade the server; the clients may stay, since the request is the same.
+An integration may stay too: a report's answer keeps `matched`, `item` and `claim` and adds `claims`. A server of an
+earlier release refuses the second claim with `pr_recorded`, whatever the client.
 
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release

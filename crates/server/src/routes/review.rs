@@ -14,7 +14,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use yw_app::use_cases::{
-    DropPrInput, PrReport, PrReportOutcome, PrStatusQuery, ReportedEnd, ReviewClaim,
+    AfterPr, DropPrInput, PrReport, PrStatusQuery, ReportedEnd, ReviewClaim, SettledClaim,
     StartReviewInput,
 };
 use yw_domain::handle::Handle;
@@ -52,11 +52,13 @@ struct ReviewAnswer {
 /// claim is in review and does not go stale while the pull request is open; it keeps its areas
 /// unless a tracker state that hands work on or the idle sweep gives them up. With
 /// `more: true`, merging it returns the claim to work rather than completing it, for the next pull
-/// request of the item. Recording one the claim has changes at most `more`. `head`, the pull
-/// request's head branch (`bob/42-refunds` or `refs/heads/bob/42-refunds`), is recorded as the
-/// claim's branch in the pull request's repository, learned from that pull request: it replaces a
-/// branch learned any other way, and waits while the claim still records another pull request
-/// whose head it holds there.
+/// request of the item. Recording one the claim has changes at most `more` and the branch.
+/// `head`, the pull request's head branch (`bob/42-refunds` or `refs/heads/bob/42-refunds`), is
+/// recorded as the claim's branch in the pull request's repository, learned from that pull
+/// request: it replaces a branch learned any other way, and waits while the claim still records
+/// another pull request whose head it holds there. Without `head`, the claim keeps the head it learned from the pull
+/// request already, or else takes the one another claim that records the pull request learned from
+/// it, or the one the tracker showed while the pull request is open, if any, under the same rules.
 ///
 /// # Errors
 /// `no_claim`, `claim_stale`, `pr_recorded` (`409`); `not_holder` (`403`, naming the holder);
@@ -146,46 +148,71 @@ pub struct ClosedBody {
 
 #[derive(Serialize)]
 struct ReportAnswer {
-    /// Whether a claim in review recorded the pull request; `false` changes nothing.
+    /// Whether a claim in review recorded the pull request; `false` changes no claim.
     matched: bool,
-    /// The item of that claim.
+    /// The item of the first of `claims`.
     #[serde(skip_serializing_if = "Option::is_none")]
     item: Option<ItemId>,
-    /// Where the claim stands now: `in_review`, `set_aside` (in review, its merges no longer
-    /// completing it), `working` or `completed`.
+    /// Where the first of `claims` stands now.
     #[serde(skip_serializing_if = "Option::is_none")]
     claim: Option<&'static str>,
+    /// Every claim that recorded the pull request, in the order of their items; left out when none
+    /// did.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    claims: Vec<SettledView>,
+}
+
+#[derive(Serialize)]
+struct SettledView {
+    /// The claim's item.
+    item: ItemId,
+    /// Where the claim stands now: `in_review`, `set_aside` (in review, its merges no longer
+    /// completing it), `working` or `completed`.
+    claim: &'static str,
+}
+
+impl SettledView {
+    fn of(settled: &SettledClaim) -> Self {
+        Self {
+            item: settled.item,
+            claim: match settled.became {
+                AfterPr::StillInReview => "in_review",
+                AfterPr::SetAside => "set_aside",
+                AfterPr::Working => "working",
+                AfterPr::Completed => "completed",
+            },
+        }
+    }
 }
 
 impl ReportAnswer {
-    fn of(outcome: PrReportOutcome) -> Self {
-        let (item, claim) = match outcome {
-            PrReportOutcome::Unmatched => (None, None),
-            PrReportOutcome::StillInReview(item) => (Some(item), Some("in_review")),
-            PrReportOutcome::SetAside(item) => (Some(item), Some("set_aside")),
-            PrReportOutcome::Working(item) => (Some(item), Some("working")),
-            PrReportOutcome::Completed(item) => (Some(item), Some("completed")),
-        };
+    fn of(settled: &[SettledClaim]) -> Self {
+        let claims: Vec<SettledView> = settled.iter().map(SettledView::of).collect();
+        let first = claims.first();
         Self {
-            matched: item.is_some(),
-            item,
-            claim,
+            matched: first.is_some(),
+            item: first.map(|first| first.item),
+            claim: first.map(|first| first.claim),
+            claims,
         }
     }
 }
 
 /// An integration reports that the pull request `pr` was merged into `base` at `merged_at` (RFC
-/// 3339). Only a pull request a claim in review recorded counts: it leaves that claim, and the
-/// merge of the claim's last one completes it — areas free, item done, its holder told — unless
-/// more were to follow, when the claim is worked on again. In a repository that protects branches,
-/// a merge into any other base delivers nothing: the claim is set aside as after a close. A pull
-/// request no claim recorded, or a report sent again, answers `matched: false` and changes no
-/// claim. `files`, at most 3000 paths relative to the repository's root, are the paths the merge
-/// changed, and `head` the branch it was merged from: a merge that delivers moves the base under
-/// every live branch measured against `base` from an older merge base whose footprint holds one of
-/// them, other than the merged branch, and each such branch's holder is told once. Without
-/// `files`, the merged branch's footprint stands for them; without `head`, the footprint of the
-/// claim that recorded the pull request is taken for the merged branch.
+/// 3339). Only a pull request a claim in review recorded counts: it leaves every claim that
+/// recorded it, and each is settled on its own. The merge of a claim's last one completes it — its
+/// areas given up, its item done, its holder told — unless more were to follow, when the claim is
+/// worked on again. In a repository that protects branches, a merge into any other base delivers
+/// nothing: each claim is set aside or worked on again as after a close. `claims` answers where each
+/// of them stands now, by item, and `item` and `claim` repeat the first. A pull request no claim
+/// recorded, or a report sent again, answers `matched: false` alone and changes no claim.
+///
+/// `files`, at most 3000 paths relative to the repository's root, are the paths the merge changed,
+/// and `head` the branch it was merged from: a merge that delivers moves the base under every live
+/// branch measured against `base` from an older merge base whose footprint holds one of them, other
+/// than the merged branch, and each such branch's holder is told once. Without `files`, the merged
+/// branch's footprints of the claims that recorded the pull request stand for them; without `head`,
+/// every footprint of those claims in the repository is taken for the merged branch.
 ///
 /// # Errors
 /// `forbidden` for anyone but an integration or an admin; `invalid_request` for a missing or
@@ -235,14 +262,15 @@ pub async fn merged(
             head,
         },
     };
-    let outcome = state.app.report_pr.execute(&actor, report).await?;
-    Ok(reply(StatusCode::OK, &ReportAnswer::of(outcome)))
+    let settled = state.app.report_pr.execute(&actor, report).await?;
+    Ok(reply(StatusCode::OK, &ReportAnswer::of(&settled)))
 }
 
 /// An integration reports that the pull request `pr` was closed without being merged. Only a pull
-/// request a claim in review recorded counts: it leaves that claim, and when it was the last one
-/// the claim is worked on again, seen now, and its holder is told. Anything else answers
-/// `matched: false` and changes nothing.
+/// request a claim in review recorded counts: it leaves every claim that recorded it, and the holder
+/// is told about each. A claim whose last one it was is worked on again, seen now; one with others
+/// left is set aside, in review on those, whose merges no longer complete it. Answers as a merge
+/// does; anything else answers `matched: false` alone and changes nothing.
 ///
 /// # Errors
 /// `forbidden` for anyone but an integration or an admin; `invalid_request` for a missing or
@@ -258,8 +286,8 @@ pub async fn closed(
         pr: parse_required("pr", body.pr.as_deref(), PrRef::parse)?,
         end: ReportedEnd::Closed,
     };
-    let outcome = state.app.report_pr.execute(&actor, report).await?;
-    Ok(reply(StatusCode::OK, &ReportAnswer::of(outcome)))
+    let settled = state.app.report_pr.execute(&actor, report).await?;
+    Ok(reply(StatusCode::OK, &ReportAnswer::of(&settled)))
 }
 
 /// A base branch as a forge names it: 1 to 255 characters, no whitespace or control characters.
