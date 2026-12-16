@@ -37,8 +37,9 @@ enum Sent {
     Written,
     /// It was not filed; the next pass tries again.
     NotWritten,
-    /// Neither the pass nor the reader's hour has room for another write.
-    NoRoom,
+    /// No more is written this pass: it or the reader's hour has no room for another write, or
+    /// the reader no longer stores the token it runs under.
+    Over,
 }
 
 /// Writes one repository's commit statuses.
@@ -115,9 +116,9 @@ impl<'a> StatusesStep<'a> {
         Ok(wanted)
     }
 
-    /// Writes `status` on `sha` when the pass and the reader's hour have room, and keeps what
-    /// `landed` says with the write in the ledger, in one unit. A write whose answer did not come
-    /// may have landed, so it is counted, and nothing else is kept.
+    /// Writes `status` on `sha` when the pass and the reader's hour have room and the reader still
+    /// stores the token, and keeps what `landed` says with the write in the ledger, in one unit. A
+    /// write whose answer did not come may have landed, so it is counted, and nothing else is kept.
     async fn send(
         &self,
         run: &mut PassRun<'_>,
@@ -133,10 +134,16 @@ impl<'a> StatusesStep<'a> {
                 .await?
         };
         if !status_room(self.written.load(Ordering::Relaxed), in_the_hour) {
-            return Ok(Sent::NoRoom);
+            return Ok(Sent::Over);
+        }
+        if !run.token_still_usable(&*forge.credentials).await? {
+            return Ok(Sent::Over);
         }
         let repo = &self.tracked.repo;
-        let result = forge.reads.write_status(run.token, repo, sha, status).await;
+        let result = forge
+            .reads
+            .write_status(&run.token, repo, sha, status)
+            .await;
         let timed_out = matches!(result, Err(TrackerError::TimedOut));
         let what = || format!("status {repo}@{sha} {}", status.context);
         let written = answered(run, what, result)?.is_some();
@@ -203,7 +210,7 @@ impl PassStep for StatusesStep<'_> {
                     continue;
                 };
                 let landed = Landed::Forget(last.clone());
-                if let Sent::NoRoom = self.send(run, sha, &withdrawal, landed).await? {
+                if let Sent::Over = self.send(run, sha, &withdrawal, landed).await? {
                     return Ok(());
                 }
             }
@@ -213,7 +220,7 @@ impl PassStep for StatusesStep<'_> {
             let last = standing.iter().find(|last| last.context == wanted.context);
             if status_to_write(last, &wanted) {
                 let landed = Landed::Keep(wanted.clone());
-                if let Sent::NoRoom = self.send(run, sha, &wanted, landed).await? {
+                if let Sent::Over = self.send(run, sha, &wanted, landed).await? {
                     return Ok(());
                 }
             }

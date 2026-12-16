@@ -5,7 +5,8 @@ use std::fmt;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
-use yw_app::ports::{ChannelSender, FailureReason, Outgoing, PublicUrl, SendFailure};
+use yw_app::ports::{ChannelSender, FailureReason, Outgoing, SendFailure};
+use yw_app::public_url::PublicUrl;
 use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText, NoticeTextLine};
 
 use crate::http::{api_base, client, no_answer};

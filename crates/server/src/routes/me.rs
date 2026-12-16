@@ -4,6 +4,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use serde::Serialize;
+use time::OffsetDateTime;
 
 use yw_domain::project::ProjectSlug;
 use yw_domain::repo::{RemoteUrl, RepoId};
@@ -26,6 +27,17 @@ struct MeAnswer {
 #[derive(Serialize)]
 struct ProjectView {
     slug: ProjectSlug,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    moved: Option<MovedView>,
+}
+
+/// That the project moved to another server, and where when the operator said so.
+#[derive(Serialize)]
+struct MovedView {
+    #[serde(serialize_with = "time::serde::rfc3339::serialize")]
+    at: OffsetDateTime,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
 }
 
 /// A repository a checkout's configuration may name; the one repository of a project that lists
@@ -52,6 +64,10 @@ pub async fn me(
         member: MemberView::of(&view.member),
         project: ProjectView {
             slug: view.project.slug,
+            moved: view.project.moved.map(|moved| MovedView {
+                at: moved.at,
+                to: moved.to.map(|address| address.as_str().to_owned()),
+            }),
         },
         repos: view
             .settings

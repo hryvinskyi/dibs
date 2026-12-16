@@ -259,6 +259,8 @@ kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-2); border
 .banner--warn .banner__icon { background: var(--warn); }
 .banner--danger { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
 .banner--danger .banner__icon { background: var(--danger); }
+.banner--standing { margin: 12px 24px 0; }
+.banner--standing .banner__text { overflow-wrap: anywhere; }
 .notices { position: fixed; top: 12px; left: calc(136px + 50%); z-index: 25; display: flex; flex-direction: column; gap: 8px; width: min(560px, calc(100% - 32px)); transform: translateX(-50%); pointer-events: none; }
 .notices .banner { box-shadow: var(--float); pointer-events: auto; }
 .toast-region:not(:empty) { position: fixed; left: 50%; bottom: 24px; z-index: 30; transform: translateX(-50%); padding: 9px 14px; border-radius: 8px; background: var(--text); color: var(--bg); font-size: 13px; box-shadow: var(--float); }
@@ -289,6 +291,7 @@ kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-2); border
   .brand { justify-content: space-between; }
   .rail [data-rail-toggle] { display: inline-flex; }
   .bar-top, .grp, .row, .note, .more { padding-left: 16px; padding-right: 16px; } .search { width: 100%; margin-left: 0; }
+  .banner--standing { margin-left: 16px; margin-right: 16px; }
   .bar-top > form[role="search"] { flex: 1 1 100%; }
   .row { grid-template-columns: 10px minmax(0, 1fr); } .row__e { grid-column: 2; flex-wrap: wrap; }
   .notices { left: 50%; }
@@ -296,6 +299,7 @@ kbd { margin-left: auto; padding: 0 5px; border: 1px solid var(--line-2); border
 
 /* Screen: now */
 .now { max-width: 1240px; margin: 0 auto; padding: 36px 32px 56px; display: grid; gap: 36px; }
+[data-screen="now"] .banner--standing { width: min(1176px, 100% - 64px); margin-left: auto; margin-right: auto; }
 .hello h1 { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
 .hello p { margin-top: 4px; color: var(--text-2); }
 .needs { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
@@ -330,6 +334,7 @@ a.sq:hover { transform: scale(1.2); }
 }
 @media (max-width: 760px) {
   .now { padding: 24px 16px 40px; }
+  [data-screen="now"] .banner--standing { width: calc(100% - 32px); }
 }
 /* End of screen: now */
 

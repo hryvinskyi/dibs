@@ -3,12 +3,17 @@
 //! keeps nothing of one that did not commit and refuses to commit records that refer to missing
 //! ones, ids are never reused and stay within the range the id port allows, equal secrets hash
 //! equally. The outside channels and the bot's inbox answer what the test scripted, and remember
-//! what they were sent.
+//! what they were sent. The archives keep the projects that arrive in stores of their own and note
+//! the files that stand, writing none.
 
+mod archives;
+mod sealer;
 mod store;
 mod tracker;
 mod tracker_reads;
 
+pub use archives::{ArchiveCall, ArchiveStep, FakeArchives};
+pub use sealer::FakeSealer;
 pub use store::MemoryStore;
 pub use tracker::{FakeBoardCatalog, FakeIssue, FakeTracker, Gate, Scripted, TrackerCall};
 pub use tracker_reads::{FakeForge, FakeIngest, ReadCall};

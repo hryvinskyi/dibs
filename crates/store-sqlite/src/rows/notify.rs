@@ -291,10 +291,12 @@ impl NotifyRows for SqliteTx {
     }
 
     async fn notify_projects(&mut self) -> StoreResult<Vec<ProjectId>> {
-        let statement = sqlx::query(
-            "SELECT DISTINCT project_id FROM notify_channels WHERE state = 'confirmed' \
-             ORDER BY project_id",
-        );
+        let statement = sqlx::query(concat!(
+            "SELECT DISTINCT project_id FROM notify_channels \
+             WHERE state = 'confirmed' AND project_id NOT IN ",
+            moved_projects!(),
+            " ORDER BY project_id"
+        ));
         self.all(statement)
             .await?
             .iter()
@@ -461,7 +463,9 @@ impl NotifyRows for SqliteTx {
             "SELECT c.project_id, ",
             channel_cols!(),
             " FROM notify_channels c \
-             WHERE c.state = 'pending' AND c.kind = 'telegram' AND c.code_hash = ?1"
+             WHERE c.state = 'pending' AND c.kind = 'telegram' AND c.code_hash = ?1 \
+             AND c.project_id NOT IN ",
+            moved_projects!()
         ))
         .bind(code.as_str().to_owned());
         self.optional(statement)
@@ -480,10 +484,13 @@ impl NotifyRows for SqliteTx {
         &mut self,
         now: OffsetDateTime,
     ) -> StoreResult<bool> {
-        let statement = sqlx::query(
+        let statement = sqlx::query(concat!(
             "SELECT EXISTS (SELECT 1 FROM notify_channels \
-             WHERE state = 'pending' AND kind = 'telegram' AND expires_at > ?1) AS waiting",
-        )
+             WHERE state = 'pending' AND kind = 'telegram' AND expires_at > ?1 \
+             AND project_id NOT IN ",
+            moved_projects!(),
+            ") AS waiting"
+        ))
         .bind(nanos(now)?);
         let row = self.one(statement).await?;
         Fields::of(&row, "notify_channels").flag("waiting")
@@ -675,14 +682,16 @@ impl NotifyRows for SqliteTx {
         now: OffsetDateTime,
         limit: usize,
     ) -> StoreResult<Vec<SendGroup>> {
-        let statement = sqlx::query(
+        let statement = sqlx::query(concat!(
             "SELECT s.project_id, n.member_id, s.kind, MIN(s.next_attempt_at) AS due_at \
              FROM notification_sends s \
              JOIN notifications n ON n.project_id = s.project_id AND n.id = s.notification_id \
              WHERE s.state = 'pending' AND s.next_attempt_at <= ?1 AND n.state = 'pending' \
-             GROUP BY s.project_id, n.member_id, s.kind \
-             ORDER BY due_at, s.project_id, n.member_id, s.kind LIMIT ?2",
-        )
+             AND s.project_id NOT IN ",
+            moved_projects!(),
+            " GROUP BY s.project_id, n.member_id, s.kind \
+             ORDER BY due_at, s.project_id, n.member_id, s.kind LIMIT ?2"
+        ))
         .bind(nanos(now)?)
         .bind(i64::try_from(limit).unwrap_or(i64::MAX));
         self.all(statement)

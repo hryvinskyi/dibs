@@ -25,6 +25,7 @@ use yw_domain::worktree::WorktreeRefused;
 
 use crate::named::Refusal;
 use crate::ports::{SealError, SimilarityError, StoreError, TrackerOff};
+use crate::public_url::PublicUrl;
 use crate::token::TokenPrefix;
 use crate::use_cases::SimilarCandidate;
 use yw_domain::project::ProjectSlug;
@@ -477,6 +478,12 @@ pub enum AppError {
         /// The conversation of the escalation that stands.
         thread: ThreadId,
     },
+    /// The project moved to another server: here it answers questions and takes no change.
+    #[error("{}", moved_sentence(to.as_ref()))]
+    ProjectMoved {
+        /// The address it moved to; `None` when the move named none.
+        to: Option<PublicUrl>,
+    },
     /// An admin asked to remove themself.
     #[error("you cannot remove yourself from the project; another admin, or the operator, can")]
     SelfRemoval,
@@ -550,6 +557,13 @@ pub enum AppError {
 }
 
 impl AppError {
+    /// Whether the change was refused because the project moved to another server. A pass that
+    /// meets it ends for that project: there is nothing left to do for it here, and no failure to
+    /// report.
+    pub const fn is_project_moved(&self) -> bool {
+        matches!(self, Self::ProjectMoved { .. })
+    }
+
     /// The cause in a stable `snake_case` form, for clients to act on.
     pub fn code(&self) -> &'static str {
         match self {
@@ -666,6 +680,7 @@ impl AppError {
             Self::Recipients(RecipientsError::Empty) => "no_recipients",
             Self::Escalation(EscalationRefused::NoArbiters) => "no_arbiters",
             Self::AlreadyEscalated { .. } => "already_escalated",
+            Self::ProjectMoved { .. } => "project_moved",
             Self::SelfRemoval => "self_removal",
             Self::CursorExpired { .. } => "cursor_expired",
             Self::ChannelUnavailable => "channel_unavailable",
@@ -695,7 +710,7 @@ impl From<ConfirmRefused> for AppError {
 }
 
 /// A time to the second as a sentence names it: `14:05:09 UTC`.
-fn utc_time(at: time::OffsetDateTime) -> String {
+pub(crate) fn utc_time(at: time::OffsetDateTime) -> String {
     let at = at.to_offset(time::UtcOffset::UTC);
     format!("{:02}:{:02}:{:02} UTC", at.hour(), at.minute(), at.second())
 }
@@ -711,6 +726,16 @@ impl From<SimilarityError> for AppError {
         match error {
             SimilarityError::Store(error) => Self::Store(error),
         }
+    }
+}
+
+/// The sentence of a change refused because the project moved, to this address when one is known.
+fn moved_sentence(to: Option<&PublicUrl>) -> String {
+    match to {
+        Some(to) => {
+            format!("this project moved to {to}; here it can only be read, so work on it there")
+        }
+        None => "this project moved to another server; here it can only be read, so ask its admin for the new address".to_owned(),
     }
 }
 

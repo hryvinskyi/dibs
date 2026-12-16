@@ -27,12 +27,12 @@ pub struct OverlapSweep {
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
-/// Works out again, in every project, the order of each stored same-file or contract overlap whose
-/// claims are all live, from the claims and their items' priorities as they are now: a claim
-/// entering review or an item's priority changing shows in which claim lands first. A changed order
-/// is stored and told to both holders in their claims' conversations, and a change to a tie is
-/// taken to the project's arbiters first. An overlap found before orders were stored gets its
-/// first order here, told as a first notice.
+/// Works out again, in every project served here, the order of each stored same-file or contract
+/// overlap whose claims are all live, from the claims and their items' priorities as they are now:
+/// a claim entering review or an item's priority changing shows in which claim lands first. A
+/// changed order is stored and told to both holders in their claims' conversations, and a change to
+/// a tie is taken to the project's arbiters first. An overlap found before orders were stored gets
+/// its first order here, told as a first notice.
 ///
 /// Each project is swept in a transaction of its own; a project whose orders all hold is committed
 /// without a write. The service runs it on a schedule; it acts for nobody.
@@ -58,14 +58,14 @@ impl TickOverlaps {
         }
     }
 
-    /// Sweeps every project once.
+    /// Sweeps every project served here once.
     ///
     /// # Errors
     /// [`AppError::Store`] when the projects cannot be listed; a project that fails, its stored
     /// settings not parsing included, is in the report instead.
     pub async fn execute(&self) -> Result<OverlapSweep, AppError> {
         let mut tx = self.store.read().await?;
-        let projects = tx.project_ids().await?;
+        let projects = tx.live_project_ids().await?;
         drop(tx);
         let mut report = OverlapSweep::default();
         for project in projects {
@@ -74,6 +74,7 @@ impl TickOverlaps {
                     report.projects += 1;
                     report.reordered += reordered;
                 }
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

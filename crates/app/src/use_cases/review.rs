@@ -646,7 +646,7 @@ impl ReviewClaims {
                 claim: names.claim(claim)?,
             });
         }
-        work.commit_quietly().await?;
+        work.commit_reading_quietly().await?;
         Ok(listed)
     }
 }
@@ -717,7 +717,7 @@ impl ReadPrStatus {
         outside_forge_refused(&scene.settings)?;
         scene.save(&mut work, &*self.ids, now).await?;
         let view = Self::view(&mut work, &scene, &query.repo, &query.base).await?;
-        work.commit(&*self.notifier).await?;
+        work.commit_reading(&*self.notifier).await?;
         Ok(view)
     }
 

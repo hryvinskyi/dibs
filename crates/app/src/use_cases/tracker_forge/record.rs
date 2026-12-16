@@ -105,7 +105,7 @@ impl Forge {
             repo: pull.repo.clone(),
             number: pull.number,
         };
-        match self.reads.pull_files(run.token, &at).await {
+        match self.reads.pull_files(&run.token, &at).await {
             Ok(read) => {
                 run.spent(read.allowance);
                 Ok(Some(

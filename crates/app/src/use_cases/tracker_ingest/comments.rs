@@ -98,7 +98,7 @@ impl PassStep for CommentsStep<'_> {
             .ingest
             .reads
             .comments(
-                run.token,
+                &run.token,
                 &self.repo,
                 last.read_from(cursor::OVERLAP),
                 last.etag.as_ref(),

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use yw_app::public_url::PublicUrl;
 use yw_domain::handle::Handle;
 use yw_domain::member::{DisplayName, ExternalLogin, Role};
 use yw_domain::project::ProjectSlug;
@@ -18,7 +19,7 @@ use yw_domain::project::ProjectSlug;
     long_about = "The yw server, and the operator's commands on its database.\n\nEvery command \
                   but restore reads the database and the snapshot settings from YW_DATABASE, \
                   YW_SNAPSHOT_DIR, YW_SNAPSHOT_EVERY and YW_SNAPSHOT_KEEP, as the server \
-                  does."
+                  does; admin project import reads the key file YW_TOKEN_KEY_FILE names too."
 )]
 pub struct Cli {
     /// What to do; serving when nothing is named.
@@ -31,7 +32,8 @@ pub struct Cli {
 pub enum Command {
     /// Serve the API and the pages until SIGTERM or Ctrl-C (the default).
     Serve,
-    /// Create projects, add members, rotate tokens and take snapshots.
+    /// Create projects, add members, rotate tokens, move projects between servers and take
+    /// snapshots.
     #[command(subcommand)]
     Admin(AdminCommand),
     /// Restore a snapshot into a new database file. Run it with no server on that file.
@@ -54,6 +56,9 @@ pub enum AdminCommand {
     /// Delete a conversation at once.
     #[command(subcommand)]
     Thread(ThreadCommand),
+    /// Move a project to another server.
+    #[command(subcommand)]
+    Project(ProjectCommand),
     /// Write one snapshot into YW_SNAPSHOT_DIR now and delete those past YW_SNAPSHOT_KEEP.
     Snapshot,
 }
@@ -112,6 +117,55 @@ pub struct ThreadDeleteArgs {
     /// The conversation's id.
     #[arg(value_parser = clap::value_parser!(u64).range(1..))]
     pub thread: u64,
+}
+
+/// `yw-server admin project`.
+#[derive(Debug, Subcommand)]
+pub enum ProjectCommand {
+    /// Write a project to a file another server imports it from. From then on it can only be read
+    /// here.
+    Export(ProjectExportArgs),
+    /// Read a project from the file another server exported it to, and serve it here.
+    Import(ProjectImportArgs),
+    /// Serve a project here again that was exported: its members can change it again.
+    Reopen(ProjectReopenArgs),
+}
+
+/// `yw-server admin project export`.
+#[derive(Debug, Args)]
+pub struct ProjectExportArgs {
+    /// The project's slug.
+    #[arg(value_parser = ProjectSlug::parse)]
+    pub project: ProjectSlug,
+    /// The file to write; it must not exist.
+    #[arg(long, value_name = "FILE")]
+    pub to: PathBuf,
+    /// The address of the server it moves to, such as https://yw.example.com; members who change
+    /// something here are told it.
+    #[arg(long, value_name = "URL", value_parser = PublicUrl::parse)]
+    pub moved_to: Option<PublicUrl>,
+}
+
+/// `yw-server admin project import`.
+#[derive(Debug, Args)]
+pub struct ProjectImportArgs {
+    /// The file the other server wrote.
+    pub file: PathBuf,
+    /// The slug it gets here, in place of its own.
+    #[arg(long = "as", value_name = "SLUG", value_parser = ProjectSlug::parse)]
+    pub named: Option<ProjectSlug>,
+    /// The key file the other server encrypted its members' GitHub tokens under, the one its
+    /// YW_TOKEN_KEY_FILE names. Without it those tokens are not kept.
+    #[arg(long, value_name = "FILE")]
+    pub source_key: Option<PathBuf>,
+}
+
+/// `yw-server admin project reopen`.
+#[derive(Debug, Args)]
+pub struct ProjectReopenArgs {
+    /// The project's slug.
+    #[arg(value_parser = ProjectSlug::parse)]
+    pub project: ProjectSlug,
 }
 
 /// `yw-server admin member add`.

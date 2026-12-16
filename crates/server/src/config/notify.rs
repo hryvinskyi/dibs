@@ -4,7 +4,7 @@
 //! A token or a password is kept as a [`Secret`], so the configuration's `Debug` prints `***` for
 //! it, and no refusal quotes one: each names the variable and the rule it breaks.
 
-use yw_app::ports::PublicUrl;
+use yw_app::public_url::PublicUrl;
 use yw_notify::{SLACK_API, Secret, SmtpLogin, SmtpSecurity, SmtpSettings, TELEGRAM_API};
 
 use super::ConfigError;

@@ -42,12 +42,14 @@ use yw_domain::slot::SlotBoard;
 use yw_domain::wide::WideAsk;
 use yw_domain::worktree::{PoolKey, WorktreePool};
 
+mod arrival;
 mod forge;
 mod index;
 mod ingest;
 mod outbox;
 mod tracker_tokens;
 
+use arrival::Arriving;
 use forge::ForgeState;
 use index::IndexState;
 use ingest::IngestState;
@@ -65,9 +67,9 @@ use crate::ports::{
 use crate::records::{
     AskedGrantRecord, ChannelRecord, ChannelState, ClaimThread, CompletionRecord, DueSend,
     EscalationRecord, GivenEvidence, GrantRecord, InProject, ItemFilter, ItemRecord, MemberRecord,
-    MessageRecord, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents, QueueFilter,
-    QueuePosition, QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord, SendState,
-    SessionRecord, SourceKey, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
+    MessageRecord, Moved, NotificationRecord, NotificationState, ProjectRecord, PrunedEvents,
+    QueueFilter, QueuePosition, QueuedItem, RaisedMessage, ReadMark, SendGroup, SendRecord,
+    SendState, SessionRecord, SourceKey, ThreadActivity, ThreadRecord, ThreadSummary, TokenRecord,
     UiSessionRecord, WideAskRecord, WrittenBy,
 };
 use crate::token::{TokenHash, TokenPrefix};
@@ -294,6 +296,27 @@ impl MemoryStore {
     pub async fn escalation_writes_of(&self, project: ProjectId) -> u64 {
         counted(&self.escalation_writes, project).await
     }
+
+    /// A transaction working on `work`: one that writes holds `guard`, and one that imports a
+    /// project sees the store the project comes from.
+    fn transaction(
+        &self,
+        guard: Option<MutexGuardArc<State>>,
+        work: State,
+        arriving: Option<Arriving>,
+    ) -> MemoryTx {
+        MemoryTx {
+            guard,
+            work,
+            arriving,
+            fail_commit: self.fail_next_commit.clone(),
+            listings: self.listings.clone(),
+            footprint_reads: self.footprint_reads.clone(),
+            footprint_listings: self.footprint_listings.clone(),
+            escalation_listings: self.escalation_listings.clone(),
+            escalation_writes: self.escalation_writes.clone(),
+        }
+    }
 }
 
 #[async_trait]
@@ -301,30 +324,12 @@ impl Store for MemoryStore {
     async fn begin(&self) -> StoreResult<Box<dyn Tx>> {
         let guard = self.state.lock_arc().await;
         let work = guard.clone();
-        Ok(Box::new(MemoryTx {
-            guard: Some(guard),
-            work,
-            fail_commit: self.fail_next_commit.clone(),
-            listings: self.listings.clone(),
-            footprint_reads: self.footprint_reads.clone(),
-            footprint_listings: self.footprint_listings.clone(),
-            escalation_listings: self.escalation_listings.clone(),
-            escalation_writes: self.escalation_writes.clone(),
-        }))
+        Ok(Box::new(self.transaction(Some(guard), work, None)))
     }
 
     async fn read(&self) -> StoreResult<Box<dyn Tx>> {
         let work = self.state.lock().await.clone();
-        Ok(Box::new(MemoryTx {
-            guard: None,
-            work,
-            fail_commit: self.fail_next_commit.clone(),
-            listings: self.listings.clone(),
-            footprint_reads: self.footprint_reads.clone(),
-            footprint_listings: self.footprint_listings.clone(),
-            escalation_listings: self.escalation_listings.clone(),
-            escalation_writes: self.escalation_writes.clone(),
-        }))
+        Ok(Box::new(self.transaction(None, work, None)))
     }
 }
 
@@ -333,6 +338,7 @@ impl Store for MemoryStore {
 struct MemoryTx {
     guard: Option<MutexGuardArc<State>>,
     work: State,
+    arriving: Option<Arriving>,
     fail_commit: Arc<AtomicBool>,
     listings: Listings,
     footprint_reads: FootprintReads,
@@ -352,6 +358,13 @@ fn dangling(what: &str) -> StoreError {
 }
 
 impl State {
+    /// Whether the project moved to another server.
+    fn has_moved(&self, project: ProjectId) -> bool {
+        self.projects
+            .get(&project)
+            .is_some_and(|p| p.moved.is_some())
+    }
+
     /// The first record that refers to a record of its project that does not exist, if any. Every
     /// reference is to a record of the same project; references are checked as a whole when a
     /// transaction commits, so a transaction may write its records in any order.
@@ -667,8 +680,25 @@ impl ProjectRows for MemoryTx {
             .cloned())
     }
 
-    async fn project_ids(&mut self) -> StoreResult<Vec<ProjectId>> {
-        Ok(self.work.projects.keys().copied().collect())
+    async fn live_project_ids(&mut self) -> StoreResult<Vec<ProjectId>> {
+        Ok(self
+            .work
+            .projects
+            .values()
+            .filter(|p| p.moved.is_none())
+            .map(|p| p.id)
+            .collect())
+    }
+
+    async fn set_project_moved(
+        &mut self,
+        project: ProjectId,
+        moved: Option<&Moved>,
+    ) -> StoreResult<()> {
+        if let Some(record) = self.work.projects.get_mut(&project) {
+            record.moved = moved.cloned();
+        }
+        Ok(())
     }
 }
 
@@ -1598,7 +1628,9 @@ impl ClaimRows for MemoryTx {
             .work
             .claims
             .iter()
-            .filter(|(_, claim)| !claim.pending.is_empty())
+            .filter(|((project, _), claim)| {
+                !claim.pending.is_empty() && !self.work.has_moved(*project)
+            })
             .map(|((project, _), _)| *project)
             .collect();
         Ok(projects.into_iter().collect())
@@ -2575,7 +2607,13 @@ impl SlotRows for MemoryTx {
     }
 
     async fn busy_slot_projects(&mut self) -> StoreResult<Vec<ProjectId>> {
-        Ok(self.work.slots.keys().copied().collect())
+        Ok(self
+            .work
+            .slots
+            .keys()
+            .copied()
+            .filter(|project| !self.work.has_moved(*project))
+            .collect())
     }
 }
 
@@ -2619,7 +2657,13 @@ impl WorktreeRows for MemoryTx {
     }
 
     async fn busy_worktree_pools(&mut self) -> StoreResult<Vec<(ProjectId, PoolKey)>> {
-        Ok(self.work.worktrees.keys().cloned().collect())
+        Ok(self
+            .work
+            .worktrees
+            .keys()
+            .filter(|(project, _)| !self.work.has_moved(*project))
+            .cloned()
+            .collect())
     }
 }
 
@@ -2777,7 +2821,9 @@ impl NotifyRows for MemoryTx {
             .work
             .channels
             .iter()
-            .filter(|(_, c)| matches!(c.state, ChannelState::Confirmed { .. }))
+            .filter(|((p, _, _), c)| {
+                matches!(c.state, ChannelState::Confirmed { .. }) && !self.work.has_moved(*p)
+            })
             .map(|((p, _, _), _)| *p)
             .collect();
         Ok(projects.into_iter().collect())
@@ -2903,9 +2949,10 @@ impl NotifyRows for MemoryTx {
             .work
             .channels
             .iter()
-            .find(|((_, _, kind), c)| {
+            .find(|((p, _, kind), c)| {
                 *kind == ChannelKind::Telegram
                     && matches!(&c.state, ChannelState::Pending { code: theirs, .. } if theirs == code)
+                    && !self.work.has_moved(*p)
             })
             .map(|((p, _, _), c)| InProject {
                 project: *p,
@@ -2917,9 +2964,10 @@ impl NotifyRows for MemoryTx {
         &mut self,
         now: OffsetDateTime,
     ) -> StoreResult<bool> {
-        Ok(self.work.channels.iter().any(|((_, _, kind), c)| {
+        Ok(self.work.channels.iter().any(|((p, _, kind), c)| {
             *kind == ChannelKind::Telegram
                 && matches!(c.state, ChannelState::Pending { expires_at, .. } if expires_at > now)
+                && !self.work.has_moved(*p)
         }))
     }
 
@@ -3068,7 +3116,10 @@ impl NotifyRows for MemoryTx {
         limit: usize,
     ) -> StoreResult<Vec<SendGroup>> {
         let mut earliest: BTreeMap<SendGroup, OffsetDateTime> = BTreeMap::new();
-        for (project, member, send) in self.due_sends(now) {
+        for (project, member, send) in self
+            .due_sends(now)
+            .filter(|(project, _, _)| !self.work.has_moved(*project))
+        {
             let group = SendGroup {
                 project,
                 member,

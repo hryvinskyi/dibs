@@ -247,24 +247,90 @@ impl Work {
 
     /// Commits a transaction that changes nothing the event log records (members, tokens, sessions,
     /// read marks, heartbeats), so there is nobody to wake.
-    pub(crate) async fn commit_quietly(mut self) -> Result<(), AppError> {
-        self.file_tracker_writes().await?;
-        self.tx.commit().await?;
-        Ok(())
+    ///
+    /// # Errors
+    /// [`AppError::ProjectMoved`], with nothing stored, when the project moved to another server;
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn commit_quietly(self) -> Result<(), AppError> {
+        self.store_change().await
     }
 
     /// Commits, then wakes the project's followers when events were appended.
-    pub(crate) async fn commit(mut self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
-        self.file_tracker_writes().await?;
-        self.tx.commit().await?;
-        if let Some(last) = self.last_event {
-            notifier.notify(self.project, last);
+    ///
+    /// # Errors
+    /// [`AppError::ProjectMoved`], with nothing stored and nobody woken, when the project moved to
+    /// another server; [`AppError::Store`] when the store fails.
+    pub(crate) async fn commit(self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
+        let (project, last_event) = (self.project, self.last_event);
+        self.store_change().await?;
+        if let Some(last) = last_event {
+            notifier.notify(project, last);
         }
+        Ok(())
+    }
+
+    /// Commits what was found changed on the way to an answer (a hold whose time is over, a
+    /// message now read) as [`Work::commit`] does. A project that moved to another server keeps
+    /// what it has, and the question is answered all the same.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn commit_reading(self, notifier: &dyn EventNotifier) -> Result<(), AppError> {
+        unless_moved(self.commit(notifier).await)
+    }
+
+    /// Commits what was found changed on the way to an answer as [`Work::commit_reading`] does,
+    /// waking nobody.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn commit_reading_quietly(self) -> Result<(), AppError> {
+        unless_moved(self.commit_quietly().await)
+    }
+
+    /// Commits a change that a project which moved to another server takes all the same. Two kinds
+    /// of change may use it, and everything else goes through the commits that refuse:
+    ///
+    /// - a change of what belongs to this server and never moves: browser sessions, so members go
+    ///   on signing in to the pages and out of them, and what became of a notice that was sent;
+    /// - a member taking back what they gave this server: the token or the address they stored.
+    ///
+    /// The change records no event, so nobody is woken and nothing is written to the tracker.
+    ///
+    /// # Errors
+    /// [`AppError::Store`] when the store fails.
+    pub(crate) async fn commit_despite_move(self) -> Result<(), AppError> {
+        self.tx.commit().await?;
         Ok(())
     }
 }
 
+/// What a commit came to for a question: that the project moved is no failure of it.
+fn unless_moved(committed: Result<(), AppError>) -> Result<(), AppError> {
+    match committed {
+        Err(error) if error.is_project_moved() => Ok(()),
+        other => other,
+    }
+}
+
 impl Work {
+    /// Commits the change with the writes to the outside tracker it asks for, unless the project
+    /// moved to another server. The mark is read in the transaction itself, so a change is decided
+    /// before the move or refused.
+    async fn store_change(mut self) -> Result<(), AppError> {
+        if let Some(moved) = self
+            .tx
+            .project(self.project)
+            .await?
+            .and_then(|project| project.moved)
+        {
+            return Err(AppError::ProjectMoved { to: moved.to });
+        }
+        self.file_tracker_writes().await?;
+        self.tx.commit().await?;
+        Ok(())
+    }
+
     /// Files the writes to the outside tracker the recorded events ask for, in the transaction, so
     /// that they commit with the change or not at all.
     async fn file_tracker_writes(&mut self) -> Result<(), AppError> {
@@ -333,3 +399,6 @@ impl Met {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

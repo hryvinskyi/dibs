@@ -17,7 +17,8 @@ use lettre::transport::smtp::client::{AsyncSmtpConnection, TlsParameters};
 use lettre::transport::smtp::commands::{Data, Mail, Rcpt};
 use lettre::transport::smtp::extension::ClientId;
 
-use yw_app::ports::{ChannelSender, FailureReason, Outgoing, PublicUrl, SendFailure};
+use yw_app::ports::{ChannelSender, FailureReason, Outgoing, SendFailure};
+use yw_app::public_url::PublicUrl;
 use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText};
 
 use crate::http::{CONNECT_TIMEOUT, TOTAL_TIMEOUT};

@@ -1243,8 +1243,9 @@ pub enum TrackerTokenCommand {
     /// with --from-gh taken from `gh auth token`. Never give it as an argument. GitHub is asked
     /// whose it is first; it needs the repo and project scopes.
     Set(TrackerTokenSetArgs),
-    /// Delete your GitHub token from yw; nothing is done on GitHub in your name until you store
-    /// one again.
+    /// Delete your GitHub token for this project from this yw server, which finishes the call or
+    /// the reading it has already begun and then does nothing on GitHub in your name for the project
+    /// unless you store one again.
     Clear,
     /// Show whose your stored token is, its scopes, and whether yw can use it.
     Status(TrackerTokenStatusArgs),

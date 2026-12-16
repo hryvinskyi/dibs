@@ -51,7 +51,7 @@ use crate::retention::{RETAIN_EVERY, run_retention};
 use crate::snapshot::{Snapshots, run_schedule};
 use crate::stream::{EventStreams, Shutdown, StreamOptions};
 use crate::sweep::{SWEEP_EVERY, run_sweeper};
-use crate::token_key::{TokenKeyError, load, tracker_tokens};
+use crate::token_key::{NamedBy, TokenKeyError, load, tracker_tokens};
 use crate::tracker_reading::{FORGE_EVERY, INGEST_EVERY, run_tracker_reading};
 use crate::tracker_worker::{WRITE_EVERY, run_tracker_worker};
 
@@ -175,7 +175,7 @@ pub async fn serve(
     let key = config
         .token_key
         .as_deref()
-        .map(load)
+        .map(|file| load(file, NamedBy::Variable))
         .transpose()
         .map_err(ServeError::TokenKey)?;
     let github = Arc::new(

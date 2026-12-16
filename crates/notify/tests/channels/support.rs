@@ -3,7 +3,8 @@
 use std::future::Future;
 use std::time::Duration;
 
-use yw_app::ports::{Outgoing, PublicUrl};
+use yw_app::ports::Outgoing;
+use yw_app::public_url::PublicUrl;
 use yw_domain::notify::{NoticeText, NoticeTextLine};
 
 /// The public address the notices link below.

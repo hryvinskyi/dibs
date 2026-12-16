@@ -57,12 +57,12 @@ impl ResolveUiSession {
         };
         let Some(member) = member.filter(|_| session.expires_at >= now) else {
             work.delete_ui_session(project, &hash).await?;
-            work.commit_quietly().await?;
+            work.commit_despite_move().await?;
             return Err(AppError::Unauthorized);
         };
         work.extend_ui_session(project, &hash, now + UI_SESSION_LIFETIME)
             .await?;
-        work.commit_quietly().await?;
+        work.commit_despite_move().await?;
         Ok(Actor {
             project,
             member: member.id,
@@ -135,6 +135,20 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(error, AppError::Unauthorized));
+        assert_eq!(stored_end(&env, &opened).await, None);
+    }
+
+    #[tokio::test]
+    async fn a_session_that_expired_is_refused_as_ended_where_the_project_moved_too() {
+        let env = Env::new().await;
+        let (opened, _) = sign_in(&env).await;
+        env.advance(UI_SESSION_LIFETIME + Duration::seconds(1));
+        env.move_away(None).await;
+        let error = ResolveUiSession::new(&env.deps)
+            .execute(opened.secret.expose())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, AppError::Unauthorized), "{error:?}");
         assert_eq!(stored_end(&env, &opened).await, None);
     }
 

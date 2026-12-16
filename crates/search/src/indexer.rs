@@ -59,7 +59,7 @@ struct Plan {
     drop_vector: bool,
 }
 
-/// Keeps the index of every project up to date.
+/// Keeps the index of every project served here up to date.
 pub struct Indexer {
     store: Arc<dyn Store>,
     meaning: Meaning,
@@ -76,15 +76,15 @@ impl Indexer {
         self.meaning.model()
     }
 
-    /// Indexes what changed in every project since the last pass. A project that fails is
-    /// reported and the others are indexed.
+    /// Indexes what changed in every project served here since the last pass. A project that fails
+    /// is reported and the others are indexed.
     ///
     /// # Errors
     /// [`SearchError::Store`] when the projects cannot be listed.
     pub async fn execute(&self) -> Result<IndexReport, SearchError> {
         let projects = {
             let mut tx = self.store.read().await?;
-            tx.project_ids().await?
+            tx.live_project_ids().await?
         };
         let model = self.meaning.model();
         let mut report = IndexReport {

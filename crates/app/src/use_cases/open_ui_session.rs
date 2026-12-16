@@ -69,7 +69,7 @@ impl OpenUiSession {
             expires_at,
         };
         work.insert_ui_session(actor.project, &record).await?;
-        work.commit_quietly().await?;
+        work.commit_despite_move().await?;
         Ok(OpenedUiSession {
             secret,
             actor,

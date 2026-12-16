@@ -49,7 +49,7 @@ impl<'a> FootprintsStep<'a> {
         let result = forge
             .reads
             .default_branch(
-                run.token,
+                &run.token,
                 repo,
                 kept.as_ref().and_then(|kept| kept.etag.as_ref()),
             )
@@ -92,7 +92,7 @@ impl<'a> FootprintsStep<'a> {
         let result = forge
             .reads
             .compare(
-                run.token,
+                &run.token,
                 repo,
                 &compared.base,
                 &compared.branch,

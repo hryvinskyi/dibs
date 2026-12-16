@@ -193,6 +193,18 @@ impl Server {
         }
     }
 
+    /// Kills the server and answers every log entry nobody took before, one on a line.
+    pub fn killed_with_its_log(mut self) -> String {
+        self.child.kill().unwrap();
+        self.child.wait().unwrap();
+        let left: Vec<Value> = self.logs.iter().collect();
+        self.early
+            .iter()
+            .chain(&left)
+            .map(|entry| format!("{entry}\n"))
+            .collect()
+    }
+
     /// Sends `SIGTERM`.
     #[cfg(unix)]
     pub fn terminate(&self) {

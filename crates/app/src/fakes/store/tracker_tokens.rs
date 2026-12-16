@@ -26,6 +26,20 @@ impl TrackerTokenState {
         self.tokens.keys().copied()
     }
 
+    /// Stores every token `from` holds for `left` as one of `into`, sealed as it is.
+    pub(super) fn copy_from(&mut self, from: &Self, left: ProjectId, into: ProjectId) {
+        for token in from.of(left) {
+            self.tokens.insert((into, token.member), token.clone());
+        }
+    }
+
+    fn of(&self, project: ProjectId) -> impl Iterator<Item = &StoredTrackerToken> + '_ {
+        self.tokens
+            .iter()
+            .filter(move |((p, _), _)| *p == project)
+            .map(|(_, token)| token)
+    }
+
     fn holder(&self, project: ProjectId, login: &ExternalLogin) -> Option<MemberId> {
         self.tokens
             .iter()
@@ -68,14 +82,7 @@ impl TrackerTokenRows for MemoryTx {
     }
 
     async fn tracker_tokens(&mut self, project: ProjectId) -> StoreResult<Vec<StoredTrackerToken>> {
-        Ok(self
-            .work
-            .tracker_tokens
-            .tokens
-            .iter()
-            .filter(|((p, _), _)| *p == project)
-            .map(|(_, token)| token.clone())
-            .collect())
+        Ok(self.work.tracker_tokens.of(project).cloned().collect())
     }
 
     async fn tracker_token_holder(

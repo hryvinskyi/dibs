@@ -17,6 +17,7 @@ pub mod named;
 mod outbox;
 pub mod paging;
 pub mod ports;
+pub mod public_url;
 pub mod publishing;
 pub mod records;
 mod source_key;

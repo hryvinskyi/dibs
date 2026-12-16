@@ -640,7 +640,8 @@ mod tracker {
 
     /// The stand-in for GitHub's boards and reads while a member replaces their token: the first
     /// time it is asked, `member` stores another token, and then the token it was asked with is
-    /// refused, as when a call under the old token was still on its way.
+    /// refused, as when a call under the old token was still on its way. Under the new one it is
+    /// not there to answer.
     struct ReplacedWhileAsked {
         replace: SetTrackerToken,
         member: Actor,
@@ -656,7 +657,10 @@ mod tracker {
             }
         }
 
-        async fn refuse<T>(&self) -> Result<T, TrackerError> {
+        async fn refuse<T>(&self, token: &TrackerToken) -> Result<T, TrackerError> {
+            if token.expose() == "alice-second-token" {
+                return Err(TrackerError::TimedOut);
+            }
             if !self.replaced.swap(true, Ordering::SeqCst) {
                 self.replace
                     .execute(
@@ -672,12 +676,16 @@ mod tracker {
 
     #[async_trait]
     impl BoardCatalog for ReplacedWhileAsked {
-        async fn board(&self, _: &TrackerToken, _: &Board) -> Result<BoardShape, TrackerError> {
-            self.refuse().await
+        async fn board(&self, token: &TrackerToken, _: &Board) -> Result<BoardShape, TrackerError> {
+            self.refuse(token).await
         }
 
-        async fn can_read(&self, _: &TrackerToken, _: &TrackerRepo) -> Result<bool, TrackerError> {
-            self.refuse().await
+        async fn can_read(
+            &self,
+            token: &TrackerToken,
+            _: &TrackerRepo,
+        ) -> Result<bool, TrackerError> {
+            self.refuse(token).await
         }
     }
 
@@ -685,78 +693,78 @@ mod tracker {
     impl TrackerIngest for ReplacedWhileAsked {
         async fn issues(
             &self,
-            _: &TrackerToken,
+            token: &TrackerToken,
             _: &TrackerRepo,
             _: &IssueListing,
             _: Option<&Etag>,
         ) -> ConditionalRead<Vec<TrackedIssue>> {
-            self.refuse().await
+            self.refuse(token).await
         }
 
         async fn comments(
             &self,
-            _: &TrackerToken,
+            token: &TrackerToken,
             _: &TrackerRepo,
             _: OffsetDateTime,
             _: Option<&Etag>,
         ) -> ConditionalRead<Vec<TrackedComment>> {
-            self.refuse().await
+            self.refuse(token).await
         }
 
         async fn board_rows(
             &self,
-            _: &TrackerToken,
+            token: &TrackerToken,
             _: &Board,
         ) -> Result<Read<Vec<BoardRow>>, TrackerError> {
-            self.refuse().await
+            self.refuse(token).await
         }
 
         async fn status_actor(
             &self,
-            _: &TrackerToken,
+            token: &TrackerToken,
             _: &Board,
             _: &IssueAt,
         ) -> Result<Read<Option<ExternalLogin>>, TrackerError> {
-            self.refuse().await
+            self.refuse(token).await
         }
 
         async fn deployments(
             &self,
-            _: &TrackerToken,
+            token: &TrackerToken,
             _: &TrackerRepo,
             _: OffsetDateTime,
             _: Option<&Etag>,
         ) -> ConditionalRead<Vec<Deployment>> {
-            self.refuse().await
+            self.refuse(token).await
         }
 
         async fn deployment_statuses(
             &self,
-            _: &TrackerToken,
+            token: &TrackerToken,
             _: &TrackerRepo,
             _: u64,
             _: Option<&Etag>,
         ) -> ConditionalRead<Vec<DeploymentStatus>> {
-            self.refuse().await
+            self.refuse(token).await
         }
 
         async fn merge_commit(
             &self,
-            _: &TrackerToken,
+            token: &TrackerToken,
             _: &IssueAt,
             _: Option<&Etag>,
         ) -> ConditionalRead<Option<CommitSha>> {
-            self.refuse().await
+            self.refuse(token).await
         }
 
         async fn contains(
             &self,
-            _: &TrackerToken,
+            token: &TrackerToken,
             _: &TrackerRepo,
             _: &CommitSha,
             _: &CommitSha,
         ) -> Result<Read<bool>, TrackerError> {
-            self.refuse().await
+            self.refuse(token).await
         }
     }
 
@@ -797,10 +805,7 @@ mod tracker {
                 );
             } else {
                 let report = app.tracker_ingest.execute().await.unwrap();
-                assert_eq!(
-                    report.stopped, 1,
-                    "the pass stops for the token it read with"
-                );
+                assert_eq!(report.stopped, 0, "the pass goes on under the new token");
             }
             assert!(asked.replaced.load(Ordering::SeqCst), "asked: {checking}");
             let usable = world

@@ -170,12 +170,16 @@ impl TakeChannelLinks {
             return Ok(Answer::Refused);
         };
         let project = found.project;
-        self.confirm(Work::adopt(tx, project), found.record, update)
+        match self
+            .confirm(Work::adopt(tx, project), found.record, update)
             .await
-            .map_err(|error| LinkFailed {
+        {
+            Err(error) if error.is_project_moved() => Ok(Answer::Refused),
+            confirmed => confirmed.map_err(|error| LinkFailed {
                 project: Some(project),
                 code: error.code(),
-            })
+            }),
+        }
     }
 
     /// Confirms `channel` at the update's chat when its code is still valid, of a member still in

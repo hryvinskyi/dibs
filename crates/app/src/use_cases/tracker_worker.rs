@@ -1,5 +1,5 @@
 //! The worker that makes yw's writes to the outside tracker: one pass over a project, as the
-//! service runs it on a schedule for every project that names a tracker.
+//! service runs it on a schedule for every project served here that names a tracker.
 //!
 //! A pass holds its project for itself, so no two run at once; a hold left by a pass that
 //! stopped runs out and the next pass takes it. It first puts back what a stopped run left half
@@ -12,7 +12,10 @@
 //! it. One whose author has no token yw can use waits for one, spending no attempt, and one nobody
 //! knew had landed or not is still found out once it runs again. A token the
 //! tracker paused, one short of query points and one that made its writes for the hour are left
-//! for a later pass, and two writes under one token are spaced apart.
+//! for a later pass, and two actions under one token are spaced apart. Before each action the pass
+//! looks whether its token is still the one its member stores; once it was deleted or replaced,
+//! the rest of the actions under it are left for the next pass. An action that waits for a token
+//! its author has by now, stored while the action's call was being refused, goes back in the queue.
 //!
 //! An action is marked running in a short transaction, its call made outside any transaction,
 //! and its outcome recorded in a second one, each guarded by the version the action was read at.
@@ -58,7 +61,7 @@ const HELD_LONGEST: Duration = Duration::minutes(1);
 /// Why a write is missed whose answer never came.
 const NO_ANSWER: &str = "the tracker did not answer in time";
 
-/// What one pass over every project did.
+/// What one pass over every project served here did.
 #[derive(Debug, Default)]
 pub struct WorkerReport {
     /// How many projects that name a tracker were passed over.
@@ -141,8 +144,8 @@ impl TrackerWorker {
         }
     }
 
-    /// Passes over every project that names a tracker once. A server that cannot write to the
-    /// tracker passes over none.
+    /// Passes over every project served here that names a tracker once. A server that cannot write
+    /// to the tracker passes over none.
     ///
     /// # Errors
     /// [`AppError::Store`] when the projects cannot be listed; a project the pass fails in is in
@@ -153,7 +156,7 @@ impl TrackerWorker {
             return Ok(report);
         };
         let mut tx = self.store.read().await?;
-        let projects = tx.project_ids().await?;
+        let projects = tx.live_project_ids().await?;
         drop(tx);
         for project in projects {
             match self.pass(project, &*tracker).await {
@@ -162,6 +165,7 @@ impl TrackerWorker {
                     report.ran += ran;
                 }
                 Ok(None) => {}
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }
@@ -191,12 +195,51 @@ impl TrackerWorker {
         }
         put_back(&mut work, project, now).await?;
         work.commit_quietly().await?;
-        let ran = self.run(project, tracker, &settings).await;
+        let ran = self.run_due(project, tracker, &settings).await;
         let mut work = Work::begin_unattended(&*self.store, project).await?;
         work.end_tracker_pass(project, TrackerPass::Worker, self.clock.now(), None, &[])
             .await?;
         work.commit_quietly().await?;
         ran.map(Some)
+    }
+
+    /// Puts back the actions whose wait for a token is over, then takes the project's actions that
+    /// may run, and runs them.
+    async fn run_due(
+        &self,
+        project: ProjectId,
+        tracker: &dyn Tracker,
+        settings: &TrackerSettings,
+    ) -> Result<usize, AppError> {
+        self.requeue_with_a_token(project).await?;
+        self.run(project, tracker, settings).await
+    }
+
+    /// Puts back in the queue the actions that wait for a token their author stores by now.
+    async fn requeue_with_a_token(&self, project: ProjectId) -> Result<(), AppError> {
+        let unfinished = {
+            let mut read = self.store.read().await?;
+            read.unfinished_tracker_actions(project).await?
+        };
+        let authors: BTreeSet<MemberId> = unfinished
+            .iter()
+            .filter(|action| action.state == ActionState::WaitingForToken)
+            .filter_map(|action| action.author)
+            .collect();
+        for author in authors {
+            let stored = self
+                .credentials
+                .usable_token(project, author)
+                .await
+                .map_err(from_credentials)?;
+            if stored.is_none() {
+                continue;
+            }
+            let mut work = Work::begin_unattended(&*self.store, project).await?;
+            outbox::requeue_waiting(&mut *work, project, author, self.clock.now()).await?;
+            work.commit_quietly().await?;
+        }
+        Ok(())
     }
 
     /// Takes the project's actions that may run, and runs them.
@@ -363,7 +406,8 @@ impl TrackerWorker {
 
     /// Runs one action under its runner's token, `state`: marks it running, makes its call and
     /// records the outcome. Answers whether it ran to an outcome; an action changed since the
-    /// pass read it is left alone.
+    /// pass read it is left alone, and so is every one left once the token is no longer the one its
+    /// member stores.
     async fn run_one(
         &self,
         project: ProjectId,
@@ -372,7 +416,7 @@ impl TrackerWorker {
         taken: &Taken,
         state: &mut TokenState,
     ) -> Result<bool, AppError> {
-        let Some(token) = state.token.as_ref().map(|usable| usable.token.clone()) else {
+        let Some(UsableToken { token, stamp }) = state.token.clone() else {
             return Ok(false);
         };
         if let Some(last) = state.last_write {
@@ -380,6 +424,15 @@ impl TrackerWorker {
             if waited < WRITE_SPACING {
                 self.pacer.wait(WRITE_SPACING - waited).await;
             }
+        }
+        if !self
+            .credentials
+            .is_still_usable(project, taken.runner, &stamp)
+            .await
+            .map_err(from_credentials)?
+        {
+            state.resting = true;
+            return Ok(false);
         }
         let Some(started) = self.start(project, &taken.action).await? else {
             return Ok(false);

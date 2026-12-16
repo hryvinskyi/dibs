@@ -1,10 +1,10 @@
 use std::path::Path;
 
-use yw_app::ports::Store;
+use yw_app::ports::{ProjectArchives, Store};
 use yw_domain::project::ProjectSlug;
 use yw_server::hold::{DatabaseHold, HoldError};
 use yw_server::restore::{RestoreError, restore};
-use yw_store_sqlite::SqliteStore;
+use yw_store_sqlite::{SqliteArchives, SqliteStore};
 
 use crate::support::{Place, Server, body_of, init, request, run};
 
@@ -99,6 +99,7 @@ async fn a_snapshot_of_an_older_schema_is_brought_up_to_date_by_the_restore() {
         id: yw_domain::ids::ProjectId(1),
         slug: ProjectSlug::parse("widgets").unwrap(),
         created_at: time::OffsetDateTime::UNIX_EPOCH,
+        moved: None,
     };
     tx.insert_project(&record).await.unwrap();
     tx.commit().await.unwrap();
@@ -258,6 +259,43 @@ async fn a_restore_refuses_a_missing_snapshot_and_a_file_that_is_no_database() {
         })
         .count();
     assert_eq!(leftovers, 0);
+}
+
+/// Exports the project of this place's database to a file and answers its path.
+async fn export(place: &Place) -> std::path::PathBuf {
+    let store = SqliteStore::open(&place.database()).await.unwrap();
+    let mut tx = store.read().await.unwrap();
+    let slug = ProjectSlug::parse("widgets").unwrap();
+    let project = tx.project_by_slug(&slug).await.unwrap().unwrap();
+    drop(tx);
+    let file = place.path("widgets.yw");
+    let archives = SqliteArchives::new(&place.database());
+    let mut export = archives.create(&file).await.unwrap();
+    export.write(project.id).await.unwrap();
+    export.finish().await.unwrap();
+    store.close().await;
+    file
+}
+
+#[tokio::test]
+async fn a_restore_refuses_an_exported_project_and_names_the_command_that_takes_it() {
+    let place = Place::new();
+    init(&place.database());
+    let file = export(&place).await;
+    let target = place.path("restored.db");
+    let ran = run(
+        &place.database(),
+        &[
+            "restore",
+            file.to_str().unwrap(),
+            "--to",
+            target.to_str().unwrap(),
+        ],
+        &[],
+    );
+    assert_eq!(ran.code, Some(1), "{ran:?}");
+    assert!(ran.stderr.contains("admin project import"), "{ran:?}");
+    assert!(!target.exists());
 }
 
 #[test]

@@ -1,0 +1,136 @@
+//! What a project's move does with each table of the schema.
+
+use yw_app::ports::PULLS_CURSOR;
+
+/// What a move does with the rows of a table.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Handling {
+    /// The project's rows move, under its new id; the columns named change too.
+    Carried(&'static [(&'static str, Change)]),
+    /// Nothing of it moves.
+    LeftBehind,
+}
+
+/// What becomes of a column of a row that moves.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Change {
+    /// An id of the table named, unique in the whole database: it is counted on from the highest
+    /// id that table ever gave out where the row arrives.
+    CountedOn(&'static str),
+    /// Such an id of the table `ids_of`, kept as text and only in the rows whose column
+    /// `told_by` holds `value`. What the other rows keep there is no id, whatever it looks like,
+    /// and stays as it is; so does a text in these rows that no id is written as.
+    CountedOnAsText {
+        ids_of: &'static str,
+        told_by: &'static str,
+        value: &'static str,
+    },
+    /// An id nothing refers to: the table the row arrives in gives one of its own.
+    GivenAnew,
+    /// It is empty where the row arrives.
+    Emptied,
+}
+
+use Change::{CountedOn, CountedOnAsText, Emptied, GivenAnew};
+use Handling::{Carried, LeftBehind};
+
+/// Rows that move with nothing changed but the id of their project.
+const AS_IT_IS: Handling = Carried(&[]);
+
+/// Every table of the schema, apart from those SQLite keeps itself and the ones a full-text index
+/// is made of. A table that is not here stops a move, so that a table added to the schema is
+/// decided on before a project leaves without its rows.
+///
+/// The row of `projects` is stored by whoever moves the project, and the text, vectors and cursor
+/// of the search are made again by the indexer. Browser sessions, and the channels members are
+/// notified through with what was sent there, belong to the server that is left.
+pub(super) const TABLES: &[(&str, Handling)] = &[
+    ("_sqlx_migrations", LeftBehind),
+    ("acks", AS_IT_IS),
+    ("claim_pending", AS_IT_IS),
+    ("claim_threads", AS_IT_IS),
+    ("claims", AS_IT_IS),
+    ("dependencies", AS_IT_IS),
+    ("escalations", AS_IT_IS),
+    ("event_items", Carried(&[("event_id", CountedOn("events"))])),
+    ("events", Carried(&[("id", CountedOn("events"))])),
+    (
+        "events_pruned",
+        Carried(&[("through", CountedOn("events"))]),
+    ),
+    ("footprint_paths", AS_IT_IS),
+    ("footprints", AS_IT_IS),
+    ("grant_asks", AS_IT_IS),
+    ("grant_blocks", AS_IT_IS),
+    ("grants", AS_IT_IS),
+    ("hook_reports", AS_IT_IS),
+    ("item_evidence", AS_IT_IS),
+    ("item_holds", AS_IT_IS),
+    ("item_links", AS_IT_IS),
+    ("item_notes", AS_IT_IS),
+    ("item_text", LeftBehind),
+    ("item_text_words", LeftBehind),
+    ("item_vectors", LeftBehind),
+    ("items", AS_IT_IS),
+    ("member_calls", AS_IT_IS),
+    ("members", AS_IT_IS),
+    ("message_deliveries", AS_IT_IS),
+    ("messages", AS_IT_IS),
+    ("notification_sends", LeftBehind),
+    ("notifications", LeftBehind),
+    ("notify_channels", LeftBehind),
+    ("notify_code_clock", LeftBehind),
+    ("overlap_items", AS_IT_IS),
+    ("overlaps", AS_IT_IS),
+    ("pr_states", AS_IT_IS),
+    ("projects", LeftBehind),
+    ("raised_messages", AS_IT_IS),
+    ("reads", AS_IT_IS),
+    ("search_cursors", LeftBehind),
+    ("session_checkouts", AS_IT_IS),
+    ("sessions", AS_IT_IS),
+    ("settings", AS_IT_IS),
+    ("shared_paths", AS_IT_IS),
+    ("slot_holds", AS_IT_IS),
+    ("slot_offers", AS_IT_IS),
+    ("slot_waiters", AS_IT_IS),
+    ("store_steps", LeftBehind),
+    ("thread_recipients", AS_IT_IS),
+    ("threads", AS_IT_IS),
+    ("tokens", AS_IT_IS),
+    (
+        "tracker_actions",
+        Carried(&[("id", CountedOn("tracker_actions"))]),
+    ),
+    ("tracker_commit_checks", AS_IT_IS),
+    // Where the reading of the merges is in the project's events. Every other source keeps a place
+    // the tracker gave or a time.
+    (
+        "tracker_cursors",
+        Carried(&[(
+            "cursor",
+            CountedOnAsText {
+                ids_of: "events",
+                told_by: "source",
+                value: PULLS_CURSOR,
+            },
+        )]),
+    ),
+    ("tracker_deployments", AS_IT_IS),
+    ("tracker_forge_commits", AS_IT_IS),
+    ("tracker_forge_comparisons", AS_IT_IS),
+    ("tracker_forge_pulls", AS_IT_IS),
+    ("tracker_forge_repos", AS_IT_IS),
+    ("tracker_forge_statuses", AS_IT_IS),
+    // A hold on a pass is held by the server that is left.
+    ("tracker_passes", Carried(&[("leased_until", Emptied)])),
+    ("tracker_pulls", AS_IT_IS),
+    ("tracker_reached", AS_IT_IS),
+    ("tracker_rows", AS_IT_IS),
+    ("tracker_token_state", AS_IT_IS),
+    ("tracker_tokens", AS_IT_IS),
+    ("tracker_writes", Carried(&[("id", GivenAnew)])),
+    ("ui_sessions", LeftBehind),
+    ("wide_asks", AS_IT_IS),
+    ("worktree_holds", AS_IT_IS),
+];

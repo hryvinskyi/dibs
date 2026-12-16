@@ -38,7 +38,7 @@ impl CloseUiSession {
         };
         let mut work = Work::adopt(tx, found.project);
         work.delete_ui_session(found.project, &hash).await?;
-        work.commit_quietly().await
+        work.commit_despite_move().await
     }
 }
 

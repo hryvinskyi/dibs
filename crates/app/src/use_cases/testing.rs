@@ -1,6 +1,9 @@
 //! A project for the use cases' tests: an admin, a member and an importer with their tokens and
 //! sessions, under settings the test chooses.
 
+pub(crate) mod credentials;
+pub(crate) mod log;
+
 use time::{Duration, OffsetDateTime};
 
 use yw_domain::event::{Event, EventKind};
@@ -16,7 +19,11 @@ use yw_domain::wide::WideReason;
 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
+use crate::error::AppError;
 use crate::fakes::Fakes;
+use crate::ports::Store;
+use crate::public_url::PublicUrl;
+use crate::records::Moved;
 use crate::use_cases::{
     ApplySettings, Authenticate, ClaimItem, ClaimItemInput, CreateItem, CreateItemInput,
     CreateMember, CreateMemberInput, InitProject, InitProjectInput, NewMember, RegisterSession,
@@ -41,6 +48,16 @@ pub(crate) const SETTINGS: &str = r#"{
         {"paths": ["**/*.lock"], "kind": "regenerate", "note": "regenerate it"},
         {"paths": ["config/**"], "kind": "warn-shared"}
     ]
+}"#;
+
+/// A project of one tracked repository, `acme/widgets`, read by alice.
+pub(crate) const TRACKED: &str = r#"{
+    "repos": [{"id": "widgets", "remote": "https://github.com/acme/widgets"}],
+    "tracker": {"kind": "github",
+                "board": {"owner": "acme", "number": 3, "owner_type": "organization"},
+                "repos": ["acme/widgets"], "default_repo": "acme/widgets",
+                "reader": "alice",
+                "publish": {"when": "claimed_or_severity", "min_severity": "S3"}}
 }"#;
 
 pub(crate) fn new_member(handle: &str) -> NewMember {
@@ -176,6 +193,28 @@ impl Env {
             .collect()
     }
 
+    /// Marks the project as moved to another server, at this address when one is given.
+    pub(crate) async fn move_away(&self, to: Option<&str>) {
+        move_away(&*self.deps.store, self.project, to).await;
+    }
+
+    /// The project's mark that it moved to another server, if it has one.
+    pub(crate) async fn moved(&self) -> Option<Moved> {
+        let mut tx = self.deps.store.read().await.unwrap();
+        tx.project(self.project).await.unwrap().unwrap().moved
+    }
+
+    /// bob creates an item of this title: what any change of the board by a member comes to.
+    pub(crate) async fn bob_writes(&self, title: &str) -> Result<(), AppError> {
+        CreateItem::new(&self.deps)
+            .execute(
+                &self.bob.actor,
+                CreateItemInput::new(None, Title::parse(title).unwrap()),
+            )
+            .await
+            .map(drop)
+    }
+
     /// Moves the clock.
     pub(crate) fn advance(&self, by: Duration) {
         self.fakes.clock.advance(by);
@@ -240,6 +279,17 @@ impl Env {
             .unwrap();
         tx.commit().await.unwrap();
     }
+}
+
+/// Marks `project` as moved to another server, at this address when one is given.
+pub(crate) async fn move_away(store: &dyn Store, project: ProjectId, to: Option<&str>) {
+    let moved = Moved {
+        at: START,
+        to: to.map(|address| PublicUrl::parse(address).unwrap()),
+    };
+    let mut tx = store.begin().await.unwrap();
+    tx.set_project_moved(project, Some(&moved)).await.unwrap();
+    tx.commit().await.unwrap();
 }
 
 /// Registers a session and answers its id.

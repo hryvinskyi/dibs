@@ -22,8 +22,9 @@
 //! stands behind — the repository stopped wanting one, its context changed, the author left — is
 //! taken back with one success, and a success is only forgotten. A pass writes at most
 //! [`MOST_STATUSES_A_PASS`] statuses over every repository, and none once the reader's token
-//! made [`MOST_WRITES_AN_HOUR`] writes in the last hour, whatever made them; every status written
-//! counts in that token's write ledger.
+//! made [`MOST_WRITES_AN_HOUR`] writes in the last hour, whatever made them, nor once the reader
+//! deleted or replaced the token the pass runs under; every status written counts in that token's
+//! write ledger.
 //!
 //! It measures each branch of a live claim against its base — the base of the open pull request
 //! from the repository's own branch of that name, else the repository's default branch — asked
@@ -59,7 +60,7 @@ use self::reviews::ReviewsStep;
 use self::statuses::StatusesStep;
 use crate::dependencies::Dependencies;
 use crate::error::{AppError, TrackerRefused};
-use crate::ports::{Clock, EventNotifier, IdGen, Store, TrackerForge};
+use crate::ports::{Clock, EventNotifier, IdGen, Store, TrackerCredentials, TrackerForge};
 use crate::use_cases::radar::RecordFootprint;
 use crate::use_cases::reader_pass::{PassStep, PassesReport, ReaderPasses, ReadingPass};
 use crate::use_cases::report_pr_state::ReportPrState;
@@ -90,6 +91,7 @@ pub(crate) struct Forge {
     notifier: Arc<dyn EventNotifier>,
     hot_rules: Arc<HotRuleRegistry>,
     reads: Arc<dyn TrackerForge>,
+    credentials: Arc<dyn TrackerCredentials>,
     merges: ReportPr,
     states: ReportPrState,
     footprints: RecordFootprint,
@@ -128,8 +130,13 @@ pub struct TrackerForgePass {
 impl TrackerForgePass {
     /// Builds the use case.
     pub fn new(deps: &Dependencies) -> Self {
+        Self::under(deps, deps.credentials())
+    }
+
+    /// The use case, reading and writing under the members' tokens as `credentials` know them.
+    fn under(deps: &Dependencies, credentials: Arc<dyn TrackerCredentials>) -> Self {
         Self {
-            passes: ReaderPasses::new(deps),
+            passes: ReaderPasses::new(deps, credentials.clone()),
             forge: deps.tracker_forge.clone().map(|reads| Forge {
                 store: deps.store.clone(),
                 clock: deps.clock.clone(),
@@ -137,6 +144,7 @@ impl TrackerForgePass {
                 notifier: deps.notifier.clone(),
                 hot_rules: deps.hot_rules.clone(),
                 reads,
+                credentials,
                 merges: ReportPr::new(deps),
                 states: ReportPrState::new(deps),
                 footprints: RecordFootprint::new(deps),
@@ -145,8 +153,8 @@ impl TrackerForgePass {
         }
     }
 
-    /// Reads every project that names a tracker once. A server that cannot read the tracker
-    /// reads none.
+    /// Reads every project served here that names a tracker once. A server that cannot read the
+    /// tracker reads none.
     ///
     /// # Errors
     /// [`AppError::Store`] when the projects cannot be listed; a project the pass fails in is in
@@ -158,3 +166,6 @@ impl TrackerForgePass {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

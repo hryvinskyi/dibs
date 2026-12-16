@@ -45,10 +45,10 @@ pub struct ClaimSweep {
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
-/// Releases, in every project, each working claim that went the project's `release_after` without
-/// a sign of its own work: the item is open again, `released_stale` is recorded, what the claim
-/// held or waited for is let go as any ending lets it go, and its holder is told in the claim's
-/// conversation.
+/// Releases, in every project served here, each working claim that went the project's
+/// `release_after` without a sign of its own work: the item is open again, `released_stale` is
+/// recorded, what the claim held or waited for is let go as any ending lets it go, and its holder
+/// is told in the claim's conversation.
 ///
 /// Then it gives back, from each live claim (worked on and seen within `stale_after`, or in
 /// review), the areas idle for the project's `idle_area_after`: held, their clock older than
@@ -89,14 +89,14 @@ impl TickClaims {
         }
     }
 
-    /// Sweeps every project once.
+    /// Sweeps every project served here once.
     ///
     /// # Errors
     /// [`AppError::Store`] when the projects cannot be listed; a project that fails, its stored
     /// settings not parsing included, is in the report instead.
     pub async fn execute(&self) -> Result<ClaimSweep, AppError> {
         let mut tx = self.store.read().await?;
-        let projects = tx.project_ids().await?;
+        let projects = tx.live_project_ids().await?;
         drop(tx);
         let mut report = ClaimSweep::default();
         for project in projects {
@@ -106,6 +106,7 @@ impl TickClaims {
                     report.released += swept.released;
                     report.returned += swept.returned;
                 }
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

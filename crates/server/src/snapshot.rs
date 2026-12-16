@@ -23,6 +23,7 @@ use time::{Date, Month, OffsetDateTime, PrimitiveDateTime, Time};
 
 use yw_app::ports::Clock;
 use yw_domain::program;
+use yw_store_sqlite::files::sync_parent;
 use yw_store_sqlite::{MaintenanceError, SqliteStore};
 
 use crate::config::SnapshotConfig;
@@ -426,23 +427,6 @@ fn finish(temporary: &Path, path: &Path) -> io::Result<u64> {
     std::fs::rename(temporary, path)?;
     sync_parent(path)?;
     Ok(bytes)
-}
-
-/// Flushes the directory entry of `path`, so a rename survives a power loss. Only some systems can
-/// open a directory for that; elsewhere the rename is left to the file system.
-#[cfg(unix)]
-pub(crate) fn sync_parent(path: &Path) -> io::Result<()> {
-    match path.parent() {
-        Some(parent) if !parent.as_os_str().is_empty() => File::open(parent)?.sync_all(),
-        _ => Ok(()),
-    }
-}
-
-/// Flushes the directory entry of `path`, so a rename survives a power loss. Only some systems can
-/// open a directory for that; elsewhere the rename is left to the file system.
-#[cfg(not(unix))]
-pub(crate) fn sync_parent(_path: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 /// Removes a file left by a copy that did not complete, if there is one.

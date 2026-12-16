@@ -30,6 +30,7 @@ mod sqlite_file {
             id: ProjectId(id),
             slug: ProjectSlug::parse(slug).unwrap(),
             created_at: OffsetDateTime::UNIX_EPOCH,
+            moved: None,
         }
     }
 
@@ -87,7 +88,7 @@ mod sqlite_file {
         .await;
         assert_eq!(
             applied,
-            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1"
+            "1:1,2:1,3:1,4:1,5:1,6:1,7:1,8:1,9:1,10:1,11:1,12:1,13:1,14:1,15:1,16:1,17:1,18:1,19:1,20:1,21:1,22:1,23:1,24:1,25:1,26:1,27:1,28:1"
         );
         assert_eq!(scalar(&path, "PRAGMA journal_mode").await, "wal");
     }
@@ -185,13 +186,15 @@ mod sqlite_file {
                  MIN(s.next_attempt_at) AS due_at FROM notification_sends s \
                  JOIN notifications n ON n.project_id = s.project_id AND n.id = s.notification_id \
                  WHERE s.state = 'pending' AND s.next_attempt_at <= 10 AND n.state = 'pending' \
+                 AND s.project_id NOT IN (SELECT id FROM projects WHERE moved_at IS NOT NULL) \
                  GROUP BY s.project_id, n.member_id, s.kind \
                  ORDER BY due_at, s.project_id, n.member_id, s.kind LIMIT 10",
                 "notification_sends_due (next_attempt_at<?)",
             ),
             (
                 "EXPLAIN QUERY PLAN SELECT EXISTS (SELECT 1 FROM notify_channels \
-                 WHERE state = 'pending' AND kind = 'telegram' AND expires_at > 10)",
+                 WHERE state = 'pending' AND kind = 'telegram' AND expires_at > 10 \
+                 AND project_id NOT IN (SELECT id FROM projects WHERE moved_at IS NOT NULL))",
                 "notify_links_pending (expires_at>?)",
             ),
         ] {

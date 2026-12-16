@@ -383,6 +383,7 @@ fn status_of(error: &AppError) -> StatusCode {
         | AppError::Grant(GrantRefused::GranteeHasNoClaim)
         | AppError::AskGrant(AskRefused::NoLiveClaim)
         | AppError::Dependency(DependencyRefused::Cycle)
+        | AppError::ProjectMoved { .. }
         | AppError::Ack(AckRefused::NotRequired)
         | AppError::Slot(Refusal {
             reason:
@@ -570,6 +571,7 @@ fn details_of(error: &AppError) -> Map<String, Value> {
             details.put("issue", IssueView::opened(issue));
         }
         AppError::Tracker(refused) => tracker_details(refused, &mut details),
+        AppError::ProjectMoved { to: Some(to) } => details.put("moved_to", to.as_str()),
         AppError::SimilarItems { similar } => {
             let similar: Vec<SimilarItemView> =
                 similar.iter().cloned().map(SimilarItemView::of).collect();

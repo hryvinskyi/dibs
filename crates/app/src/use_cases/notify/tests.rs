@@ -21,9 +21,8 @@ use yw_domain::notify::{ChannelAddress, ChannelKind, NoticeText, NotifySubject, 
 use crate::actor::Actor;
 use crate::dependencies::Dependencies;
 use crate::fakes::{RecordingSender, ScriptedInbox};
-use crate::ports::{
-    ChannelRegistry, ChannelSender, FailureReason, Outgoing, PublicUrl, SendFailure,
-};
+use crate::ports::{ChannelRegistry, ChannelSender, FailureReason, Outgoing, SendFailure};
+use crate::public_url::PublicUrl;
 use crate::records::{
     ChannelRecord, ChannelState, NotificationRecord, NotificationState, SendRecord,
 };

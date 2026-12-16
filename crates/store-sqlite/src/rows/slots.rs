@@ -213,10 +213,13 @@ impl SlotRows for SqliteTx {
     }
 
     async fn busy_slot_projects(&mut self) -> StoreResult<Vec<ProjectId>> {
-        let statement = sqlx::query(
-            "SELECT project_id FROM slot_holds UNION SELECT project_id FROM slot_waiters \
-             UNION SELECT project_id FROM slot_offers ORDER BY project_id",
-        );
+        let statement = sqlx::query(concat!(
+            "SELECT project_id FROM (SELECT project_id FROM slot_holds \
+             UNION SELECT project_id FROM slot_waiters UNION SELECT project_id FROM slot_offers) \
+             WHERE project_id NOT IN ",
+            moved_projects!(),
+            " ORDER BY project_id"
+        ));
         self.all(statement)
             .await?
             .iter()

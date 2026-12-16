@@ -32,11 +32,11 @@ pub struct NotifySweep {
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
-/// Decides, in every project where a member has a confirmed channel, who is told about what, and
-/// records it for the sender: a notification for each raised message and each escalation the
-/// domain's rules say is due to a member, and one send of it to each of their confirmed channels
-/// of a kind the server sends on; and it withdraws each pending notification those rules say is
-/// no longer to be sent, its waiting sends with it.
+/// Decides, in every project served here where a member has a confirmed channel, who is told about
+/// what, and records it for the sender: a notification for each raised message and each escalation
+/// the domain's rules say is due to a member, and one send of it to each of their confirmed
+/// channels of a kind the server sends on; and it withdraws each pending notification those rules
+/// say is no longer to be sent, its waiting sends with it.
 ///
 /// Each project is read in a transaction that only reads, then written in a short one of its own,
 /// so the reading of many messages never holds the store's write lock. The write trusts what was
@@ -72,7 +72,7 @@ impl TickNotifications {
         }
     }
 
-    /// Sweeps every project with a confirmed channel once.
+    /// Sweeps every project served here with a confirmed channel once.
     ///
     /// # Errors
     /// [`AppError::Store`] when the projects cannot be listed; a project that fails is in the
@@ -89,6 +89,7 @@ impl TickNotifications {
                     report.created += created;
                     report.withdrawn += withdrawn;
                 }
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

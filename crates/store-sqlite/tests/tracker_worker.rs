@@ -7,11 +7,12 @@
 mod tracker_worker {
     use std::sync::Arc;
 
+    use async_trait::async_trait;
     use tempfile::TempDir;
     use time::{Duration, OffsetDateTime};
 
     use yw_app::fakes::{Fakes, Scripted, ScriptedVerifier, TrackerCall};
-    use yw_app::ports::{Clock, Store, TokenTools, TrackerError, TrackerTokens};
+    use yw_app::ports::{Clock, Pacer, Store, TokenTools, TrackerError, TrackerTokens};
     use yw_app::tracker_token::TrackerToken;
     use yw_app::use_cases::{
         AddNoteInput, CreateItemInput, CreateMemberInput, InitProjectInput, NewMember, UseCases,
@@ -31,6 +32,7 @@ mod tracker_worker {
 
     const ALICE_TOKEN: &str = "ghp_madeUpAliceToken0000000000000000006";
     const BOB_TOKEN: &str = "ghp_madeUpBobToken000000000000000000002";
+    const BOB_NEW_TOKEN: &str = "ghp_madeUpBobToken000000000000000000003";
 
     /// A project of one tracked repository, `acme/widgets`, whose board maps every column, with
     /// alice its reader and issues opened only when a member asks.
@@ -61,6 +63,7 @@ mod tracker_worker {
     struct World {
         fakes: Fakes,
         store: Arc<SqliteStore>,
+        deps: Dependencies,
         app: UseCases,
         alice: Actor,
         bob: Actor,
@@ -75,8 +78,10 @@ mod tracker_worker {
             let verifier = Arc::new(ScriptedVerifier::default());
             verifier.accepts(ALICE_TOKEN, "alice-gh", Some(&["repo", "project"]));
             verifier.accepts(BOB_TOKEN, "bob-gh", Some(&["repo", "project"]));
+            verifier.accepts(BOB_NEW_TOKEN, "bob-gh", Some(&["repo", "project"]));
             fakes.tracker.signs_in(ALICE_TOKEN, "alice-gh");
             fakes.tracker.signs_in(BOB_TOKEN, "bob-gh");
+            fakes.tracker.signs_in(BOB_NEW_TOKEN, "bob-gh");
             let deps = Dependencies {
                 store: store.clone(),
                 tracker_tokens: TrackerTokens::On(TokenTools {
@@ -127,6 +132,7 @@ mod tracker_worker {
             Self {
                 fakes,
                 store,
+                deps,
                 app,
                 alice,
                 bob,
@@ -264,6 +270,102 @@ mod tracker_worker {
             [Duration::milliseconds(1500)],
             "only alice's second write waits, and only for her own"
         );
+    }
+
+    /// What bob does with his token while a pass waits before his second write.
+    #[derive(Debug, Clone, Copy)]
+    enum Meanwhile {
+        Deletes,
+        Replaces,
+    }
+
+    /// A pacer during whose wait bob does that.
+    struct WhileWaiting {
+        app: UseCases,
+        bob: Actor,
+        does: Meanwhile,
+    }
+
+    #[async_trait]
+    impl Pacer for WhileWaiting {
+        async fn wait(&self, _: Duration) {
+            match self.does {
+                Meanwhile::Deletes => {
+                    let deleted = self.app.clear_tracker_token.execute(&self.bob).await;
+                    assert!(deleted.unwrap());
+                }
+                Meanwhile::Replaces => {
+                    let new = TrackerToken::parse(BOB_NEW_TOKEN).unwrap();
+                    let set = self.app.set_tracker_token.execute(&self.bob, new).await;
+                    set.unwrap();
+                }
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_running_pass_writes_no_more_under_a_token_its_member_deleted_or_replaced() {
+        for (does, then_posted, then_state) in [
+            (
+                Meanwhile::Deletes,
+                &[BOB_TOKEN][..],
+                ActionState::WaitingForToken,
+            ),
+            (
+                Meanwhile::Replaces,
+                &[BOB_TOKEN, BOB_NEW_TOKEN][..],
+                ActionState::Done,
+            ),
+        ] {
+            let world = World::new().await;
+            let item = world.published().await;
+            world.note(&world.bob, item, "First.").await;
+            world.note(&world.bob, item, "Second.").await;
+            let pacer = Arc::new(WhileWaiting {
+                app: UseCases::new(&world.deps),
+                bob: world.bob.clone(),
+                does,
+            });
+            let app = UseCases::new(&Dependencies {
+                pacer,
+                ..world.deps.clone()
+            });
+
+            let report = app.tracker_worker.execute().await.unwrap();
+
+            assert!(report.failed.is_empty(), "{does:?}: {:?}", report.failed);
+            assert_eq!(world.comments(), [BOB_TOKEN], "{does:?}");
+            world.pass().await;
+            assert_eq!(world.comments(), then_posted, "{does:?}");
+            let second = &world.comment_actions(item).await[1];
+            assert_eq!((second.state, second.attempts), (then_state, 0), "{does:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_write_left_waiting_though_its_member_has_a_usable_token_is_made_by_the_next_pass() {
+        let world = World::new().await;
+        let item = world.published().await;
+        let mut tx = world.store.begin().await.unwrap();
+        let stored = tx.tracker_token(world.project(), world.bob.member).await;
+        let stored = stored.unwrap().unwrap();
+        tx.delete_tracker_token(world.project(), world.bob.member)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        world.note(&world.bob, item, "Seen on staging.").await;
+        world.pass().await;
+        let waiting = &world.comment_actions(item).await[0];
+        assert_eq!(waiting.state, ActionState::WaitingForToken);
+
+        let mut tx = world.store.begin().await.unwrap();
+        tx.put_tracker_token(world.project(), &stored)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        world.pass().await;
+
+        assert_eq!(world.comments(), [BOB_TOKEN]);
     }
 
     #[tokio::test]

@@ -48,7 +48,7 @@ impl Slots {
         let mut scene = Scene::load(&mut work, &self.hot_rules, now).await?;
         scene.save(&mut work, &*self.ids, now).await?;
         let lines = scene_lines(&mut work, &scene).await?;
-        work.commit(&*self.notifier).await?;
+        work.commit_reading(&*self.notifier).await?;
         Ok(lines)
     }
 
@@ -65,7 +65,7 @@ impl Slots {
         }
         scene.save(&mut work, &*self.ids, now).await?;
         let line = line_of(&mut work, &scene, slot).await?;
-        work.commit(&*self.notifier).await?;
+        work.commit_reading(&*self.notifier).await?;
         Ok(line)
     }
 }
@@ -81,10 +81,10 @@ pub struct SweepReport {
     pub failed: Vec<(ProjectId, AppError)>,
 }
 
-/// Applies what time changed to the slots of every project that has a hold, a waiter or an offer,
-/// each project in a transaction of its own: holds expire or stall, offers lapse, silent waiters
-/// lose their place, and freed groups are offered on — so the first waiter is offered a slot even
-/// when nobody touches it. The service runs it on a schedule; it acts for nobody.
+/// Applies what time changed to the slots of every project served here that has a hold, a waiter or
+/// an offer, each project in a transaction of its own: holds expire or stall, offers lapse, silent
+/// waiters lose their place, and freed groups are offered on — so the first waiter is offered a
+/// slot even when nobody touches it. The service runs it on a schedule; it acts for nobody.
 pub struct TickSlots {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -121,6 +121,7 @@ impl TickSlots {
         for project in projects {
             match self.sweep(project).await {
                 Ok(events) => report.events += events,
+                Err(error) if error.is_project_moved() => {}
                 Err(error) => report.failed.push((project, error)),
             }
         }

@@ -20,6 +20,8 @@ serde_json = "1.0.154"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "migrate", "macros"] }
 thiserror = "2.0.21"
 time = "0.3.55"
+tokio = { version = "1.54.0", features = ["rt"] }
+tracing = "0.1.44"
 
 [dev-dependencies]
 yw-app = { path = "../app", features = ["fakes"] }
