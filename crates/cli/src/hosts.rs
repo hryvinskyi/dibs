@@ -6,12 +6,17 @@ use yw_agent_host::neutral::Neutral;
 use yw_agent_host::{HostId, HostRegistry, SessionKey};
 use yw_client::host_process::HostProcesses;
 use yw_host_claude_code::ClaudeCode;
+use yw_host_codex::Codex;
 
 use crate::guard::remote::short_name;
 
 /// The registry of every linked host.
 pub fn registry() -> HostRegistry {
-    HostRegistry::new(vec![Box::new(Neutral), Box::new(ClaudeCode)])
+    HostRegistry::new(vec![
+        Box::new(Neutral),
+        Box::new(ClaudeCode),
+        Box::new(Codex),
+    ])
 }
 
 /// The agent host session a process runs in, as the host names it in the process's environment:
@@ -157,6 +162,16 @@ mod tests {
     use yw_domain::session::AgentLabel;
 
     use super::*;
+
+    #[test]
+    fn codex_shell_and_tool_server_share_the_session_from_the_hook() {
+        let registry = registry();
+        let env = |name: &str| (name == "CODEX_SESSION_ID").then(|| "session-21".to_owned());
+        let shell = session_named(None, &registry, env).unwrap();
+        assert_eq!(shell.agent(), "codex");
+        assert_eq!(shell.key.as_str(), "session-21");
+        assert_eq!(session_named(Some("codex"), &registry, env), Some(shell));
+    }
 
     #[test]
     fn every_linked_host_has_an_id_its_sessions_can_report() {
