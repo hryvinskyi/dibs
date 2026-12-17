@@ -28,6 +28,9 @@ const PASSED: [&str; 17] = [
     "YW_STATE_DIR",
 ];
 
+/// The variable that names the run to every command of it, the hooks of its agents included.
+pub const RUN_VAR: &str = "YW_RUN";
+
 /// What leaves git no way to sign in to a remote: no stored credential, no key, no question to a
 /// person. Git's own commands on the tree work as ever.
 const NO_REMOTE: [(&str, &str); 5] = [
@@ -60,7 +63,7 @@ impl<'a> Environment<'a> {
             .filter_map(|name| Some((name.to_owned(), (self.own)(name)?)));
         let set = NO_REMOTE
             .into_iter()
-            .chain([("YW_RUN", run.as_str())])
+            .chain([(RUN_VAR, run.as_str())])
             .map(|(name, value)| (name.to_owned(), OsString::from(value)));
         passed.chain(set).collect()
     }

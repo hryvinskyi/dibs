@@ -5216,6 +5216,7 @@ dependencies = [
  "serde",
  "serde_json",
  "yw-agent-host",
+ "yw-run",
 ]
 
 [[package]]

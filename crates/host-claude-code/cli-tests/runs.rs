@@ -1,27 +1,31 @@
-//! `yw run` against a real server, with scripts in place of Claude Code and `gh` that can end the
-//! run's process in each state, as a crash or a closed laptop would.
+//! `yw run` against a real server, with a script in place of Claude Code.
 
 use std::fs;
 use std::io::{BufRead, BufReader};
-use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use yw_test_server::two_repositories;
 
-use crate::support::{API_REMOTE, Setup, git, text};
+#[path = "../../cli/tests/runs/lab.rs"]
+mod lab;
 
-/// Claude Code as far as a run uses it: the implementer writes the fix, the reviewer approves.
-/// A file `crash-implement` or `crash-review` beside it ends the run's process instead, once; a file
-/// `hang-implement` has the implementer write the fix and then work on until it is ended.
+use lab::{Lab, Program, git, text};
+
+/// Claude Code as far as a run uses it: its session start runs yw's hook, the implementer writes
+/// the fix, the reviewer approves. A file `crash-implement` or `crash-review` beside it ends the
+/// run's process instead, once; a file `hang-implement` has the implementer write the fix and then
+/// work on until it is ended.
 const CLAUDE: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 cat > /dev/null
 case " $* " in *" --json-schema "*) what=review ;; *) what=implement ;; esac
 n=$(( $(cat "$here/$what-count" 2>/dev/null || echo 0) + 1 ))
 echo $n > "$here/$what-count"
+echo $what >> "$here/$(basename "$0")-calls"
 if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 1; fi
+printf '{"session_id":"s-%s","transcript_path":"/home/alice/s.jsonl","cwd":"%s","permission_mode":"default","hook_event_name":"SessionStart","source":"startup"}' $what "$PWD" | "@YW@" hook claude-code session-start > /dev/null 2>&1
 if [ $what = implement ]; then
   echo 'fn refund() { skip_zero() }' > refund.rs
   if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
@@ -31,155 +35,34 @@ else
 fi
 "#;
 
-/// `gh` as far as a run uses it, keeping a pull request for each head. A file `crash-create` beside
-/// it ends the run's process right after it opened one, once; `state` holds what `pr view` says.
-const GH: &str = r#"#!/bin/sh
-here=$(cd "$(dirname "$0")" && pwd)
-what="$1 $2"
-head=
-for argument in "$@"; do
-  [ "$previous" = --head ] && head=$argument
-  previous=$argument
-done
-mkdir -p "$here/prs"
-file="$here/prs/$(echo "$head" | tr / _)"
-case "$what" in
-"pr list")
-  if [ -f "$file" ]; then echo "[{\"url\":\"https://github.com/acme/api/pull/$(cat "$file")\"}]"; else echo '[]'; fi ;;
-"pr create")
-  n=$(( $(ls "$here/prs" | wc -l) + 7 ))
-  echo $n > "$file"
-  echo create >> "$here/creates"
-  if [ -f "$here/crash-create" ]; then rm "$here/crash-create"; kill -9 $PPID; exit 1; fi
-  echo "https://github.com/acme/api/pull/$n" ;;
-"pr view") echo "{\"state\":\"$(cat "$here/state" 2>/dev/null || echo OPEN)\"}" ;;
-*) exit 2 ;;
-esac
-"#;
+const PROGRAM: Program<'static> = Program {
+    name: "claude-code",
+    command: "claude",
+    script: CLAUDE,
+};
 
-fn json(output: &Output) -> Value {
-    serde_json::from_slice(&output.stdout)
-        .unwrap_or_else(|_| panic!("not JSON: {}", text(&output.stdout)))
+fn lab(checked: bool) -> Lab {
+    Lab::new(&[PROGRAM], checked)
 }
 
-fn write(dir: &Path, path: &str, content: &str) {
-    let file = dir.join(path);
-    fs::create_dir_all(file.parent().unwrap()).unwrap();
-    fs::write(file, content).unwrap();
+/// The tree of run `key`.
+fn tree(lab: &Lab, key: &str) -> std::path::PathBuf {
+    lab.root.path().join("api-runs").join(key)
 }
 
-struct Lab {
-    setup: Setup,
-    api: PathBuf,
-    bin: PathBuf,
-}
-
-impl Lab {
-    /// A checkout of `acme/api` whose pushes go to a local remote, with `refund.rs` to fix, and
-    /// `run.toml` checking for the fix unless `checked` is false.
-    fn new(checked: bool) -> Self {
-        let setup = Setup::new();
-        let api = setup.api();
-        write(&api, "refund.rs", "fn refund() { charge() }\n");
-        git(&api, &["add", "-A"]);
-        git(&api, &["commit", "-q", "-m", "refund"]);
-        let remote = setup.root.path().join("remote.git");
-        git(
-            setup.root.path(),
-            &["init", "-q", "--bare", remote.to_str().unwrap()],
-        );
-        let rewrite = format!("url.{}.pushInsteadOf", remote.display());
-        git(&api, &["config", &rewrite, API_REMOTE]);
-        let bin = setup.root.path().join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        for (name, script) in [("claude", CLAUDE), ("gh", GH)] {
-            fs::write(bin.join(name), script).unwrap();
-            Command::new("chmod")
-                .arg("+x")
-                .arg(bin.join(name))
-                .status()
-                .unwrap();
-        }
-        if checked {
-            let crash = bin.join("crash-check");
-            write(
-                &api,
-                ".git/yw/run.toml",
-                &format!(
-                    "[run]\nbase = \"main\"\n[[run.checks]]\nname = \"tests\"\ncommand = \"if [ -f {0} ]; then rm {0}; kill -9 $PPID; fi; grep -q skip_zero refund.rs\"\n",
-                    crash.display()
-                ),
-            );
-        }
-        Self { setup, api, bin }
-    }
-
-    fn yw(&self, args: &[&str]) -> Output {
-        self.process(args).output().unwrap()
-    }
-
-    /// `yw` as the test's person, with the scripts first on its path.
-    fn process(&self, args: &[&str]) -> Command {
-        let path = format!(
-            "{}:{}",
-            self.bin.display(),
-            std::env::var("PATH").unwrap_or_default()
-        );
-        let mut command = self.setup.process("alice", &self.api);
-        command.env("PATH", path).args(args);
-        command
-    }
-
-    fn item(&self, number: u32, title: &str) -> String {
-        let reference = format!("gh:acme/api#{number}");
-        let created = self.yw(&["new", &reference, "--title", title]);
-        assert!(created.status.success(), "{}", text(&created.stderr));
-        reference
-    }
-
-    fn item_json(&self, reference: &str) -> Value {
-        json(&self.yw(&["item", reference, "--json"]))
-    }
-
-    /// The run's key, from the first line `yw run` printed.
-    fn key(output: &Output) -> String {
-        Self::key_in(&text(&output.stdout))
-    }
-
-    fn key_in(line: &str) -> String {
-        line.split_whitespace()
-            .nth(1)
-            .unwrap_or_default()
-            .to_owned()
-    }
-
-    /// Whether the process whose id the agent wrote down still runs.
-    fn agent_runs(&self) -> bool {
-        let id = fs::read_to_string(self.bin.join("agent")).unwrap();
-        Command::new("kill")
-            .args(["-0", id.trim()])
-            .status()
-            .unwrap()
-            .success()
-    }
-
-    fn calls(&self, what: &str) -> u32 {
-        fs::read_to_string(self.bin.join(format!("{what}-count")))
-            .map(|count| count.trim().parse().unwrap_or(0))
-            .unwrap_or(0)
-    }
-
-    fn creates(&self) -> usize {
-        fs::read_to_string(self.bin.join("creates"))
-            .unwrap_or_default()
-            .lines()
-            .count()
-    }
+/// Whether the process whose id the agent wrote down still runs.
+fn agent_runs(lab: &Lab) -> bool {
+    let id = fs::read_to_string(lab.bin.join("agent")).unwrap();
+    Command::new("kill")
+        .args(["-0", id.trim()])
+        .status()
+        .unwrap()
+        .success()
 }
 
 #[test]
 fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
-    let lab = Lab::new(true);
+    let lab = lab(true);
     let item = lab.item(7, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     assert!(ran.status.success(), "{}", text(&ran.stderr));
@@ -187,18 +70,17 @@ fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
     let key = Lab::key(&ran);
     assert!(out.contains("waits for you on acme/api#7"), "{out}");
 
-    let id = lab.item_json(&item)["item"]["id"].to_string();
     let pushed = git(
-        &lab.setup.root.path().join("remote.git"),
+        &lab.remote(),
         &["for-each-ref", "--format=%(refname:short) %(subject)"],
     );
     assert_eq!(
         pushed.trim(),
-        format!("alice/{id}-skip-refunds-of-zero Skip refunds of zero")
+        format!("{} Skip refunds of zero", lab.branch(&item))
     );
     let claim = &lab.item_json(&item)["claim"];
     assert_eq!(claim["review"]["prs"][0], "acme/api#7", "{claim}");
-    assert!(!lab.setup.root.path().join("api-runs").join(&key).exists());
+    assert!(!tree(&lab, &key).exists());
 
     fs::write(lab.bin.join("state"), "MERGED").unwrap();
     let settled = lab.yw(&["run", "status"]);
@@ -219,7 +101,7 @@ fn a_run_takes_an_item_to_a_pull_request_and_its_merge_completes_the_item() {
 
 #[test]
 fn a_run_ended_in_any_state_goes_on_where_it_stopped_and_opens_one_pull_request() {
-    let lab = Lab::new(true);
+    let lab = lab(true);
     for (number, crash) in [
         (8, "implement"),
         (9, "check"),
@@ -257,18 +139,13 @@ fn a_run_ended_in_any_state_goes_on_where_it_stopped_and_opens_one_pull_request(
 
 #[test]
 fn a_run_whose_branch_the_member_may_not_push_claims_nothing() {
-    let lab = Lab::new(true);
+    let lab = lab(true);
     let mut settings = two_repositories();
     settings["repos"][0]["protected_refs"] =
         serde_json::json!([{"ref": "refs/heads/alice/*", "pushers": ["bob"]}]);
-    lab.setup
-        .server
-        .settings(&lab.setup.alice, settings)
-        .unwrap();
+    lab.server.settings(&lab.alice, settings).unwrap();
     // The push is judged by the address the project knows the repository by.
-    let remote = lab.setup.root.path().join("remote.git");
-    let rewrite = format!("url.{}.pushInsteadOf", remote.display());
-    git(&lab.api, &["config", "--unset", &rewrite]);
+    git(&lab.api, &["config", "--unset", &lab.push_rewrite()]);
     let item = lab.item(13, "Skip refunds of zero");
     let refused = lab.yw(&["run", &item]);
     let out = text(&refused.stdout);
@@ -279,7 +156,7 @@ fn a_run_whose_branch_the_member_may_not_push_claims_nothing() {
 
 #[test]
 fn a_repository_without_checks_runs_nothing() {
-    let lab = Lab::new(false);
+    let lab = lab(false);
     let item = lab.item(12, "Skip refunds of zero");
     let refused = lab.yw(&["run", &item]);
     assert!(!refused.status.success());
@@ -293,7 +170,7 @@ fn a_repository_without_checks_runs_nothing() {
 
 #[test]
 fn a_stopped_run_ends_its_agent_keeps_its_work_and_releases_its_claim() {
-    let lab = Lab::new(true);
+    let lab = lab(true);
     let item = lab.item(14, "Skip refunds of zero");
     fs::write(lab.bin.join("hang-implement"), "").unwrap();
     let mut running = lab
@@ -326,21 +203,20 @@ fn a_stopped_run_ends_its_agent_keeps_its_work_and_releases_its_claim() {
     );
     running.wait().unwrap();
 
-    assert!(!lab.agent_runs());
+    assert!(!agent_runs(&lab));
     assert_eq!(lab.item_json(&item)["claim"], Value::Null);
-    let id = lab.item_json(&item)["item"]["id"].to_string();
-    let branch = format!("alice/{id}-skip-refunds-of-zero");
+    let branch = lab.branch(&item);
     assert_eq!(
         git(&lab.api, &["log", "-1", "--format=%s", &branch]).trim(),
         "Work left when the run ended"
     );
     assert!(git(&lab.api, &["show", &format!("{branch}:refund.rs")]).contains("skip_zero"));
-    assert!(!lab.setup.root.path().join("api-runs").join(&key).exists());
+    assert!(!tree(&lab, &key).exists());
 }
 
 #[test]
 fn a_run_no_process_is_at_is_stopped_where_it_stands() {
-    let lab = Lab::new(true);
+    let lab = lab(true);
     let item = lab.item(15, "Skip refunds of zero");
     fs::write(lab.bin.join("crash-implement"), "").unwrap();
     let ended = lab.yw(&["run", &item]);
@@ -353,6 +229,25 @@ fn a_run_no_process_is_at_is_stopped_where_it_stands() {
         text(&stopped.stdout)
     );
     assert_eq!(lab.item_json(&item)["claim"], Value::Null);
-    assert!(!lab.setup.root.path().join("api-runs").join(&key).exists());
+    assert!(!tree(&lab, &key).exists());
     assert!(text(&lab.yw(&["run", "resume", &key]).stdout).contains("nothing to go on with"));
+}
+
+#[test]
+fn another_program_installed_reviews_what_claude_code_did() {
+    let codex = Program {
+        name: "codex",
+        command: "codex",
+        script: include_str!("../../host-codex/cli-tests/codex.sh"),
+    };
+    let lab = Lab::new(&[PROGRAM, codex], true);
+    let item = lab.item(16, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    assert!(
+        text(&ran.stdout).contains("waits for you on acme/api#"),
+        "{}",
+        text(&ran.stdout)
+    );
+    assert_eq!(lab.calls_of("claude"), "implement\n");
+    assert_eq!(lab.calls_of("codex"), "review\n");
 }

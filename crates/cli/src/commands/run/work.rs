@@ -17,12 +17,11 @@ use yw_client::paths::{own_dir, plain};
 use yw_client::private_file::Principal;
 use yw_domain::item::ItemKey;
 use yw_run::{
-    AgentProgram, Failure as RunFailure, Forge, ItemBrief, Limit, PrState, Run, RunKey, Spent,
-    State, Step,
+    Failure as RunFailure, Forge, ItemBrief, Limit, PrState, Run, RunKey, Spent, State, Step,
 };
 use yw_run_local::{
-    Agents, Checker, Environment, GhForge, Progress, Publisher, Rounds, RunSettings, Trees,
-    branch_for,
+    Agents, Checker, Environment, GhForge, Programs, Progress, Publisher, Rounds, RunSettings,
+    Trees, branch_for, choose, on_path,
 };
 
 use super::journal::{Journal, Record};
@@ -300,11 +299,17 @@ async fn drive(
         save(journal, &record);
     }
     if record.progress.run.state().is_working() {
-        let implementer = program(settings.implementer.as_deref())?;
-        let reviewer = match settings.reviewer.as_deref() {
-            Some(name) => program(Some(name))?,
-            None => implementer,
-        };
+        let path = ctx.var("PATH").map(OsString::from);
+        let Programs {
+            implementer,
+            reviewer,
+        } = choose(
+            &hosts::AGENT_PROGRAMS,
+            settings.implementer.as_deref(),
+            settings.reviewer.as_deref(),
+            &|command| on_path(path.as_deref(), command),
+        )
+        .map_err(|error| Failure::config("no_agent_program", sentence(&error.to_string())))?;
         let own = |name: &str| ctx.var(name).map(OsString::from);
         let agents = Agents::new(
             Environment::new(&own, &settings.variables),
@@ -509,21 +514,6 @@ fn settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
         Failure::config(
             "invalid_run_settings",
             format!("{} is not valid: {error}", path.display()),
-        )
-    })
-}
-
-/// The program `run.toml` names, or the first one yw can run unattended.
-fn program(name: Option<&str>) -> Result<&'static dyn AgentProgram, Failure> {
-    let names = hosts::agent_program_names();
-    let name = name.or_else(|| names.first().copied()).unwrap_or_default();
-    hosts::agent_program(name).ok_or_else(|| {
-        Failure::config(
-            "unknown_agent_program",
-            format!(
-                "run.toml names the program {name}; yw runs {} unattended.",
-                names.join(", ")
-            ),
         )
     })
 }

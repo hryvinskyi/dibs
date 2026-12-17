@@ -15,7 +15,9 @@ mod prompts;
 mod run;
 mod state;
 
-pub use agent::{AgentProgram, AgentSession, Answer, Exit, Invocation, Order, Said, Work};
+pub use agent::{
+    AgentProgram, AgentSession, Answer, Argument, Exit, Invocation, Order, Said, Work,
+};
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
 pub use forge::{Forge, ForgeError, NewPullRequest, PrState, pull_request_text};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};

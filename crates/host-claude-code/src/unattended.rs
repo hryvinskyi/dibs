@@ -13,8 +13,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use yw_run::{
-    AgentProgram, AgentSession, Answer, Exit, Invocation, Money, Order, REVIEW_SCHEMA, Said, Work,
-    read_review,
+    AgentProgram, AgentSession, Answer, Argument, Exit, Invocation, Money, Order, REVIEW_SCHEMA,
+    Said, Work, read_review,
 };
 
 use crate::ClaudeCode;
@@ -43,6 +43,10 @@ struct Printed {
 impl AgentProgram for ClaudeCode {
     fn name(&self) -> &'static str {
         "Claude Code"
+    }
+
+    fn command(&self) -> &'static str {
+        "claude"
     }
 
     fn variables(&self) -> &'static [&'static str] {
@@ -95,10 +99,14 @@ impl AgentProgram for ClaudeCode {
             ]),
         }
         Invocation {
-            program: "claude".to_owned(),
-            arguments,
+            program: self.command().to_owned(),
+            arguments: arguments.into_iter().map(Argument::Text).collect(),
             input: order.prompt.to_owned(),
         }
+    }
+
+    fn without_hooks(&self) -> &'static str {
+        "Install yw's plugin for Claude Code (claude plugin install yw), and run the item again."
     }
 
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer {
@@ -281,10 +289,12 @@ mod tests {
         invocation
             .arguments
             .iter()
-            .skip_while(|argument| *argument != option)
+            .skip_while(|argument| **argument != Argument::from(option))
             .skip(1)
-            .take_while(|argument| !argument.starts_with("--"))
-            .map(String::as_str)
+            .map_while(|argument| match argument {
+                Argument::Text(text) if !text.starts_with("--") => Some(text.as_str()),
+                _ => None,
+            })
             .collect()
     }
 
@@ -311,7 +321,11 @@ mod tests {
         assert_eq!(values(&invocation, "--resume"), ["s-1"]);
         assert_eq!(values(&invocation, "--max-budget-usd"), ["1.500000"]);
         assert_eq!(invocation.input, "Fix the refund");
-        assert!(!invocation.arguments.contains(&invocation.input));
+        assert!(
+            !invocation
+                .arguments
+                .contains(&Argument::from(invocation.input.as_str()))
+        );
     }
 
     #[test]
