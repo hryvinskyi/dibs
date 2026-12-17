@@ -38,6 +38,9 @@ pub enum TreeError {
     /// A branch cannot have this name.
     #[error(transparent)]
     Branch(#[from] BranchNameError),
+    /// The work does not go onto the base without a person: these files conflict.
+    #[error("the work conflicts with the base in {}", .0.join(", "))]
+    Conflict(Vec<String>),
     /// Every name for the branch is taken.
     #[error("the branch {0} and every numbered one after it are taken by earlier attempts")]
     NoNameLeft(BranchName),
@@ -127,15 +130,89 @@ impl Trees {
 
     /// Fetches `base` when it is a remote's branch.
     fn refresh(&self, base: &str) -> Result<(), TreeError> {
-        let Some((remote, branch)) = base.split_once('/') else {
-            return Ok(());
-        };
-        if git(&self.checkout, ["remote"])?
-            .lines()
-            .any(|known| known == remote)
-        {
-            git(&self.checkout, ["fetch", "--quiet", remote, branch])?;
+        if let (Some(remote), branch) = self.split(base)? {
+            git(&self.checkout, ["fetch", "--quiet", &remote, branch])?;
         }
+        Ok(())
+    }
+
+    /// The remote `base` is a branch of, if it is one, and the branch's name there.
+    fn split<'b>(&self, base: &'b str) -> Result<(Option<String>, &'b str), TreeError> {
+        if let Some((remote, branch)) = base.split_once('/')
+            && git(&self.checkout, ["remote"])?
+                .lines()
+                .any(|known| known == remote)
+        {
+            return Ok((Some(remote.to_owned()), branch));
+        }
+        Ok((None, base))
+    }
+
+    /// The name of the branch `base` is on the forge.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot list the remotes.
+    pub fn forge_branch<'b>(&self, base: &'b str) -> Result<&'b str, TreeError> {
+        Ok(self.split(base)?.1)
+    }
+
+    /// Puts the work of `tree` on top of `base` as it is now. Answers the commit it went onto when
+    /// that moved the work, and none when the work was on top of it already. On a conflict the tree
+    /// is left as it was before. The repository's hooks do not run, as for a commit.
+    ///
+    /// # Errors
+    /// [`TreeError::Conflict`] naming the files, or [`TreeError`] when git cannot do it.
+    pub fn rebase(&self, tree: &Path, base: &str) -> Result<Option<CommitSha>, TreeError> {
+        self.refresh(base)?;
+        let onto = git(
+            tree,
+            ["rev-parse", "--verify", &format!("{base}^{{commit}}")],
+        )?;
+        if git(tree, ["merge-base", "HEAD", &onto])? == onto {
+            return Ok(None);
+        }
+        let rebased = run(
+            tree,
+            ["-c", "core.hooksPath=/dev/null", "rebase", "--quiet", &onto],
+        )?;
+        if !rebased.status.success() {
+            let files = git(tree, ["diff", "--name-only", "--diff-filter=U"])?;
+            git(tree, ["rebase", "--abort"])?;
+            return Err(TreeError::Conflict(
+                files.lines().map(str::to_owned).collect(),
+            ));
+        }
+        Ok(Some(CommitSha::parse(&onto)?))
+    }
+
+    /// Pushes the branch of `tree` to the remote of `base`, `origin` when `base` is no remote's,
+    /// replacing what an earlier push of it left there and nothing anybody else pushed.
+    ///
+    /// Only the hooks in the repository's own git directory run, where no branch can put one: a
+    /// hook among the files of the tree may be the agent's, and it would run with the person's
+    /// access to the remote.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git does not push.
+    pub fn push(&self, tree: &Path, branch: &BranchName, base: &str) -> Result<(), TreeError> {
+        let remote = self.split(base)?.0.unwrap_or_else(|| "origin".to_owned());
+        let common = PathBuf::from(git(
+            tree,
+            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )?);
+        let hooks = format!("core.hooksPath={}", common.join("hooks").display());
+        git(
+            tree,
+            [
+                "-c",
+                &hooks,
+                "push",
+                "--quiet",
+                "--force-with-lease",
+                &remote,
+                &format!("HEAD:refs/heads/{branch}"),
+            ],
+        )?;
         Ok(())
     }
 

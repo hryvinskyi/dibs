@@ -8,4 +8,7 @@ mod checks;
 mod launch;
 #[cfg(test)]
 #[cfg(unix)]
+mod publish;
+#[cfg(test)]
+#[cfg(unix)]
 mod trees;

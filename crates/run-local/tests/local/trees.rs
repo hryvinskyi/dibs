@@ -10,7 +10,7 @@ use yw_domain::radar::BranchName;
 use yw_run::RunKey;
 use yw_run_local::Trees;
 
-fn git(dir: &Path, arguments: &[&str]) -> String {
+pub(crate) fn git(dir: &Path, arguments: &[&str]) -> String {
     let output = Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -40,17 +40,17 @@ fn refuse_commits(dir: &Path) {
     Command::new("chmod").arg("+x").arg(&hook).status().unwrap();
 }
 
-struct Bench {
-    _dir: TempDir,
-    remote: std::path::PathBuf,
-    checkout: std::path::PathBuf,
-    trees: Trees,
+pub(crate) struct Bench {
+    pub(crate) dir: TempDir,
+    pub(crate) remote: std::path::PathBuf,
+    pub(crate) checkout: std::path::PathBuf,
+    pub(crate) trees: Trees,
 }
 
 impl Bench {
     /// A checkout cloned from a remote, whose runs' trees lie beside it, and whose hooks refuse
     /// every commit.
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let dir = TempDir::new().unwrap();
         let remote = dir.path().join("remote");
         repository(&remote);
@@ -63,7 +63,7 @@ impl Bench {
         refuse_commits(&checkout);
         let trees = Trees::new(&checkout, &dir.path().join("runs"));
         Self {
-            _dir: dir,
+            dir,
             remote,
             checkout,
             trees,
@@ -76,11 +76,11 @@ fn repository_identity(dir: &Path) {
     git(dir, &["config", "user.email", "alice@example.com"]);
 }
 
-fn key(text: &str) -> RunKey {
+pub(crate) fn key(text: &str) -> RunKey {
     RunKey::parse(text).unwrap()
 }
 
-fn branch() -> BranchName {
+pub(crate) fn branch() -> BranchName {
     BranchName::parse("alice/42-refund").unwrap()
 }
 

@@ -8,6 +8,7 @@
 
 mod agent;
 mod answer;
+mod forge;
 mod limits;
 mod outcome;
 mod run;
@@ -15,6 +16,7 @@ mod state;
 
 pub use agent::{AgentProgram, AgentSession, Answer, Exit, Invocation, Order, Said, Work};
 pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
+pub use forge::{Forge, ForgeError, NewPullRequest, PrState, pull_request_text};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use run::{Run, RunKey, RunKeyError, Step, StepRefused, Workplace};
