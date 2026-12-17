@@ -2,8 +2,10 @@
 //! run's process in each state, as a crash or a closed laptop would.
 
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use yw_test_server::two_repositories;
@@ -11,7 +13,8 @@ use yw_test_server::two_repositories;
 use crate::support::{API_REMOTE, Setup, git, text};
 
 /// Claude Code as far as a run uses it: the implementer writes the fix, the reviewer approves.
-/// A file `crash-implement` or `crash-review` beside it ends the run's process instead, once.
+/// A file `crash-implement` or `crash-review` beside it ends the run's process instead, once; a file
+/// `hang-implement` has the implementer write the fix and then work on until it is ended.
 const CLAUDE: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 cat > /dev/null
@@ -21,6 +24,7 @@ echo $n > "$here/$what-count"
 if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 1; fi
 if [ $what = implement ]; then
   echo 'fn refund() { skip_zero() }' > refund.rs
+  if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-1","total_cost_usd":0.01,"result":"Skipped refunds of zero.","terminal_reason":"completed"}'
 else
   echo '{"type":"result","subtype":"success","is_error":false,"session_id":"s-2","total_cost_usd":0.005,"result":"","structured_output":{"verdict":"approve","findings":[]},"terminal_reason":"completed"}'
@@ -111,17 +115,19 @@ impl Lab {
     }
 
     fn yw(&self, args: &[&str]) -> Output {
+        self.process(args).output().unwrap()
+    }
+
+    /// `yw` as the test's person, with the scripts first on its path.
+    fn process(&self, args: &[&str]) -> Command {
         let path = format!(
             "{}:{}",
             self.bin.display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        self.setup
-            .yw("alice", &self.api)
-            .env("PATH", path)
-            .args(args)
-            .output()
-            .unwrap()
+        let mut command = self.setup.process("alice", &self.api);
+        command.env("PATH", path).args(args);
+        command
     }
 
     fn item(&self, number: u32, title: &str) -> String {
@@ -137,8 +143,24 @@ impl Lab {
 
     /// The run's key, from the first line `yw run` printed.
     fn key(output: &Output) -> String {
-        let out = text(&output.stdout);
-        out.split_whitespace().nth(1).unwrap_or_default().to_owned()
+        Self::key_in(&text(&output.stdout))
+    }
+
+    fn key_in(line: &str) -> String {
+        line.split_whitespace()
+            .nth(1)
+            .unwrap_or_default()
+            .to_owned()
+    }
+
+    /// Whether the process whose id the agent wrote down still runs.
+    fn agent_runs(&self) -> bool {
+        let id = fs::read_to_string(self.bin.join("agent")).unwrap();
+        Command::new("kill")
+            .args(["-0", id.trim()])
+            .status()
+            .unwrap()
+            .success()
     }
 
     fn calls(&self, what: &str) -> u32 {
@@ -267,4 +289,70 @@ fn a_repository_without_checks_runs_nothing() {
         text(&refused.stderr)
     );
     assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+}
+
+#[test]
+fn a_stopped_run_ends_its_agent_keeps_its_work_and_releases_its_claim() {
+    let lab = Lab::new(true);
+    let item = lab.item(14, "Skip refunds of zero");
+    fs::write(lab.bin.join("hang-implement"), "").unwrap();
+    let mut running = lab
+        .process(&["run", &item])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(running.stdout.take().unwrap());
+    let mut first = String::new();
+    out.read_line(&mut first).unwrap();
+    let key = Lab::key_in(&first);
+    let waited = Instant::now();
+    while !lab.bin.join("agent").exists() && waited.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let again = lab.yw(&["run", "resume", &key]);
+    assert!(
+        text(&again.stderr).contains(&format!("Run {key} is at work in process {}", running.id())),
+        "{}",
+        text(&again.stderr)
+    );
+    let stopped = lab.yw(&["run", "stop", &key]);
+    assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+    assert!(
+        text(&stopped.stdout).contains("stopped"),
+        "{}",
+        text(&stopped.stdout)
+    );
+    running.wait().unwrap();
+
+    assert!(!lab.agent_runs());
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+    let id = lab.item_json(&item)["item"]["id"].to_string();
+    let branch = format!("alice/{id}-skip-refunds-of-zero");
+    assert_eq!(
+        git(&lab.api, &["log", "-1", "--format=%s", &branch]).trim(),
+        "Work left when the run ended"
+    );
+    assert!(git(&lab.api, &["show", &format!("{branch}:refund.rs")]).contains("skip_zero"));
+    assert!(!lab.setup.root.path().join("api-runs").join(&key).exists());
+}
+
+#[test]
+fn a_run_no_process_is_at_is_stopped_where_it_stands() {
+    let lab = Lab::new(true);
+    let item = lab.item(15, "Skip refunds of zero");
+    fs::write(lab.bin.join("crash-implement"), "").unwrap();
+    let ended = lab.yw(&["run", &item]);
+    let key = Lab::key(&ended);
+    let stopped = lab.yw(&["run", "stop", &key]);
+    assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+    assert!(
+        text(&stopped.stdout).contains("stopped"),
+        "{}",
+        text(&stopped.stdout)
+    );
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+    assert!(!lab.setup.root.path().join("api-runs").join(&key).exists());
+    assert!(text(&lab.yw(&["run", "resume", &key]).stdout).contains("nothing to go on with"));
 }

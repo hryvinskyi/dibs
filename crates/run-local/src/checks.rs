@@ -11,7 +11,10 @@ use yw_run::{Check, Checks};
 use crate::environment::Environment;
 use crate::launch::Place;
 use crate::settings::CheckCommand;
-use crate::supervise::follow;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use crate::supervise::{Ended, follow};
 
 /// How much of the end of a check's output is kept: enough for an agent to see what failed.
 const KEPT_LINES: usize = 60;
@@ -33,6 +36,8 @@ pub enum CheckedOutcome {
     Ran(Checks),
     /// The time was up before they all had; the one at work was ended with everything it started.
     OutOfTime,
+    /// A person stopped them; the one at work was ended with everything it started.
+    Stopped,
     /// One could not be run; the sentence says why.
     NotRun(String),
 }
@@ -41,12 +46,18 @@ pub enum CheckedOutcome {
 pub struct Checker<'a> {
     environment: Environment<'a>,
     grace: Duration,
+    stop: Arc<AtomicBool>,
 }
 
 impl<'a> Checker<'a> {
-    /// Runs checks with `environment`, giving one whose time is up `grace` to end by itself.
-    pub fn new(environment: Environment<'a>, grace: Duration) -> Self {
-        Self { environment, grace }
+    /// Runs checks with `environment`, giving one whose time is up, or that `stop` stops, `grace`
+    /// to end by itself.
+    pub fn new(environment: Environment<'a>, grace: Duration, stop: Arc<AtomicBool>) -> Self {
+        Self {
+            environment,
+            grace,
+            stop,
+        }
     }
 
     /// Runs every one of `commands` at `place`, the ones after a failed one too, so that an agent
@@ -58,8 +69,8 @@ impl<'a> Checker<'a> {
         for command in commands {
             let left = time.saturating_sub(started.elapsed());
             match self.one(command, place, left) {
-                Ok(Some(check)) => checks.push(check),
-                Ok(None) => outcome = Some(CheckedOutcome::OutOfTime),
+                Ok(Ok(check)) => checks.push(check),
+                Ok(Err(ended)) => outcome = Some(ended),
                 Err(error) => {
                     outcome = Some(CheckedOutcome::NotRun(format!(
                         "The check '{}' could not be run: {error}",
@@ -80,13 +91,13 @@ impl<'a> Checker<'a> {
         }
     }
 
-    /// Runs one check; none when its time was up.
+    /// Runs one check; how the checks end when it did not end by itself.
     fn one(
         &self,
         check: &CheckCommand,
         place: Place<'_>,
         time: Duration,
-    ) -> io::Result<Option<Check>> {
+    ) -> io::Result<Result<Check, CheckedOutcome>> {
         let log = place.records.join("check");
         let output = File::create(&log)?;
         let mut child = Command::new("sh")
@@ -99,10 +110,12 @@ impl<'a> Checker<'a> {
             .stdout(output.try_clone()?)
             .stderr(output)
             .spawn()?;
-        let Some(status) = follow(&mut child, time, self.grace)? else {
-            return Ok(None);
+        let status = match follow(&mut child, time, self.grace, &self.stop)? {
+            Ended::Exited(status) => status,
+            Ended::OutOfTime => return Ok(Err(CheckedOutcome::OutOfTime)),
+            Ended::Stopped => return Ok(Err(CheckedOutcome::Stopped)),
         };
-        Ok(Some(Check {
+        Ok(Ok(Check {
             name: check.name.clone(),
             passed: status.success(),
             output: end_of(&log)?,

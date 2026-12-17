@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use yw_domain::ids::ItemId;
@@ -111,6 +113,8 @@ struct Factory {
     implementer: Scripted,
     reviewer: Scripted,
     settings: RunSettings,
+    /// Raised by the work itself once the run reaches this state, as a person's stop would be.
+    stop_at: Option<State>,
 }
 
 impl Factory {
@@ -132,6 +136,7 @@ impl Factory {
             bench,
             gh,
             settings,
+            stop_at: None,
         }
     }
 
@@ -139,8 +144,9 @@ impl Factory {
     fn work(&self) -> Progress {
         let own = |name: &str| std::env::var_os(name);
         let grace = Duration::from_secs(1);
-        let agents = Agents::new(Environment::new(&own, &[]), grace);
-        let checker = Checker::new(Environment::new(&own, &[]), grace);
+        let stop = Arc::new(AtomicBool::new(false));
+        let agents = Agents::new(Environment::new(&own, &[]), grace, Arc::clone(&stop));
+        let checker = Checker::new(Environment::new(&own, &[]), grace, Arc::clone(&stop));
         let forge = GhForge::new(&self.gh, &self.bench.checkout);
         let publisher = Publisher::new(&self.bench.trees, &forge);
         let records = self.bench.dir.path().join("records");
@@ -153,6 +159,7 @@ impl Factory {
             reviewer: &self.reviewer,
             settings: &self.settings,
             records: &records,
+            stop: &stop,
         };
         let place = self
             .bench
@@ -174,7 +181,11 @@ impl Factory {
                 session: None,
                 summary: String::new(),
             },
-            &mut |_| {},
+            &mut |progress| {
+                if Some(progress.run.state()) == self.stop_at.as_ref() {
+                    stop.store(true, Ordering::Relaxed);
+                }
+            },
         )
     }
 
@@ -307,4 +318,16 @@ fn a_reviewer_that_changes_the_work_ends_the_run_and_its_change_is_undone() {
         "fn refund() { skip_zero() }\n"
     );
     assert!(!factory.tree().join("planted.rs").exists());
+}
+
+#[test]
+fn a_stop_between_two_pieces_of_work_starts_no_other() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 2);
+    // Publishing runs no command a stop could end, so only the stop between the steps keeps the
+    // pull request from being opened.
+    factory.stop_at = Some(State::Publishing);
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), State::Stopped);
+    assert_eq!(factory.reviewer.calls(), 1);
+    assert_eq!(factory.body(), None);
 }

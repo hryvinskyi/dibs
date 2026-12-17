@@ -696,6 +696,13 @@ pub enum RunAction {
         #[arg(value_parser = RunKey::parse)]
         run: RunKey,
     },
+    /// Stop a run: its agent or check is ended, its work is kept on its branch, and its claim is
+    /// released.
+    Stop {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+    },
     /// Show what a run did, step by step.
     Log {
         /// The run's key.

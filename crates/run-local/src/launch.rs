@@ -9,7 +9,10 @@ use std::time::{Duration, Instant};
 use yw_run::{AgentProgram, Answer, Exit, Order, RunKey};
 
 use crate::environment::Environment;
-use crate::supervise::follow;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use crate::supervise::{Ended, follow};
 
 /// Where an agent works.
 #[derive(Debug, Clone, Copy)]
@@ -40,6 +43,8 @@ pub enum Outcome {
     /// Its time was up; it was ended with everything it started. What it cost is not known, since a
     /// program tells that at its end.
     OutOfTime,
+    /// A person stopped it; it was ended with everything it started.
+    Stopped,
     /// It could not be started or followed; the sentence says why.
     NotRun(String),
 }
@@ -48,15 +53,21 @@ pub enum Outcome {
 pub struct Agents<'a> {
     environment: Environment<'a>,
     grace: Duration,
+    stop: Arc<AtomicBool>,
 }
 
 impl<'a> Agents<'a> {
     /// How long an agent has to end by itself once it is asked to.
     pub const GRACE: Duration = Duration::from_secs(10);
 
-    /// Starts agents with `environment`, giving one whose time is up `grace` to end by itself.
-    pub fn new(environment: Environment<'a>, grace: Duration) -> Self {
-        Self { environment, grace }
+    /// Starts agents with `environment`, giving one whose time is up, or that `stop` stops,
+    /// `grace` to end by itself.
+    pub fn new(environment: Environment<'a>, grace: Duration, stop: Arc<AtomicBool>) -> Self {
+        Self {
+            environment,
+            grace,
+            stop,
+        }
     }
 
     /// Has `program` carry out `order` at `place`, for `time` at most.
@@ -70,6 +81,7 @@ impl<'a> Agents<'a> {
         let started = Instant::now();
         let outcome = match self.carry_out(program, order, place, time) {
             Ok(Some(exit)) => Outcome::Answered(program.read(order, &exit)),
+            Ok(None) if self.stop.load(std::sync::atomic::Ordering::Relaxed) => Outcome::Stopped,
             Ok(None) => Outcome::OutOfTime,
             Err(error) => Outcome::NotRun(format!("{} could not be run: {error}", program.name())),
         };
@@ -103,7 +115,7 @@ impl<'a> Agents<'a> {
             .stdout(File::create(&stdout)?)
             .stderr(File::create(&stderr)?)
             .spawn()?;
-        let Some(status) = follow(&mut child, time, self.grace)? else {
+        let Ended::Exited(status) = follow(&mut child, time, self.grace, &self.stop)? else {
             return Ok(None);
         };
         let read = |path| fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());

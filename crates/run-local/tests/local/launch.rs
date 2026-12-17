@@ -4,6 +4,8 @@ use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
@@ -58,13 +60,24 @@ impl Bench {
     }
 
     fn launch(&self, program: &dyn AgentProgram, time: Duration, grace: Duration) -> Launched {
+        self.launch_until(program, time, grace, &Arc::default())
+    }
+
+    /// Launches `program` until `stop` is raised.
+    fn launch_until(
+        &self,
+        program: &dyn AgentProgram,
+        time: Duration,
+        grace: Duration,
+        stop: &Arc<AtomicBool>,
+    ) -> Launched {
         let own = |name: &str| match name {
             "PATH" => std::env::var_os("PATH"),
             other => Some(OsString::from(format!("the person's {other}"))),
         };
         let also = ["TOOLCHAIN".to_owned()];
         let run = RunKey::parse("r-1").unwrap();
-        Agents::new(Environment::new(&own, &also), grace).launch(
+        Agents::new(Environment::new(&own, &also), grace, Arc::clone(stop)).launch(
             program,
             &Order {
                 prompt: "Fix the refund",
@@ -146,6 +159,38 @@ fn git_has_no_credential_to_sign_in_with() {
     assert!(printed.contains("refused"), "{printed}");
     assert!(!printed.contains("password="), "{printed}");
     assert!(printed.ends_with("unreachable\n"), "{printed}");
+}
+
+#[test]
+fn a_stopped_agent_may_end_by_itself_and_takes_its_commands_along() {
+    let bench = Bench::new();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (started, raised) = (bench.tree.path().join("command"), Arc::clone(&stop));
+    let raising = std::thread::spawn(move || {
+        while !started.exists() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        raised.store(true, Ordering::Relaxed);
+    });
+    let launched = bench.launch_until(
+        &Script(
+            "set -m; sleep 300 & echo $! > command.new; mv command.new command
+             trap 'echo tidied > tidied; exit 0' TERM
+             while :; do sleep 0.1; done",
+        ),
+        Duration::from_secs(120),
+        Duration::from_secs(20),
+        &stop,
+    );
+    raising.join().unwrap();
+    assert!(
+        matches!(launched.outcome, Outcome::Stopped),
+        "{:?}",
+        launched.outcome
+    );
+    assert!(launched.took < Duration::from_secs(15));
+    assert!(bench.tree.path().join("tidied").exists());
+    assert!(!runs(&bench.tree.path().join("command")));
 }
 
 #[test]

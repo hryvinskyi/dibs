@@ -2,6 +2,7 @@
 
 use std::io;
 use std::process::{Child, ExitStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use nix::sys::signal::Signal;
@@ -14,20 +15,36 @@ const POLL: Duration = Duration::from_millis(50);
 /// How often the processes it started are.
 const LOOK: Duration = Duration::from_secs(2);
 
-/// The status of `child` once it ends within `time`. None when it did not: it was asked to end,
-/// killed once `grace` had passed too, and every process it was seen to start was killed with it.
+/// A flag nobody raises, for a command a person cannot stop.
+pub(crate) static NEVER: AtomicBool = AtomicBool::new(false);
+
+/// How a command ended.
+#[derive(Debug)]
+pub(crate) enum Ended {
+    /// By itself.
+    Exited(ExitStatus),
+    /// Its time was up.
+    OutOfTime,
+    /// A person stopped it.
+    Stopped,
+}
+
+/// How `child` ended. Unless it ends by itself within `time`, or before `stop` is raised, it is
+/// asked to end, killed once `grace` has passed too, and every process it was seen to start is
+/// killed with it.
 pub(crate) fn follow(
     child: &mut Child,
     time: Duration,
     grace: Duration,
-) -> io::Result<Option<ExitStatus>> {
+    stop: &AtomicBool,
+) -> io::Result<Ended> {
     let id = i32::try_from(child.id()).map_err(io::Error::other)?;
     let mut descendants = Descendants::default();
     let started = Instant::now();
     let mut looked = started;
-    while started.elapsed() < time {
+    while started.elapsed() < time && !stop.load(Ordering::Relaxed) {
         if let Some(status) = child.try_wait()? {
-            return Ok(Some(status));
+            return Ok(Ended::Exited(status));
         }
         if looked.elapsed() >= LOOK {
             descendants.look(id);
@@ -48,5 +65,8 @@ pub(crate) fn follow(
         std::thread::sleep(POLL);
     }
     descendants.kill();
-    Ok(None)
+    if stop.load(Ordering::Relaxed) {
+        return Ok(Ended::Stopped);
+    }
+    Ok(Ended::OutOfTime)
 }
