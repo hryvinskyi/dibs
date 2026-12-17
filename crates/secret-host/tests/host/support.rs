@@ -88,15 +88,12 @@ pub fn only_file(path: &Path) -> PathBuf {
     file.clone()
 }
 
-/// A program of this crate's examples, which are built together with the tests.
+/// A program of this crate's examples, which are built together with the tests. The folder they are in
+/// stands above this test, and how far above depends on the version of cargo.
 pub fn example(name: &str) -> PathBuf {
-    let built = std::env::current_exe().unwrap();
-    let path = built
-        .ancestors()
-        .nth(2)
-        .unwrap()
-        .join("examples")
-        .join(name);
-    assert!(path.is_file(), "{} is built first", path.display());
-    path
+    let test = std::env::current_exe().unwrap();
+    test.ancestors()
+        .map(|folder| folder.join("examples").join(name))
+        .find(|path| path.is_file())
+        .unwrap_or_else(|| panic!("the example {name} is built first"))
 }
