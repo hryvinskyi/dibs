@@ -6,7 +6,8 @@
 //! `GET /v1/tracker/status`: where the project's writes to GitHub stand;
 //! `POST /v1/tracker/comments`: a comment a member files on an issue or a pull request under a
 //! key, posted once however often it is filed; and
-//! `POST /v1/admin/tracker/actions/{id}/retry` and `…/cancel`: an admin's say over one of them.
+//! `POST /v1/admin/tracker/actions/{id}/retry` and `…/cancel`: trying one of them again or dropping
+//! it, for its author and for an admin.
 
 use axum::Json;
 use axum::body::Bytes;
@@ -229,15 +230,15 @@ pub async fn comment(
 /// left the project is written with the caller's token from then on. Answers the write.
 ///
 /// # Errors
-/// `forbidden` unless the caller is an admin; `tracker_off` (`409`) when the project names no
-/// tracker; `not_found` for an id the project has no write of; `tracker_action_state` (`409`,
+/// `forbidden` unless the caller filed it or is an admin; `tracker_off` (`409`) when the project
+/// names no tracker; `not_found` for an id the project has no write of; `tracker_action_state` (`409`,
 /// details: `action`, `state`) unless it is blocked or failed.
 pub async fn retry(
     State(state): State<AppState>,
     Authed(actor): Authed,
     path: Result<Path<String>, PathRejection>,
 ) -> Result<Response, ApiError> {
-    actor.require_admin()?;
+    actor.require_person()?;
     let Path(id) = path?;
     let action = action_in_path(&id)?;
     let retried = state
@@ -256,15 +257,15 @@ pub async fn retry(
 /// Drops a write that waits, is blocked or failed, so it is never made. Answers the write.
 ///
 /// # Errors
-/// `forbidden` unless the caller is an admin; `tracker_off` (`409`) when the project names no
-/// tracker; `not_found` for an id the project has no write of; `tracker_action_state` (`409`,
+/// `forbidden` unless the caller filed it or is an admin; `tracker_off` (`409`) when the project
+/// names no tracker; `not_found` for an id the project has no write of; `tracker_action_state` (`409`,
 /// details: `action`, `state`) for a write running, done or cancelled.
 pub async fn cancel(
     State(state): State<AppState>,
     Authed(actor): Authed,
     path: Result<Path<String>, PathRejection>,
 ) -> Result<Response, ApiError> {
-    actor.require_admin()?;
+    actor.require_person()?;
     let Path(id) = path?;
     let action = action_in_path(&id)?;
     let cancelled = state

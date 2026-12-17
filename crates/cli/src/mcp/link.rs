@@ -748,7 +748,7 @@ impl Link {
         }
     }
 
-    /// Where the project's writes to GitHub stand, or an admin's retry or cancel of one.
+    /// Where the project's writes to GitHub stand, or the retry or cancel of one.
     ///
     /// # Errors
     /// A [`Failure`] for an invalid input, or of the call.

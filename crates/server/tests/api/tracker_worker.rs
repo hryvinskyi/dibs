@@ -882,3 +882,39 @@ async fn an_admin_retries_a_removed_members_blocked_comment_under_their_own_toke
     let again = hub.world.post(&hub.alice, &retry, json!({})).await;
     assert_error(&again, StatusCode::CONFLICT, "tracker_action_state");
 }
+
+#[tokio::test]
+async fn a_member_retries_their_own_writes_github_refused_once_their_token_reaches_the_repository_or_cancels_them()
+ {
+    let hub = Hub::new(&claimed_or_severity()).await;
+    let item = hub.published("Refund rounding").await;
+    hub.github.private_repo("acme/widgets", &["alice-gh"]);
+    hub.note(&hub.bob, item, "Seen again in production.").await;
+    hub.note(&hub.bob, item, "And on staging.").await;
+    hub.pass().await;
+    let comments = hub.of_kind(item, ActionKind::Comment).await;
+    assert_eq!(comments.len(), 2);
+    for comment in &comments {
+        assert_eq!(comment.state, ActionState::Blocked, "{comment:?}");
+    }
+    let retry = format!("/v1/admin/tracker/actions/{}/retry", comments[0].id);
+    let cancel = format!("/v1/admin/tracker/actions/{}/cancel", comments[1].id);
+    for path in [&retry, &cancel] {
+        let refused = hub.world.post(&hub.carol, path, json!({})).await;
+        assert_error(&refused, StatusCode::FORBIDDEN, "forbidden");
+    }
+
+    hub.github
+        .private_repo("acme/widgets", &["alice-gh", "bob-gh"]);
+    let retried = hub.ok(&hub.bob, &retry, json!({})).await;
+    assert_eq!(retried["action"]["state"], "queued");
+    let cancelled = hub.ok(&hub.bob, &cancel, json!({})).await;
+    assert_eq!(cancelled["action"]["state"], "cancelled");
+    hub.pass().await;
+
+    let posted = hub.github.comments("acme/widgets", 1);
+    assert_eq!(posted.len(), 1);
+    assert_eq!(posted[0].author, "bob-gh");
+    assert!(posted[0].body.contains("Seen again in production"));
+    assert_eq!(hub.status(&hub.bob).await["needs_attention"], json!([]));
+}

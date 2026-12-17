@@ -486,13 +486,14 @@ Each write is in one of nine states, which `yw tracker status` counts:
 | `waiting_for_token` | Its author has no token GitHub takes; it runs once they store one. |
 | `unknown` | It may or may not have landed; the worker looks for it on GitHub before it writes again. |
 | `done` | Made. |
-| `blocked` | Never to be made: GitHub refused it for good (an option the board lacks, a number that names a pull request), or its author left the project. An admin retries or cancels it. |
-| `failed` | Given up after its fifth attempt. An admin retries or cancels it. |
-| `cancelled` | Never to be made: a later write took its place, or an admin cancelled it. |
+| `blocked` | Never to be made: GitHub refused it for good (an option the board lacks, a number that names a pull request), or its author left the project. Its author or an admin retries or cancels it. |
+| `failed` | Given up after its fifth attempt. Its author or an admin retries or cancels it. |
+| `cancelled` | Never to be made: a later write took its place, or its author or an admin cancelled it. |
 
 `yw tracker status` (any member) shows how many writes are in each state, the tokens resting and until when, when the
 last passes ended, and each blocked or failed write with its id and reason; `--json` gives the same as
-`GET /v1/tracker/status`. An admin answers such a write:
+`GET /v1/tracker/status`. Its author answers such a write once the cause is gone (an option added to the
+board, access given to the token), and an admin answers anyone's:
 
 ```sh
 yw tracker retry 17    # queue it again, every attempt back
