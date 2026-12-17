@@ -1,0 +1,309 @@
+//! A run's rounds with scripts in place of the agents and of `gh`, and real git and checks.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use yw_domain::ids::ItemId;
+use yw_domain::review::PrRef;
+use yw_run::{
+    AgentProgram, AgentSession, Answer, Exit, Failure, Invocation, ItemBrief, Money, Order, Run,
+    Said, Spent, State, Step, Work, read_review,
+};
+use yw_run_local::{
+    Agents, Checker, Environment, GhForge, Progress, Publisher, Rounds, RunSettings,
+};
+
+use crate::publish::GH;
+use crate::trees::{Bench, branch, git, key};
+
+/// An agent that runs a script, numbering its calls and keeping each prompt and the session it
+/// was told to go on with in `log`. It answers what the script printed: as a review when it was
+/// asked for one. Each call costs a thousandth of a dollar.
+struct Scripted {
+    log: PathBuf,
+    script: String,
+}
+
+impl Scripted {
+    /// An agent whose call number `n` runs the branch of `cases` for `n` in a shell `case`.
+    fn new(log: PathBuf, cases: &str) -> Self {
+        fs::create_dir_all(&log).unwrap();
+        let script = format!(
+            "log='{}'\nn=$(( $(cat \"$log/count\" 2>/dev/null || echo 0) + 1 ))\necho $n > \"$log/count\"\n\
+             cat > \"$log/prompt-$n\"\necho \"$1\" > \"$log/session-$n\"\ncase $n in\n{cases}\nesac\n",
+            log.display()
+        );
+        Self { log, script }
+    }
+
+    fn calls(&self) -> u32 {
+        fs::read_to_string(self.log.join("count"))
+            .map(|count| count.trim().parse().unwrap())
+            .unwrap_or(0)
+    }
+
+    fn prompt(&self, call: u32) -> String {
+        fs::read_to_string(self.log.join(format!("prompt-{call}"))).unwrap()
+    }
+
+    fn session(&self, call: u32) -> String {
+        fs::read_to_string(self.log.join(format!("session-{call}")))
+            .unwrap()
+            .trim()
+            .to_owned()
+    }
+}
+
+impl AgentProgram for Scripted {
+    fn name(&self) -> &'static str {
+        "The scripted agent"
+    }
+
+    fn variables(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn invocation(&self, order: &Order<'_>) -> Invocation {
+        let session = order.work.session().map(|session| session.id.clone());
+        Invocation {
+            program: "sh".to_owned(),
+            arguments: vec![
+                "-c".to_owned(),
+                self.script.clone(),
+                "agent".to_owned(),
+                session.unwrap_or_default(),
+            ],
+            input: order.prompt.to_owned(),
+        }
+    }
+
+    fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer {
+        let said = match order.work {
+            Work::Review => match read_review(exit.stdout.trim()) {
+                Ok(review) => Said::Reviewed(review),
+                Err(error) => Said::Broken(error.to_string()),
+            },
+            Work::Implement { .. } => Said::Done(exit.stdout.clone()),
+        };
+        Answer {
+            session: Some(AgentSession {
+                id: "s-1".to_owned(),
+                cost: None,
+            }),
+            cost: Some(Money::from_micros(1000)),
+            said,
+        }
+    }
+}
+
+const RIGHT: &str =
+    "*) echo 'fn refund() { skip_zero() }' > refund.rs; echo 'Skipped refunds of zero.' ;;";
+const WRONG_THEN_RIGHT: &str = "1) echo 'fn refund() { charge() }' > refund.rs; echo 'Tried.' ;;\n\
+     *) echo 'fn refund() { skip_zero() }' > refund.rs; echo 'Skipped refunds of zero.' ;;";
+const APPROVE: &str = r#"*) echo '{"verdict":"approve","findings":[]}' ;;"#;
+const REVISE: &str = r#"echo '{"verdict":"revise","findings":[{"file":"refund.rs","line":1,"problem":"name the rule"}]}' ;;"#;
+
+struct Factory {
+    bench: Bench,
+    gh: PathBuf,
+    implementer: Scripted,
+    reviewer: Scripted,
+    settings: RunSettings,
+}
+
+impl Factory {
+    fn new(implementer: &str, reviewer: &str, rounds: u32) -> Self {
+        let bench = Bench::new();
+        let tools = bench.dir.path().join("tools");
+        fs::create_dir(&tools).unwrap();
+        let gh = tools.join("gh");
+        fs::write(&gh, GH).unwrap();
+        Command::new("chmod").arg("+x").arg(&gh).status().unwrap();
+        let logs = bench.dir.path().join("agents");
+        let settings = RunSettings::parse(&format!(
+            "[run]\nrounds = {rounds}\ncommands = [\"cargo fmt\"]\n[[run.checks]]\nname = \"tests\"\ncommand = \"grep -q skip_zero refund.rs\"\n"
+        ))
+        .unwrap();
+        Self {
+            implementer: Scripted::new(logs.join("implementer"), implementer),
+            reviewer: Scripted::new(logs.join("reviewer"), reviewer),
+            bench,
+            gh,
+            settings,
+        }
+    }
+
+    /// The run's work, from its tree to where it stops.
+    fn work(&self) -> Progress {
+        let own = |name: &str| std::env::var_os(name);
+        let grace = Duration::from_secs(1);
+        let agents = Agents::new(Environment::new(&own, &[]), grace);
+        let checker = Checker::new(Environment::new(&own, &[]), grace);
+        let forge = GhForge::new(&self.gh, &self.bench.checkout);
+        let publisher = Publisher::new(&self.bench.trees, &forge);
+        let records = self.bench.dir.path().join("records");
+        let rounds = Rounds {
+            agents: &agents,
+            checker: &checker,
+            trees: &self.bench.trees,
+            publisher: &publisher,
+            implementer: &self.implementer,
+            reviewer: &self.reviewer,
+            settings: &self.settings,
+            records: &records,
+        };
+        let place = self
+            .bench
+            .trees
+            .make(&key("r-1"), &branch(), &self.settings.base)
+            .unwrap();
+        let run = Run::new(key("r-1"), ItemId(42), self.settings.limits)
+            .after(Step::Prepared(place), Spent::default())
+            .unwrap();
+        let item = ItemBrief {
+            id: ItemId(42),
+            title: "Skip refunds of zero",
+            text: "Refunds of zero are charged.",
+        };
+        rounds.work(
+            &item,
+            Progress {
+                run,
+                session: None,
+                summary: String::new(),
+            },
+        )
+    }
+
+    fn body(&self) -> Option<String> {
+        fs::read_to_string(self.gh.with_file_name("body")).ok()
+    }
+
+    fn tree(&self) -> PathBuf {
+        self.bench.dir.path().join("runs/r-1")
+    }
+}
+
+fn published() -> State {
+    State::WaitingForPerson(PrRef::parse("acme/widgets#7").unwrap())
+}
+
+fn read(path: &Path) -> String {
+    fs::read_to_string(path).unwrap()
+}
+
+#[test]
+fn approved_work_is_published_with_what_was_done_and_how_it_was_checked() {
+    let factory = Factory::new(RIGHT, APPROVE, 2);
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.run.fixes(), 0);
+    assert_eq!(progress.run.spent().cost(), Some(Money::from_micros(2000)));
+
+    let first = factory.implementer.prompt(1);
+    assert!(first.contains("Refunds of zero are charged."));
+    assert!(
+        first.contains("- `grep -q skip_zero refund.rs`\n- `cargo fmt`"),
+        "{first}"
+    );
+    assert!(
+        factory
+            .reviewer
+            .prompt(1)
+            .contains("+fn refund() { skip_zero() }"),
+        "{}",
+        factory.reviewer.prompt(1)
+    );
+    let body = factory.body().unwrap();
+    assert!(body.starts_with("Skipped refunds of zero.\n"), "{body}");
+    assert!(body.contains("- tests: passed"), "{body}");
+    assert_eq!(
+        git(
+            &factory.bench.remote,
+            &["log", "-1", "--format=%s", "alice/42-refund"]
+        ),
+        "Skip refunds of zero"
+    );
+}
+
+#[test]
+fn work_that_fails_its_checks_goes_back_to_the_same_session() {
+    let factory = Factory::new(WRONG_THEN_RIGHT, APPROVE, 2);
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.run.fixes(), 1);
+    assert_eq!(factory.reviewer.calls(), 1);
+    assert_eq!(factory.implementer.session(1), "");
+    assert_eq!(factory.implementer.session(2), "s-1");
+    assert!(factory.implementer.prompt(2).contains("## tests"));
+}
+
+#[test]
+fn work_the_reviewer_sends_back_is_fixed_then_reviewed_again() {
+    let factory = Factory::new(RIGHT, &format!("1) {REVISE}\n{APPROVE}"), 2);
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), published());
+    assert_eq!(progress.run.fixes(), 1);
+    assert_eq!(factory.reviewer.calls(), 2);
+    assert_eq!(factory.implementer.session(2), "s-1");
+    assert!(
+        factory
+            .implementer
+            .prompt(2)
+            .contains("- `refund.rs:1`: name the rule")
+    );
+}
+
+#[test]
+fn work_still_sent_back_when_the_rounds_are_spent_opens_nothing_and_keeps_its_branch() {
+    let factory = Factory::new(
+        "1) echo 'fn refund() { skip_zero() }' > refund.rs ;;\n*) echo '// zero is free' >> refund.rs ;;",
+        &format!("*) {REVISE}"),
+        1,
+    );
+    let progress = factory.work();
+    assert_eq!(*progress.run.state(), State::Failed(Failure::NoRoundsLeft));
+    assert_eq!(factory.reviewer.calls(), 2);
+    assert_eq!(factory.body(), None);
+    assert_eq!(
+        git(
+            &factory.bench.checkout,
+            &["log", "-1", "--format=%s", "alice/42-refund"]
+        ),
+        "Fix what the review found"
+    );
+}
+
+#[test]
+fn a_review_in_the_wrong_shape_is_no_approval() {
+    let factory = Factory::new(RIGHT, "*) echo 'Looks good to me.' ;;", 2);
+    let progress = factory.work();
+    assert!(
+        matches!(progress.run.state(), State::Failed(Failure::Broken(why)) if why.contains("not in the form")),
+        "{:?}",
+        progress.run.state()
+    );
+    assert_eq!(factory.body(), None);
+}
+
+#[test]
+fn a_reviewer_that_changes_the_work_ends_the_run_and_its_change_is_undone() {
+    let factory = Factory::new(
+        RIGHT,
+        r#"*) echo '// approved' >> refund.rs; touch planted.rs; echo '{"verdict":"approve","findings":[]}' ;;"#,
+        2,
+    );
+    let progress = factory.work();
+    assert_eq!(
+        *progress.run.state(),
+        State::Failed(Failure::ReviewerChangedTheWork)
+    );
+    assert_eq!(factory.body(), None);
+    assert_eq!(
+        read(&factory.tree().join("refund.rs")),
+        "fn refund() { skip_zero() }\n"
+    );
+    assert!(!factory.tree().join("planted.rs").exists());
+}

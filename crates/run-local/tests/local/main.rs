@@ -11,4 +11,7 @@ mod launch;
 mod publish;
 #[cfg(test)]
 #[cfg(unix)]
+mod rounds;
+#[cfg(test)]
+#[cfg(unix)]
 mod trees;

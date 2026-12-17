@@ -10,15 +10,17 @@ use yw_run_local::{GhForge, Publication, PublishError, Publisher, TreeError};
 
 use crate::trees::{Bench, branch, git, key};
 
-/// `gh` as far as publishing uses it, keeping its one pull request in files beside it. A file
+/// `gh` as far as publishing uses it, keeping its one pull request, and the text it was opened
+/// with, in files beside it. A file
 /// `refuse` makes it refuse to open one; `lose` makes it open one and then fail, as a connection
 /// lost before the answer came would.
-const GH: &str = r#"#!/bin/sh
+pub(crate) const GH: &str = r#"#!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
 what="$1 $2"
 head=
 for argument in "$@"; do
   [ "$previous" = --head ] && head=$argument
+  [ "$previous" = --body ] && body=$argument
   previous=$argument
 done
 echo "$*" | head -c 60 >> "$here/calls"; echo >> "$here/calls"
@@ -32,6 +34,7 @@ case "$what" in
 "pr create")
   if [ -f "$here/refuse" ]; then echo 'GraphQL: No commits between main and the head' >&2; exit 1; fi
   echo "$head" > "$here/open"
+  printf '%s' "$body" > "$here/body"
   if [ -f "$here/lose" ]; then echo 'connection reset by peer' >&2; exit 1; fi
   echo 'https://github.com/Acme/Widgets/pull/7' ;;
 "pr view") echo "{\"state\":\"$(cat "$here/state")\"}" ;;

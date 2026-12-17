@@ -11,6 +11,7 @@ mod answer;
 mod forge;
 mod limits;
 mod outcome;
+mod prompts;
 mod run;
 mod state;
 
@@ -19,6 +20,7 @@ pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
 pub use forge::{Forge, ForgeError, NewPullRequest, PrState, pull_request_text};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
+pub use prompts::{ItemBrief, implementer_prompt, reviewer_prompt};
 pub use run::{Run, RunKey, RunKeyError, Step, StepRefused, Workplace};
 pub use state::{Assignment, Failure, State};
 
