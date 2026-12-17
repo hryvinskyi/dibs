@@ -1,5 +1,6 @@
-//! Where a project's writes to the outside tracker stand, and an admin's say over the ones that
-//! need a person: trying a blocked or failed one again, or dropping one.
+//! Where a project's writes to the outside tracker stand, and what a person does about the ones
+//! that need one: trying a blocked or failed one again, or dropping one. A write's author does it
+//! for their own, and an admin for anyone's.
 
 use std::sync::Arc;
 
@@ -21,7 +22,10 @@ use crate::use_cases::reader_pass::cursor::Cursor;
 use crate::use_cases::tracker_forge::listing_source;
 use crate::work::Work;
 
-/// Why an admin's cancel leaves an action.
+/// What an action cancelled by its own author keeps as the reason.
+const CANCELLED_BY_AUTHOR: &str = "cancelled by its author";
+
+/// What an action an admin cancelled for someone else keeps as the reason.
 const CANCELLED_BY_ADMIN: &str = "cancelled by an admin";
 
 /// When a scheduled pass over the project last ended, how it stopped when it stopped before its
@@ -185,8 +189,9 @@ impl TrackerStatus {
     }
 }
 
-/// Lets an admin try a blocked or failed action again, with every attempt back. One blocked
-/// because its author left the project is written with the admin's own token from then on.
+/// Lets its author, or an admin, try a blocked or failed action again, with every attempt back.
+/// One blocked because its author left the project is written with the admin's own token from
+/// then on.
 pub struct RetryTrackerAction {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -206,16 +211,15 @@ impl RetryTrackerAction {
     /// Queues `action` again, and answers its line.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] unless the actor is an admin; [`TrackerRefused::Off`] when the
-    /// project names no tracker; [`AppError::NotFound`] for an action the project does not have;
-    /// [`TrackerRefused::NotRetryable`] unless it is blocked or failed; [`AppError::Store`] when
-    /// the store fails.
+    /// [`TrackerRefused::Off`] when the project names no tracker; [`AppError::NotFound`] for an
+    /// action the project does not have; [`AppError::Forbidden`] unless the actor filed it or is
+    /// an admin; [`TrackerRefused::NotRetryable`] unless it is blocked or failed;
+    /// [`AppError::Store`] when the store fails.
     pub async fn execute(&self, actor: &Actor, action: ActionId) -> Result<ActionLine, AppError> {
-        actor.require_admin()?;
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         tracked(&mut work, &self.hot_rules).await?;
-        let stored = existing_action(&mut work, action).await?;
+        let stored = action_settled_by(&mut work, actor, action).await?;
         let mut retried = stored.clone();
         let taken_over =
             retried
@@ -232,13 +236,14 @@ impl RetryTrackerAction {
             action = %action,
             by = %actor.member,
             taken_over,
-            "an admin queued a tracker action again"
+            "a tracker action was queued again"
         );
         Ok(line)
     }
 }
 
-/// Lets an admin drop an action that waits, is blocked or failed, so it is never made.
+/// Lets its author, or an admin, drop an action that waits, is blocked or failed, so it is never
+/// made.
 pub struct CancelTrackerAction {
     store: Arc<dyn Store>,
     clock: Arc<dyn Clock>,
@@ -258,19 +263,23 @@ impl CancelTrackerAction {
     /// Cancels `action`, and answers its line.
     ///
     /// # Errors
-    /// [`AppError::Forbidden`] unless the actor is an admin; [`TrackerRefused::Off`] when the
-    /// project names no tracker; [`AppError::NotFound`] for an action the project does not have;
-    /// [`TrackerRefused::NotCancellable`] unless it is queued, waits for a token, is blocked or
-    /// failed; [`AppError::Store`] when the store fails.
+    /// [`TrackerRefused::Off`] when the project names no tracker; [`AppError::NotFound`] for an
+    /// action the project does not have; [`AppError::Forbidden`] unless the actor filed it or is
+    /// an admin; [`TrackerRefused::NotCancellable`] unless it is queued, waits for a token, is
+    /// blocked or failed; [`AppError::Store`] when the store fails.
     pub async fn execute(&self, actor: &Actor, action: ActionId) -> Result<ActionLine, AppError> {
-        actor.require_admin()?;
         let now = self.clock.now();
         let mut work = Work::begin_for(&*self.store, actor).await?;
         tracked(&mut work, &self.hot_rules).await?;
-        let stored = existing_action(&mut work, action).await?;
+        let stored = action_settled_by(&mut work, actor, action).await?;
+        let reason = if stored.author == Some(actor.member) {
+            CANCELLED_BY_AUTHOR
+        } else {
+            CANCELLED_BY_ADMIN
+        };
         let mut cancelled = stored.clone();
         cancelled
-            .cancel(now, CANCELLED_BY_ADMIN)
+            .cancel(now, reason)
             .map_err(|refused| TrackerRefused::NotCancellable {
                 action,
                 state: refused.from,
@@ -295,12 +304,22 @@ async fn tracked(
         .ok_or_else(|| TrackerRefused::Off.into())
 }
 
-/// The project's action of this id.
-async fn existing_action(work: &mut Work, action: ActionId) -> Result<Action, AppError> {
+/// The project's action of this id; refuses an actor who may neither retry nor cancel it.
+async fn action_settled_by(
+    work: &mut Work,
+    actor: &Actor,
+    action: ActionId,
+) -> Result<Action, AppError> {
     let project = work.project_id();
-    work.tracker_action(project, action)
+    let stored = work
+        .tracker_action(project, action)
         .await?
-        .ok_or(AppError::NotFound(Missing::Action(action)))
+        .ok_or(AppError::NotFound(Missing::Action(action)))?;
+    if stored.is_settled_by(actor.member, actor.role) {
+        Ok(stored)
+    } else {
+        Err(AppError::Forbidden)
+    }
 }
 
 /// Stores `moved`, read as `read`, in the transaction that holds the write lock.

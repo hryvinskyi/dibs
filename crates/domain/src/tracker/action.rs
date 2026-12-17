@@ -13,7 +13,7 @@ use super::values::{
 };
 use crate::ids::{ActionId, ItemId, MemberId};
 use crate::item::Title;
-use crate::member::ExternalLogin;
+use crate::member::{ExternalLogin, Role};
 
 /// What blocks a member's unfinished actions once the member is removed from the project.
 pub const MEMBER_REMOVED: &str = "member_removed";
@@ -408,9 +408,15 @@ impl Action {
         Ok(())
     }
 
-    /// An admin, `by`, tries a blocked or failed action again, with every attempt back. One
-    /// blocked because its author left the project is written with the admin's token from now
-    /// on; answers whether it is.
+    /// Whether `member`, whose role is `role`, may try it again or drop it: its author may, and an
+    /// admin may whoever filed it.
+    pub fn is_settled_by(&self, member: MemberId, role: Role) -> bool {
+        role.is_admin() || self.author == Some(member)
+    }
+
+    /// `by` tries a blocked or failed action again, with every attempt back. One blocked because
+    /// its author left the project is written with the token of `by` from now on; answers whether
+    /// it is.
     ///
     /// # Errors
     /// [`ActionTransitionError`] unless it is blocked or failed.
@@ -495,7 +501,7 @@ impl Action {
     }
 
     /// It is never to be made, for `reason`: a later action took its place before it started,
-    /// or an admin dropped it while it waited, or once it was blocked or failed.
+    /// or its author or an admin dropped it while it waited, or once it was blocked or failed.
     ///
     /// # Errors
     /// [`ActionTransitionError`] unless it is queued, waits for a token, is blocked or failed.

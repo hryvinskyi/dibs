@@ -1115,7 +1115,7 @@ impl Client {
     }
 
     /// `POST /v1/admin/tracker/actions/{id}/retry`: queues a blocked or failed write again, for
-    /// an admin.
+    /// its author or an admin.
     ///
     /// # Errors
     /// [`ClientError::ServerTooOld`] from a server that writes to no tracker; [`ClientError`].
@@ -1128,7 +1128,7 @@ impl Client {
     }
 
     /// `POST /v1/admin/tracker/actions/{id}/cancel`: drops a write that has not been made, for
-    /// an admin.
+    /// its author or an admin.
     ///
     /// # Errors
     /// [`ClientError::ServerTooOld`] from a server that writes to no tracker; [`ClientError`].

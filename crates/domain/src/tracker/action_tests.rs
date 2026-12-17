@@ -2,7 +2,8 @@
 //! moves each state allows.
 
 use crate::ids::{ActionId, ItemId};
-use crate::testing::{ALICE, at};
+use crate::member::Role;
+use crate::testing::{ALICE, BOB, at};
 use crate::tracker::{
     Action, ActionOn, ActionPayload, ActionState, ActionTransitionError, MEMBER_REMOVED,
 };
@@ -297,6 +298,29 @@ fn a_running_write_with_nothing_left_to_write_is_withdrawn_with_its_reason() {
 }
 
 #[test]
+fn an_actions_author_settles_it_and_an_admin_settles_anyones() {
+    let alices = action(ActionState::Blocked);
+    let nobodys = Action {
+        author: None,
+        ..action(ActionState::Blocked)
+    };
+    let rows = [
+        (&alices, ALICE, Role::Member, true),
+        (&alices, BOB, Role::Member, false),
+        (&alices, BOB, Role::Admin, true),
+        (&nobodys, BOB, Role::Member, false),
+    ];
+    for (action, member, role, settles) in rows {
+        assert_eq!(
+            action.is_settled_by(member, role),
+            settles,
+            "{:?} filed it, {member:?} asks as {role:?}",
+            action.author
+        );
+    }
+}
+
+#[test]
 fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_under_the_admins_token()
 {
     let mut removed = Action {
@@ -304,9 +328,9 @@ fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_unde
         not_before: Some(at(2)),
         ..action(ActionState::Blocked)
     };
-    assert_eq!(removed.retry(at(5), crate::testing::BOB), Ok(true));
+    assert_eq!(removed.retry(at(5), BOB), Ok(true));
     assert_eq!(removed.state, ActionState::Queued);
-    assert_eq!(removed.author, Some(crate::testing::BOB));
+    assert_eq!(removed.author, Some(BOB));
     assert_eq!(removed.attempts, 0);
     assert_eq!(removed.not_before, None);
     assert_eq!(removed.last_error, None);
@@ -315,7 +339,7 @@ fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_unde
         last_error: Some("GitHub answered 502".to_owned()),
         ..action(ActionState::Failed)
     };
-    assert_eq!(failed.retry(at(5), crate::testing::BOB), Ok(false));
+    assert_eq!(failed.retry(at(5), BOB), Ok(false));
     assert_eq!(failed.state, ActionState::Queued);
     assert_eq!(failed.author, Some(ALICE), "its author's token writes it");
     assert_eq!(failed.attempts, 0);
@@ -325,10 +349,7 @@ fn an_admin_retries_a_blocked_or_failed_action_afresh_and_a_removed_members_unde
         ActionState::Done,
         ActionState::Cancelled,
     ] {
-        assert!(
-            action(state).retry(at(5), crate::testing::BOB).is_err(),
-            "{state:?}"
-        );
+        assert!(action(state).retry(at(5), BOB).is_err(), "{state:?}");
     }
 }
 

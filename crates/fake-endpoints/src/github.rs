@@ -220,9 +220,13 @@ impl FakeGitHub {
 
     /// Makes `repo` private, read only by the logins `readers`: a request under it with any other
     /// token is answered `404`, as GitHub answers a token that may not read a private repository.
+    /// Named again, it is read by the new `readers` only.
     pub fn private_repo(&self, repo: &str, readers: &[&str]) {
-        lock(&self.state).private.push(PrivateRepo {
-            repo: repo.to_ascii_lowercase(),
+        let repo = repo.to_ascii_lowercase();
+        let mut state = lock(&self.state);
+        state.private.retain(|private| private.repo != repo);
+        state.private.push(PrivateRepo {
+            repo,
             readers: readers.iter().map(|login| (*login).to_owned()).collect(),
         });
     }

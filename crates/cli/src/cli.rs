@@ -1217,10 +1217,12 @@ pub enum TrackerCommand {
     /// File a comment on an issue or a pull request, posted in your name. The same --key posts it
     /// once however often you file it, so a command run again after a lost answer is safe.
     Comment(TrackerCommentArgs),
-    /// Queue a blocked or failed write again, with every attempt back (admins only). One blocked
-    /// because its author left the project is written with your token from then on.
+    /// Queue a blocked or failed write again, with every attempt back: one of your own, or, as an
+    /// admin, anyone's. One blocked because its author left the project is written with your
+    /// token from then on.
     Retry(TrackerActionArgs),
-    /// Drop a write that has not been made, so it never is (admins only).
+    /// Drop a write that has not been made, so it never is: one of your own, or, as an admin,
+    /// anyone's.
     Cancel(TrackerActionArgs),
 }
 

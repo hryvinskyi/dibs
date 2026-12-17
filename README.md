@@ -820,7 +820,7 @@ yw tracker token set [--from-gh]                # store your GitHub token (read 
 yw tracker token status [--all]                 # whether it works; --all is the admins' view of every member
 yw tracker token clear                          # delete it
 yw tracker status                               # the writes to GitHub by state, the passes, your token's writes this hour
-yw tracker retry 17                             # admins: queue a blocked or failed write again; `cancel 17` drops it
+yw tracker retry 17                             # queue a blocked or failed write of yours again (admins: anyone's); `cancel 17` drops it
 yw admin member add bob --name "Bob Example" [--github bob-gh] [--role admin|member|importer]
 yw admin member remove bob                      # revoke bob's tokens, release his claims and slots; his messages stay
 yw admin token rotate bob                       # revoke bob's tokens and print a new one (alone, into a pipe)

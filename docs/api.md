@@ -216,8 +216,8 @@ cause of an internal failure and answers `internal`.
 | `DELETE /v1/admin/tokens/{prefix}` | admin | Revoke one token. |
 | `PUT /v1/admin/settings` | admin | Replace the project's settings. |
 | `POST /v1/admin/items/{id}/force-release` | admin | End any member's claim. |
-| `POST /v1/admin/tracker/actions/{id}/retry` | admin | Queue a blocked or failed write to GitHub again. |
-| `POST /v1/admin/tracker/actions/{id}/cancel` | admin | Drop a write to GitHub that has not been made. |
+| `POST /v1/admin/tracker/actions/{id}/retry` | its author, admin | Queue a blocked or failed write to GitHub again. |
+| `POST /v1/admin/tracker/actions/{id}/cancel` | its author, admin | Drop a write to GitHub that has not been made. |
 | `POST /v1/admin/slots/{name}/force-release` | admin | End any member's hold on a slot. |
 | `POST /v1/admin/worktrees/force-release` | admin | End a member's hold on a worktree. |
 
@@ -926,8 +926,8 @@ write has `target` `null`. `needs_attention` lists the
 `blocked` and `failed` writes, in the order queued. `writes` lists each member whose token wrote to GitHub in the last
 hour, by handle, with how many writes it made, whatever made them; a token writes at most 400 an hour. `statuses`
 lists the commit statuses the forge wrote in the last hour and still stands behind, oldest first. `tracker_off`
-(`409`) refuses it in a project that writes to no tracker. An admin acts on such a write with `POST /v1/admin/tracker/actions/{id}/retry` or `…/cancel` (see
-[Admin routes](#admin-routes)).
+(`409`) refuses it in a project that writes to no tracker. Its author or an admin acts on such a write
+with `POST /v1/admin/tracker/actions/{id}/retry` or `…/cancel` (see [Admin routes](#admin-routes)).
 
 ### Comments on pull requests
 
@@ -2324,13 +2324,14 @@ text.
 after `dibs_` for a token issued before 0.2.0 (given with its marker or without it), and answers
 `{ "token": { "prefix", "member", "created_at", "revoked_at" } }`; revoking a revoked token changes nothing.
 
+The two routes of a write to GitHub serve its author as well as an admin.
 `POST /v1/admin/tracker/actions/{id}/retry`, with no body, queues a `blocked` or `failed` write to GitHub again, every
 attempt back, and answers `{ "action": action }`, the write as `GET /v1/tracker/status` lists it, now `queued`. A write
 blocked because its member left the project is made under the admin's own token from then on.
 `POST /v1/admin/tracker/actions/{id}/cancel` drops a write that is `queued`, `waiting_for_token`, `blocked` or
 `failed`, so it is never made, and answers it the same way, now `cancelled`. Refusals: `not_found` for an id the project
-has no write of; `tracker_action_state` (`409`, details: `action`, `state`) for a write in another state;
-`tracker_off` (`409`) in a project that writes to no tracker.
+has no write of; `forbidden` for a member who is neither the write's author nor an admin; `tracker_action_state`
+(`409`, details: `action`, `state`) for a write in another state; `tracker_off` (`409`) in a project that writes to no tracker.
 
 `POST /v1/admin/items/{id}/force-release` ends any member's claim on the item and answers
 `{ "claim": claim, "item": item ref }` (`no_claim`, `409`, when nobody holds it). The item is open again, and its holder
