@@ -612,8 +612,18 @@ need_desktop() {
     die "You are not signed in at this Mac's own screen, where the dialogs and windows open. Start this script in a terminal there."
 }
 
+# need_system: before macOS 27, codesign finds no key in a keychain that is not on the person's search list,
+# and the signing keychain is kept off it.
+need_system() {
+  local version
+  version="$(sw_vers -productVersion)" || die "The system does not say its version."
+  [ "${version%%.*}" -ge 27 ] 2>/dev/null ||
+    die "yw-secretd needs macOS 27 or newer, and this is $version. An older codesign does not find the signing key. Nothing was changed."
+}
+
 install() {
   need_desktop
+  need_system
   xcrun --find swiftc >/dev/null 2>&1 ||
     die "The build needs Apple's command line tools, Swift among them. Install them with: xcode-select --install and start again."
   [ -x "$HOME/.cargo/bin/cargo" ] ||

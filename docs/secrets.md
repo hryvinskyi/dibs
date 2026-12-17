@@ -52,8 +52,8 @@ with what you can do about each, is in [Limits](#limits).
 
 ## Requirements
 
-- A Mac, signed in at its own screen. The windows and the signing steps were tried on macOS 27.2 only. The lowest
-  version that works is not established.
+- A Mac with macOS 27 or newer, signed in at its own screen. On macOS 15 and 26 `codesign` does not find the signing
+  key, so the installer stops there before it changes anything. The windows were tried on macOS 27.2 only.
 - Apple's command line tools, which include Swift and git. Install them with `xcode-select --install`.
 - Rust 1.99.1 or newer from [rustup](https://rustup.rs), so that `~/.cargo/bin/cargo` exists. `rustup update` brings it
   up. The installer builds with the compiler it finds there and trusts it as it is.
@@ -902,6 +902,10 @@ Codes `no_home` and `needs_macos`, exit 2.
 ### Messages of the installer
 
 These are the messages of `scripts/install-secretd.sh`. Most of them name `docs/secrets.md`.
+
+#### yw-secretd needs macOS 27 or newer
+
+Nothing was changed. Update macOS, then start the installer again.
 
 #### The signing keychain … is gone, and a host process or a vault that belongs to it is there
 

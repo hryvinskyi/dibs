@@ -47,18 +47,24 @@ fn a_caller_that_goes_away_closes_the_window_it_opened_and_nothing_runs() {
         leave(&mut caller);
 
         closes.recv_timeout(FAILED_AFTER).expect(way);
-        // The end of the connection is the end of the request.
-        while caller.hear().is_some() {}
-        assert!(!machine.home.folder.join("started").exists(), "{way}");
-        let Answer::Log(log) = machine.ask(&Request::Log) else {
-            panic!("no journal");
+        // A caller that closed its connection does not hear the end of the request, so the journal says it.
+        let closed = Instant::now();
+        let last = loop {
+            let Answer::Log(mut log) = machine.ask(&Request::Log) else {
+                panic!("no journal");
+            };
+            let last = log.entries.pop().unwrap().event;
+            if !matches!(last, JournalEvent::Asked(_)) || closed.elapsed() > FAILED_AFTER {
+                break last;
+            }
+            thread::sleep(Duration::from_millis(10));
         };
-        let last = &log.entries.last().unwrap().event;
         let withdrawn = WhyNot::Withdrawn;
         assert!(
-            matches!(last, JournalEvent::Refused { why, .. } if *why == withdrawn),
+            matches!(&last, JournalEvent::Refused { why, .. } if *why == withdrawn),
             "{way}: {last:?}"
         );
+        assert!(!machine.home.folder.join("started").exists(), "{way}");
     }
 }
 

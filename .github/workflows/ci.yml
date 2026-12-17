@@ -58,22 +58,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Where the system's headers are, which a library of the host process is built from
-        if: runner.os == 'macOS'
-        run: echo "SDKROOT=$(xcrun --show-sdk-path)" >>"$GITHUB_ENV"
       - name: Test the crates that run on a developer's machine
         shell: bash
         run: >-
           cargo test -p yw-domain -p yw-client -p yw-agent-host -p 'yw-host-*' -p yw
-          -p yw-secret -p yw-secret-host -p yw-secret-macos
+          -p yw-secret -p yw-secret-host
+
+  secret-host:
+    name: host process of yw secret (macOS 27)
+    # The image with macOS 27, the oldest system the host process can be signed on.
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Where the system's headers are, which a library of the host process is built from
+        run: echo "SDKROOT=$(xcrun --show-sdk-path)" >>"$GITHUB_ENV"
+      - run: cargo test -p yw-secret -p yw-secret-host -p yw-secret-macos
         env:
           # One test has the system ask for a password, which opens a dialog on a person's own desktop.
           YW_TEST_KEYCHAIN_PROMPT: "1"
       - name: Lint the host process, which the Linux job sees none of the macOS code of
-        if: runner.os == 'macOS'
         run: cargo clippy -p yw-secret -p yw-secret-host -p yw-secret-macos --all-targets -- -D warnings
 
   bench:

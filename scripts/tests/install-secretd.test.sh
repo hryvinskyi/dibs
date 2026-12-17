@@ -76,6 +76,11 @@ stand_in "$bin/uname" <<'SHIM'
 if [ -e "$fake/linux" ]; then echo Linux; else echo Darwin; fi
 SHIM
 
+stand_in "$bin/sw_vers" <<'SHIM'
+[ "$*" = -productVersion ] || unexpected "sw_vers $*"
+if [ -e "$fake/old-system" ]; then echo 26.7.3; else echo 27.0; fi
+SHIM
+
 stand_in "$bin/id" <<'SHIM'
 [ "$*" = -u ] || unexpected "id $*"
 if [ -e "$fake/root" ]; then echo 0; else echo 501; fi
@@ -406,7 +411,7 @@ YW
 chmod 755 "$release/yw-secretd" "$release/yw"
 SHIM
 chmod 755 "$scratch/cargo"
-for tool in uname id getconf xcrun git mv openssl security codesign launchctl; do chmod 755 "$bin/$tool"; done
+for tool in uname sw_vers id getconf xcrun git mv openssl security codesign launchctl; do chmod 755 "$bin/$tool"; done
 
 # --- The checkout --------------------------------------------------------------------------------------
 
@@ -642,13 +647,17 @@ told "its subject keeps the characters that print, and no control character or d
 answer=yes
 
 echo "# before anything is done"
-for reason in linux root no-terminal no-desktop no-tools; do
+for reason in linux root no-terminal no-desktop old-system no-tools; do
   fresh
   with "$reason"
   check "with '$reason' it stops" 1 drive
   check "with '$reason' it has not even looked at the checkout" 0 no_call "git"
 done
 told "without Apple's tools it says how to get them" "xcode-select --install"
+fresh
+with old-system
+drive || true
+told "on an older system it says which one is needed" "needs macOS 27"
 fresh
 rm "$home/.cargo/bin/cargo"
 check "without cargo it stops" 1 drive
