@@ -1,0 +1,111 @@
+//! What the checks and the reviewer say of the work.
+
+use thiserror::Error;
+
+use yw_domain::paths::RelPath;
+
+/// One check after it ran.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Check {
+    /// Its name in the project's configuration.
+    pub name: String,
+    /// Whether its command succeeded.
+    pub passed: bool,
+    /// The last lines it printed.
+    pub output: String,
+}
+
+/// The project's checks after they ran: one at least, since work nothing checked is not checked
+/// work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checks(Vec<Check>);
+
+/// Why a list of checks says nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum ChecksError {
+    /// No check ran.
+    #[error("no check ran, so nothing says whether the work holds")]
+    NoneRan,
+}
+
+impl Checks {
+    /// The checks that ran, in their order.
+    ///
+    /// # Errors
+    /// [`ChecksError::NoneRan`] for an empty list.
+    pub fn new(checks: Vec<Check>) -> Result<Self, ChecksError> {
+        if checks.is_empty() {
+            return Err(ChecksError::NoneRan);
+        }
+        Ok(Self(checks))
+    }
+
+    /// Every check, in the order they ran.
+    pub fn all(&self) -> &[Check] {
+        &self.0
+    }
+
+    /// Whether every check succeeded.
+    pub fn passed(&self) -> bool {
+        self.0.iter().all(|check| check.passed)
+    }
+}
+
+/// What a reviewer decided.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// The work may be published.
+    Approve,
+    /// The work goes back.
+    Revise,
+}
+
+/// One thing a reviewer found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finding {
+    /// The file, from the repository's root.
+    pub file: RelPath,
+    /// The line, counted from 1.
+    pub line: u32,
+    /// What fails there.
+    pub problem: String,
+}
+
+/// A reviewer's answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Review {
+    decision: Decision,
+    findings: Vec<Finding>,
+}
+
+/// Why a reviewer's answer cannot be followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum ReviewError {
+    /// It sends the work back and names nothing to change.
+    #[error("the review asks for changes and names none")]
+    NothingToRevise,
+}
+
+impl Review {
+    /// A reviewer's `decision` with what they found. An approval may carry findings: they are
+    /// remarks for the person who merges.
+    ///
+    /// # Errors
+    /// [`ReviewError::NothingToRevise`] for a `Revise` with no finding.
+    pub fn new(decision: Decision, findings: Vec<Finding>) -> Result<Self, ReviewError> {
+        if decision == Decision::Revise && findings.is_empty() {
+            return Err(ReviewError::NothingToRevise);
+        }
+        Ok(Self { decision, findings })
+    }
+
+    /// What was decided.
+    pub const fn decision(&self) -> Decision {
+        self.decision
+    }
+
+    /// What was found, in the reviewer's order.
+    pub fn findings(&self) -> &[Finding] {
+        &self.findings
+    }
+}

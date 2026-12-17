@@ -1,0 +1,17 @@
+[package]
+name = "yw-run"
+description = "The rules of a run of yw: one attempt to take a work item to a checked pull request"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+yw-domain = { path = "../domain" }
+thiserror = "2.0.21"
+time = "0.3.55"
