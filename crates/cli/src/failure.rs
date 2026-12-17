@@ -1,7 +1,7 @@
 //! Why a command did not do what it was asked, and the exit status that says so: `1` refused
-//! (another member is in the way, a forbidden action), `2` usage or configuration, `3` the server
-//! could not be reached or gave no decision — or, for a command run under a slot, the status that
-//! command ended with.
+//! (another member is in the way, a forbidden action), `2` usage or configuration, `3` the server,
+//! or the host process of `yw secret`, could not be reached or gave no decision — or, for a command
+//! that runs another program, the status that program ended with.
 
 use std::process::ExitCode;
 
@@ -14,8 +14,8 @@ pub enum Kind {
     Refused,
     /// The command line or the configuration is wrong.
     Config,
-    /// The server could not be reached, was too slow, or answered something this client does not
-    /// understand.
+    /// The server, or the host process of `yw secret`, could not be reached, was too slow, or
+    /// answered something this client does not understand.
     Unreachable,
     /// A command yw ran ended with this status, which yw exits with.
     Passed(u8),
@@ -53,6 +53,17 @@ impl Failure {
     pub fn refused(code: &str, message: impl Into<String>) -> Self {
         Self {
             kind: Kind::Refused,
+            code: code.to_owned(),
+            message: message.into(),
+            details: None,
+            answered: false,
+        }
+    }
+
+    /// What was to be asked could not be reached.
+    pub fn unreachable(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            kind: Kind::Unreachable,
             code: code.to_owned(),
             message: message.into(),
             details: None,

@@ -1,5 +1,7 @@
 //! The command line as clap reads it.
 
+mod secret;
+
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -28,6 +30,8 @@ use yw_domain::worktree::{AgentKey, WorktreeName};
 
 use crate::commands::work::branch::NamedBranch;
 
+pub use secret::{SecretCommand, SecretLogArgs, SecretRulesCommand, SecretRunArgs, SecretUseArgs};
+
 /// Claim work, check edits and talk to the people and agents working on the same repositories.
 #[derive(Debug, Parser)]
 #[command(name = "yw", version)]
@@ -49,6 +53,10 @@ pub enum Invocation {
     /// Show the agent hosts this yw supports, what each can carry, and what this machine has
     /// for them.
     Doctor,
+    /// Run a program with a secret that nobody but the program gets: a person at this Mac sets the
+    /// values and approves the runs, in windows of the host process of yw secret.
+    #[command(subcommand)]
+    Secret(SecretCommand),
     /// The commands that talk to the server.
     #[command(flatten)]
     Service(Command),

@@ -17,8 +17,8 @@ mod verdict;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use command::assigned_name;
 pub use command::{MAX_COMMAND_BYTES, SimpleCommand, split_commands};
+pub(crate) use command::{assigned_name, program_name};
 pub use decide::{
     BeatRefused, RemovedFromSlots, SlotRefused, TakeAnswer, TakeRequest, Transition,
     decide_force_release, decide_leave, decide_member_removed, decide_release, decide_run_beat,

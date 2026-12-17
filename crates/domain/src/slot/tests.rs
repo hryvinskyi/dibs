@@ -746,6 +746,11 @@ fn patterns_match_first_slot_first_and_unless_excludes() {
         Some("deploy:staging")
     );
     assert_eq!(needs("make deploy").as_deref(), Some("deploy:staging"));
+    assert_eq!(
+        needs("yw secret run --env TOKEN=t --reason r -- make deploy").as_deref(),
+        Some("deploy:staging"),
+        "a secret does not stand in for the slot"
+    );
     assert_eq!(needs("make deploy --dry-run"), None);
     assert_eq!(needs("echo './deploy.sh prod'"), None);
     assert_eq!(needs("ls && git status"), None);

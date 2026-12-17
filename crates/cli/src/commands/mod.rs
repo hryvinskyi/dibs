@@ -11,6 +11,7 @@ pub mod item;
 pub mod login;
 pub mod messages;
 pub mod notify;
+pub mod secret;
 mod secret_input;
 pub mod self_update;
 pub mod slot;

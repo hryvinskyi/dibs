@@ -469,6 +469,55 @@ nothing to do with the slots above.
   environment of its own. yw governs it like the checkout: your edits there are checked against claims as they
   would be in the checkout. The work goes on; tell your person if you needed the environment.
 
+## Secrets: a program that needs one
+
+A program sometimes needs a password or a token. You never hold one and you never see one. Your person stores it in a
+window of their own (`yw secret set <name>`), and you ask for a run of the program with it:
+
+```sh
+yw secret run --env API_TOKEN=deploy-token --bind /opt/tools/ssh-config --item 12 \
+  --reason "Deploy the staging build" -- /opt/tools/deploy.sh staging
+```
+
+The window shows your person the secret, the whole command and your reason. They approve it with Touch ID or their
+password, or refuse. `yw secret` needs macOS and the host process your person installed; `docs/secrets.md` in the yw
+repository says how.
+
+- **Ask only through `yw secret run`.** `yw secret list` shows the names of the secrets. `yw secret check` takes the
+  same `--env`, `--bind` and command, and says whether your person would be asked. It runs nothing, asks nobody and
+  records nothing.
+- **Name what the program depends on.** yw checks the program, its interpreter, its fixed arguments and the files you
+  bind. It does not check files beside a script, files a program loads from the home folder, or the programs it starts.
+  Bind each file that decides where the secret goes or what runs, such as a configuration or an alias file, with
+  `--bind <file>`. An argument such as `--config=path` or `@path` is text: bind that file as well.
+- **Give a true reason.** Your person reads it in the window, marked as yours, and decides on it. Say what the run does
+  and why, in a line. Give the work item with `--item`, so that `yw secret log --summary --item <item>` gives counts and
+  operation keys to hand to `yw done --evidence`.
+- **A request cannot ask for more.** It has no way to ask for free arguments, returned output or environment delivery.
+  Your person chooses those in the window. Do not ask them to.
+- **Never look for the value, and never ask your person for one.** Do not read the keychain, the host process's folder,
+  its journal or its log for it, and do not run `security` for it. Do not ask for a value in the chat or in a terminal. A
+  value is typed only in the window that `yw secret set <name>` opens. When a secret is missing, tell your person its
+  name and let them run that command.
+- **The program gets no standard input.** It reads each value once, from the descriptor whose number is in
+  `YW_SECRET_FD_<NAME>`. A script you write for it closes that descriptor before it starts another program. A program
+  never opens a path that an argument names while it is open, and takes its options before the fixed arguments.
+  `docs/secrets.md`, "Writing a program that takes a secret", has the rules.
+- **Read the exit status.** `run` exits with the program's own status: 0 is success, and a signal is 128 and its
+  number. 1 means yw refused or failed: your person refused, nobody answered in five minutes, the request cannot run, or
+  no answer could be read. 2 is a wrong command line, `HOME` not set, or a system that is not macOS. 3 means no host
+  process answers. Standard error says which. A program's own 1, 2 or 3 looks the same: use `--json`, where a key
+  `error` means that yw failed and a key `ended` means that the program ran.
+- **Waiting for your person is normal.** The command waits while the window is open, and says so after a second. Your
+  person has five minutes for the window and five for the authentication. Do not run it again, and do not start a
+  second request in a loop: one request holds your person's turn, five wait behind it, and the next is told it is busy.
+  Run the command in your shell tool's background mode when its time limit is shorter.
+- **After `gave no answer that can be read`, read `yw secret log` before you run again.** The command never sends a
+  request twice, and the program may have run.
+- **Returned output has the value taken out, in the usual spellings only.** When your person kept the output private,
+  you get the exit status and nothing else. `yw secret log --open <run>` shows it to them in a window. Do not ask
+  them to paste it.
+
 ## Hot files
 
 Some shared files follow a rule the project declares: regenerate them rather than merge them by hand, leave them to

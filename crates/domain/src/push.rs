@@ -34,7 +34,7 @@ use crate::handle::Handle;
 use crate::protection::{ProtectedRef, ProtectedTarget, RefKind};
 use crate::repo::RemoteUrl;
 use crate::settings::{ProjectSettings, RepoSpec};
-use crate::slot::{CommandVerdict, SimpleCommand, assigned_name};
+use crate::slot::{CommandVerdict, SimpleCommand, assigned_name, program_name};
 
 /// The remote a push goes to when git is left to choose and nothing else names one.
 const DEFAULT_REMOTE: &str = "origin";
@@ -149,11 +149,6 @@ fn one_off_setting(pair: &str) -> Option<(String, String)> {
         None => format!("{section}.{name}"),
     };
     Some((key, value.to_owned()))
-}
-
-fn program_name(word: &str) -> &str {
-    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
-    base.strip_suffix(".exe").unwrap_or(base)
 }
 
 /// The push `words` run, when they run `git … push …`.
