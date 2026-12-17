@@ -13,6 +13,12 @@ impl Money {
         Self(micros)
     }
 
+    /// This less `other`, and nothing when `other` is more.
+    #[must_use]
+    pub const fn less(self, other: Self) -> Self {
+        Self(self.0.saturating_sub(other.0))
+    }
+
     /// The amount in millionths of a dollar.
     pub const fn micros(self) -> u64 {
         self.0
@@ -84,8 +90,7 @@ impl Limits {
 
     /// The money left after `spent`, as far as its cost is known; none without a budget.
     pub fn budget_left(self, spent: Spent) -> Option<Money> {
-        self.budget
-            .map(|budget| Money(budget.0.saturating_sub(spent.known.0)))
+        self.budget.map(|budget| budget.less(spent.known))
     }
 }
 

@@ -5203,6 +5203,7 @@ dependencies = [
  "time",
  "yw-agent-host",
  "yw-domain",
+ "yw-run",
 ]
 
 [[package]]
@@ -5236,9 +5237,21 @@ dependencies = [
 name = "yw-run"
 version = "0.4.1"
 dependencies = [
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
  "time",
  "yw-domain",
+]
+
+[[package]]
+name = "yw-run-local"
+version = "0.4.1"
+dependencies = [
+ "nix 0.31.3",
+ "tempfile",
+ "tracing",
+ "yw-run",
 ]
 
 [[package]]

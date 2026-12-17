@@ -3,14 +3,18 @@
 //! An agent implements the item in a tree of its own, the project's checks judge the result, another
 //! agent reviews it, and the work is published. A failed check or a review that asks for changes
 //! sends the work back to the agent while fix rounds remain. This crate holds the rules: the states,
-//! the steps between them, and the limits. It starts nothing and reads no clock; whoever drives a
+//! the steps between them, the limits, and what an agent's program is asked and answers. It starts nothing and reads no clock; whoever drives a
 //! run tells it what happened and what that took, and it answers where the run stands.
 
+mod agent;
+mod answer;
 mod limits;
 mod outcome;
 mod run;
 mod state;
 
+pub use agent::{AgentProgram, AgentSession, Answer, Exit, Invocation, Order, Said, Work};
+pub use answer::{REVIEW_SCHEMA, ReviewUnreadable, read_review};
 pub use limits::{Limit, Limits, LimitsError, Money, Spent};
 pub use outcome::{Check, Checks, ChecksError, Decision, Finding, Review, ReviewError};
 pub use run::{Run, RunKey, RunKeyError, Step, StepRefused, Workplace};
