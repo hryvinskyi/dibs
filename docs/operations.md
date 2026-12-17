@@ -1660,6 +1660,21 @@ claim and merged pull request stored before stays as it was, and nothing is conf
 An integration may stay too: the answer to a report of a merge or a close keeps `matched`, `item` and `claim`, and adds
 `claims`. The plugin's `min_binary` stays 0.3.0: its hooks and tools ask nothing new of the binary.
 
+**0.4.1, secrets for programs, and a member's own writes to GitHub.** There is no migration and nothing to configure,
+and going back to 0.4.0 needs no snapshot. On deploy:
+
+1. Upgrade the server. From then on the author of a `blocked` or `failed` write to GitHub retries or cancels it
+   themselves (`yw tracker retry`, `yw tracker cancel`), with the client they have. A server of an earlier release
+   refuses anyone but an admin, whatever the client.
+2. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.4.1 (see [Client versions](#client-versions)).
+   The 0.4.1 client brings `yw secret` (see [Secrets for programs](secrets.md)). The server takes no part in it, so a
+   member may run `yw self-update` before the server is upgraded.
+3. Each member who wants `yw secret` then installs its host process on their own Mac, from a checkout of the tag
+   `v0.4.1`. It needs macOS 27 or newer.
+
+The plugin's `min_binary` stays 0.3.0. Its text for agents names `yw secret`, which an older binary answers as a command
+it does not know.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
 that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
