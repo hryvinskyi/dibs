@@ -23,7 +23,7 @@ use crate::failure::{Failure, sentence};
 use crate::git::Git;
 use crate::output::verdict_line;
 
-mod push;
+pub(crate) mod push;
 
 /// Runs `yw check`.
 ///

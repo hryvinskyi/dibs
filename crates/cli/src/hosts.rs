@@ -7,6 +7,8 @@ use yw_agent_host::{HostId, HostRegistry, SessionKey};
 use yw_client::host_process::HostProcesses;
 use yw_host_claude_code::ClaudeCode;
 use yw_host_codex::Codex;
+#[cfg(unix)]
+use yw_run::AgentProgram;
 
 use crate::guard::remote::short_name;
 
@@ -17,6 +19,25 @@ pub fn registry() -> HostRegistry {
         Box::new(ClaudeCode),
         Box::new(Codex),
     ])
+}
+
+#[cfg(unix)]
+/// The hosts whose program can work with no person at it, by the name `run.toml` gives each.
+const AGENT_PROGRAMS: [(&str, &dyn AgentProgram); 1] = [("claude-code", &ClaudeCode)];
+
+#[cfg(unix)]
+/// The program of the host `run.toml` names `name`; none for a host that cannot work unattended.
+pub fn agent_program(name: &str) -> Option<&'static dyn AgentProgram> {
+    AGENT_PROGRAMS
+        .iter()
+        .find(|(known, _)| *known == name)
+        .map(|(_, program)| *program)
+}
+
+#[cfg(unix)]
+/// The names of the hosts whose program can work unattended.
+pub fn agent_program_names() -> Vec<&'static str> {
+    AGENT_PROGRAMS.iter().map(|(name, _)| *name).collect()
 }
 
 /// The agent host session a process runs in, as the host names it in the process's environment:

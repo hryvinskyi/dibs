@@ -1,12 +1,15 @@
 //! Where a run stands.
 
+use serde::{Deserialize, Serialize};
+
 use yw_domain::review::PrRef;
 
 use crate::limits::Limit;
 
 /// Where a run stands. Each state before [`State::WaitingForPerson`] names the work to do next, so
 /// a run picked up after a crash does the work of its state again.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum State {
     /// Its tree and its claim are being made ready.
     Preparing,
@@ -74,7 +77,8 @@ impl State {
 }
 
 /// What the agent is asked to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Assignment {
     /// The work item.
     Item,
@@ -85,7 +89,8 @@ pub enum Assignment {
 }
 
 /// Why a run ended without a pull request.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Failure {
     /// It reached a limit.
     Limit(Limit),

@@ -1,10 +1,14 @@
 //! What a run may take, and what it took.
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use time::Duration;
 
 /// An amount of US dollars, in millionths.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(transparent)]
 pub struct Money(u64);
 
 impl Money {
@@ -32,7 +36,8 @@ impl Money {
 }
 
 /// What a run may take.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "LimitsRecord", into = "LimitsRecord")]
 pub struct Limits {
     time: Duration,
     fix_rounds: u32,
@@ -101,7 +106,8 @@ impl Limits {
 }
 
 /// A limit that ends a run.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Limit {
     /// The time is used up.
     Time,
@@ -111,7 +117,7 @@ pub enum Limit {
 
 /// What a run took so far. The time is the time its work took, so a run picked up again after its
 /// machine was off has the same time left as before.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Spent {
     time: Duration,
     known: Money,
@@ -161,5 +167,31 @@ impl Spent {
         } else {
             Some(self.known)
         }
+    }
+}
+
+/// Limits as they are stored, read back through [`Limits::new`].
+#[derive(Serialize, Deserialize)]
+struct LimitsRecord {
+    time: Duration,
+    fix_rounds: u32,
+    budget: Option<Money>,
+}
+
+impl From<Limits> for LimitsRecord {
+    fn from(limits: Limits) -> Self {
+        Self {
+            time: limits.time,
+            fix_rounds: limits.fix_rounds,
+            budget: limits.budget,
+        }
+    }
+}
+
+impl TryFrom<LimitsRecord> for Limits {
+    type Error = LimitsError;
+
+    fn try_from(record: LimitsRecord) -> Result<Self, Self::Error> {
+        Self::new(record.time, record.fix_rounds, record.budget)
     }
 }

@@ -5073,6 +5073,8 @@ dependencies = [
  "yw-domain",
  "yw-host-claude-code",
  "yw-host-codex",
+ "yw-run",
+ "yw-run-local",
  "yw-secret",
  "yw-secret-host",
  "yw-test-server",

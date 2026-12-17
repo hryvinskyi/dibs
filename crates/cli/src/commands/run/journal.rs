@@ -1,0 +1,139 @@
+//! What this machine keeps of a run: the run itself, written after each piece of its work, so a run
+//! picked up again does the work of the state it stopped in; a log of its steps; and what its
+//! agents and checks read and printed.
+
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+
+use yw_client::private_file::{self, Principal};
+use yw_domain::ids::ItemId;
+use yw_run::RunKey;
+use yw_run_local::Progress;
+
+/// A run, and what its work needs from the item and the checkout.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Record {
+    /// The item's title when the run started.
+    pub title: String,
+    /// What the item said then.
+    pub text: String,
+    /// The checkout the run works for.
+    pub checkout: PathBuf,
+    /// The areas its claim declares.
+    pub areas: Vec<String>,
+    /// The run.
+    pub progress: Progress,
+    /// Whether the server was told how the run's work ended: its pull request recorded on the
+    /// claim, or the claim released.
+    pub told: bool,
+}
+
+impl Record {
+    /// The item the run is an attempt at.
+    pub const fn item(&self) -> ItemId {
+        self.progress.run.item()
+    }
+}
+
+/// The directory of one run.
+#[derive(Debug, Clone)]
+pub struct Journal {
+    dir: PathBuf,
+    principal: Principal,
+}
+
+const RUN: &str = "run.json";
+const LOG: &str = "log";
+
+impl Journal {
+    /// The journal of `key` among the runs in `runs`, whether it exists or not.
+    pub fn of(runs: &Path, key: &RunKey, principal: Principal) -> Self {
+        Self {
+            dir: runs.join(key.as_str()),
+            principal,
+        }
+    }
+
+    /// The journals of every run in `runs`, by their keys.
+    pub fn all(runs: &Path, principal: &Principal) -> Vec<Self> {
+        let mut keys: Vec<RunKey> = fs::read_dir(runs)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .filter_map(|entry| RunKey::parse(&entry.file_name().to_string_lossy()).ok())
+                    .collect()
+            })
+            .unwrap_or_default();
+        keys.sort();
+        keys.iter()
+            .map(|key| Self::of(runs, key, principal.clone()))
+            .filter(|journal| journal.dir.join(RUN).is_file())
+            .collect()
+    }
+
+    /// The journals of `key` in every project's runs under the state directory `state`: a key is
+    /// random, so it names one run on this machine.
+    pub fn all_under(state: &Path, key: &RunKey, principal: Principal) -> Vec<Self> {
+        fs::read_dir(state.join("runs"))
+            .map(|projects| {
+                projects
+                    .filter_map(Result::ok)
+                    .map(|project| Self::of(&project.path(), key, principal.clone()))
+                    .filter(|journal| journal.dir.is_dir())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The run as it was last written.
+    ///
+    /// # Errors
+    /// An [`io::Error`] when it cannot be read, or is not a run.
+    pub fn read(&self) -> io::Result<Record> {
+        let text = fs::read_to_string(self.dir.join(RUN))?;
+        serde_json::from_str(&text)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+
+    /// Writes the run in one step, private to its user: it holds what the item says.
+    ///
+    /// # Errors
+    /// An [`io::Error`] when it cannot be written.
+    pub fn write(&self, record: &Record) -> io::Result<()> {
+        let text = serde_json::to_string_pretty(record).map_err(io::Error::other)?;
+        private_file::write(&self.dir.join(RUN), &text, &self.principal).map_err(io::Error::other)
+    }
+
+    /// Adds a line to the run's log, with the time; a log that cannot be written loses the line.
+    pub fn note(&self, line: &str) {
+        let at = OffsetDateTime::now_utc()
+            .format(&Rfc3339)
+            .unwrap_or_default();
+        let written = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(self.dir.join(LOG))
+            .and_then(|mut log| writeln!(log, "{at} {line}"));
+        if let Err(error) = written {
+            tracing::debug!(error = %error, "a run's log could not be written");
+        }
+    }
+
+    /// The run's log.
+    ///
+    /// # Errors
+    /// An [`io::Error`] when it cannot be read.
+    pub fn log(&self) -> io::Result<String> {
+        fs::read_to_string(self.dir.join(LOG))
+    }
+
+    /// Where its agents and checks keep what they read and printed.
+    pub fn records(&self) -> PathBuf {
+        self.dir.join("records")
+    }
+}

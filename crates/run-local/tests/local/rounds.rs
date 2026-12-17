@@ -174,6 +174,7 @@ impl Factory {
                 session: None,
                 summary: String::new(),
             },
+            &mut |_| {},
         )
     }
 

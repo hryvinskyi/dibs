@@ -2,6 +2,8 @@
 //! an order into a command line, and what that command printed into an answer. Starting the command,
 //! holding it to its time and ending it are the same for every program and live elsewhere.
 
+use serde::{Deserialize, Serialize};
+
 use crate::limits::Money;
 use crate::outcome::Review;
 
@@ -58,7 +60,7 @@ impl Work<'_> {
 }
 
 /// A session of an agent's program, which a later order can go on with.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSession {
     /// The program's id of it.
     pub id: String,

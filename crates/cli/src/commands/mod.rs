@@ -11,6 +11,7 @@ pub mod item;
 pub mod login;
 pub mod messages;
 pub mod notify;
+pub mod run;
 pub mod secret;
 mod secret_input;
 pub mod self_update;
@@ -68,6 +69,7 @@ pub async fn run(command: Command, ctx: &Context) -> Result<(), Failure> {
         Command::Slot(command) => slot::run(command, ctx).await,
         Command::Tracker(command) => tracker::run(command, ctx).await,
         Command::Worktree(command) => worktree::run(command, ctx).await,
+        Command::Run(args) => run::run(*args, ctx).await,
         Command::Sync(args) => sync::sync(args, ctx).await,
         Command::Mcp(args) => crate::mcp::serve(args, ctx).await,
         Command::SelfUpdate(args) => self_update::self_update(args, ctx).await,
