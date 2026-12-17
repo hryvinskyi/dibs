@@ -17,6 +17,9 @@ members = [
     "crates/test-server",
     "crates/notify",
     "crates/fake-endpoints",
+    "crates/secret",
+    "crates/secret-host",
+    "crates/secret-macos",
     "xtask",
     "tests/e2e",
 ]

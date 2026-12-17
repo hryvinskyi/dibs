@@ -841,6 +841,28 @@ again, waits for the command and releases with the command's own outcome. To sto
 to `yw slot run`. On Windows the console hands Ctrl-C and Ctrl-Break to the command itself. If the hold is taken over
 while the command runs, it says so once, lets the command finish and releases nothing.
 
+### Secrets for programs
+
+On macOS, `yw secret` lets a program use a password or a token that the one who asked for the run, usually an agent,
+never sees. You store a value once, in a window of the host process `yw-secretd`. For each run, a window shows you the
+secret, the whole command and the asker's reason, and the system asks you to authenticate. The value goes to the program
+through a descriptor, and not through the agent, the terminal or `yw`.
+
+```sh
+yw secret set deploy-token                      # a window opens; type the value there, twice
+yw secret list                                  # the names of the secrets, never a value
+yw secret run --env API_TOKEN=deploy-token --reason "Deploy the staging build" -- /opt/tools/deploy.sh staging
+yw secret check --env API_TOKEN=deploy-token -- /opt/tools/deploy.sh staging   # would it ask? runs and records nothing
+yw secret rules list                            # the approvals kept, each with its key
+yw secret rules revoke <key>                    # end one, so that you are asked again
+yw secret log [--summary --item 12 | --open <run>]   # the journal; counts for an item; private output in a window
+```
+
+The host process is built and signed on your own Mac by `scripts/install-secretd.sh`. [docs/secrets.md](docs/secrets.md)
+has the install, what each window means and the limits to read before you approve a run. `yw secret` exits with the
+program's own status, and with 1 when it refused or failed, 2 for a wrong command line and 3 when no host process
+answers.
+
 ## HTTP API
 
 Every route, request, response and error code is in [docs/api.md](docs/api.md). In short: JSON under `/v1`, a bearer
@@ -957,6 +979,11 @@ data, to open from a checkout; the server's pages are the source of truth.
 - **Raised messages are limited.** A member may send ten `high` or `urgent` messages an hour (`raised_per_hour` in the
   settings); the next is refused with `importance_limited` until the oldest is an hour old. What yw sends itself is
   not counted.
+- **Secrets for programs (`yw secret`, macOS only).** A value is typed only in a window of the host process and is kept
+  in the login keychain, in an item that only a `yw-secretd` signed with your own identity opens. A program gets a value
+  only after you approve that run, and the asker never sees it. The program itself can leak the value. Files beside a
+  script, files a program loads on its own, and the programs it starts are not checked unless you bind them, and a
+  program of your account with debugging rights is out of scope. See [docs/secrets.md](docs/secrets.md#limits).
 - **Unsigned binaries.** See [Install](#install) for what that means on macOS and Windows.
 - **Reporting a vulnerability.** Use the repository's private vulnerability reporting (the *Security* tab, then *Report
   a vulnerability*) rather than a public issue.

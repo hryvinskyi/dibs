@@ -6,7 +6,7 @@ path = "skills/yw/SKILL.md"
 header = """
 ---
 name: yw
-description: How to work in a checkout that yw coordinates with the rest of the team. Use it when the yw brief appears at the start of a session, before the first edit of a governed path, when yw refuses an edit or a shell command or adds a note to one, when a slot is offered to you, when you need a worktree or yw refuses work in one another agent holds, and when a teammate's message arrives.
+description: How to work in a checkout that yw coordinates with the rest of the team. Use it when the yw brief appears at the start of a session, before the first edit of a governed path, when yw refuses an edit or a shell command or adds a note to one, when a slot is offered to you, when you need a worktree or yw refuses work in one another agent holds, when a program needs a password or a token, and when a teammate's message arrives.
 ---
 """
 

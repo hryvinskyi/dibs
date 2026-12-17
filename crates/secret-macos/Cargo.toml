@@ -1,0 +1,43 @@
+[package]
+name = "yw-secret-macos"
+description = "The macOS keychain vault, windows and authentication of yw secret"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+yw-secret = { path = "../secret" }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# Pinned: every later version needs zeroize below 1.9, and the workspace is past that.
+apple-localauthentication = { version = "=0.3.5", features = ["async"] }
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+objc2 = "0.6.5"
+objc2-app-kit = "0.3.2"
+objc2-foundation = "0.3.2"
+security-framework = "3.7.0"
+time = "0.3.55"
+zeroize = "1.9.2"
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+tempfile = "3.27.0"
+yw-secret = { path = "../secret", features = ["fakes"] }
+
+# A program that keeps and opens a vault, for the tests that run it under different signatures.
+[[bin]]
+name = "yw-secret-vault-helper"
+path = "src/bin/vault_helper.rs"
+test = false
+doc = false
+
+# AppKit works on the main thread alone, which the usual harness gives to no test.
+[[test]]
+name = "window"
+harness = false

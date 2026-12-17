@@ -4,11 +4,13 @@
 //! The line is split on `;`, `&&`, `||`, `|`, `&`, parentheses and line breaks outside quotes.
 //! Each command loses what only prepares it — `VAR=value` assignments, `env` and its options,
 //! `command`, `exec`, `nohup`, `time`, `sudo` and its options, the shell's `if`/`then`/`do`/`!`/`{`
-//! words — and a leading `./`; `sh -c`, `bash -c`, `zsh -c` and `dash -c` have their script split
-//! in turn. Heredoc bodies, comments and quoted arguments are never split into commands. A line
-//! whose quotes or substitutions do not close is one command, the whole line, so it errs towards
-//! asking for a slot. Nothing here can see an alias, a shell function, `eval` or what a script
-//! calls.
+//! words, `yw secret run` and its options — and a leading `./`; `sh -c`, `bash -c`, `zsh -c` and
+//! `dash -c` have their script split in turn. Heredoc bodies, comments and quoted arguments are
+//! never split into commands. A line whose quotes or substitutions do not close is one command, the
+//! whole line, so it errs towards asking for a slot. Nothing here can see an alias, a shell function,
+//! `eval` or what a script calls.
+
+use crate::program;
 
 /// The most bytes of one simple command a pattern sees.
 pub const MAX_COMMAND_BYTES: usize = 64 * 1024;
@@ -134,6 +136,10 @@ fn unwrap(mut words: Vec<String>, depth: usize) -> Vec<SimpleCommand> {
             words.remove(0);
             continue;
         }
+        if let Some(command) = given_a_secret(&words) {
+            words.drain(..command);
+            continue;
+        }
         let Some(prefix) = PREFIXES.iter().find(|prefix| prefix.word == first) else {
             break;
         };
@@ -152,6 +158,23 @@ fn unwrap(mut words: Vec<String>, depth: usize) -> Vec<SimpleCommand> {
         *first = rest.to_owned();
     }
     vec![SimpleCommand::of(words, assigned)]
+}
+
+/// Where the command begins that `yw secret run … -- <command>` runs, under either of the program's
+/// names. The program takes a command after `--` only.
+fn given_a_secret(words: &[String]) -> Option<usize> {
+    if !program::is_name(program_name(words.first()?)) {
+        return None;
+    }
+    let end = words.iter().position(|word| word == "--")?;
+    let mut named = words[1..end].iter().filter(|word| !word.starts_with('-'));
+    (named.next()? == "secret" && named.next()? == "run").then_some(end + 1)
+}
+
+/// The name a program is called by, without its directory.
+pub(crate) fn program_name(word: &str) -> &str {
+    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
+    base.strip_suffix(".exe").unwrap_or(base)
 }
 
 /// Drops the options at the front of `words`, and the assignments `env` takes among them, whose
@@ -475,6 +498,24 @@ mod tests {
             ("sudo -u deploy ./deploy.sh", &["deploy.sh"]),
             ("nohup time -p command ./deploy.sh &", &["deploy.sh"]),
             ("exec ./deploy.sh", &["deploy.sh"]),
+            (
+                "yw secret run --env TOKEN=deploy-token --reason 'Deploy it' -- ./deploy.sh staging",
+                &["deploy.sh staging"],
+            ),
+            (
+                "/opt/bin/dibs --json secret run --env TOKEN=t --reason r -- sudo git push origin main",
+                &["git push origin main"],
+            ),
+            (
+                "yw secret check --env TOKEN=t -- ./deploy.sh",
+                &["yw secret check --env TOKEN=t -- ./deploy.sh"],
+            ),
+            (
+                "yw slot run deploy:prod -- yw secret run --env TOKEN=t --reason r -- ./deploy.sh",
+                &[
+                    "yw slot run deploy:prod -- yw secret run --env TOKEN=t --reason r -- ./deploy.sh",
+                ],
+            ),
             ("echo \"./deploy.sh\"", &["echo ./deploy.sh"]),
             (
                 "echo 'never run ./release.sh'",

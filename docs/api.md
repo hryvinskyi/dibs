@@ -2160,7 +2160,7 @@ A slot has a `name` (1 to 64 characters: lowercase letters, digits and `:._-`) a
 The patterns are regular expressions of the Rust `regex` crate, which match in time linear in the input and have no
 look-around (`unless` is the exclusion). A command line is split into simple commands before a pattern sees it — on
 `;`, `&&`, `||`, `|`, `&`, parentheses and line breaks outside quotes, without `VAR=value`, `env`, `sudo`, `nohup`,
-`time`, `command`, `exec` and a leading `./`, and with the script of `sh -c` split too — so `^deploy\.sh prod` matches
+`time`, `command`, `exec`, `yw secret run … --` and a leading `./`, and with the script of `sh -c` split too — so `^deploy\.sh prod` matches
 `cd ops && ./deploy.sh prod` and not `echo "./deploy.sh prod"`. `yw slot test <settings.toml> -- <command line>`
 shows what a line needs without a server.
 

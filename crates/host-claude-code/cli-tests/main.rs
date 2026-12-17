@@ -1,6 +1,7 @@
 //! The Claude Code integration run for real: `yw hook claude-code <event>` fed synthetic hook
 //! input against the in-process server, `yw mcp --host claude-code` pushing to a session as its
-//! channel, and the plugin's `yw-hook` wrapper over fake and real `yw` binaries.
+//! channel, the plugin's `yw-hook` wrapper over fake and real `yw` binaries, and `yw secret run` in a
+//! session's shell.
 //!
 //! This is a test target of the `yw` command-line crate, which builds the binary it runs; its
 //! source lives beside the adapter, so that only the adapter's directory names the host.
@@ -11,6 +12,9 @@ mod between;
 mod channel;
 #[cfg(test)]
 mod hooks;
+#[cfg(test)]
+#[cfg(target_os = "macos")]
+mod secret;
 #[cfg(test)]
 mod support;
 #[cfg(test)]

@@ -21,7 +21,7 @@ use crate::program;
 use crate::protection::ProtectedTarget;
 use crate::push::{PushProtection, git_pushes};
 use crate::repo::RepoId;
-use crate::slot::command::SimpleCommand;
+use crate::slot::command::{SimpleCommand, program_name};
 use crate::slot::spec::{BranchPattern, Purpose, RepoRef, SlotCatalog, SlotName, SlotSpec};
 use crate::slot::state::{Liveness, SlotBoard, SlotHold};
 
@@ -232,11 +232,6 @@ fn is_slot_wrapper(command: &SimpleCommand) -> bool {
         .first()
         .is_some_and(|word| program::is_name(program_name(word)))
         && command.words.get(1).map(String::as_str) == Some("slot")
-}
-
-fn program_name(word: &str) -> &str {
-    let base = word.rsplit(['/', '\\']).next().unwrap_or(word);
-    base.strip_suffix(".exe").unwrap_or(base)
 }
 
 /// The branch refs a `git push` names on its command line, in `repo`; `None` for any other command

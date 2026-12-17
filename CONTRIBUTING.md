@@ -12,6 +12,11 @@ The workspace is a Rust crate per layer (`domain`, `app`, `store-sqlite`, `serve
 adapters, `cli`) and a small browser bundle under `web/`, embedded in the server at compile time. The toolchain is the
 current stable one (`rust-toolchain.toml`).
 
+`yw secret` has three crates of its own. `secret` holds its model, ports and use cases; `secret-host` is its host process,
+`yw-secretd`; `secret-macos` holds the keychain and the windows, and is empty on other systems. On a Mac the workspace
+needs Apple's command line tools (`xcode-select --install`), since a library of `secret-macos` is built with Swift. Where
+that build does not find the system's headers, set `SDKROOT="$(xcrun --show-sdk-path)"`, as CI does.
+
 ## The gates
 
 Every one of these passes before a pull request is merged; CI runs them on every push.

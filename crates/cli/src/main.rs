@@ -1,7 +1,8 @@
 //! The `yw` command-line binary and its composition root: it reads the environment once, takes
 //! each older `DIBS_<X>` for an unset `YW_<X>`, builds the client from it, runs one command, and
 //! exits `0` when it succeeded, `1` when the service refused, `2` for a usage or configuration
-//! error, `3` when the server could not be reached.
+//! error, `3` when the server, or the host process of `yw secret`, could not be reached. A command
+//! that runs another program exits with that program's status.
 //!
 //! `yw hook` is the exception: it answers an agent host, and its status is the host adapter's,
 //! never `2`, whatever went wrong — a command line clap refuses included.
@@ -113,13 +114,12 @@ fn main() -> ExitCode {
             old_names.add_ignored_file();
             old_names.add_renamed(started_as, terminal);
             old_names.to_person(printer);
-            return match commands::doctor::doctor(&env, printer) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(failure) => {
-                    printer.failure(&failure);
-                    failure.exit_code()
-                }
-            };
+            return finish(commands::doctor::doctor(&env, printer), printer);
+        }
+        Invocation::Secret(command) => {
+            old_names.add_renamed(started_as, terminal);
+            old_names.to_person(printer);
+            return finish(commands::secret::run(command, &env, printer), printer);
         }
         Invocation::Service(command) => command,
     };
@@ -130,7 +130,12 @@ fn main() -> ExitCode {
         old_names.add_renamed(started_as, terminal);
         old_names.to_person(printer);
     }
-    match run(command, env, printer) {
+    finish(run(command, env, printer), printer)
+}
+
+/// The exit status of a command that came to `result`, whose failure is said first.
+fn finish(result: Result<(), Failure>, printer: Printer) -> ExitCode {
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(failure) => {
             printer.failure(&failure);
