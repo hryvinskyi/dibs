@@ -419,6 +419,48 @@ The README has the [installation](../README.md#codex). The hook configuration, `
 
 This was observed on Codex 0.177.4, run with hooks and a tool server that logged what they were given.
 
+## Running a host unattended
+
+A program can start a host with a prompt and no person at it. This is what the two hosts do then, observed on Claude
+Code 2.1.352 (`claude -p`) and Codex CLI 0.178.0 (`codex exec`), started with an environment of a few named variables.
+What they printed is kept in `crates/host-claude-code/unattended/` and `crates/host-codex/unattended/`, each file with
+the command that made it.
+
+| | Claude Code | Codex CLI |
+|---|---|---|
+| The answer | one JSON object at the end (`--output-format json`) | one JSON event a line (`--json`); the last `agent_message` is the answer |
+| Success | exit `0` and `is_error: false` | exit `0` and a `turn.completed` event |
+| Failure | exit `1` and `is_error: true`; `terminal_reason` says which | exit `1` and a `turn.failed` event |
+| Cost | `total_cost_usd`, also when the budget ran out | none; `turn.completed` counts tokens |
+| Budget | `--max-budget-usd`, passed by the cost of the request that reaches it | none |
+| The session's id | chosen with `--session-id`, or `session_id` of the answer | `thread_id` of the first event; it cannot be chosen |
+| Going on | `--resume <id>` | `codex exec resume <id>` |
+| An answer to a schema | `structured_output`; absent, with exit `0`, when the agent did not meet it | the text of the last `agent_message`; a schema the provider does not take fails the turn |
+| Ended by `SIGTERM` | exit `143` and no output | exit `1`; the events so far are printed, with no `turn.*` at the end |
+
+- **`subtype` is no verdict.** Claude Code writes `subtype: "success"` with `is_error: true` when its provider refuses
+  the request. Read `is_error`.
+- **Claude Code's cost is the whole session's, its budget one command's.** After `--resume`, `total_cost_usd` and
+  `modelUsage` include what the session spent before, while `usage` and the limit of `--max-budget-usd` count from the
+  new command on. A caller that adds costs up takes the difference.
+- **A refused tool is not a failure.** Either host tells its agent and goes on, and exits `0`. Claude Code lists what it
+  refused in `permission_denials`; Codex shows a command of status `failed`.
+- **A variable of the starting process reaches the hooks and the shell** of both hosts, in a resumed session too.
+- **Codex skips hooks nobody approved, and says nothing.** It exits `0` as if there were none. A project's own
+  `.codex/hooks.json` is not read at all in a project that is not trusted, which every new directory is. Hooks approved
+  in the person's own `~/.codex/hooks.json` run. So a caller that relies on the hooks must see a sign of them, not
+  assume it.
+- **`permission_mode` of a Codex hook is no measure of its limits.** It says `bypassPermissions` under
+  `approval_policy="never"` while the sandbox holds.
+- **A linked worktree cannot be committed to from Codex's `workspace-write` sandbox**: git keeps the worktree's index in
+  the main repository, outside what the sandbox lets it write. The caller commits.
+- **Codex's sandbox limits writing, not reading.** Its commands read files outside the working directory.
+- **Shell commands run in a process group of their own** under both hosts, so a signal to the host's group does not reach
+  them. After `SIGTERM` both hosts end their commands before they exit, within a second. After `SIGKILL` Claude Code
+  leaves them running. So a caller ends the host with `SIGTERM`, waits, and only then kills what is left, by the list of
+  the host's descendants it took before.
+- **Codex reads standard input** to its end before it starts when it is not a terminal: give it none (`/dev/null`).
+
 ## Adding a host
 
 1. Write an adapter: a crate `crates/host-<host>` implementing `HostAdapter` from `yw-agent-host` — `id`,
