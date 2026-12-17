@@ -13,7 +13,12 @@ workspace = true
 
 [target."cfg(unix)".dependencies]
 nix = { version = "0.31.3", default-features = false, features = ["signal"] }
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+time = "0.3.55"
+toml = "1.1.8"
 tracing = "0.1.44"
+yw-domain = { path = "../domain" }
 yw-run = { path = "../run" }
 
 [target."cfg(unix)".dev-dependencies]

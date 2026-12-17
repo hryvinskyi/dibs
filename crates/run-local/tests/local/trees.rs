@@ -1,0 +1,158 @@
+//! A run's tree made, committed and removed with real git.
+
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+use tempfile::TempDir;
+
+use yw_domain::radar::BranchName;
+use yw_run::RunKey;
+use yw_run_local::Trees;
+
+fn git(dir: &Path, arguments: &[&str]) -> String {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(arguments)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {arguments:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// A repository with one commit on `main`.
+fn repository(dir: &Path) {
+    fs::create_dir_all(dir).unwrap();
+    git(dir, &["init", "-q", "-b", "main"]);
+    git(dir, &["config", "user.name", "Alice"]);
+    git(dir, &["config", "user.email", "alice@example.com"]);
+    fs::write(dir.join("refund.rs"), "fn refund() {}\n").unwrap();
+    git(dir, &["add", "."]);
+    git(dir, &["commit", "-q", "-m", "First"]);
+}
+
+/// Gives the repository at `dir` a hook that refuses every commit, in every worktree of it.
+fn refuse_commits(dir: &Path) {
+    let hook = dir.join(".git/hooks/pre-commit");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    Command::new("chmod").arg("+x").arg(&hook).status().unwrap();
+}
+
+struct Bench {
+    _dir: TempDir,
+    remote: std::path::PathBuf,
+    checkout: std::path::PathBuf,
+    trees: Trees,
+}
+
+impl Bench {
+    /// A checkout cloned from a remote, whose runs' trees lie beside it, and whose hooks refuse
+    /// every commit.
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let remote = dir.path().join("remote");
+        repository(&remote);
+        let checkout = dir.path().join("checkout");
+        git(
+            dir.path(),
+            &["clone", "-q", remote.to_str().unwrap(), "checkout"],
+        );
+        repository_identity(&checkout);
+        refuse_commits(&checkout);
+        let trees = Trees::new(&checkout, &dir.path().join("runs"));
+        Self {
+            _dir: dir,
+            remote,
+            checkout,
+            trees,
+        }
+    }
+}
+
+fn repository_identity(dir: &Path) {
+    git(dir, &["config", "user.name", "Alice"]);
+    git(dir, &["config", "user.email", "alice@example.com"]);
+}
+
+fn key(text: &str) -> RunKey {
+    RunKey::parse(text).unwrap()
+}
+
+fn branch() -> BranchName {
+    BranchName::parse("alice/42-refund").unwrap()
+}
+
+#[test]
+fn a_tree_starts_from_the_base_as_its_remote_has_it_now() {
+    let bench = Bench::new();
+    fs::write(
+        bench.remote.join("refund.rs"),
+        "fn refund() { charge(0) }\n",
+    )
+    .unwrap();
+    git(&bench.remote, &["commit", "-q", "-am", "Second"]);
+    let newest = git(&bench.remote, &["rev-parse", "HEAD"]);
+
+    let place = bench
+        .trees
+        .make(&key("r-1"), &branch(), "origin/main")
+        .unwrap();
+    assert_eq!(place.base.to_string(), newest);
+    assert_eq!(place.branch.as_str(), "alice/42-refund");
+    assert_eq!(git(&place.tree, &["rev-parse", "HEAD"]), newest);
+    assert_eq!(
+        git(&bench.checkout, &["rev-parse", "--abbrev-ref", "HEAD"]),
+        "main"
+    );
+}
+
+#[test]
+fn a_tree_made_again_is_the_same_and_another_attempt_gets_a_branch_of_its_own() {
+    let bench = Bench::new();
+    let first = bench.trees.make(&key("r-1"), &branch(), "main").unwrap();
+    let again = bench.trees.make(&key("r-1"), &branch(), "main").unwrap();
+    assert_eq!(again, first);
+    let other = bench.trees.make(&key("r-2"), &branch(), "main").unwrap();
+    assert_eq!(other.branch.as_str(), "alice/42-refund-2");
+    assert_ne!(other.tree, first.tree);
+}
+
+#[test]
+fn the_work_is_committed_past_the_repositorys_hooks_and_the_tree_tells_when_it_moved() {
+    let bench = Bench::new();
+    let place = bench.trees.make(&key("r-1"), &branch(), "main").unwrap();
+    fs::write(place.tree.join("refund.rs"), "fn refund() { charge(0) }\n").unwrap();
+    fs::write(place.tree.join("new.rs"), "fn new() {}\n").unwrap();
+
+    let commit = bench.trees.commit(&place.tree, "Refund nothing").unwrap();
+    assert_ne!(commit, place.base);
+    assert_eq!(git(&place.tree, &["status", "--porcelain"]), "");
+    assert_eq!(
+        git(&place.tree, &["log", "-1", "--format=%s"]),
+        "Refund nothing"
+    );
+    assert!(bench.trees.is_at(&place.tree, &commit).unwrap());
+    assert_eq!(bench.trees.commit(&place.tree, "Nothing").unwrap(), commit);
+
+    fs::write(place.tree.join("refund.rs"), "fn refund() {}\n").unwrap();
+    assert!(!bench.trees.is_at(&place.tree, &commit).unwrap());
+}
+
+#[test]
+fn a_tree_with_work_not_committed_is_not_removed() {
+    let bench = Bench::new();
+    let place = bench.trees.make(&key("r-1"), &branch(), "main").unwrap();
+    fs::write(place.tree.join("new.rs"), "fn new() {}\n").unwrap();
+    assert!(bench.trees.remove(&place.tree).is_err());
+    assert!(place.tree.join("new.rs").exists());
+
+    bench.trees.commit(&place.tree, "New").unwrap();
+    bench.trees.remove(&place.tree).unwrap();
+    assert!(!place.tree.exists());
+    git(
+        &bench.checkout,
+        &["rev-parse", "--verify", "refs/heads/alice/42-refund"],
+    );
+}

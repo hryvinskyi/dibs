@@ -1,23 +1,15 @@
-//! Starting an agent, holding it to its time, and ending it with everything it started.
+//! Starting an agent and reading what it answered.
 
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
-
-use nix::sys::signal::Signal;
 
 use yw_run::{AgentProgram, Answer, Exit, Order, RunKey};
 
 use crate::environment::Environment;
-use crate::processes::{Descendants, send};
-
-/// How often a working agent is looked at.
-const POLL: Duration = Duration::from_millis(50);
-
-/// How often the processes it started are.
-const LOOK: Duration = Duration::from_secs(2);
+use crate::supervise::follow;
 
 /// Where an agent works.
 #[derive(Debug, Clone, Copy)]
@@ -76,7 +68,7 @@ impl<'a> Agents<'a> {
         time: Duration,
     ) -> Launched {
         let started = Instant::now();
-        let outcome = match self.follow(program, order, place, time) {
+        let outcome = match self.carry_out(program, order, place, time) {
             Ok(Some(exit)) => Outcome::Answered(program.read(order, &exit)),
             Ok(None) => Outcome::OutOfTime,
             Err(error) => Outcome::NotRun(format!("{} could not be run: {error}", program.name())),
@@ -91,7 +83,7 @@ impl<'a> Agents<'a> {
     ///
     /// What it reads and prints goes through files rather than pipes: a process it leaves behind
     /// can hold a pipe open long after it ended.
-    fn follow(
+    fn carry_out(
         &self,
         program: &dyn AgentProgram,
         order: &Order<'_>,
@@ -106,12 +98,12 @@ impl<'a> Agents<'a> {
             .args(&invocation.arguments)
             .current_dir(place.tree)
             .env_clear()
-            .envs(self.environment.of_agent(place.run, program))
+            .envs(self.environment.of_command(place.run, program.variables()))
             .stdin(File::open(&input)?)
             .stdout(File::create(&stdout)?)
-            .stderr(Stdio::from(File::create(&stderr)?))
+            .stderr(File::create(&stderr)?)
             .spawn()?;
-        let Some(status) = self.wait(&mut child, time)? else {
+        let Some(status) = follow(&mut child, time, self.grace)? else {
             return Ok(None);
         };
         let read = |path| fs::read(path).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
@@ -120,37 +112,5 @@ impl<'a> Agents<'a> {
             stdout: read(&stdout)?,
             stderr: read(&stderr)?,
         }))
-    }
-
-    /// The status of `child` once it ends within `time`; none when it had to be ended.
-    fn wait(&self, child: &mut Child, time: Duration) -> io::Result<Option<ExitStatus>> {
-        let id = i32::try_from(child.id()).map_err(io::Error::other)?;
-        let mut descendants = Descendants::default();
-        let started = Instant::now();
-        let mut looked = started;
-        while started.elapsed() < time {
-            if let Some(status) = child.try_wait()? {
-                return Ok(Some(status));
-            }
-            if looked.elapsed() >= LOOK {
-                descendants.look(id);
-                looked = Instant::now();
-            }
-            std::thread::sleep(POLL);
-        }
-        descendants.look(id);
-        send(id, Signal::SIGTERM);
-        let asked = Instant::now();
-        while child.try_wait()?.is_none() {
-            if asked.elapsed() >= self.grace {
-                descendants.look(id);
-                child.kill()?;
-                child.wait()?;
-                break;
-            }
-            std::thread::sleep(POLL);
-        }
-        descendants.kill();
-        Ok(None)
     }
 }

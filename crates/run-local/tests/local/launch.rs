@@ -124,7 +124,13 @@ fn an_agent_gets_the_named_variables_and_no_other() {
     ] {
         assert!(has(passed), "{passed} is not in\n{printed}");
     }
-    for kept in ["GITHUB_TOKEN", "GH_TOKEN", "SSH_AUTH_SOCK", "YW_TOKEN"] {
+    // Cargo sets the first for every test it runs, so it is there to leak.
+    for kept in [
+        "CARGO_MANIFEST_DIR",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "SSH_AUTH_SOCK",
+    ] {
         assert!(!printed.contains(kept), "{kept} is in\n{printed}");
     }
 }

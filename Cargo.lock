@@ -5249,8 +5249,13 @@ name = "yw-run-local"
 version = "0.4.1"
 dependencies = [
  "nix 0.31.3",
+ "serde",
  "tempfile",
+ "thiserror 2.0.21",
+ "time",
+ "toml",
  "tracing",
+ "yw-domain",
  "yw-run",
 ]
 
