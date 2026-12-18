@@ -272,6 +272,33 @@ impl Trees {
         Ok(head == *at && git(tree, ["status", "--porcelain"])?.is_empty())
     }
 
+    /// What `tree` changes against `base`, committed.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot say.
+    pub fn diff(&self, tree: &Path, base: &CommitSha) -> Result<String, TreeError> {
+        git(
+            tree,
+            [
+                "diff",
+                "--no-color",
+                "--no-ext-diff",
+                &format!("{base}..HEAD"),
+            ],
+        )
+    }
+
+    /// Takes `tree` back to the commit `at`: whatever was changed or added since is gone. Files git
+    /// ignores stay.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot.
+    pub fn restore(&self, tree: &Path, at: &CommitSha) -> Result<(), TreeError> {
+        git(tree, ["reset", "--quiet", "--hard", at.as_str()])?;
+        git(tree, ["clean", "--quiet", "--force", "-d"])?;
+        Ok(())
+    }
+
     /// Removes the tree of a run and keeps its branch. Git refuses while the tree holds work that
     /// is not committed, so none is lost.
     ///
