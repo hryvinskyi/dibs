@@ -27,6 +27,7 @@ use yw_domain::review::PrRef;
 use yw_domain::settings::parse_duration;
 use yw_domain::slot::{Purpose, SlotName};
 use yw_domain::worktree::{AgentKey, WorktreeName};
+use yw_run::RunKey;
 
 use crate::commands::work::branch::NamedBranch;
 
@@ -168,6 +169,10 @@ pub enum Command {
     /// beside it, one holder each, declared by the [worktrees] table of .git/yw/worktrees.toml.
     #[command(subcommand)]
     Worktree(WorktreeCommand),
+    /// Hand a work item to agents: one implements it in a tree of its own, the checks of
+    /// .git/yw/run.toml judge it, another reviews it, and yw opens the pull request. `yw run
+    /// status`, `resume` and `log` follow runs on this machine.
+    Run(Box<RunArgs>),
     /// Send a heartbeat and refresh what this machine remembers about the project, as far as
     /// each is due.
     Sync(SyncArgs),
@@ -662,6 +667,41 @@ pub struct KeyArgs {
     /// The item: its local id (`12`) or its reference (`gh:acme/api#42`).
     #[arg(value_parser = ItemKey::parse)]
     pub key: ItemKey,
+}
+
+/// `yw run`.
+#[derive(Debug, Args)]
+#[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+pub struct RunArgs {
+    /// What to do with runs on this machine, in place of starting one.
+    #[command(subcommand)]
+    pub action: Option<RunAction>,
+    /// The item: its local id or its reference.
+    #[arg(value_parser = ItemKey::parse, required = true)]
+    pub key: Option<ItemKey>,
+    /// An area the work will change, beside the ones the item names: `repo:area`, or a name one
+    /// repository declares. Repeat it for several.
+    #[arg(long = "area")]
+    pub areas: Vec<String>,
+}
+
+/// What `yw run` does with runs on this machine.
+#[derive(Debug, Subcommand)]
+pub enum RunAction {
+    /// List the runs, and settle the ones whose pull request was merged or closed.
+    Status,
+    /// Go on with a run that stopped before it was done, where it stopped.
+    Resume {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+    },
+    /// Show what a run did, step by step.
+    Log {
+        /// The run's key.
+        #[arg(value_parser = RunKey::parse)]
+        run: RunKey,
+    },
 }
 
 /// `yw claim`.

@@ -20,6 +20,8 @@ yw-client = { path = "../client" }
 yw-agent-host = { path = "../agent-host" }
 yw-host-claude-code = { path = "../host-claude-code" }
 yw-host-codex = { path = "../host-codex" }
+yw-run = { path = "../run" }
+yw-run-local = { path = "../run-local" }
 yw-domain = { path = "../domain" }
 yw-secret = { path = "../secret" }
 clap = { version = "4.6.7", features = ["derive"] }

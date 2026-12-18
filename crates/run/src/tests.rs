@@ -466,3 +466,24 @@ fn a_reviewer_gets_the_change_and_is_told_when_it_is_cut_short() {
     assert!(prompt.contains("cut short"));
     assert!(prompt.len() < 210 * 1024);
 }
+
+#[test]
+fn a_stored_run_reads_back_as_it_was_and_never_as_one_its_rules_refuse() {
+    let mut steps = to_publishing();
+    steps.push(Step::Published(pr()));
+    let run = walk(new_run(limits(Duration::HOUR, 2, Some(money(5)))), steps);
+    let stored = serde_json::to_string(&run).unwrap();
+    assert_eq!(serde_json::from_str::<Run>(&stored).unwrap(), run);
+
+    for (part, broken) in [
+        (r#""checks":[{"#, r#""checks":[],"unused":[{"#),
+        (r#""budget":5"#, r#""budget":0"#),
+        (r#""key":"r-1""#, r#""key":"../r-1""#),
+    ] {
+        assert!(stored.contains(part), "{part} is not in {stored}");
+        let edited = stored.replacen(part, broken, 1);
+        assert!(serde_json::from_str::<Run>(&edited).is_err(), "{edited}");
+    }
+    let revise = r#"{"decision":"revise","findings":[]}"#;
+    assert!(serde_json::from_str::<Review>(revise).is_err());
+}

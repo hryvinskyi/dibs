@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use yw_domain::commit::CommitSha;
@@ -15,7 +16,8 @@ use crate::state::{Assignment, Failure, State};
 
 /// A run's key: made on the machine it runs on, given to its agents in their environment, and the
 /// name of its directory there.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct RunKey(String);
 
 /// Why a text is not a run's key.
@@ -55,7 +57,7 @@ impl RunKey {
 }
 
 /// Where a run's work is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Workplace {
     /// The directory of its tree.
     pub tree: PathBuf,
@@ -119,7 +121,7 @@ pub struct StepRefused {
 }
 
 /// One attempt to take an item to a pull request.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Run {
     key: RunKey,
     item: ItemId,
@@ -280,5 +282,25 @@ impl Run {
     /// Where it stands.
     pub const fn state(&self) -> &State {
         &self.state
+    }
+}
+
+impl std::fmt::Display for RunKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<RunKey> for String {
+    fn from(key: RunKey) -> Self {
+        key.0
+    }
+}
+
+impl TryFrom<String> for RunKey {
+    type Error = RunKeyError;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        Self::parse(&text)
     }
 }

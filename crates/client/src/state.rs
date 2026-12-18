@@ -73,6 +73,7 @@ use crate::credentials::CredentialKey;
 pub struct StateDir {
     sessions: PathBuf,
     cache: PathBuf,
+    runs: PathBuf,
     worktrees: PathBuf,
 }
 
@@ -321,8 +322,15 @@ impl StateDir {
         Self {
             sessions: base.join("sessions").join(&scope),
             cache: base.join("cache").join(&scope),
+            runs: base.join("runs").join(&scope),
             worktrees: base.join("worktrees").join(&scope),
         }
+    }
+
+    /// The directory of this project's runs on this machine: one directory for each, named by its
+    /// key.
+    pub fn runs(&self) -> &Path {
+        &self.runs
     }
 
     /// What this machine knows of the worktrees of `pool`.

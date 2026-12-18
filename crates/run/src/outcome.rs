@@ -1,11 +1,12 @@
 //! What the checks and the reviewer say of the work.
 
+use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use yw_domain::paths::RelPath;
 
 /// One check after it ran.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Check {
     /// Its name in the project's configuration.
     pub name: String,
@@ -17,7 +18,8 @@ pub struct Check {
 
 /// The project's checks after they ran: one at least, since work nothing checked is not checked
 /// work.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<Check>", into = "Vec<Check>")]
 pub struct Checks(Vec<Check>);
 
 /// Why a list of checks says nothing.
@@ -52,7 +54,8 @@ impl Checks {
 }
 
 /// What a reviewer decided.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Decision {
     /// The work may be published.
     Approve,
@@ -61,7 +64,7 @@ pub enum Decision {
 }
 
 /// One thing a reviewer found.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
     /// The file, from the repository's root.
     pub file: RelPath,
@@ -72,7 +75,8 @@ pub struct Finding {
 }
 
 /// A reviewer's answer.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "ReviewRecord", into = "ReviewRecord")]
 pub struct Review {
     decision: Decision,
     findings: Vec<Finding>,
@@ -107,5 +111,43 @@ impl Review {
     /// What was found, in the reviewer's order.
     pub fn findings(&self) -> &[Finding] {
         &self.findings
+    }
+}
+
+impl From<Checks> for Vec<Check> {
+    fn from(checks: Checks) -> Self {
+        checks.0
+    }
+}
+
+impl TryFrom<Vec<Check>> for Checks {
+    type Error = ChecksError;
+
+    fn try_from(checks: Vec<Check>) -> Result<Self, Self::Error> {
+        Self::new(checks)
+    }
+}
+
+/// A review as it is stored, read back through [`Review::new`].
+#[derive(Clone, Serialize, Deserialize)]
+struct ReviewRecord {
+    decision: Decision,
+    findings: Vec<Finding>,
+}
+
+impl From<Review> for ReviewRecord {
+    fn from(review: Review) -> Self {
+        Self {
+            decision: review.decision,
+            findings: review.findings,
+        }
+    }
+}
+
+impl TryFrom<ReviewRecord> for Review {
+    type Error = ReviewError;
+
+    fn try_from(record: ReviewRecord) -> Result<Self, Self::Error> {
+        Self::new(record.decision, record.findings)
     }
 }

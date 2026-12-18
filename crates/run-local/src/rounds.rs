@@ -4,6 +4,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use serde::{Deserialize, Serialize};
+
 use yw_run::{
     AgentProgram, AgentSession, Assignment, Failure, ItemBrief, Limit, Order, Run, Said, Spent,
     State, Step, Work, Workplace, implementer_prompt, pull_request_text, reviewer_prompt,
@@ -16,7 +18,7 @@ use crate::settings::RunSettings;
 use crate::trees::Trees;
 
 /// A run, and what its work needs that the run's rules do not.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progress {
     /// The run.
     pub run: Run,
@@ -47,11 +49,17 @@ pub struct Rounds<'a> {
 }
 
 impl Rounds<'_> {
-    /// Does the run's work until it waits for a person or ends. A run that is still being prepared
-    /// is answered as it is.
-    pub fn work(&self, item: &ItemBrief<'_>, mut progress: Progress) -> Progress {
+    /// Does the run's work until it waits for a person or ends, handing the run to `after_each`
+    /// after each piece of work. A run that is still being prepared is answered as it is.
+    pub fn work(
+        &self,
+        item: &ItemBrief<'_>,
+        mut progress: Progress,
+        after_each: &mut dyn FnMut(&Progress),
+    ) -> Progress {
         while progress.run.state().is_working() && *progress.run.state() != State::Preparing {
             progress = self.step(item, progress);
+            after_each(&progress);
         }
         progress
     }
