@@ -1,7 +1,7 @@
 //! `yw run` against a real server, with a script in place of Claude Code.
 
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -159,6 +159,41 @@ fn a_run_whose_branch_the_member_may_not_push_claims_nothing() {
     assert!(out.contains("failed: its branch cannot be pushed"), "{out}");
     assert_eq!(lab.item_json(&item)["claim"], Value::Null);
     assert_eq!(lab.calls("implement"), 0);
+}
+
+#[test]
+fn signals_sent_twice_still_end_the_runs_agent_before_yw_ends() {
+    let lab = lab(true);
+    let item = lab.item(19, "Skip refunds of zero");
+    fs::write(lab.bin.join("hang-implement"), "").unwrap();
+    let mut running = lab
+        .process(&["run", &item])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut out = BufReader::new(running.stdout.take().unwrap());
+    let mut first = String::new();
+    out.read_line(&mut first).unwrap();
+    let waited = Instant::now();
+    while !lab.bin.join("agent").exists() && waited.elapsed() < Duration::from_secs(30) {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    for _ in 0..2 {
+        let sent = std::process::Command::new("kill")
+            .args(["-TERM", &running.id().to_string()])
+            .status()
+            .unwrap();
+        assert!(sent.success());
+    }
+    let mut last = String::new();
+    out.read_to_string(&mut last).unwrap();
+    running.wait().unwrap();
+
+    assert!(last.contains("stopped"), "{last}");
+    assert!(!agent_runs(&lab));
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
 }
 
 #[test]

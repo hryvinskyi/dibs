@@ -148,6 +148,15 @@ impl Trees {
         Ok((None, base))
     }
 
+    /// The remote a branch published against `base` is pushed to: the one `base` is a branch of,
+    /// else `origin`.
+    ///
+    /// # Errors
+    /// [`TreeError`] when git cannot list the remotes.
+    pub fn remote_of(&self, base: &str) -> Result<String, TreeError> {
+        Ok(self.split(base)?.0.unwrap_or_else(|| "origin".to_owned()))
+    }
+
     /// The name of the branch `base` is on the forge.
     ///
     /// # Errors
@@ -195,7 +204,7 @@ impl Trees {
     /// # Errors
     /// [`TreeError`] when git does not push.
     pub fn push(&self, tree: &Path, branch: &BranchName, base: &str) -> Result<(), TreeError> {
-        let remote = self.split(base)?.0.unwrap_or_else(|| "origin".to_owned());
+        let remote = self.remote_of(base)?;
         let common = PathBuf::from(git(
             tree,
             ["rev-parse", "--path-format=absolute", "--git-common-dir"],

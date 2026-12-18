@@ -263,15 +263,14 @@ async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<()
     Ok(())
 }
 
-/// A flag raised by the signals that would end the process; the second ends it as they would.
+/// A flag raised by the signals that would end the process. Another of them changes nothing: the
+/// run still ends its agent or check before the process ends, so none is left at work in its tree.
 fn stop_on_signals() -> Arc<AtomicBool> {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     use signal_hook::flag;
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [SIGTERM, SIGINT, SIGHUP] {
-        let registered = flag::register_conditional_shutdown(signal, 1, Arc::clone(&stop))
-            .and_then(|_| flag::register(signal, Arc::clone(&stop)));
-        if let Err(error) = registered {
+        if let Err(error) = flag::register(signal, Arc::clone(&stop)) {
             tracing::debug!(error = %error, "a signal that stops a run could not be caught");
         }
     }
@@ -376,8 +375,12 @@ async fn prepare(
         place.branch,
         "0".repeat(40)
     );
+    let remote = match trees.remote_of(&settings.base) {
+        Ok(remote) => remote,
+        Err(error) => return broken(format!("its remote could not be found: {error}")),
+    };
     let to = PushedTo {
-        remote: Some("origin"),
+        remote: Some(&remote),
         url: None,
     };
     if let Err(refusal) = check_push(&push, to, ctx).await {

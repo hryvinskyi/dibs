@@ -19,7 +19,7 @@ pub struct Programs<'a> {
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ProgramError {
     /// The settings name a program yw does not run.
-    #[error("run.toml names the program {name}; yw runs {known} unattended")]
+    #[error("the settings in run.toml name the program {name}; yw runs {known} unattended")]
     Unknown {
         /// The name.
         name: String,
@@ -27,12 +27,23 @@ pub enum ProgramError {
         known: String,
     },
     /// The settings name a program yw knows and does not run unattended yet.
-    #[error("run.toml names the program {name}, which yw does not run unattended yet: {why}")]
+    #[error(
+        "the settings in run.toml name the program {name}, which yw does not run unattended yet: \
+         {why}"
+    )]
     Refused {
         /// The name.
         name: String,
         /// Why not.
         why: String,
+    },
+    /// The settings name a program that is not installed.
+    #[error("the settings in run.toml name the program {name}, and no {command} is on the PATH")]
+    NotInstalled {
+        /// The name.
+        name: String,
+        /// The command it is started by.
+        command: String,
     },
     /// None is named, and none is installed.
     #[error("none of the programs yw runs unattended is installed: {known}")]
@@ -44,7 +55,8 @@ pub enum ProgramError {
 
 /// The programs of a run, among `known` by their names: `implementer` and `reviewer` where named,
 /// else the first installed one to implement and the first other installed one to review, or the
-/// implementer again when no other is. A program `refused` names, with why, is never chosen.
+/// implementer again when no other is. A program `refused` names, with why, is never chosen, and
+/// a named one must be installed.
 ///
 /// # Errors
 /// [`ProgramError`].
@@ -69,14 +81,21 @@ pub fn choose<'a>(
                 why: (*why).to_owned(),
             });
         }
-        known
+        let program = known
             .iter()
             .find(|(known, _)| *known == name)
             .map(|(_, program)| *program)
             .ok_or_else(|| ProgramError::Unknown {
                 name: name.to_owned(),
                 known: names(),
-            })
+            })?;
+        if !installed(program.command()) {
+            return Err(ProgramError::NotInstalled {
+                name: name.to_owned(),
+                command: program.command().to_owned(),
+            });
+        }
+        Ok(program)
     };
     let present = || {
         known
@@ -174,7 +193,6 @@ mod tests {
             Ok(("two", "one"))
         );
         assert_eq!(chosen(None, None, &["two"]), Ok(("two", "two")));
-        assert_eq!(chosen(Some("first"), None, &[]), Ok(("one", "one")));
     }
 
     #[test]
@@ -182,6 +200,13 @@ mod tests {
         assert_eq!(
             chosen(Some("first"), Some("first"), &["one", "two"]),
             Ok(("one", "one"))
+        );
+        assert_eq!(
+            chosen(Some("first"), Some("second"), &["one"]),
+            Err(ProgramError::NotInstalled {
+                name: "second".to_owned(),
+                command: "two".to_owned()
+            })
         );
         assert_eq!(
             chosen(Some("fourth"), None, &["one"]),
