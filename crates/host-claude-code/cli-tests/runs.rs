@@ -310,7 +310,7 @@ fn a_run_named_for_a_program_yw_does_not_run_yet_is_refused_before_it_claims_any
     assert!(!refused.status.success());
     let said = text(&refused.stderr);
     assert!(
-        said.contains("names the program codex, which yw does not run unattended yet"),
+        said.contains("name the program codex, which yw does not run unattended yet"),
         "{said}"
     );
     assert!(
