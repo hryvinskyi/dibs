@@ -112,7 +112,7 @@ impl AgentProgram for ClaudeCode {
                 }),
             };
         };
-        let whole = printed.total_cost_usd.map(money);
+        let whole = printed.total_cost_usd.map(Money::from_dollars);
         let before = order
             .work
             .session()
@@ -165,12 +165,6 @@ fn dollars(money: Money) -> String {
         money.micros() / 1_000_000,
         money.micros() % 1_000_000
     )
-}
-
-/// An amount of dollars as Claude Code prints it, rounded up to a millionth, so that a cost is
-/// never taken for less than it is.
-fn money(dollars: f64) -> Money {
-    Money::from_micros((dollars * 1_000_000.0).ceil() as u64)
 }
 
 #[cfg(test)]

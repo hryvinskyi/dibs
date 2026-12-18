@@ -13,6 +13,12 @@ impl Money {
         Self(micros)
     }
 
+    /// An amount of dollars, rounded up to a millionth, so that a cost is never taken for less than
+    /// it is; nothing for an amount below zero.
+    pub fn from_dollars(dollars: f64) -> Self {
+        Self((dollars * 1_000_000.0).ceil() as u64)
+    }
+
     /// This less `other`, and nothing when `other` is more.
     #[must_use]
     pub const fn less(self, other: Self) -> Self {

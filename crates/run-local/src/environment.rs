@@ -1,12 +1,13 @@
-//! The environment an agent is started with.
+//! The environment an agent is started with, and the checks of its work, which run the code it
+//! wrote.
 
 use std::ffi::OsString;
 
-use yw_run::{AgentProgram, RunKey};
+use yw_run::RunKey;
 
-/// What every command of an agent gets of the environment yw was started with: who and where the
+/// What every such command gets of the environment yw was started with: who and where the
 /// person is, their language, and where yw's own hooks find their settings. Everything else stays
-/// behind, so a token somebody exported reaches no agent.
+/// behind, so a token somebody exported reaches neither an agent nor its code.
 const PASSED: [&str; 17] = [
     "HOME",
     "PATH",
@@ -37,28 +38,24 @@ const NO_REMOTE: [(&str, &str); 5] = [
     ("GIT_TERMINAL_PROMPT", "0"),
 ];
 
-/// The environment yw was started with, and what of it an agent gets.
+/// The environment yw was started with, and what of it a run's commands get.
 pub struct Environment<'a> {
     own: &'a dyn Fn(&str) -> Option<OsString>,
     also: &'a [String],
 }
 
 impl<'a> Environment<'a> {
-    /// An environment read through `own`, of which agents also get the variables named in `also`:
+    /// An environment read through `own`, of which these commands also get the variables named in `also`:
     /// what the person's configuration says their tools need.
     pub fn new(own: &'a dyn Fn(&str) -> Option<OsString>, also: &'a [String]) -> Self {
         Self { own, also }
     }
 
-    /// The whole environment of an agent of `run` in `program`.
-    pub(crate) fn of_agent(
-        &self,
-        run: &RunKey,
-        program: &dyn AgentProgram,
-    ) -> Vec<(String, OsString)> {
+    /// The whole environment of a command of `run` that itself needs the variables `needs`.
+    pub(crate) fn of_command(&self, run: &RunKey, needs: &[&str]) -> Vec<(String, OsString)> {
         let passed = PASSED
             .into_iter()
-            .chain(program.variables().iter().copied())
+            .chain(needs.iter().copied())
             .chain(self.also.iter().map(String::as_str))
             .filter_map(|name| Some((name.to_owned(), (self.own)(name)?)));
         let set = NO_REMOTE
