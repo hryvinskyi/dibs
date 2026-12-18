@@ -18,6 +18,10 @@ use crate::publish::{Publication, Publisher};
 use crate::settings::RunSettings;
 use crate::trees::Trees;
 
+/// The file yw's hooks leave in a run's records once they ran for it: a program that skips them
+/// says nothing of it, so a run looks for the sign.
+pub const HOOKS_SEEN: &str = "hooks-seen";
+
 /// A run, and what its work needs that the run's rules do not.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progress {
@@ -45,7 +49,8 @@ pub struct Rounds<'a> {
     pub reviewer: &'a dyn AgentProgram,
     /// How runs work in the repository.
     pub settings: &'a RunSettings,
-    /// The directory each piece of work keeps what it read and printed in, outside the tree.
+    /// The directory each piece of work keeps what it read and printed in, outside the tree. yw's
+    /// hooks leave [`HOOKS_SEEN`] in it once they ran for the run.
     pub records: &'a Path,
     /// Raised when a person stops the run; the agents and the checks are given it too.
     pub stop: &'a AtomicBool,
@@ -138,6 +143,11 @@ impl Rounds<'_> {
             progress.session = Some(session);
         }
         let step = match answer.said {
+            Said::Done(_) if !self.records.join(HOOKS_SEEN).exists() => broken(format!(
+                "{} worked without yw's hooks, so nothing kept it out of the areas others hold. {}",
+                self.implementer.name(),
+                self.implementer.without_hooks()
+            )),
             Said::Done(summary) => {
                 let message = match assignment {
                     Assignment::Item => item.title.trim().to_owned(),

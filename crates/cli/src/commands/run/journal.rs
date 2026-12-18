@@ -13,7 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use yw_client::private_file::{self, Principal};
 use yw_domain::ids::ItemId;
 use yw_run::RunKey;
-use yw_run_local::Progress;
+use yw_run_local::{HOOKS_SEEN, Progress};
 
 /// A run, and what its work needs from the item and the checkout.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,5 +180,15 @@ impl Journal {
     /// Where its agents and checks keep what they read and printed.
     pub fn records(&self) -> PathBuf {
         self.dir.join("records")
+    }
+
+    /// Leaves the sign that yw's hooks ran for the run.
+    ///
+    /// # Errors
+    /// When it cannot be written.
+    pub fn hooks_ran(&self) -> io::Result<()> {
+        let records = self.records();
+        fs::create_dir_all(&records)?;
+        fs::write(records.join(HOOKS_SEEN), "")
     }
 }

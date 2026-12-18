@@ -1,17 +1,17 @@
 //! Starting an agent and reading what it answered.
 
+use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
 use std::process::Command;
-use std::time::{Duration, Instant};
-
-use yw_run::{AgentProgram, Answer, Exit, Order, RunKey};
-
-use crate::environment::Environment;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
+use yw_run::{AgentProgram, Answer, Argument, Exit, Order, RunKey};
+
+use crate::environment::Environment;
 use crate::supervise::{Ended, follow};
 
 /// Where an agent works.
@@ -106,8 +106,22 @@ impl<'a> Agents<'a> {
         let [input, stdout, stderr] =
             ["prompt", "stdout", "stderr"].map(|name| place.records.join(name));
         fs::write(&input, &invocation.input)?;
+        let mut arguments = Vec::with_capacity(invocation.arguments.len());
+        for argument in invocation.arguments {
+            arguments.push(match argument {
+                Argument::Text(text) => OsString::from(text),
+                Argument::File { name, content } => {
+                    let file = place.records.join("files").join(name);
+                    if let Some(dir) = file.parent() {
+                        fs::create_dir_all(dir)?;
+                    }
+                    fs::write(&file, content)?;
+                    file.into_os_string()
+                }
+            });
+        }
         let mut child = Command::new(&invocation.program)
-            .args(&invocation.arguments)
+            .args(&arguments)
             .current_dir(place.tree)
             .env_clear()
             .envs(self.environment.of_command(place.run, program.variables()))

@@ -36,6 +36,7 @@ mod event;
 mod input;
 mod patch;
 mod reply;
+mod unattended;
 
 #[cfg(test)]
 mod tests;

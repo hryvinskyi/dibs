@@ -23,22 +23,16 @@ pub fn registry() -> HostRegistry {
 
 #[cfg(unix)]
 /// The hosts whose program can work with no person at it, by the name `run.toml` gives each.
-const AGENT_PROGRAMS: [(&str, &dyn AgentProgram); 1] = [("claude-code", &ClaudeCode)];
+pub const AGENT_PROGRAMS: [(&str, &dyn AgentProgram); 1] = [("claude-code", &ClaudeCode)];
 
 #[cfg(unix)]
-/// The program of the host `run.toml` names `name`; none for a host that cannot work unattended.
-pub fn agent_program(name: &str) -> Option<&'static dyn AgentProgram> {
-    AGENT_PROGRAMS
-        .iter()
-        .find(|(known, _)| *known == name)
-        .map(|(_, program)| *program)
-}
-
-#[cfg(unix)]
-/// The names of the hosts whose program can work unattended.
-pub fn agent_program_names() -> Vec<&'static str> {
-    AGENT_PROGRAMS.iter().map(|(name, _)| *name).collect()
-}
+/// The hosts whose program can work with no person at it that `yw run` does not start yet, each
+/// with why.
+pub const REFUSED_AGENT_PROGRAMS: [(&str, &str); 1] = [(
+    "codex",
+    "Codex gives the agent every tool server of the person, which it calls outside its sandbox \
+     without asking anybody, and it cannot be started without them while its hooks still run",
+)];
 
 /// The agent host session a process runs in, as the host names it in the process's environment:
 /// the session its hooks report, so that what the process does is that session's.

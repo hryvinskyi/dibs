@@ -21,6 +21,10 @@ impl AgentProgram for Script {
         "The script"
     }
 
+    fn command(&self) -> &'static str {
+        "sh"
+    }
+
     fn variables(&self) -> &'static [&'static str] {
         &["SCRIPT_HOME"]
     }
@@ -28,9 +32,13 @@ impl AgentProgram for Script {
     fn invocation(&self, order: &Order<'_>) -> Invocation {
         Invocation {
             program: "sh".to_owned(),
-            arguments: vec!["-c".to_owned(), self.0.to_owned()],
+            arguments: vec!["-c".into(), self.0.into()],
             input: order.prompt.to_owned(),
         }
+    }
+
+    fn without_hooks(&self) -> &'static str {
+        "Give the script yw's hooks."
     }
 
     fn read(&self, _order: &Order<'_>, exit: &Exit) -> Answer {
@@ -247,6 +255,10 @@ fn a_program_that_is_not_there_is_named() {
         fn name(&self) -> &'static str {
             "The missing one"
         }
+        fn command(&self) -> &'static str {
+            "yw-no-such-program"
+        }
+
         fn variables(&self) -> &'static [&'static str] {
             &[]
         }
@@ -257,6 +269,10 @@ fn a_program_that_is_not_there_is_named() {
                 input: String::new(),
             }
         }
+        fn without_hooks(&self) -> &'static str {
+            "Give the script yw's hooks."
+        }
+
         fn read(&self, _order: &Order<'_>, exit: &Exit) -> Answer {
             panic!("nothing ran, yet it was read: {exit:?}");
         }

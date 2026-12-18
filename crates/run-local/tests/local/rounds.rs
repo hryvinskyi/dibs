@@ -14,7 +14,7 @@ use yw_run::{
     Said, Spent, State, Step, Work, read_review,
 };
 use yw_run_local::{
-    Agents, Checker, Environment, GhForge, Progress, Publisher, Rounds, RunSettings,
+    Agents, Checker, Environment, GhForge, HOOKS_SEEN, Progress, Publisher, Rounds, RunSettings,
 };
 
 use crate::publish::GH;
@@ -63,6 +63,10 @@ impl AgentProgram for Scripted {
         "The scripted agent"
     }
 
+    fn command(&self) -> &'static str {
+        "sh"
+    }
+
     fn variables(&self) -> &'static [&'static str] {
         &[]
     }
@@ -72,13 +76,17 @@ impl AgentProgram for Scripted {
         Invocation {
             program: "sh".to_owned(),
             arguments: vec![
-                "-c".to_owned(),
-                self.script.clone(),
-                "agent".to_owned(),
-                session.unwrap_or_default(),
+                "-c".into(),
+                self.script.clone().into(),
+                "agent".into(),
+                session.unwrap_or_default().into(),
             ],
             input: order.prompt.to_owned(),
         }
+    }
+
+    fn without_hooks(&self) -> &'static str {
+        "Give the script yw's hooks."
     }
 
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer {
@@ -115,6 +123,8 @@ struct Factory {
     settings: RunSettings,
     /// Raised by the work itself once the run reaches this state, as a person's stop would be.
     stop_at: Option<State>,
+    /// Whether yw's hooks ran for the run.
+    hooks: bool,
 }
 
 impl Factory {
@@ -137,6 +147,7 @@ impl Factory {
             gh,
             settings,
             stop_at: None,
+            hooks: true,
         }
     }
 
@@ -150,6 +161,10 @@ impl Factory {
         let forge = GhForge::new(&self.gh, &self.bench.checkout);
         let publisher = Publisher::new(&self.bench.trees, &forge);
         let records = self.bench.dir.path().join("records");
+        if self.hooks {
+            fs::create_dir_all(&records).unwrap();
+            fs::write(records.join(HOOKS_SEEN), "").unwrap();
+        }
         let rounds = Rounds {
             agents: &agents,
             checker: &checker,
@@ -330,4 +345,20 @@ fn a_stop_between_two_pieces_of_work_starts_no_other() {
     assert_eq!(*progress.run.state(), State::Stopped);
     assert_eq!(factory.reviewer.calls(), 1);
     assert_eq!(factory.body(), None);
+}
+
+#[test]
+fn work_done_without_yws_hooks_ends_the_run_saying_how_to_give_them() {
+    let mut factory = Factory::new(RIGHT, APPROVE, 2);
+    factory.hooks = false;
+    let progress = factory.work();
+    assert_eq!(
+        *progress.run.state(),
+        State::Failed(Failure::Broken(
+            "The scripted agent worked without yw's hooks, so nothing kept it out of the areas \
+             others hold. Give the script yw's hooks."
+                .to_owned()
+        ))
+    );
+    assert_eq!(factory.reviewer.calls(), 0);
 }

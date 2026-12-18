@@ -12,6 +12,9 @@ pub trait AgentProgram: Send + Sync {
     /// The program's name, as a person reads it.
     fn name(&self) -> &'static str;
 
+    /// The command that starts it, as it is looked for on the path.
+    fn command(&self) -> &'static str;
+
     /// The environment variables it needs beside the ones every command gets: where it keeps its
     /// settings and how it signs in to its provider.
     fn variables(&self) -> &'static [&'static str];
@@ -21,6 +24,9 @@ pub trait AgentProgram: Send + Sync {
 
     /// What the command that carried out `order` answered.
     fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer;
+
+    /// What a person does so that the program runs yw's hooks, told when it worked without them.
+    fn without_hooks(&self) -> &'static str;
 }
 
 /// One piece of work for an agent.
@@ -68,13 +74,41 @@ pub struct AgentSession {
     pub cost: Option<Money>,
 }
 
+/// One argument of a command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Argument {
+    /// Given as it is.
+    Text(String),
+    /// The path of a file named `name` that holds `content`, written for the command before it
+    /// starts, where only the run keeps files: for a program that reads some of its order only
+    /// from a file.
+    File {
+        /// The file's name.
+        name: &'static str,
+        /// What it holds.
+        content: String,
+    },
+}
+
+impl From<&str> for Argument {
+    fn from(text: &str) -> Self {
+        Self::Text(text.to_owned())
+    }
+}
+
+impl From<String> for Argument {
+    fn from(text: String) -> Self {
+        Self::Text(text)
+    }
+}
+
 /// A command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Invocation {
     /// The program.
     pub program: String,
     /// Its arguments.
-    pub arguments: Vec<String>,
+    pub arguments: Vec<Argument>,
     /// What it reads on its standard input: the prompt, which can be longer than a command line may
     /// be and is nobody else's to read in the list of processes.
     pub input: String,

@@ -1,0 +1,243 @@
+//! The programs a run works with: the ones its settings name, else installed ones, with a reviewer
+//! other than the implementer whenever another is installed, so the work is read with other eyes.
+
+use std::ffi::OsStr;
+
+use thiserror::Error;
+
+use yw_run::AgentProgram;
+
+/// The implementer and the reviewer of a run.
+pub struct Programs<'a> {
+    /// The program that does the work.
+    pub implementer: &'a dyn AgentProgram,
+    /// The program that reviews it.
+    pub reviewer: &'a dyn AgentProgram,
+}
+
+/// Why a run has no program to work with.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ProgramError {
+    /// The settings name a program yw does not run.
+    #[error("the settings in run.toml name the program {name}; yw runs {known} unattended")]
+    Unknown {
+        /// The name.
+        name: String,
+        /// The names yw knows.
+        known: String,
+    },
+    /// The settings name a program yw knows and does not run unattended yet.
+    #[error(
+        "the settings in run.toml name the program {name}, which yw does not run unattended yet: \
+         {why}"
+    )]
+    Refused {
+        /// The name.
+        name: String,
+        /// Why not.
+        why: String,
+    },
+    /// The settings name a program that is not installed.
+    #[error("the settings in run.toml name the program {name}, and no {command} is on the PATH")]
+    NotInstalled {
+        /// The name.
+        name: String,
+        /// The command it is started by.
+        command: String,
+    },
+    /// None is named, and none is installed.
+    #[error("none of the programs yw runs unattended is installed: {known}")]
+    NoneInstalled {
+        /// The names yw knows.
+        known: String,
+    },
+}
+
+/// The programs of a run, among `known` by their names: `implementer` and `reviewer` where named,
+/// else the first installed one to implement and the first other installed one to review, or the
+/// implementer again when no other is. A program `refused` names, with why, is never chosen, and
+/// a named one must be installed.
+///
+/// # Errors
+/// [`ProgramError`].
+pub fn choose<'a>(
+    known: &[(&str, &'a dyn AgentProgram)],
+    refused: &[(&str, &str)],
+    implementer: Option<&str>,
+    reviewer: Option<&str>,
+    installed: &dyn Fn(&str) -> bool,
+) -> Result<Programs<'a>, ProgramError> {
+    let names = || {
+        known
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let named = |name: &str| {
+        if let Some((_, why)) = refused.iter().find(|(refused, _)| *refused == name) {
+            return Err(ProgramError::Refused {
+                name: name.to_owned(),
+                why: (*why).to_owned(),
+            });
+        }
+        let program = known
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, program)| *program)
+            .ok_or_else(|| ProgramError::Unknown {
+                name: name.to_owned(),
+                known: names(),
+            })?;
+        if !installed(program.command()) {
+            return Err(ProgramError::NotInstalled {
+                name: name.to_owned(),
+                command: program.command().to_owned(),
+            });
+        }
+        Ok(program)
+    };
+    let present = || {
+        known
+            .iter()
+            .map(|(_, program)| *program)
+            .filter(|program| installed(program.command()))
+    };
+    let implementer = match implementer {
+        Some(name) => named(name)?,
+        None => present()
+            .next()
+            .ok_or_else(|| ProgramError::NoneInstalled { known: names() })?,
+    };
+    let reviewer = match reviewer {
+        Some(name) => named(name)?,
+        None => present()
+            .find(|program| program.command() != implementer.command())
+            .unwrap_or(implementer),
+    };
+    Ok(Programs {
+        implementer,
+        reviewer,
+    })
+}
+
+/// Whether `command` is a file in one of the directories of `path`.
+pub fn on_path(path: Option<&OsStr>, command: &str) -> bool {
+    path.is_some_and(|path| std::env::split_paths(path).any(|dir| dir.join(command).is_file()))
+}
+
+#[cfg(test)]
+mod tests {
+    use yw_run::{Answer, Exit, Invocation, Order, Said};
+
+    use super::*;
+
+    struct Named(&'static str);
+
+    impl AgentProgram for Named {
+        fn name(&self) -> &'static str {
+            self.0
+        }
+
+        fn command(&self) -> &'static str {
+            self.0
+        }
+
+        fn variables(&self) -> &'static [&'static str] {
+            &[]
+        }
+
+        fn invocation(&self, order: &Order<'_>) -> Invocation {
+            Invocation {
+                program: self.0.to_owned(),
+                arguments: Vec::new(),
+                input: order.prompt.to_owned(),
+            }
+        }
+
+        fn read(&self, _order: &Order<'_>, _exit: &Exit) -> Answer {
+            Answer {
+                session: None,
+                cost: None,
+                said: Said::Done(String::new()),
+            }
+        }
+
+        fn without_hooks(&self) -> &'static str {
+            ""
+        }
+    }
+
+    const KNOWN: [(&str, &dyn AgentProgram); 2] =
+        [("first", &Named("one")), ("second", &Named("two"))];
+
+    const REFUSED: [(&str, &str); 1] = [("third", "it asks nobody")];
+
+    /// The commands of the programs chosen, with `commands` installed.
+    fn chosen(
+        implementer: Option<&str>,
+        reviewer: Option<&str>,
+        commands: &[&str],
+    ) -> Result<(&'static str, &'static str), ProgramError> {
+        choose(&KNOWN, &REFUSED, implementer, reviewer, &|command| {
+            commands.contains(&command)
+        })
+        .map(|programs| (programs.implementer.command(), programs.reviewer.command()))
+    }
+
+    #[test]
+    fn the_reviewer_is_another_program_whenever_another_is_installed() {
+        assert_eq!(chosen(None, None, &["one", "two"]), Ok(("one", "two")));
+        assert_eq!(
+            chosen(Some("second"), None, &["one", "two"]),
+            Ok(("two", "one"))
+        );
+        assert_eq!(chosen(None, None, &["two"]), Ok(("two", "two")));
+    }
+
+    #[test]
+    fn a_named_program_is_taken_as_named() {
+        assert_eq!(
+            chosen(Some("first"), Some("first"), &["one", "two"]),
+            Ok(("one", "one"))
+        );
+        assert_eq!(
+            chosen(Some("first"), Some("second"), &["one"]),
+            Err(ProgramError::NotInstalled {
+                name: "second".to_owned(),
+                command: "two".to_owned()
+            })
+        );
+        assert_eq!(
+            chosen(Some("fourth"), None, &["one"]),
+            Err(ProgramError::Unknown {
+                name: "fourth".to_owned(),
+                known: "first, second".to_owned()
+            })
+        );
+        assert_eq!(
+            chosen(Some("first"), Some("third"), &["one"]),
+            Err(ProgramError::Refused {
+                name: "third".to_owned(),
+                why: "it asks nobody".to_owned()
+            })
+        );
+        assert_eq!(
+            chosen(None, None, &[]),
+            Err(ProgramError::NoneInstalled {
+                known: "first, second".to_owned()
+            })
+        );
+    }
+
+    #[test]
+    fn a_command_is_installed_when_a_directory_of_the_path_holds_it() {
+        let empty = tempfile::tempdir().unwrap();
+        let holding = tempfile::tempdir().unwrap();
+        std::fs::write(holding.path().join("one"), "").unwrap();
+        let path = std::env::join_paths([empty.path(), holding.path()]).unwrap();
+        assert!(on_path(Some(&path), "one"));
+        assert!(!on_path(Some(&path), "two"));
+        assert!(!on_path(None, "one"));
+    }
+}

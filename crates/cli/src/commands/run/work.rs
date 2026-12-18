@@ -17,12 +17,11 @@ use yw_client::paths::{own_dir, plain};
 use yw_client::private_file::Principal;
 use yw_domain::item::ItemKey;
 use yw_run::{
-    AgentProgram, Failure as RunFailure, Forge, ItemBrief, Limit, PrState, Run, RunKey, Spent,
-    State, Step,
+    Failure as RunFailure, Forge, ItemBrief, Limit, PrState, Run, RunKey, Spent, State, Step,
 };
 use yw_run_local::{
-    Agents, Checker, Environment, GhForge, Progress, Publisher, Rounds, RunSettings, Trees,
-    branch_for,
+    Agents, Checker, Environment, GhForge, Programs, Progress, Publisher, Rounds, RunSettings,
+    Trees, branch_for, choose, on_path,
 };
 
 use super::journal::{Journal, Record};
@@ -50,6 +49,7 @@ pub async fn start(key: &ItemKey, areas: Vec<String>, ctx: &Context) -> Result<(
         .main_work_tree()
         .unwrap_or_else(|| dirs.work_tree().to_path_buf());
     let settings = settings(&dirs)?;
+    programs(&settings, ctx)?;
     let connection = ctx.connect().await?;
     let item = connection.resolve(key).await?;
     let detail = connection
@@ -263,15 +263,14 @@ async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<()
     Ok(())
 }
 
-/// A flag raised by the signals that would end the process; the second ends it as they would.
+/// A flag raised by the signals that would end the process. Another of them changes nothing: the
+/// run still ends its agent or check before the process ends, so none is left at work in its tree.
 fn stop_on_signals() -> Arc<AtomicBool> {
     use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
     use signal_hook::flag;
     let stop = Arc::new(AtomicBool::new(false));
     for signal in [SIGTERM, SIGINT, SIGHUP] {
-        let registered = flag::register_conditional_shutdown(signal, 1, Arc::clone(&stop))
-            .and_then(|_| flag::register(signal, Arc::clone(&stop)));
-        if let Err(error) = registered {
+        if let Err(error) = flag::register(signal, Arc::clone(&stop)) {
             tracing::debug!(error = %error, "a signal that stops a run could not be caught");
         }
     }
@@ -300,11 +299,10 @@ async fn drive(
         save(journal, &record);
     }
     if record.progress.run.state().is_working() {
-        let implementer = program(settings.implementer.as_deref())?;
-        let reviewer = match settings.reviewer.as_deref() {
-            Some(name) => program(Some(name))?,
-            None => implementer,
-        };
+        let Programs {
+            implementer,
+            reviewer,
+        } = programs(settings, ctx)?;
         let own = |name: &str| ctx.var(name).map(OsString::from);
         let agents = Agents::new(
             Environment::new(&own, &settings.variables),
@@ -377,8 +375,12 @@ async fn prepare(
         place.branch,
         "0".repeat(40)
     );
+    let remote = match trees.remote_of(&settings.base) {
+        Ok(remote) => remote,
+        Err(error) => return broken(format!("its remote could not be found: {error}")),
+    };
     let to = PushedTo {
-        remote: Some("origin"),
+        remote: Some(&remote),
         url: None,
     };
     if let Err(refusal) = check_push(&push, to, ctx).await {
@@ -513,19 +515,17 @@ fn settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
     })
 }
 
-/// The program `run.toml` names, or the first one yw can run unattended.
-fn program(name: Option<&str>) -> Result<&'static dyn AgentProgram, Failure> {
-    let names = hosts::agent_program_names();
-    let name = name.or_else(|| names.first().copied()).unwrap_or_default();
-    hosts::agent_program(name).ok_or_else(|| {
-        Failure::config(
-            "unknown_agent_program",
-            format!(
-                "run.toml names the program {name}; yw runs {} unattended.",
-                names.join(", ")
-            ),
-        )
-    })
+/// The programs a run of the repository works with, among those installed on the path.
+fn programs(settings: &RunSettings, ctx: &Context) -> Result<Programs<'static>, Failure> {
+    let path = ctx.var("PATH").map(OsString::from);
+    choose(
+        &hosts::AGENT_PROGRAMS,
+        &hosts::REFUSED_AGENT_PROGRAMS,
+        settings.implementer.as_deref(),
+        settings.reviewer.as_deref(),
+        &|command| on_path(path.as_deref(), command),
+    )
+    .map_err(|error| Failure::config("no_agent_program", sentence(&error.to_string())))
 }
 
 /// Where the trees of a checkout's runs lie: beside it, as `<checkout>-runs`.

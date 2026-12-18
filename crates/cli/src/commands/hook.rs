@@ -78,6 +78,7 @@ pub fn hook(
     }
     if let (Some(session), false) = (&answer.session, off) {
         remember_host_process(env, &registry, host, session);
+        crate::commands::run::hooks_ran(env);
     }
     if let Some(kind) = answer.kind.filter(|kind| !off && kind.timed()) {
         record(env, host, kind, started);
