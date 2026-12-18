@@ -362,3 +362,36 @@ fn a_review_is_read_or_refused_and_never_guessed() {
         assert!(read(bad).is_err(), "{bad}");
     }
 }
+
+#[test]
+fn a_pull_request_says_what_was_done_how_it_was_checked_and_who_let_it_through() {
+    let checks = Checks::new(vec![
+        Check {
+            name: "lint".to_owned(),
+            passed: false,
+            output: "line 3 is too long".to_owned(),
+        },
+        Check {
+            name: "tests".to_owned(),
+            passed: true,
+            output: String::new(),
+        },
+    ])
+    .unwrap();
+    let review = Review::new(Decision::Approve, vec![finding()]).unwrap();
+    let long = "Refund ".repeat(40);
+    let (title, body) = pull_request_text(
+        ItemId(42),
+        &long,
+        "  Refunds of zero are skipped.\n",
+        &checks,
+        &review,
+    );
+    assert_eq!(title.chars().count(), 200);
+    assert_eq!(
+        body,
+        "Refunds of zero are skipped.\n\n## Checks\n\n- lint: failed\n- tests: passed\n\n\
+         ## Review\n\nA reviewer that did not write the change approved it.\n\nIt noted:\n\n\
+         - `src/refund.rs:12`: a refund of zero is charged\n\n---\nMade by `yw run` for work item 42.\n"
+    );
+}
