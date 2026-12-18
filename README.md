@@ -571,6 +571,145 @@ free for `idle_after`, prepared, not worked in since, and not stopped since. It 
 names the directories in the pool's directory beyond `count`. Where the repository declares no pool it does nothing and
 succeeds.
 
+## Runs: a work item taken to a pull request
+
+`yw run <item>` hands one work item to agents on your machine. One agent implements it in a tree of its own, the checks
+you name judge the work, a second agent reviews it, and yw opens the pull request. The run then waits for you: a person
+reviews and merges, and yw never merges. Runs work on macOS and Linux.
+
+### What a run needs
+
+- A checkout of the repository the item is about, signed in to the project (`yw login`).
+- Claude Code (`claude` on the `PATH`) with yw's plugin, whose hooks guard the agent as they guard a session of yours
+  (see [Claude Code](#claude-code)).
+- GitHub's command line (`gh`), signed in with the right to open pull requests in the repository. yw opens the pull
+  request with it and stores no token of its own.
+- A remote you can push to: the one `base` is a branch of, else `origin`. yw pushes the run's branch with your own
+  git credentials.
+- The file `.git/yw/run.toml`, which names at least one check.
+
+### Settings: `.git/yw/run.toml`
+
+The file lies in the repository's git directory (`git rev-parse --git-common-dir`), where no branch can carry it,
+because it names commands that run as you. A run reads it when it starts and when it is resumed. Make it private to you
+(`chmod 600`).
+
+```toml
+[run]
+implementer = "claude-code"        # the agent that implements; the first one installed when not named
+reviewer = "claude-code"           # the agent that reviews; another installed one when not named, else the implementer
+time = "60m"                       # how long the whole run may work (default 60m)
+rounds = 2                         # how many times the work may be sent back for a fix (default 2)
+budget_usd = 10.0                  # what the agents may spend, where the program reports a cost (default 10.0)
+base = "origin/main"               # what the branch starts from and the pull request goes into (default origin/main)
+commands = ["cargo fmt"]           # commands the implementer may run beside the checks' own
+variables = ["DATABASE_URL"]       # environment variables those commands get beside the ones every run passes on
+
+[[run.checks]]                     # one at least, run in this order by sh at the top of the tree
+name = "tests"
+command = "cargo test"
+
+[[run.checks]]
+name = "lint"
+command = "cargo clippy --all-targets -- -D warnings"
+```
+
+`time` is whole numbers each followed by `d`, `h`, `m` or `s`, with no spaces (`1h30m`). The names of agent programs
+are those of [Agent hosts](#agent-hosts): `claude-code`. A name yw does not know, a program that is not on the `PATH`,
+and a program yw does not run without a person (`codex`, see [Codex](#codex)) are refused before anything is claimed.
+
+### Start a run
+
+In the checkout, as yourself:
+
+```sh
+yw run 12
+```
+
+Expected output, when the work passes:
+
+```text
+Run r-3f9c0a1b2d4e of #12 started; yw run log r-3f9c0a1b2d4e shows what it does.
+r-3f9c0a1b2d4e  #12  waits for you on acme/widgets#7  14 min, $1.82
+```
+
+`yw run` stays in the foreground until the run ends, up to its `time`. `--area <area>` adds an area to the ones the
+item names; repeat it for several.
+
+1. **Preparing.** yw makes a worktree at `<checkout>-runs/<run>` on a new branch `<handle>/<item>-<title words>` from
+   `base`, and claims the item with its areas and that branch. A branch yw's push check refuses (a protected branch, a
+   frozen one) ends the run before anything is claimed.
+2. **Implementing.** The implementer gets the item, the checks and the commands it may run, and yw commits its work. The
+   item's title and text are given to it as data, since anyone who can write an issue can write them.
+3. **Checking.** Each check runs in the tree, in order. A failed check sends the work back for a fix round, with its
+   output.
+4. **Reviewing.** A fresh agent reads the item, the diff and the checks' results, with tools that only read, and
+   answers `approve` or `revise` with findings. `revise` sends the work back for a fix round.
+5. **Publishing.** yw commits what is left, puts the branch on top of `base`, pushes it and opens the pull request,
+   whose text holds the summary, each check with its result and the review's verdict. When `base` moved meanwhile, the
+   checks run again on the rebased work first.
+6. **Waiting for you.** The claim is in review on the pull request and the tree is removed; the branch stays.
+
+The run fails, opens no pull request and keeps its branch, when its time is up, its budget is spent before an agent's
+work, the work is still sent back when the fix rounds are spent, the reviewer changed the tree, or a step could not be
+done (the line after `failed:` says which). A failed or stopped run commits what its tree held to its branch on this
+machine, releases its claim and removes its tree.
+
+### Follow, stop and pick up runs
+
+In a checkout of the run's project:
+
+```sh
+yw run status                                   # one line per run of this project on this machine; settles merged and closed pull requests
+yw run log r-3f9c0a1b2d4e                       # what the run did, step by step
+yw run stop r-3f9c0a1b2d4e                      # end its agent or check; its work stays on its branch, its claim is released
+yw run resume r-3f9c0a1b2d4e                    # go on with a run that stopped before it was done, where it stopped
+```
+
+- **A merge completes the item.** `yw run status` reads each waiting run's pull request. A merged one marks the item
+  done with evidence that names the pull request, the checks that passed and the review. A closed one releases the
+  claim, and the item stays open. No tracker or integration is needed for this.
+- **Ctrl-C, `SIGTERM` or `SIGHUP`** to `yw run` stop the run as `yw run stop` does. `yw run` ends once its agent or
+  check has ended: an agent that does not end within 10 seconds of being asked is killed with every process it started.
+  Another signal meanwhile changes nothing.
+- **After a crash** (the machine went down, the process was killed), `yw run resume <run>` goes on from the last step
+  written down. It never opens a second pull request: before it opens one, it looks for one open on the branch.
+- **When the server could not be told** how the run ended, the journal says `the server could not be told`, and the
+  claim is neither in review nor released. `yw run resume <run>` tells it.
+- One process drives a run at a time. A second `yw run resume` of a run at work is refused with
+  `Run <run> is at work in process <pid>; yw run stop <run> stops it.`
+
+A run's journal is under the state directory (see [Configuring a client](#configuring-a-client)), in `runs/`.
+
+`yw run` and its subcommands print text, `--json` or not; only a failure comes as JSON with `--json`. `yw run` exits 0
+once the run has ended, whatever the end: its last line says how. It exits 2 when the run cannot start (no checkout, no
+`run.toml`, an invalid one, no agent program it may start), 1 when the run is at work in another process, and 3 when
+the server cannot be reached.
+
+### What an agent of a run may do
+
+- **Claude Code** runs with your own Claude Code settings, which hold yw's plugin, and with
+  `--permission-mode acceptEdits` and `--permission-prompts none`: it edits files, runs the checks' commands, those of
+  `commands` and whatever your own permission settings allow, and does nothing that would ask a person. It starts none of your MCP
+  servers (`--strict-mcp-config`). `git push` and `gh` are refused whatever your settings allow. A reviewer gets only
+  `Read`, `Grep` and `Glob`.
+- **Environment.** An agent and the checks get only `HOME`, `PATH`, `USER`, `LOGNAME`, `SHELL`, `TMPDIR`, `TERM`,
+  `LANG`, `LC_ALL`, `LC_CTYPE`, the `XDG_*_HOME` directories and `XDG_RUNTIME_DIR`, `YW_CONFIG_DIR`, `YW_STATE_DIR`,
+  and the ones `variables` names. Claude Code also gets `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `ANTHROPIC_MODEL`; the checks do not. No GitHub token comes through
+  the environment, and git started with it finds no credential helper and no SSH command. These are variables, and
+  `HOME` is yours: code that an allowed command runs can set them aside and reach the credentials stored there.
+- **The hooks must run.** yw's hooks guard the agent as they guard a session of yours. yw starts the agent with
+  `YW_RUN=<run>`, and a hook that runs leaves a sign for the run. When the
+  implementer said it was done and none of yw's hooks ran, the run fails and says how to give the program yw's hooks:
+  an agent without them is kept out of nobody's areas.
+
+**Known limits.** An allowed command runs as you, on your machine, with your files and network; a run has no container
+of its own. A check, a command in `run.toml` or one your Claude Code settings allow can do whatever you can, pushing
+included. The item's text is marked as data, yet an issue
+written to mislead can still steer the agent's edits: the checks, the review and the person who merges are what stand
+in the way, so read a run's pull request as you would a stranger's.
+
 ## Agent hosts
 
 Every agent host reaches yw through MCP (`yw mcp`, the same for all of them) and through its hooks, which call
@@ -738,6 +877,10 @@ with; without it each hook fails, Codex says so and goes on, and nothing is coor
 The hooks never approve a tool call; Codex's own approval settings stay as they are. To update, run `yw self-update`,
 and copy the skill again from the release you run.
 
+`yw run` does not start Codex. Without a person at it, Codex calls every MCP server of yours without asking, outside
+its sandbox, and it cannot be started without them while its hooks still run. A `run.toml` that names `codex` is
+refused, and an installed Codex is never chosen as a run's reviewer. [docs/hosts.md](docs/hosts.md) has the details.
+
 ## Command line
 
 Every command takes `--json` to print its answer as JSON. A command you run gives each sending of a request 5 seconds
@@ -813,6 +956,9 @@ yw worktree prepare --all                       # prepare the worktrees (or one 
 yw worktree upkeep                              # send the signs of life, stop the environment of worktrees left free
 yw sync [--force] [--quiet] [--update] [--report] [--heartbeat-only]   # heartbeat and refresh what this machine remembers
 yw self-update [--version 1.2.3]                # install a newer release, checked against the release key
+yw run 12 [--area billing]                      # hand item 12 to agents, up to a pull request (see Runs)
+yw run status                                   # the runs of this project on this machine; settles merged and closed pull requests
+yw run log <run>                                # what a run did; `yw run stop <run>` and `yw run resume <run>` too
 yw mcp [--host <host>]                          # the same operations as MCP tools on stdin and stdout
 yw hook <host> <event>                          # answer an agent host's hook
 yw doctor                                       # the agent hosts this build supports
@@ -984,6 +1130,10 @@ data, to open from a checkout; the server's pages are the source of truth.
   only after you approve that run, and the asker never sees it. The program itself can leak the value. Files beside a
   script, files a program loads on its own, and the programs it starts are not checked unless you bind them, and a
   program of your account with debugging rights is out of scope. See [docs/secrets.md](docs/secrets.md#limits).
+- **Runs (`yw run`).** A run's agent works as you, on your machine, with no container: a command `run.toml` or your
+  Claude Code settings allow can do whatever you can. `git push` and `gh` are refused to the agent itself, no GitHub
+  token is in its environment, and a person merges every pull request. See
+  [What an agent of a run may do](#what-an-agent-of-a-run-may-do).
 - **Unsigned binaries.** See [Install](#install) for what that means on macOS and Windows.
 - **Reporting a vulnerability.** Use the repository's private vulnerability reporting (the *Security* tab, then *Report
   a vulnerability*) rather than a public issue.

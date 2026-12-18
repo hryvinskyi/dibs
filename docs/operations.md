@@ -1675,6 +1675,18 @@ and going back to 0.4.0 needs no snapshot. On deploy:
 The plugin's `min_binary` stays 0.3.0. Its text for agents names `yw secret`, which an older binary answers as a command
 it does not know.
 
+**0.4.2, runs.** The release adds `yw run`, which takes a work item to a pull request with agents on a member's own
+machine (see [Runs](../README.md#runs-a-work-item-taken-to-a-pull-request)). There is no migration and nothing to
+configure on the server, and going back to 0.4.1 needs no snapshot. A run uses the calls a member's client already
+makes (claim, review, release, done), so the server may stay on 0.4.0 or 0.4.1. On deploy:
+
+1. Once the release's binaries are published, set `YW_LATEST_CLIENT` to 0.4.2 (see [Client versions](#client-versions)).
+2. Each member who wants runs writes `.git/yw/run.toml` in their own checkout. The file is theirs and is never
+   committed.
+
+The plugin's `min_binary` stays 0.3.0. The hooks an agent of a run calls must find a 0.4.2 binary as well: an older one
+leaves no sign of having run, and the run fails, saying how to give the program yw's hooks.
+
 The schema is migrated by the server when it opens the database, so a start on a new release migrates the file.
 Migrations only go forward: a server refuses a database that a newer release has migrated, so going back from a release
 that migrated the schema means restoring the snapshot taken before the upgrade onto the older release; what changed
