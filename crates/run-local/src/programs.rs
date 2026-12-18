@@ -26,6 +26,14 @@ pub enum ProgramError {
         /// The names yw knows.
         known: String,
     },
+    /// The settings name a program yw knows and does not run unattended yet.
+    #[error("run.toml names the program {name}, which yw does not run unattended yet: {why}")]
+    Refused {
+        /// The name.
+        name: String,
+        /// Why not.
+        why: String,
+    },
     /// None is named, and none is installed.
     #[error("none of the programs yw runs unattended is installed: {known}")]
     NoneInstalled {
@@ -36,12 +44,13 @@ pub enum ProgramError {
 
 /// The programs of a run, among `known` by their names: `implementer` and `reviewer` where named,
 /// else the first installed one to implement and the first other installed one to review, or the
-/// implementer again when no other is.
+/// implementer again when no other is. A program `refused` names, with why, is never chosen.
 ///
 /// # Errors
 /// [`ProgramError`].
 pub fn choose<'a>(
     known: &[(&str, &'a dyn AgentProgram)],
+    refused: &[(&str, &str)],
     implementer: Option<&str>,
     reviewer: Option<&str>,
     installed: &dyn Fn(&str) -> bool,
@@ -54,6 +63,12 @@ pub fn choose<'a>(
             .join(", ")
     };
     let named = |name: &str| {
+        if let Some((_, why)) = refused.iter().find(|(refused, _)| *refused == name) {
+            return Err(ProgramError::Refused {
+                name: name.to_owned(),
+                why: (*why).to_owned(),
+            });
+        }
         known
             .iter()
             .find(|(known, _)| *known == name)
@@ -137,13 +152,15 @@ mod tests {
     const KNOWN: [(&str, &dyn AgentProgram); 2] =
         [("first", &Named("one")), ("second", &Named("two"))];
 
+    const REFUSED: [(&str, &str); 1] = [("third", "it asks nobody")];
+
     /// The commands of the programs chosen, with `commands` installed.
     fn chosen(
         implementer: Option<&str>,
         reviewer: Option<&str>,
         commands: &[&str],
     ) -> Result<(&'static str, &'static str), ProgramError> {
-        choose(&KNOWN, implementer, reviewer, &|command| {
+        choose(&KNOWN, &REFUSED, implementer, reviewer, &|command| {
             commands.contains(&command)
         })
         .map(|programs| (programs.implementer.command(), programs.reviewer.command()))
@@ -167,10 +184,17 @@ mod tests {
             Ok(("one", "one"))
         );
         assert_eq!(
-            chosen(Some("third"), None, &["one"]),
+            chosen(Some("fourth"), None, &["one"]),
             Err(ProgramError::Unknown {
-                name: "third".to_owned(),
+                name: "fourth".to_owned(),
                 known: "first, second".to_owned()
+            })
+        );
+        assert_eq!(
+            chosen(Some("first"), Some("third"), &["one"]),
+            Err(ProgramError::Refused {
+                name: "third".to_owned(),
+                why: "it asks nobody".to_owned()
             })
         );
         assert_eq!(

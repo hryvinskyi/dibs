@@ -49,6 +49,7 @@ pub async fn start(key: &ItemKey, areas: Vec<String>, ctx: &Context) -> Result<(
         .main_work_tree()
         .unwrap_or_else(|| dirs.work_tree().to_path_buf());
     let settings = settings(&dirs)?;
+    programs(&settings, ctx)?;
     let connection = ctx.connect().await?;
     let item = connection.resolve(key).await?;
     let detail = connection
@@ -299,17 +300,10 @@ async fn drive(
         save(journal, &record);
     }
     if record.progress.run.state().is_working() {
-        let path = ctx.var("PATH").map(OsString::from);
         let Programs {
             implementer,
             reviewer,
-        } = choose(
-            &hosts::AGENT_PROGRAMS,
-            settings.implementer.as_deref(),
-            settings.reviewer.as_deref(),
-            &|command| on_path(path.as_deref(), command),
-        )
-        .map_err(|error| Failure::config("no_agent_program", sentence(&error.to_string())))?;
+        } = programs(settings, ctx)?;
         let own = |name: &str| ctx.var(name).map(OsString::from);
         let agents = Agents::new(
             Environment::new(&own, &settings.variables),
@@ -516,6 +510,19 @@ fn settings(dirs: &GitDirs) -> Result<RunSettings, Failure> {
             format!("{} is not valid: {error}", path.display()),
         )
     })
+}
+
+/// The programs a run of the repository works with, among those installed on the path.
+fn programs(settings: &RunSettings, ctx: &Context) -> Result<Programs<'static>, Failure> {
+    let path = ctx.var("PATH").map(OsString::from);
+    choose(
+        &hosts::AGENT_PROGRAMS,
+        &hosts::REFUSED_AGENT_PROGRAMS,
+        settings.implementer.as_deref(),
+        settings.reviewer.as_deref(),
+        &|command| on_path(path.as_deref(), command),
+    )
+    .map_err(|error| Failure::config("no_agent_program", sentence(&error.to_string())))
 }
 
 /// Where the trees of a checkout's runs lie: beside it, as `<checkout>-runs`.

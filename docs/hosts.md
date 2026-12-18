@@ -450,6 +450,12 @@ the command that made it.
   `.codex/hooks.json` is not read at all in a project that is not trusted, which every new directory is. Hooks approved
   in the person's own `~/.codex/hooks.json` run. So a caller that relies on the hooks must see a sign of them, not
   assume it.
+- **Codex gives an unattended agent every tool server of the person, and calls them without asking.** Under
+  `approval_policy="never"` an MCP tool runs at once, outside the sandbox, as it does in a person's own session. Codex
+  has no option that starts it without them, as Claude Code's `--strict-mcp-config` does.
+  `-c mcp_servers.<name>.enabled=false` switches off only a server that `config.toml` declares; for a server a
+  plugin brings it makes the configuration invalid. `--ignore-user-config` leaves them all out, but the approval of
+  hooks is kept in `config.toml` too, so no hook runs either. `yw run` does not start Codex for this reason.
 - **`permission_mode` of a Codex hook is no measure of its limits.** It says `bypassPermissions` under
   `approval_policy="never"` while the sandbox holds.
 - **A linked worktree cannot be committed to from Codex's `workspace-write` sandbox**: git keeps the worktree's index in

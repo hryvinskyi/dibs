@@ -13,8 +13,8 @@ mod lab;
 
 use lab::{Lab, Program, git, text};
 
-/// Claude Code as far as a run uses it: its session start runs yw's hook, the implementer writes
-/// the fix, the reviewer approves. A file `crash-implement` or `crash-review` beside it ends the
+/// Claude Code as far as a run uses it: its session start runs yw's hook unless a file `no-hooks`
+/// is beside it, the implementer writes the fix, the reviewer approves. A file `crash-implement` or `crash-review` beside it ends the
 /// run's process instead, once; a file `hang-implement` has the implementer write the fix and then
 /// work on until it is ended.
 const CLAUDE: &str = r#"#!/bin/sh
@@ -25,7 +25,7 @@ n=$(( $(cat "$here/$what-count" 2>/dev/null || echo 0) + 1 ))
 echo $n > "$here/$what-count"
 echo $what >> "$here/$(basename "$0")-calls"
 if [ -f "$here/crash-$what" ]; then rm "$here/crash-$what"; kill -9 $PPID; exit 1; fi
-printf '{"session_id":"s-%s","transcript_path":"/home/alice/s.jsonl","cwd":"%s","permission_mode":"default","hook_event_name":"SessionStart","source":"startup"}' $what "$PWD" | "@YW@" hook claude-code session-start > /dev/null 2>&1
+[ -f "$here/no-hooks" ] || printf '{"session_id":"s-%s","transcript_path":"/home/alice/s.jsonl","cwd":"%s","permission_mode":"default","hook_event_name":"SessionStart","source":"startup"}' $what "$PWD" | "@YW@" hook claude-code session-start > /dev/null 2>&1
 if [ $what = implement ]; then
   echo 'fn refund() { skip_zero() }' > refund.rs
   if [ -f "$here/hang-implement" ]; then echo $$ > "$here/agent"; sleep 300; exit 0; fi
@@ -39,6 +39,13 @@ const PROGRAM: Program<'static> = Program {
     name: "claude-code",
     command: "claude",
     script: CLAUDE,
+};
+
+/// Codex, installed: a run must never start it yet, so it only says it was started.
+const CODEX: Program<'static> = Program {
+    name: "codex",
+    command: "codex",
+    script: "#!/bin/sh\necho started >> \"$(dirname \"$0\")/codex-calls\"\nexit 1\n",
 };
 
 fn lab(checked: bool) -> Lab {
@@ -234,13 +241,8 @@ fn a_run_no_process_is_at_is_stopped_where_it_stands() {
 }
 
 #[test]
-fn another_program_installed_reviews_what_claude_code_did() {
-    let codex = Program {
-        name: "codex",
-        command: "codex",
-        script: include_str!("../../host-codex/cli-tests/codex.sh"),
-    };
-    let lab = Lab::new(&[PROGRAM, codex], true);
+fn a_program_yw_does_not_run_yet_never_reviews_though_it_is_installed() {
+    let lab = Lab::new(&[PROGRAM, CODEX], true);
     let item = lab.item(16, "Skip refunds of zero");
     let ran = lab.yw(&["run", &item]);
     assert!(
@@ -248,6 +250,39 @@ fn another_program_installed_reviews_what_claude_code_did() {
         "{}",
         text(&ran.stdout)
     );
-    assert_eq!(lab.calls_of("claude"), "implement\n");
-    assert_eq!(lab.calls_of("codex"), "review\n");
+    assert_eq!(lab.calls_of("claude"), "implement\nreview\n");
+    assert_eq!(lab.calls_of("codex"), "");
+}
+
+#[test]
+fn work_done_without_yws_hooks_ends_the_run_saying_how_to_give_them() {
+    let lab = lab(true);
+    fs::write(lab.bin.join("no-hooks"), "").unwrap();
+    let item = lab.item(17, "Skip refunds of zero");
+    let ran = lab.yw(&["run", &item]);
+    let key = Lab::key(&ran);
+    let log = text(&lab.yw(&["run", "log", &key]).stdout);
+    assert!(log.contains("Install yw's plugin for Claude Code"), "{log}");
+    assert_eq!(lab.calls("review"), 0);
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+}
+
+#[test]
+fn a_run_named_for_a_program_yw_does_not_run_yet_is_refused_before_it_claims_anything() {
+    let lab = Lab::new(&[CODEX, PROGRAM], true);
+    let item = lab.item(18, "Skip refunds of zero");
+    let refused = lab.yw(&["run", &item]);
+    assert!(!refused.status.success());
+    let said = text(&refused.stderr);
+    assert!(
+        said.contains("names the program codex, which yw does not run unattended yet"),
+        "{said}"
+    );
+    assert!(
+        text(&refused.stdout).is_empty(),
+        "{}",
+        text(&refused.stdout)
+    );
+    assert_eq!(lab.item_json(&item)["claim"], Value::Null);
+    assert_eq!(lab.calls_of("codex"), "");
 }
