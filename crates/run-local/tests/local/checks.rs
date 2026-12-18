@@ -1,7 +1,10 @@
 //! The project's checks run on a tree, with real commands.
 
 use std::ffi::OsString;
-use std::time::Duration;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
@@ -17,14 +20,28 @@ fn check(name: &str, command: &str) -> CheckCommand {
 
 /// Runs `commands` in a new tree, and answers what they did and the tree.
 fn run(commands: &[CheckCommand], time: Duration) -> (Checked, TempDir) {
-    let tree = TempDir::new().unwrap();
+    run_until(commands, time, &Arc::default(), TempDir::new().unwrap())
+}
+
+/// Runs `commands` in `tree` until `stop` is raised.
+fn run_until(
+    commands: &[CheckCommand],
+    time: Duration,
+    stop: &Arc<AtomicBool>,
+    tree: TempDir,
+) -> (Checked, TempDir) {
     let records = TempDir::new().unwrap();
     let own = |name: &str| match name {
         "PATH" => std::env::var_os("PATH"),
         other => Some(OsString::from(format!("the person's {other}"))),
     };
     let run = RunKey::parse("r-1").unwrap();
-    let checked = Checker::new(Environment::new(&own, &[]), Duration::from_millis(300)).run(
+    let checked = Checker::new(
+        Environment::new(&own, &[]),
+        Duration::from_millis(300),
+        Arc::clone(stop),
+    )
+    .run(
         commands,
         Place {
             run: &run,
@@ -84,4 +101,36 @@ fn the_checks_share_one_time_and_none_starts_after_it_is_up() {
     );
     assert!(matches!(checked.outcome, CheckedOutcome::OutOfTime));
     assert!(!tree.path().join("started").exists());
+}
+
+/// Raises `stop` once `file` exists.
+fn raise_when(file: &Path, stop: &Arc<AtomicBool>) -> std::thread::JoinHandle<()> {
+    let (file, stop) = (file.to_owned(), Arc::clone(stop));
+    std::thread::spawn(move || {
+        let waited = Instant::now();
+        while !file.exists() && waited.elapsed() < Duration::from_secs(30) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        stop.store(true, Ordering::Relaxed);
+    })
+}
+
+#[test]
+fn a_stop_ends_the_check_at_work_and_starts_no_other() {
+    let tree = TempDir::new().unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let raising = raise_when(&tree.path().join("started"), &stop);
+    let (checked, tree) = run_until(
+        &[
+            check("first", "touch started; sleep 30"),
+            check("second", "touch second"),
+        ],
+        Duration::from_secs(60),
+        &stop,
+        tree,
+    );
+    raising.join().unwrap();
+    assert!(matches!(checked.outcome, CheckedOutcome::Stopped));
+    assert!(checked.took < Duration::from_secs(20));
+    assert!(!tree.path().join("second").exists());
 }

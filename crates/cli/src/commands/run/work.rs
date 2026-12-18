@@ -5,6 +5,9 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 use rand::RngExt as _;
 
@@ -194,6 +197,87 @@ pub fn log(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Stops a run: the process at its work is asked to end it, or, with none at it, it is ended here.
+///
+/// # Errors
+/// A [`Failure`] when the server cannot be reached, the run does not exist, or its process cannot
+/// be asked.
+pub async fn stop(key: &RunKey, ctx: &Context) -> Result<(), Failure> {
+    let connection = ctx.connect().await?;
+    let journal = Journal::of(connection.state.runs(), key, principal(ctx));
+    let mut record = read(&journal, key)?;
+    let state = record.progress.run.state().clone();
+    if !state.is_working() && record.told {
+        println!("Run {key} is {}: there is nothing to stop.", state.name());
+        return Ok(());
+    }
+    if let Some(process) = journal.driver() {
+        return ask_to_stop(key, &journal, process).await;
+    }
+    let _driving = journal
+        .drive()
+        .map_err(|error| unwritable(key, &error))?
+        .ok_or_else(|| driven(key, journal.driver()))?;
+    journal.note("stopped with no process at its work");
+    if state.is_working() {
+        record.progress.run = settle(&record.progress.run, Step::Stopped);
+        save(&journal, &record);
+    }
+    let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
+    tell(&connection, &trees, &journal, &mut record).await;
+    save(&journal, &record);
+    println!("{}", line(&record));
+    Ok(())
+}
+
+/// How long `yw run stop` waits, beyond the grace an agent has, for the process at a run's work to
+/// end it.
+const STOP_WAIT: Duration = Duration::from_secs(30);
+
+/// Asks `process`, at the run's work, to stop it, and waits for it to.
+async fn ask_to_stop(key: &RunKey, journal: &Journal, process: u32) -> Result<(), Failure> {
+    use nix::sys::signal::{Signal, kill};
+    use nix::unistd::Pid;
+    let pid = i32::try_from(process).map_err(|_| driven(key, Some(process)))?;
+    kill(Pid::from_raw(pid), Signal::SIGTERM).map_err(|error| {
+        Failure::config(
+            "unstoppable_run",
+            sentence(&format!(
+                "process {process} at the work of run {key} cannot be asked to stop it: {error}"
+            )),
+        )
+    })?;
+    journal.note(&format!("process {process} was asked to stop it"));
+    let deadline = Instant::now() + Agents::GRACE + STOP_WAIT;
+    while Instant::now() < deadline {
+        if let Ok(Some(_ended)) = journal.drive() {
+            let record = read(journal, key)?;
+            println!("{}", line(&record));
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    println!(
+        "Run {key} was asked to stop; process {process} has not ended it yet. yw run status shows when it has."
+    );
+    Ok(())
+}
+
+/// A flag raised by the signals that would end the process; the second ends it as they would.
+fn stop_on_signals() -> Arc<AtomicBool> {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    use signal_hook::flag;
+    let stop = Arc::new(AtomicBool::new(false));
+    for signal in [SIGTERM, SIGINT, SIGHUP] {
+        let registered = flag::register_conditional_shutdown(signal, 1, Arc::clone(&stop))
+            .and_then(|_| flag::register(signal, Arc::clone(&stop)));
+        if let Err(error) = registered {
+            tracing::debug!(error = %error, "a signal that stops a run could not be caught");
+        }
+    }
+    stop
+}
+
 /// Does the run's work from its state on, writing it down after each piece, and tells the server
 /// how it ended.
 async fn drive(
@@ -203,6 +287,12 @@ async fn drive(
     settings: &RunSettings,
     ctx: &Context,
 ) -> Result<(), Failure> {
+    let key = record.progress.run.key().clone();
+    let _driving = journal
+        .drive()
+        .map_err(|error| unwritable(&key, &error))?
+        .ok_or_else(|| driven(&key, journal.driver()))?;
+    let stop = stop_on_signals();
     let trees = Trees::new(&record.checkout, &runs_root(&record.checkout));
     if *record.progress.run.state() == State::Preparing {
         let step = prepare(connection, &trees, &record, settings, ctx).await;
@@ -216,8 +306,16 @@ async fn drive(
             None => implementer,
         };
         let own = |name: &str| ctx.var(name).map(OsString::from);
-        let agents = Agents::new(Environment::new(&own, &settings.variables), Agents::GRACE);
-        let checker = Checker::new(Environment::new(&own, &settings.variables), Agents::GRACE);
+        let agents = Agents::new(
+            Environment::new(&own, &settings.variables),
+            Agents::GRACE,
+            Arc::clone(&stop),
+        );
+        let checker = Checker::new(
+            Environment::new(&own, &settings.variables),
+            Agents::GRACE,
+            Arc::clone(&stop),
+        );
         let forge = GhForge::new(Path::new(GH), &record.checkout);
         let publisher = Publisher::new(&trees, &forge);
         let records = journal.records();
@@ -230,6 +328,7 @@ async fn drive(
             reviewer,
             settings,
             records: &records,
+            stop: &stop,
         };
         let (title, text) = (record.title.clone(), record.text.clone());
         let item = ItemBrief {
@@ -509,6 +608,17 @@ fn read(journal: &Journal, key: &RunKey) -> Result<Record, Failure> {
             sentence(&format!("run {} cannot be read: {error}", key.as_str())),
         ),
     })
+}
+
+fn driven(key: &RunKey, process: Option<u32>) -> Failure {
+    let by = process.map_or_else(
+        || "another process".to_owned(),
+        |id| format!("process {id}"),
+    );
+    Failure::refused(
+        "run_at_work",
+        format!("Run {key} is at work in {by}; yw run stop {key} stops it."),
+    )
 }
 
 fn no_run(key: &RunKey) -> Failure {

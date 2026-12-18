@@ -22,6 +22,7 @@ pub async fn run(args: RunArgs, ctx: &Context) -> Result<(), Failure> {
     match args.action {
         Some(RunAction::Status) => work::status(ctx).await,
         Some(RunAction::Resume { run }) => work::resume(&run, ctx).await,
+        Some(RunAction::Stop { run }) => work::stop(&run, ctx).await,
         Some(RunAction::Log { run }) => work::log(&run, ctx),
         None => {
             let key = args.key.ok_or_else(|| {

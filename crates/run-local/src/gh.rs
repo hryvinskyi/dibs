@@ -11,7 +11,7 @@ use yw_domain::radar::BranchName;
 use yw_domain::review::PrRef;
 use yw_run::{Forge, ForgeError, NewPullRequest, PrState};
 
-use crate::supervise::follow;
+use crate::supervise::{Ended, NEVER, follow};
 
 /// How long `gh` has for one answer.
 const TIME: Duration = Duration::from_secs(120);
@@ -63,9 +63,11 @@ impl GhForge {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(not_run)?;
-        let status = follow(&mut child, TIME, Duration::from_secs(5))
-            .map_err(not_run)?
-            .ok_or_else(|| ForgeError::OutOfTime(self.name()))?;
+        let Ended::Exited(status) =
+            follow(&mut child, TIME, Duration::from_secs(5), &NEVER).map_err(not_run)?
+        else {
+            return Err(ForgeError::OutOfTime(self.name()));
+        };
         let read = |stream: Option<&mut dyn Read>| {
             let mut text = String::new();
             if let Some(stream) = stream {

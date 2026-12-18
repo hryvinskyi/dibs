@@ -2,7 +2,7 @@
 //! picked up again does the work of the state it stopped in; a log of its steps; and what its
 //! agents and checks read and printed.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -49,8 +49,53 @@ pub struct Journal {
 
 const RUN: &str = "run.json";
 const LOG: &str = "log";
+const DRIVER: &str = "driver";
+
+/// The hold of the one process that does a run's work, kept until it is dropped.
+#[derive(Debug)]
+pub struct Driving {
+    _file: File,
+}
 
 impl Journal {
+    /// The hold on doing the run's work, for this process; none while another process holds it.
+    /// The process's id is written in it for `yw run stop` to find.
+    ///
+    /// # Errors
+    /// When the hold's file cannot be opened or written.
+    pub fn drive(&self) -> io::Result<Option<Driving>> {
+        let mut file = self.driver_file()?;
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+        file.set_len(0)?;
+        writeln!(file, "{}", std::process::id())?;
+        Ok(Some(Driving { _file: file }))
+    }
+
+    /// The id of the process doing the run's work now; none when no process is.
+    pub fn driver(&self) -> Option<u32> {
+        let file = self.driver_file().ok()?;
+        match file.try_lock() {
+            Err(TryLockError::WouldBlock) => fs::read_to_string(self.dir.join(DRIVER))
+                .ok()
+                .and_then(|text| text.trim().parse().ok()),
+            Ok(()) | Err(TryLockError::Error(_)) => None,
+        }
+    }
+
+    fn driver_file(&self) -> io::Result<File> {
+        fs::create_dir_all(&self.dir)?;
+        OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.dir.join(DRIVER))
+    }
+
     /// The journal of `key` among the runs in `runs`, whether it exists or not.
     pub fn of(runs: &Path, key: &RunKey, principal: Principal) -> Self {
         Self {

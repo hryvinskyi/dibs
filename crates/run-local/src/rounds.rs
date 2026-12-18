@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -46,6 +47,8 @@ pub struct Rounds<'a> {
     pub settings: &'a RunSettings,
     /// The directory each piece of work keeps what it read and printed in, outside the tree.
     pub records: &'a Path,
+    /// Raised when a person stops the run; the agents and the checks are given it too.
+    pub stop: &'a AtomicBool,
 }
 
 impl Rounds<'_> {
@@ -58,7 +61,14 @@ impl Rounds<'_> {
         after_each: &mut dyn FnMut(&Progress),
     ) -> Progress {
         while progress.run.state().is_working() && *progress.run.state() != State::Preparing {
-            progress = self.step(item, progress);
+            progress = if self.stop.load(Ordering::Relaxed) {
+                Progress {
+                    run: apply(&progress.run, Step::Stopped, Spent::default()),
+                    ..progress
+                }
+            } else {
+                self.step(item, progress)
+            };
             after_each(&progress);
         }
         progress
@@ -120,6 +130,7 @@ impl Rounds<'_> {
         let answer = match launched.outcome {
             Outcome::Answered(answer) => answer,
             Outcome::OutOfTime => return (limit(Limit::Time), Spent::time(took)),
+            Outcome::Stopped => return (Step::Stopped, Spent::time(took)),
             Outcome::NotRun(why) => return (broken(why), Spent::time(took)),
         };
         let spent = Spent::agent(took, answer.cost);
@@ -166,6 +177,7 @@ impl Rounds<'_> {
         let step = match checked.outcome {
             CheckedOutcome::Ran(checks) => Step::Checked(checks),
             CheckedOutcome::OutOfTime => limit(Limit::Time),
+            CheckedOutcome::Stopped => Step::Stopped,
             CheckedOutcome::NotRun(why) => broken(why),
         };
         (step, spent)
@@ -223,6 +235,7 @@ impl Rounds<'_> {
         let answer = match launched.outcome {
             Outcome::Answered(answer) => answer,
             Outcome::OutOfTime => return (limit(Limit::Time), Spent::time(took)),
+            Outcome::Stopped => return (Step::Stopped, Spent::time(took)),
             Outcome::NotRun(why) => return (broken(why), Spent::time(took)),
         };
         let step = match answer.said {
