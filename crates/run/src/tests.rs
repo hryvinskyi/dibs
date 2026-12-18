@@ -1,0 +1,338 @@
+//! The rules of a run, over runs walked to each state by the steps that lead there.
+
+use time::Duration;
+
+use yw_domain::commit::CommitSha;
+use yw_domain::ids::ItemId;
+use yw_domain::paths::RelPath;
+use yw_domain::radar::BranchName;
+use yw_domain::review::PrRef;
+
+use super::*;
+
+const NOTHING: Duration = Duration::ZERO;
+
+/// The steps a state takes, by name, each with the state it leads to.
+type Leads = Vec<(&'static str, State)>;
+
+fn money(micros: u64) -> Money {
+    Money::from_micros(micros)
+}
+
+fn limits(time: Duration, fix_rounds: u32, budget: Option<Money>) -> Limits {
+    Limits::new(time, fix_rounds, budget).unwrap()
+}
+
+fn sha(text: &str) -> CommitSha {
+    CommitSha::parse(text).unwrap()
+}
+
+fn pr() -> PrRef {
+    PrRef::parse("acme/widgets#7").unwrap()
+}
+
+fn prepared() -> Step {
+    Step::Prepared(Workplace {
+        tree: "/work/widgets-1".into(),
+        branch: BranchName::parse("alice/42-refund").unwrap(),
+        base: sha("aaaa1111"),
+    })
+}
+
+fn checked(results: &[bool]) -> Step {
+    let checks = results
+        .iter()
+        .map(|passed| Check {
+            name: "tests".to_owned(),
+            passed: *passed,
+            output: String::new(),
+        })
+        .collect();
+    Step::Checked(Checks::new(checks).unwrap())
+}
+
+fn finding() -> Finding {
+    Finding {
+        file: RelPath::parse("src/refund.rs").unwrap(),
+        line: 12,
+        problem: "a refund of zero is charged".to_owned(),
+    }
+}
+
+fn approved() -> Step {
+    Step::Reviewed(Review::new(Decision::Approve, Vec::new()).unwrap())
+}
+
+fn sent_back() -> Step {
+    Step::Reviewed(Review::new(Decision::Revise, vec![finding()]).unwrap())
+}
+
+fn rebased() -> Step {
+    Step::Rebased(sha("bbbb2222"))
+}
+
+fn new_run(limits: Limits) -> Run {
+    Run::new(RunKey::parse("r-1").unwrap(), ItemId(42), limits)
+}
+
+/// The run after `steps`, none of which took anything.
+fn walk(run: Run, steps: impl IntoIterator<Item = Step>) -> Run {
+    steps.into_iter().fold(run, |run, step| {
+        run.after(step, Spent::time(NOTHING)).unwrap()
+    })
+}
+
+fn roomy(steps: impl IntoIterator<Item = Step>) -> Run {
+    walk(new_run(limits(Duration::HOUR, 1, None)), steps)
+}
+
+fn to_review() -> Vec<Step> {
+    vec![prepared(), Step::Implemented, checked(&[true])]
+}
+
+fn to_publishing() -> Vec<Step> {
+    [to_review(), vec![approved()]].concat()
+}
+
+fn to_waiting() -> Vec<Step> {
+    [to_publishing(), vec![Step::Published(pr())]].concat()
+}
+
+#[test]
+fn each_state_takes_its_own_steps_and_refuses_every_other() {
+    let broken = || Failure::Broken("the disk is full".to_owned());
+    let every_step = [
+        prepared(),
+        Step::Implemented,
+        checked(&[true]),
+        approved(),
+        rebased(),
+        Step::Published(pr()),
+        Step::Merged,
+        Step::Closed,
+        Step::Failed(broken()),
+        Step::Stopped,
+    ];
+    let ends = [
+        ("failed", State::Failed(broken())),
+        ("stopped", State::Stopped),
+    ];
+    let item = State::Implementing(Assignment::Item);
+    // The steps to a state, and what each step it takes leads to. A state whose work is not over
+    // also ends by a failure and by a stop.
+    let mut table: Vec<(Vec<Step>, Leads)> = vec![
+        (vec![], vec![("prepared", item)]),
+        (vec![prepared()], vec![("implemented", State::Checking)]),
+        (
+            vec![prepared(), Step::Implemented],
+            vec![("checked", State::Reviewing)],
+        ),
+        (to_review(), vec![("reviewed", State::Publishing)]),
+        (
+            to_publishing(),
+            vec![
+                ("rebased", State::Rechecking),
+                ("published", State::WaitingForPerson(pr())),
+            ],
+        ),
+        (
+            [to_publishing(), vec![rebased()]].concat(),
+            vec![("checked", State::Publishing)],
+        ),
+    ];
+    let over: Vec<(Vec<Step>, Leads)> = vec![
+        (
+            to_waiting(),
+            vec![
+                ("merged", State::Merged(pr())),
+                ("closed", State::Rejected(pr())),
+            ],
+        ),
+        ([to_waiting(), vec![Step::Merged]].concat(), vec![]),
+        ([to_waiting(), vec![Step::Closed]].concat(), vec![]),
+        (vec![Step::Failed(broken())], vec![]),
+        (vec![Step::Stopped], vec![]),
+    ];
+    for (_, leads) in &mut table {
+        leads.extend(ends.clone());
+    }
+    table.extend(over);
+    for (steps, leads) in table {
+        let run = roomy(steps);
+        for step in every_step.clone() {
+            let name = step.name();
+            let expected = leads
+                .iter()
+                .find(|(taken, _)| *taken == name)
+                .map(|(_, state)| state.clone())
+                .ok_or(StepRefused {
+                    state: run.state().name(),
+                    step: name,
+                });
+            let state = run
+                .after(step, Spent::time(NOTHING))
+                .map(|next| next.state().clone());
+            assert_eq!(state, expected, "{} {name}", run.state().name());
+        }
+    }
+}
+
+#[test]
+fn work_goes_back_with_what_is_wrong_with_it_until_no_round_is_left() {
+    let cases = [
+        (
+            vec![prepared(), Step::Implemented],
+            checked(&[true, false]),
+            Assignment::FailedChecks,
+        ),
+        (to_review(), sent_back(), Assignment::Findings),
+        (
+            [to_publishing(), vec![rebased()]].concat(),
+            checked(&[false]),
+            Assignment::FailedChecks,
+        ),
+    ];
+    for (steps, setback, assignment) in cases {
+        let one_round = limits(Duration::HOUR, 1, None);
+        let back = walk(
+            new_run(one_round),
+            [steps.clone(), vec![setback.clone()]].concat(),
+        );
+        assert_eq!(*back.state(), State::Implementing(assignment));
+        assert_eq!(back.fixes(), 1);
+
+        let again = walk(back, [Step::Implemented, checked(&[false])]);
+        assert_eq!(*again.state(), State::Failed(Failure::NoRoundsLeft));
+
+        let no_round = limits(Duration::HOUR, 0, None);
+        let ended = walk(new_run(no_round), [steps, vec![setback]].concat());
+        assert_eq!(*ended.state(), State::Failed(Failure::NoRoundsLeft));
+    }
+}
+
+#[test]
+fn new_work_carries_no_verdict_on_the_work_before_it() {
+    let sent_back = roomy([to_review(), vec![sent_back()]].concat());
+    assert!(sent_back.checks().is_some_and(Checks::passed));
+    assert_eq!(
+        sent_back.review().map(Review::findings),
+        Some([finding()].as_slice()),
+        "the agent is given what to fix"
+    );
+    let fixed = walk(sent_back, [Step::Implemented]);
+    assert_eq!((fixed.checks(), fixed.review()), (None, None));
+
+    let rebased = roomy([to_publishing(), vec![rebased()]].concat());
+    assert_eq!(rebased.checks(), None);
+    assert!(
+        rebased.review().is_some(),
+        "the reviewed change is the same"
+    );
+    assert_eq!(
+        rebased.workplace().map(|place| &place.base),
+        Some(&sha("bbbb2222"))
+    );
+}
+
+#[test]
+fn a_run_ends_at_its_time_limit_and_not_before() {
+    let minute = new_run(limits(Duration::MINUTE, 1, None));
+    let just = minute
+        .after(prepared(), Spent::time(Duration::seconds(59)))
+        .unwrap();
+    assert!(just.state().is_working());
+    assert_eq!(just.limits().time_left(just.spent()), Duration::SECOND);
+
+    let over = just
+        .after(Step::Implemented, Spent::time(Duration::SECOND))
+        .unwrap();
+    assert_eq!(*over.state(), State::Failed(Failure::Limit(Limit::Time)));
+    assert_eq!(over.limits().time_left(over.spent()), Duration::ZERO);
+}
+
+#[test]
+fn a_pull_request_opened_at_the_limit_still_waits_for_the_person() {
+    let run = walk(new_run(limits(Duration::MINUTE, 1, None)), to_publishing());
+    let late = run
+        .after(Step::Published(pr()), Spent::time(Duration::HOUR))
+        .unwrap();
+    assert_eq!(*late.state(), State::WaitingForPerson(pr()));
+}
+
+#[test]
+fn money_runs_out_before_an_agents_work_and_never_before_other_work() {
+    let budget = new_run(limits(Duration::HOUR, 1, Some(money(100))));
+    let cost = |micros| Spent::agent(NOTHING, Some(money(micros)));
+
+    let under = walk(budget.clone(), [prepared()])
+        .after(Step::Implemented, cost(99))
+        .unwrap();
+    assert_eq!(under.limits().budget_left(under.spent()), Some(money(1)));
+    assert_eq!(
+        *walk(under.clone(), [checked(&[true])]).state(),
+        State::Reviewing
+    );
+
+    let spent = walk(budget, [prepared()])
+        .after(Step::Implemented, cost(100))
+        .unwrap();
+    assert_eq!(*spent.state(), State::Checking);
+    assert_eq!(
+        *walk(spent, [checked(&[true])]).state(),
+        State::Failed(Failure::Limit(Limit::Budget))
+    );
+
+    let reviewed = walk(under, [checked(&[true])])
+        .after(approved(), cost(1))
+        .unwrap();
+    assert_eq!(
+        *reviewed.state(),
+        State::Publishing,
+        "approved work is published with the money gone"
+    );
+}
+
+#[test]
+fn one_cost_nobody_reported_makes_the_whole_cost_unknown() {
+    let known = Spent::agent(NOTHING, Some(money(70))).plus(Spent::time(Duration::MINUTE));
+    assert_eq!(known.cost(), Some(money(70)));
+    assert_eq!(known.worked(), Duration::MINUTE);
+
+    let unknown = known.plus(Spent::agent(NOTHING, None));
+    assert_eq!(unknown.cost(), None);
+    assert!(
+        limits(Duration::HOUR, 1, Some(money(70))).out_of_budget(unknown),
+        "what is known still counts towards the budget"
+    );
+}
+
+#[test]
+fn limits_under_which_no_run_could_start_are_refused() {
+    assert_eq!(Limits::new(NOTHING, 1, None), Err(LimitsError::NoTime));
+    assert_eq!(
+        Limits::new(Duration::MINUTE, 1, Some(money(0))),
+        Err(LimitsError::NoBudget)
+    );
+}
+
+#[test]
+fn an_outcome_that_says_nothing_is_refused() {
+    assert_eq!(Checks::new(Vec::new()), Err(ChecksError::NoneRan));
+    assert_eq!(
+        Review::new(Decision::Revise, Vec::new()),
+        Err(ReviewError::NothingToRevise)
+    );
+    assert!(Review::new(Decision::Approve, vec![finding()]).is_ok());
+}
+
+#[test]
+fn a_run_key_is_a_safe_file_name() {
+    let longest = "a".repeat(RunKey::MAX_CHARS);
+    for good in ["r-7f3a51", "7", longest.as_str()] {
+        assert!(RunKey::parse(good).is_ok(), "{good}");
+    }
+    let too_long = "a".repeat(RunKey::MAX_CHARS + 1);
+    for bad in ["", "-r", "..", "a/b", "A", "a b", "é", too_long.as_str()] {
+        assert_eq!(RunKey::parse(bad), Err(RunKeyError::Malformed), "{bad}");
+    }
+}

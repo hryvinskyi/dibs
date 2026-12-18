@@ -1,0 +1,154 @@
+//! What a run may take, and what it took.
+
+use thiserror::Error;
+use time::Duration;
+
+/// An amount of US dollars, in millionths.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Money(u64);
+
+impl Money {
+    /// An amount of `micros` millionths of a dollar.
+    pub const fn from_micros(micros: u64) -> Self {
+        Self(micros)
+    }
+
+    /// The amount in millionths of a dollar.
+    pub const fn micros(self) -> u64 {
+        self.0
+    }
+}
+
+/// What a run may take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    time: Duration,
+    fix_rounds: u32,
+    budget: Option<Money>,
+}
+
+/// Why limits cannot be used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum LimitsError {
+    /// The time is zero or less.
+    #[error("a run needs a time limit longer than zero")]
+    NoTime,
+    /// The budget is zero.
+    #[error("a run needs a budget above zero, or none")]
+    NoBudget,
+}
+
+impl Limits {
+    /// At most `time` of work and `fix_rounds` rounds of fixing after the first result, and at most
+    /// `budget` where the agents report what they cost; no limit on money without one.
+    ///
+    /// # Errors
+    /// [`LimitsError`] for a time or a budget under which no run could start.
+    pub fn new(
+        time: Duration,
+        fix_rounds: u32,
+        budget: Option<Money>,
+    ) -> Result<Self, LimitsError> {
+        if time <= Duration::ZERO {
+            return Err(LimitsError::NoTime);
+        }
+        if budget == Some(Money::default()) {
+            return Err(LimitsError::NoBudget);
+        }
+        Ok(Self {
+            time,
+            fix_rounds,
+            budget,
+        })
+    }
+
+    /// How many times the work may go back to the agent.
+    pub const fn fix_rounds(self) -> u32 {
+        self.fix_rounds
+    }
+
+    /// Whether `spent` is all the time there is.
+    pub fn out_of_time(self, spent: Spent) -> bool {
+        spent.time >= self.time
+    }
+
+    /// Whether `spent` is all the money there is, as far as its cost is known.
+    pub fn out_of_budget(self, spent: Spent) -> bool {
+        self.budget.is_some_and(|budget| spent.known >= budget)
+    }
+
+    /// The time left after `spent`, never less than zero.
+    pub fn time_left(self, spent: Spent) -> Duration {
+        (self.time - spent.time).max(Duration::ZERO)
+    }
+
+    /// The money left after `spent`, as far as its cost is known; none without a budget.
+    pub fn budget_left(self, spent: Spent) -> Option<Money> {
+        self.budget
+            .map(|budget| Money(budget.0.saturating_sub(spent.known.0)))
+    }
+}
+
+/// A limit that ends a run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    /// The time is used up.
+    Time,
+    /// The money is used up.
+    Budget,
+}
+
+/// What a run took so far. The time is the time its work took, so a run picked up again after its
+/// machine was off has the same time left as before.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Spent {
+    time: Duration,
+    known: Money,
+    unpriced: bool,
+}
+
+impl Spent {
+    /// One piece of work that took `time` and cost nothing: a check, a push.
+    pub const fn time(time: Duration) -> Self {
+        Self {
+            time,
+            known: Money(0),
+            unpriced: false,
+        }
+    }
+
+    /// One piece of an agent's work that took `time` and cost `cost`, or a cost its program did not
+    /// report.
+    pub fn agent(time: Duration, cost: Option<Money>) -> Self {
+        Self {
+            time,
+            known: cost.unwrap_or_default(),
+            unpriced: cost.is_none(),
+        }
+    }
+
+    /// This and `more` together.
+    #[must_use]
+    pub fn plus(self, more: Self) -> Self {
+        Self {
+            time: self.time.saturating_add(more.time),
+            known: Money(self.known.0.saturating_add(more.known.0)),
+            unpriced: self.unpriced || more.unpriced,
+        }
+    }
+
+    /// The time the work took.
+    pub const fn worked(self) -> Duration {
+        self.time
+    }
+
+    /// What the work cost; none when any part of it has a cost nobody reported, since the sum of
+    /// the rest would read as the whole.
+    pub const fn cost(self) -> Option<Money> {
+        if self.unpriced {
+            None
+        } else {
+            Some(self.known)
+        }
+    }
+}

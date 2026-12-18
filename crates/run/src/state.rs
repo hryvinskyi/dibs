@@ -1,0 +1,98 @@
+//! Where a run stands.
+
+use yw_domain::review::PrRef;
+
+use crate::limits::Limit;
+
+/// Where a run stands. Each state before [`State::WaitingForPerson`] names the work to do next, so
+/// a run picked up after a crash does the work of its state again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum State {
+    /// Its tree and its claim are being made ready.
+    Preparing,
+    /// An agent works on it.
+    Implementing(Assignment),
+    /// The project's checks run on the agent's work.
+    Checking,
+    /// Another agent reviews work that passed the checks.
+    Reviewing,
+    /// Approved work is rebased, pushed and opened as a pull request.
+    Publishing,
+    /// The checks run again on approved work that a rebase changed.
+    Rechecking,
+    /// Its pull request is open, and a person decides.
+    WaitingForPerson(PrRef),
+    /// Its pull request was merged.
+    Merged(PrRef),
+    /// Its pull request was closed without a merge.
+    Rejected(PrRef),
+    /// It ended without a pull request.
+    Failed(Failure),
+    /// A person stopped it.
+    Stopped,
+}
+
+impl State {
+    /// Whether the run still works: it has a tree, a claim and limits that count.
+    pub const fn is_working(&self) -> bool {
+        match self {
+            Self::Preparing
+            | Self::Implementing(_)
+            | Self::Checking
+            | Self::Reviewing
+            | Self::Publishing
+            | Self::Rechecking => true,
+            Self::WaitingForPerson(_)
+            | Self::Merged(_)
+            | Self::Rejected(_)
+            | Self::Failed(_)
+            | Self::Stopped => false,
+        }
+    }
+
+    /// Whether the work of this state is an agent's, the only work that costs money.
+    pub const fn is_an_agents(&self) -> bool {
+        matches!(self, Self::Implementing(_) | Self::Reviewing)
+    }
+
+    /// The stable name.
+    pub const fn name(&self) -> &'static str {
+        match self {
+            Self::Preparing => "preparing",
+            Self::Implementing(_) => "implementing",
+            Self::Checking => "checking",
+            Self::Reviewing => "reviewing",
+            Self::Publishing => "publishing",
+            Self::Rechecking => "rechecking",
+            Self::WaitingForPerson(_) => "waiting_for_person",
+            Self::Merged(_) => "merged",
+            Self::Rejected(_) => "rejected",
+            Self::Failed(_) => "failed",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
+/// What the agent is asked to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Assignment {
+    /// The work item.
+    Item,
+    /// Make the checks that failed pass.
+    FailedChecks,
+    /// Answer the review's findings.
+    Findings,
+}
+
+/// Why a run ended without a pull request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Failure {
+    /// It reached a limit.
+    Limit(Limit),
+    /// The work had to go back once more than its fix rounds allow.
+    NoRoundsLeft,
+    /// The reviewer changed the work, so nobody reviewed what is there.
+    ReviewerChangedTheWork,
+    /// A piece of its work could not be done; the sentence says why.
+    Broken(String),
+}
