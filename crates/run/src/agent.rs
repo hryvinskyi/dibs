@@ -1,0 +1,115 @@
+//! What a run asks of an agent's program and what it hears back. A program is a pure translation:
+//! an order into a command line, and what that command printed into an answer. Starting the command,
+//! holding it to its time and ending it are the same for every program and live elsewhere.
+
+use crate::limits::Money;
+use crate::outcome::Review;
+
+/// A program that works as an agent with no person at it.
+pub trait AgentProgram: Send + Sync {
+    /// The program's name, as a person reads it.
+    fn name(&self) -> &'static str;
+
+    /// The environment variables it needs beside the ones every command gets: where it keeps its
+    /// settings and how it signs in to its provider.
+    fn variables(&self) -> &'static [&'static str];
+
+    /// The command that carries out `order`.
+    fn invocation(&self, order: &Order<'_>) -> Invocation;
+
+    /// What the command that carried out `order` answered.
+    fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer;
+}
+
+/// One piece of work for an agent.
+#[derive(Debug, Clone, Copy)]
+pub struct Order<'a> {
+    /// What it is told.
+    pub prompt: &'a str,
+    /// What kind of work it is.
+    pub work: Work<'a>,
+    /// What it may cost, for a program that can hold itself to it.
+    pub budget: Option<Money>,
+}
+
+/// The kind of an agent's work, which says what it may do.
+#[derive(Debug, Clone, Copy)]
+pub enum Work<'a> {
+    /// Change the files of the tree it is started in.
+    Implement {
+        /// The session to go on with; a new one without.
+        session: Option<&'a AgentSession>,
+        /// The commands it may run, each with any arguments after it.
+        commands: &'a [String],
+    },
+    /// Read the tree, change nothing, and answer with a review. Always a new session, so that the
+    /// work is read by somebody who did not write it.
+    Review,
+}
+
+impl Work<'_> {
+    /// The session the work goes on with.
+    pub const fn session(&self) -> Option<&AgentSession> {
+        match self {
+            Self::Implement { session, .. } => *session,
+            Self::Review => None,
+        }
+    }
+}
+
+/// A session of an agent's program, which a later order can go on with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentSession {
+    /// The program's id of it.
+    pub id: String,
+    /// What the whole session cost so far, where the program says so.
+    pub cost: Option<Money>,
+}
+
+/// A command line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invocation {
+    /// The program.
+    pub program: String,
+    /// Its arguments.
+    pub arguments: Vec<String>,
+    /// What it reads on its standard input: the prompt, which can be longer than a command line may
+    /// be and is nobody else's to read in the list of processes.
+    pub input: String,
+}
+
+/// How a command ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exit {
+    /// Whether it exited with status 0.
+    pub success: bool,
+    /// Its standard output.
+    pub stdout: String,
+    /// Its standard error.
+    pub stderr: String,
+}
+
+/// What an agent's program answered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    /// The session it worked in; none when it did not get as far as one.
+    pub session: Option<AgentSession>,
+    /// What this order cost, without what its session had cost before; none when the program does
+    /// not say.
+    pub cost: Option<Money>,
+    /// What it said.
+    pub said: Said,
+}
+
+/// What an agent said at the end of its work.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Said {
+    /// It finished; its closing words.
+    Done(String),
+    /// Its review.
+    Reviewed(Review),
+    /// It reached the budget of the order.
+    OutOfBudget,
+    /// It did not do the work; the sentence says why.
+    Broken(String),
+}

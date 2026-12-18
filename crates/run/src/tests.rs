@@ -336,3 +336,29 @@ fn a_run_key_is_a_safe_file_name() {
         assert_eq!(RunKey::parse(bad), Err(RunKeyError::Malformed), "{bad}");
     }
 }
+
+#[test]
+fn a_review_is_read_or_refused_and_never_guessed() {
+    let finding_json =
+        r#"{"file":"src/refund.rs","line":12,"problem":"a refund of zero is charged"}"#;
+    let read = |text: &str| read_review(text);
+    let revise = read(&format!(
+        r#"{{"verdict":"revise","findings":[{finding_json}]}}"#
+    ))
+    .unwrap();
+    assert_eq!(revise.decision(), Decision::Revise);
+    assert_eq!(revise.findings(), [finding()]);
+    let approve = read(r#"{"verdict":"approve","findings":[]}"#).unwrap();
+    assert_eq!(approve.decision(), Decision::Approve);
+
+    for bad in [
+        "looks good to me",
+        r#"{"verdict":"approved","findings":[]}"#,
+        r#"{"verdict":"approve"}"#,
+        r#"{"verdict":"revise","findings":[]}"#,
+        r#"{"verdict":"revise","findings":[{"file":"../../etc/hosts","line":1,"problem":"x"}]}"#,
+        r#"{"verdict":"revise","findings":[{"file":"a.rs","line":-1,"problem":"x"}]}"#,
+    ] {
+        assert!(read(bad).is_err(), "{bad}");
+    }
+}

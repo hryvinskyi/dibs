@@ -1,0 +1,20 @@
+[package]
+name = "yw-run-local"
+description = "What a run of yw does on the machine it runs on: starting its agents and ending them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[target."cfg(unix)".dependencies]
+nix = { version = "0.31.3", default-features = false, features = ["signal"] }
+tracing = "0.1.44"
+yw-run = { path = "../run" }
+
+[target."cfg(unix)".dev-dependencies]
+tempfile = "3.27.0"

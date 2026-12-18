@@ -1,0 +1,218 @@
+//! Agents started and ended for real, with a shell script in place of an agent's program.
+
+use std::ffi::OsString;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use tempfile::TempDir;
+
+use yw_run::{AgentProgram, Answer, Exit, Invocation, Order, RunKey, Said, Work};
+use yw_run_local::{Agents, Environment, Launched, Outcome, Place};
+
+/// A program that runs a script and answers with what it printed.
+struct Script(&'static str);
+
+impl AgentProgram for Script {
+    fn name(&self) -> &'static str {
+        "The script"
+    }
+
+    fn variables(&self) -> &'static [&'static str] {
+        &["SCRIPT_HOME"]
+    }
+
+    fn invocation(&self, order: &Order<'_>) -> Invocation {
+        Invocation {
+            program: "sh".to_owned(),
+            arguments: vec!["-c".to_owned(), self.0.to_owned()],
+            input: order.prompt.to_owned(),
+        }
+    }
+
+    fn read(&self, _order: &Order<'_>, exit: &Exit) -> Answer {
+        Answer {
+            session: None,
+            cost: None,
+            said: if exit.success {
+                Said::Done(exit.stdout.clone())
+            } else {
+                Said::Broken(exit.stderr.clone())
+            },
+        }
+    }
+}
+
+struct Bench {
+    tree: TempDir,
+    records: TempDir,
+}
+
+impl Bench {
+    fn new() -> Self {
+        Self {
+            tree: tempfile::tempdir().unwrap(),
+            records: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn launch(&self, program: &dyn AgentProgram, time: Duration, grace: Duration) -> Launched {
+        let own = |name: &str| match name {
+            "PATH" => std::env::var_os("PATH"),
+            other => Some(OsString::from(format!("the person's {other}"))),
+        };
+        let also = ["TOOLCHAIN".to_owned()];
+        let run = RunKey::parse("r-1").unwrap();
+        Agents::new(Environment::new(&own, &also), grace).launch(
+            program,
+            &Order {
+                prompt: "Fix the refund",
+                work: Work::Review,
+                budget: None,
+            },
+            Place {
+                run: &run,
+                tree: self.tree.path(),
+                records: self.records.path(),
+            },
+            time,
+        )
+    }
+
+    /// What a script that must finish printed.
+    fn printed(&self, script: &'static str) -> String {
+        let minute = Duration::from_secs(60);
+        match self.launch(&Script(script), minute, minute).outcome {
+            Outcome::Answered(Answer {
+                said: Said::Done(printed),
+                ..
+            }) => printed,
+            other => panic!("the script did not finish: {other:?}"),
+        }
+    }
+}
+
+/// Whether the process whose id a script wrote to `file` still runs.
+fn runs(file: &Path) -> bool {
+    let id = fs::read_to_string(file).unwrap();
+    Command::new("ps")
+        .args(["-p", id.trim()])
+        .output()
+        .unwrap()
+        .status
+        .success()
+}
+
+#[test]
+fn an_agent_works_in_the_tree_with_its_prompt_on_standard_input() {
+    let bench = Bench::new();
+    let printed = bench.printed("cat; echo; pwd -P");
+    let tree = bench.tree.path().canonicalize().unwrap();
+    assert_eq!(printed, format!("Fix the refund\n{}\n", tree.display()));
+}
+
+#[test]
+fn an_agent_gets_the_named_variables_and_no_other() {
+    let printed = Bench::new().printed("env");
+    let has = |line: &str| printed.lines().any(|printed| printed == line);
+    for passed in [
+        "HOME=the person's HOME",
+        "SCRIPT_HOME=the person's SCRIPT_HOME",
+        "TOOLCHAIN=the person's TOOLCHAIN",
+        "YW_RUN=r-1",
+    ] {
+        assert!(has(passed), "{passed} is not in\n{printed}");
+    }
+    for kept in ["GITHUB_TOKEN", "GH_TOKEN", "SSH_AUTH_SOCK", "YW_TOKEN"] {
+        assert!(!printed.contains(kept), "{kept} is in\n{printed}");
+    }
+}
+
+#[test]
+fn git_has_no_credential_to_sign_in_with() {
+    let bench = Bench::new();
+    let printed = bench.printed(
+        "git init -q . && git config credential.helper '!f() { echo username=a; echo password=b; }; f'
+         printf 'protocol=https\\nhost=git.example.com\\n' | git credential fill 2>&1 || echo refused
+         git ls-remote ssh://git@127.0.0.1:1/x.git 2>/dev/null || echo unreachable",
+    );
+    assert!(printed.contains("refused"), "{printed}");
+    assert!(!printed.contains("password="), "{printed}");
+    assert!(printed.ends_with("unreachable\n"), "{printed}");
+}
+
+#[test]
+fn an_agent_past_its_time_may_end_by_itself_and_takes_its_commands_along() {
+    let bench = Bench::new();
+    // `set -m` gives the command a process group of its own, as agents' programs do.
+    let launched = bench.launch(
+        &Script(
+            "set -m; sleep 300 & echo $! > command
+             trap 'echo tidied > tidied; exit 0' TERM
+             while :; do sleep 0.1; done",
+        ),
+        Duration::from_secs(1),
+        Duration::from_secs(20),
+    );
+    assert!(matches!(launched.outcome, Outcome::OutOfTime));
+    assert!(launched.took >= Duration::from_secs(1));
+    assert!(launched.took < Duration::from_secs(15));
+    assert!(bench.tree.path().join("tidied").exists());
+    assert!(!runs(&bench.tree.path().join("command")));
+}
+
+#[test]
+fn an_agent_that_will_not_end_is_killed_with_what_it_left_behind() {
+    let bench = Bench::new();
+    // The command's parent ends at once, so by the limit the command descends from nobody.
+    let launched = bench.launch(
+        &Script(
+            "trap '' TERM
+             (set -m; sleep 300 & echo $! > command; sleep 3)
+             while :; do sleep 0.1; done",
+        ),
+        Duration::from_secs(5),
+        Duration::from_millis(300),
+    );
+    assert!(matches!(launched.outcome, Outcome::OutOfTime));
+    assert!(!runs(&bench.tree.path().join("command")));
+}
+
+#[test]
+fn a_process_an_agent_leaves_behind_does_not_hold_up_its_answer() {
+    let bench = Bench::new();
+    let started = Instant::now();
+    bench.printed("sleep 20 & echo $! > command; echo done");
+    assert!(started.elapsed() < Duration::from_secs(10));
+    let id = fs::read_to_string(bench.tree.path().join("command")).unwrap();
+    Command::new("kill").arg(id.trim()).status().unwrap();
+}
+
+#[test]
+fn a_program_that_is_not_there_is_named() {
+    struct Missing;
+    impl AgentProgram for Missing {
+        fn name(&self) -> &'static str {
+            "The missing one"
+        }
+        fn variables(&self) -> &'static [&'static str] {
+            &[]
+        }
+        fn invocation(&self, _order: &Order<'_>) -> Invocation {
+            Invocation {
+                program: "yw-no-such-program".to_owned(),
+                arguments: Vec::new(),
+                input: String::new(),
+            }
+        }
+        fn read(&self, _order: &Order<'_>, exit: &Exit) -> Answer {
+            panic!("nothing ran, yet it was read: {exit:?}");
+        }
+    }
+    let launched = Bench::new().launch(&Missing, Duration::from_secs(5), Duration::ZERO);
+    assert!(
+        matches!(&launched.outcome, Outcome::NotRun(why) if why.starts_with("The missing one could not be run")),
+        "{launched:?}"
+    );
+}

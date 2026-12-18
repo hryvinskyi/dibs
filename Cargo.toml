@@ -8,6 +8,7 @@ members = [
     "crates/tracker-github",
     "crates/search",
     "crates/run",
+    "crates/run-local",
     "crates/embed-candle",
     "crates/server",
     "crates/client",

@@ -1,0 +1,329 @@
+//! Claude Code started by a program, with no person at it: an order as its command line, and the one
+//! JSON object it prints at the end as an answer.
+//!
+//! The person's own settings stay in force, since they hold the plugin whose hooks guard the run. What
+//! those settings allow is narrowed on the command line, where a refusal wins over any permission:
+//! nothing is asked of a person, no tool server of theirs is started, and an agent is refused a push
+//! and GitHub's own program. A reviewer is given no tool that writes or runs anything.
+//!
+//! An error is told by `is_error`; `subtype` says `success` for a request the provider refused. The
+//! cost printed is the whole session's, so what an order cost is what it adds to it.
+
+use serde::Deserialize;
+use serde_json::Value;
+
+use yw_run::{
+    AgentProgram, AgentSession, Answer, Exit, Invocation, Money, Order, REVIEW_SCHEMA, Said, Work,
+    read_review,
+};
+
+use crate::ClaudeCode;
+
+/// What an agent is never allowed, whatever the person's settings allow.
+const REFUSED: [&str; 4] = [
+    "Bash(git push)",
+    "Bash(git push *)",
+    "Bash(git * push *)",
+    "Bash(gh *)",
+];
+
+/// The object Claude Code prints at its end. Fields nothing here reads are ignored.
+#[derive(Deserialize)]
+struct Printed {
+    is_error: bool,
+    session_id: Option<String>,
+    total_cost_usd: Option<f64>,
+    terminal_reason: Option<String>,
+    result: Option<String>,
+    structured_output: Option<Value>,
+    #[serde(default)]
+    errors: Vec<String>,
+}
+
+impl AgentProgram for ClaudeCode {
+    fn name(&self) -> &'static str {
+        "Claude Code"
+    }
+
+    fn variables(&self) -> &'static [&'static str] {
+        &[
+            "CLAUDE_CONFIG_DIR",
+            "CLAUDE_CODE_OAUTH_TOKEN",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_BASE_URL",
+            "ANTHROPIC_MODEL",
+        ]
+    }
+
+    fn invocation(&self, order: &Order<'_>) -> Invocation {
+        let mut arguments: Vec<String> = [
+            "--print",
+            "--output-format",
+            "json",
+            "--permission-prompts",
+            "none",
+            "--strict-mcp-config",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let mut add = |more: &[&str]| arguments.extend(more.iter().map(|&text| text.to_owned()));
+        if let Some(budget) = order.budget {
+            add(&["--max-budget-usd", &dollars(budget)]);
+        }
+        match order.work {
+            Work::Implement { session, commands } => {
+                if let Some(session) = session {
+                    add(&["--resume", &session.id]);
+                }
+                add(&["--permission-mode", "acceptEdits"]);
+                if !commands.is_empty() {
+                    add(&["--allowedTools"]);
+                    for command in commands {
+                        add(&[&format!("Bash({command})"), &format!("Bash({command} *)")]);
+                    }
+                }
+                add(&["--disallowedTools"]);
+                add(&REFUSED);
+            }
+            Work::Review => add(&[
+                "--permission-mode",
+                "dontAsk",
+                "--tools",
+                "Read,Grep,Glob",
+                "--json-schema",
+                REVIEW_SCHEMA,
+            ]),
+        }
+        Invocation {
+            program: "claude".to_owned(),
+            arguments,
+            input: order.prompt.to_owned(),
+        }
+    }
+
+    fn read(&self, order: &Order<'_>, exit: &Exit) -> Answer {
+        let Ok(printed) = serde_json::from_str::<Printed>(&exit.stdout) else {
+            return Answer {
+                session: None,
+                cost: None,
+                said: Said::Broken(match first_line(&exit.stderr) {
+                    Some(line) => format!("Claude Code ended without an answer: {line}"),
+                    None => "Claude Code ended without an answer".to_owned(),
+                }),
+            };
+        };
+        let whole = printed.total_cost_usd.map(money);
+        let before = order
+            .work
+            .session()
+            .and_then(|session| session.cost)
+            .unwrap_or_default();
+        Answer {
+            session: printed
+                .session_id
+                .clone()
+                .map(|id| AgentSession { id, cost: whole }),
+            cost: whole.map(|whole| whole.less(before)),
+            said: said(order, exit, printed),
+        }
+    }
+}
+
+/// What the printed object says of the work.
+fn said(order: &Order<'_>, exit: &Exit, printed: Printed) -> Said {
+    if printed.terminal_reason.as_deref() == Some("budget_exhausted") {
+        return Said::OutOfBudget;
+    }
+    if printed.is_error || !exit.success {
+        let why = printed
+            .result
+            .or_else(|| printed.errors.into_iter().next())
+            .unwrap_or_else(|| "it gave no reason".to_owned());
+        return Said::Broken(format!("Claude Code stopped with an error: {why}"));
+    }
+    match order.work {
+        Work::Implement { .. } => Said::Done(printed.result.unwrap_or_default()),
+        Work::Review => match printed.structured_output {
+            None => Said::Broken("Claude Code ended its review without a verdict".to_owned()),
+            Some(answer) => match read_review(&answer.to_string()) {
+                Ok(review) => Said::Reviewed(review),
+                Err(error) => Said::Broken(error.to_string()),
+            },
+        },
+    }
+}
+
+/// The first line of `text` that says something.
+fn first_line(text: &str) -> Option<&str> {
+    text.lines().map(str::trim).find(|line| !line.is_empty())
+}
+
+/// An amount of dollars as the command line takes it.
+fn dollars(money: Money) -> String {
+    format!(
+        "{}.{:06}",
+        money.micros() / 1_000_000,
+        money.micros() % 1_000_000
+    )
+}
+
+/// An amount of dollars as Claude Code prints it, rounded up to a millionth, so that a cost is
+/// never taken for less than it is.
+fn money(dollars: f64) -> Money {
+    Money::from_micros((dollars * 1_000_000.0).ceil() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use yw_run::Decision;
+
+    use super::*;
+
+    const IMPLEMENT: Work<'_> = Work::Implement {
+        session: None,
+        commands: &[],
+    };
+
+    fn order(work: Work<'_>) -> Order<'_> {
+        Order {
+            prompt: "Fix the refund",
+            work,
+            budget: None,
+        }
+    }
+
+    fn read(work: Work<'_>, success: bool, stdout: &str) -> Answer {
+        ClaudeCode.read(
+            &order(work),
+            &Exit {
+                success,
+                stdout: stdout.to_owned(),
+                stderr: "\nerror: unknown option '--no'\n".to_owned(),
+            },
+        )
+    }
+
+    #[test]
+    fn finished_work_is_its_closing_words_with_its_session_and_cost() {
+        let answer = read(IMPLEMENT, true, include_str!("../unattended/success.json"));
+        assert!(matches!(answer.said, Said::Done(words) if words.starts_with("Changed `add`")));
+        assert_eq!(answer.cost, Some(Money::from_micros(3298)));
+        assert_eq!(answer.session.unwrap().cost, answer.cost);
+    }
+
+    #[test]
+    fn a_session_gone_on_with_costs_what_it_adds() {
+        let session = AgentSession {
+            id: "s-1".to_owned(),
+            cost: Some(Money::from_micros(3298)),
+        };
+        let on = Work::Implement {
+            session: Some(&session),
+            commands: &[],
+        };
+        let answer = read(on, true, include_str!("../unattended/resume.json"));
+        assert_eq!(answer.cost, Some(Money::from_micros(595)));
+        assert_eq!(answer.session.unwrap().cost, Some(Money::from_micros(3893)));
+    }
+
+    #[test]
+    fn a_refused_tool_does_not_end_the_work() {
+        let answer = read(IMPLEMENT, true, include_str!("../unattended/refused.json"));
+        assert!(matches!(answer.said, Said::Done(_)));
+    }
+
+    #[test]
+    fn the_budget_reached_is_told_from_an_error_and_still_costs() {
+        let answer = read(IMPLEMENT, false, include_str!("../unattended/budget.json"));
+        assert_eq!(answer.said, Said::OutOfBudget);
+        assert_eq!(answer.cost, Some(Money::from_micros(2403)));
+    }
+
+    #[test]
+    fn an_error_is_one_although_its_subtype_says_success() {
+        let answer = read(
+            IMPLEMENT,
+            false,
+            include_str!("../unattended/no-model.json"),
+        );
+        assert!(matches!(answer.said, Said::Broken(why) if why.contains("no-such-model")));
+    }
+
+    #[test]
+    fn a_review_is_its_verdict_and_its_absence_is_no_approval() {
+        let review = read(
+            Work::Review,
+            true,
+            include_str!("../unattended/review.json"),
+        );
+        let Said::Reviewed(review) = review.said else {
+            panic!("no review: {:?}", review.said);
+        };
+        assert_eq!(review.decision(), Decision::Revise);
+        assert_eq!(review.findings()[0].file.as_str(), "calc.py");
+
+        let none = read(
+            Work::Review,
+            true,
+            include_str!("../unattended/bad-answer.json"),
+        );
+        assert!(matches!(none.said, Said::Broken(_)));
+    }
+
+    #[test]
+    fn no_answer_is_told_with_what_the_program_complained_of() {
+        let answer = read(IMPLEMENT, false, "");
+        assert_eq!(
+            answer.said,
+            Said::Broken(
+                "Claude Code ended without an answer: error: unknown option '--no'".to_owned()
+            )
+        );
+        assert_eq!(answer.cost, None);
+    }
+
+    /// The values that follow `option` on the command line, up to the next option.
+    fn values<'a>(invocation: &'a Invocation, option: &str) -> Vec<&'a str> {
+        invocation
+            .arguments
+            .iter()
+            .skip_while(|argument| *argument != option)
+            .skip(1)
+            .take_while(|argument| !argument.starts_with("--"))
+            .map(String::as_str)
+            .collect()
+    }
+
+    #[test]
+    fn an_agent_may_run_its_commands_and_never_push() {
+        let session = AgentSession {
+            id: "s-1".to_owned(),
+            cost: None,
+        };
+        let commands = ["cargo test".to_owned()];
+        let invocation = ClaudeCode.invocation(&Order {
+            budget: Some(Money::from_micros(1_500_000)),
+            ..order(Work::Implement {
+                session: Some(&session),
+                commands: &commands,
+            })
+        });
+        assert_eq!(
+            values(&invocation, "--allowedTools"),
+            ["Bash(cargo test)", "Bash(cargo test *)"]
+        );
+        assert!(values(&invocation, "--disallowedTools").contains(&"Bash(git push *)"));
+        assert_eq!(values(&invocation, "--permission-mode"), ["acceptEdits"]);
+        assert_eq!(values(&invocation, "--resume"), ["s-1"]);
+        assert_eq!(values(&invocation, "--max-budget-usd"), ["1.500000"]);
+        assert_eq!(invocation.input, "Fix the refund");
+        assert!(!invocation.arguments.contains(&invocation.input));
+    }
+
+    #[test]
+    fn a_reviewer_is_given_tools_that_only_read() {
+        let invocation = ClaudeCode.invocation(&order(Work::Review));
+        assert_eq!(values(&invocation, "--tools"), ["Read,Grep,Glob"]);
+        assert_eq!(values(&invocation, "--permission-mode"), ["dontAsk"]);
+    }
+}

@@ -1,0 +1,70 @@
+//! The environment an agent is started with.
+
+use std::ffi::OsString;
+
+use yw_run::{AgentProgram, RunKey};
+
+/// What every command of an agent gets of the environment yw was started with: who and where the
+/// person is, their language, and where yw's own hooks find their settings. Everything else stays
+/// behind, so a token somebody exported reaches no agent.
+const PASSED: [&str; 17] = [
+    "HOME",
+    "PATH",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "TERM",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "XDG_CONFIG_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+    "XDG_RUNTIME_DIR",
+    "YW_CONFIG_DIR",
+    "YW_STATE_DIR",
+];
+
+/// What leaves git no way to sign in to a remote: no stored credential, no key, no question to a
+/// person. Git's own commands on the tree work as ever.
+const NO_REMOTE: [(&str, &str); 5] = [
+    ("GIT_CONFIG_COUNT", "1"),
+    ("GIT_CONFIG_KEY_0", "credential.helper"),
+    ("GIT_CONFIG_VALUE_0", ""),
+    ("GIT_SSH_COMMAND", "false"),
+    ("GIT_TERMINAL_PROMPT", "0"),
+];
+
+/// The environment yw was started with, and what of it an agent gets.
+pub struct Environment<'a> {
+    own: &'a dyn Fn(&str) -> Option<OsString>,
+    also: &'a [String],
+}
+
+impl<'a> Environment<'a> {
+    /// An environment read through `own`, of which agents also get the variables named in `also`:
+    /// what the person's configuration says their tools need.
+    pub fn new(own: &'a dyn Fn(&str) -> Option<OsString>, also: &'a [String]) -> Self {
+        Self { own, also }
+    }
+
+    /// The whole environment of an agent of `run` in `program`.
+    pub(crate) fn of_agent(
+        &self,
+        run: &RunKey,
+        program: &dyn AgentProgram,
+    ) -> Vec<(String, OsString)> {
+        let passed = PASSED
+            .into_iter()
+            .chain(program.variables().iter().copied())
+            .chain(self.also.iter().map(String::as_str))
+            .filter_map(|name| Some((name.to_owned(), (self.own)(name)?)));
+        let set = NO_REMOTE
+            .into_iter()
+            .chain([("YW_RUN", run.as_str())])
+            .map(|(name, value)| (name.to_owned(), OsString::from(value)));
+        passed.chain(set).collect()
+    }
+}
